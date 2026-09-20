@@ -1,0 +1,2042 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet data-dc-atomics>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#EDEBE6;font-family:Archivo,system-ui,sans-serif;color:#14151A}
+a{color:#2B54D8}a:hover{color:#1B3BA8}
+*{box-sizing:border-box}
+input,button,select{font-family:inherit}
+@keyframes tpulse{0%,100%{opacity:1}50%{opacity:.3}}
+</style>
+</helmet>
+
+<div style="min-height:100vh;display:flex;flex-direction:column;background:#EDEBE6">
+
+<div style="display:flex;align-items:center;gap:18px;padding:14px 22px;background:#174C4F;flex-wrap:wrap">
+<span style="width:38px;height:38px;flex:none;background:#F1F5F3;border-radius:9px;display:flex;align-items:center;justify-content:center"><img src="assets/reap-mark.png" alt="REAP" style="width:28px;height:28px;object-fit:contain"></span>
+<div style="display:flex;flex-direction:column;gap:2px">
+<span style="font:600 12px/1 'JetBrains Mono',monospace;letter-spacing:.3em;color:#E3E52C">TROPOS</span>
+<span style="font:400 10px/1 Archivo,sans-serif;color:#8FB3B2">Operations Platform</span>
+</div>
+<div style="width:1px;height:26px;background:#2A6467"></div>
+<button onClick="{{ cycleOrg }}" style="display:flex;align-items:center;gap:9px;height:36px;padding:0 13px;background:#0F3B3E;border:1px solid #2A6467;border-radius:9px;cursor:pointer">
+<span style="width:8px;height:8px;border-radius:2px;background:#E3E52C"></span>
+<span style="font:600 13px Archivo,sans-serif;color:#F1F5F3">{{ org }}</span>
+<span style="font:400 11px Archivo,sans-serif;color:#8FB3B2">▾</span>
+</button>
+<div style="margin-left:auto;display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+<button onClick="{{ toggleCurrency }}" style="height:34px;padding:0 12px;background:#0F3B3E;border:1px solid #2A6467;border-radius:8px;font:600 11.5px 'JetBrains Mono',monospace;color:#F1F5F3;cursor:pointer">{{ currency }}</button>
+<div style="height:34px;padding:0 12px;background:#0F3B3E;border:1px solid #2A6467;border-radius:8px;display:flex;align-items:center;gap:7px"><span style="width:7px;height:7px;border-radius:4px;background:#C13B2E"></span><span style="font:600 11.5px 'JetBrains Mono',monospace;color:#F1F5F3">3</span></div>
+<div style="width:34px;height:34px;border-radius:17px;background:#2A6467;display:flex;align-items:center;justify-content:center;font:600 12px Archivo,sans-serif;color:#F1F5F3">MJ</div>
+</div>
+</div>
+
+<div style="display:flex;align-items:center;gap:6px;padding:10px 22px;background:#fff;border-bottom:1px solid #D8D5CF;flex-wrap:wrap">
+<span style="font:500 10px 'JetBrains Mono',monospace;letter-spacing:.14em;color:#8C909E;margin-right:6px">ROLE</span>
+<button onClick="{{ setFleet }}" style="height:32px;padding:0 13px;border:1px solid {{ bFleet }};background:{{ gFleet }};color:{{ cFleet }};border-radius:8px;font:600 12.5px Archivo,sans-serif;cursor:pointer">Fleet manager</button>
+<button onClick="{{ setOperator }}" style="height:32px;padding:0 13px;border:1px solid {{ bOperator }};background:{{ gOperator }};color:{{ cOperator }};border-radius:8px;font:600 12.5px Archivo,sans-serif;cursor:pointer">Charge operator</button>
+<button onClick="{{ setOrgRole }}" style="height:32px;padding:0 13px;border:1px solid {{ bOrgRole }};background:{{ gOrgRole }};color:{{ cOrgRole }};border-radius:8px;font:600 12.5px Archivo,sans-serif;cursor:pointer">Organisation / government</button>
+<button onClick="{{ setAdmin }}" style="height:32px;padding:0 13px;border:1px solid {{ bAdmin }};background:{{ gAdmin }};color:{{ cAdmin }};border-radius:8px;font:600 12.5px Archivo,sans-serif;cursor:pointer">Tropos admin</button>
+<button onClick="{{ setDriver }}" style="height:32px;padding:0 13px;border:1px solid {{ bDriver }};background:{{ gDriver }};color:{{ cDriver }};border-radius:8px;font:600 12.5px Archivo,sans-serif;cursor:pointer">Fleet driver</button>
+<button onClick="{{ setMinistry }}" style="height:32px;padding:0 13px;border:1px solid {{ bMinistry }};background:{{ gMinistry }};color:{{ cMinistry }};border-radius:8px;font:600 12.5px Archivo,sans-serif;cursor:pointer">Ministry / national</button>
+<button onClick="{{ setHost }}" style="height:32px;padding:0 13px;border:1px solid {{ bHost }};background:{{ gHost }};color:{{ cHost }};border-radius:8px;font:600 12.5px Archivo,sans-serif;cursor:pointer">Site owner</button>
+<button onClick="{{ setEnergy }}" style="height:32px;padding:0 13px;border:1px solid {{ bEnergy }};background:{{ gEnergy }};color:{{ cEnergy }};border-radius:8px;font:600 12.5px Archivo,sans-serif;cursor:pointer">Energy orchestration</button>
+</div>
+
+<div style="display:flex;flex:1;align-items:stretch;min-height:0">
+
+<div style="width:210px;flex:none;background:#fff;border-right:1px solid #D8D5CF;padding:16px 12px;display:flex;flex-direction:column;gap:3px">
+<div style="padding:0 10px 10px;font:500 10px 'JetBrains Mono',monospace;letter-spacing:.14em;color:#8C909E">{{ navTitle }}</div>
+<sc-for list="{{ nav }}" as="n" hint-placeholder-count="6">
+<button onClick="{{ n.go }}" style="text-align:left;height:38px;padding:0 10px;border:0;border-radius:8px;background:{{ n.bg }};color:{{ n.color }};font:{{ n.font }};cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:8px">
+<span>{{ n.label }}</span>
+<span style="font:600 8.5px 'JetBrains Mono',monospace;letter-spacing:.08em;color:{{ n.tagColor }}">{{ n.tag }}</span>
+</button>
+</sc-for>
+<div style="margin-top:22px;padding:14px 10px 0;border-top:1px solid #EFEDE8">
+<div style="font:400 11px/1.5 Archivo,sans-serif;color:#8C909E">{{ navFooter }}</div>
+<div style="margin-top:16px;font:500 9px 'JetBrains Mono',monospace;letter-spacing:.14em;color:#B0B2BA">OPERATED BY</div>
+<img src="assets/reap-wordmark.png" alt="Renewable Energy Asset Performance Ltd." style="margin-top:8px;width:100%;max-width:168px;height:auto;display:block">
+</div>
+</div>
+
+<div style="flex:1;min-width:0;padding:24px 26px 56px;overflow:auto">
+
+<div style="display:flex;align-items:flex-start;justify-content:space-between;gap:18px;flex-wrap:wrap;margin-bottom:20px">
+<div>
+<div style="display:flex;align-items:center;gap:10px">
+<h1 style="margin:0;font:600 27px/1.1 Archivo,sans-serif;letter-spacing:-.022em">{{ title }}</h1>
+<span style="padding:4px 8px;border-radius:6px;background:{{ phaseBg }};color:{{ phaseColor }};font:600 9.5px 'JetBrains Mono',monospace;letter-spacing:.1em">{{ phase }}</span>
+</div>
+<div style="margin-top:7px;font:400 14px/1.5 Archivo,sans-serif;color:#6B6E7A;max-width:640px;text-wrap:pretty">{{ subtitle }}</div>
+</div>
+<div style="display:flex;gap:8px">
+<div style="height:36px;padding:0 13px;background:#fff;border:1px solid #D8D5CF;border-radius:9px;display:flex;align-items:center;font:600 12.5px Archivo,sans-serif;color:#54576A">Export CSV</div>
+<div style="height:36px;padding:0 13px;background:#fff;border:1px solid #D8D5CF;border-radius:9px;display:flex;align-items:center;font:600 12.5px Archivo,sans-serif;color:#54576A">Export PDF</div>
+</div>
+</div>
+
+<sc-if value="{{ vFleetOverview }}" hint-placeholder-val="{{ true }}">
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(168px,1fr));gap:10px">
+<sc-for list="{{ fleetKpis }}" as="k" hint-placeholder-count="6">
+<div style="background:#fff;border:1px solid #D8D5CF;border-radius:12px;padding:15px">
+<div style="font:500 10px 'JetBrains Mono',monospace;letter-spacing:.11em;color:#8C909E">{{ k.label }}</div>
+<div style="margin-top:11px;font:600 26px/1 'JetBrains Mono',monospace;color:{{ k.color }}">{{ k.value }}</div>
+<div style="margin-top:7px;font:400 11.5px Archivo,sans-serif;color:#8C909E">{{ k.note }}</div>
+</div>
+</sc-for>
+</div>
+
+<div style="margin-top:22px;background:#fff;border:1px solid #D8D5CF;border-radius:12px;padding:18px">
+<div style="font:600 15px Archivo,sans-serif">Fleet readiness</div>
+<div style="margin-top:4px;font:400 12.5px Archivo,sans-serif;color:#8C909E">28 vehicles across two depots · departure window 05:30 – 07:00</div>
+<div style="margin-top:16px;display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px">
+<sc-for list="{{ statusBoard }}" as="b" hint-placeholder-count="5">
+<div style="border:1px solid {{ b.border }};background:{{ b.bg }};border-radius:11px;padding:14px">
+<div style="display:flex;align-items:center;gap:7px"><span style="width:8px;height:8px;border-radius:4px;background:{{ b.dot }}"></span><span style="font:600 10px 'JetBrains Mono',monospace;letter-spacing:.1em;color:{{ b.fg }}">{{ b.label }}</span></div>
+<div style="margin-top:11px;font:600 28px/1 'JetBrains Mono',monospace;color:{{ b.fg }}">{{ b.count }}</div>
+<div style="margin-top:7px;font:400 11.5px Archivo,sans-serif;color:{{ b.fg }};opacity:.8">{{ b.note }}</div>
+</div>
+</sc-for>
+</div>
+</div>
+
+<div style="margin-top:22px;display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:14px">
+<div style="background:#fff;border:1px solid #D8D5CF;border-radius:12px;padding:18px">
+<div style="font:600 15px Archivo,sans-serif">Needs attention</div>
+<div style="margin-top:14px;display:flex;flex-direction:column;gap:9px">
+<sc-for list="{{ alerts }}" as="a" hint-placeholder-count="3">
+<div style="display:flex;align-items:flex-start;gap:11px;padding:12px;border:1px solid #EFEDE8;border-radius:10px">
+<span style="margin-top:4px;width:8px;height:8px;border-radius:4px;background:{{ a.dot }};flex:none"></span>
+<div style="min-width:0">
+<div style="font:600 13.5px Archivo,sans-serif">{{ a.title }}</div>
+<div style="margin-top:3px;font:400 12px/1.45 Archivo,sans-serif;color:#8C909E">{{ a.body }}</div>
+</div>
+<span style="margin-left:auto;font:600 9.5px 'JetBrains Mono',monospace;color:{{ a.dot }};white-space:nowrap;flex:none">{{ a.tag }}</span>
+</div>
+</sc-for>
+</div>
+</div>
+<div style="background:#fff;border:1px solid #D8D5CF;border-radius:12px;padding:18px">
+<div style="display:flex;align-items:baseline;justify-content:space-between"><div style="font:600 15px Archivo,sans-serif">Charging cost, last 14 days</div><div style="font:600 12px 'JetBrains Mono',monospace;color:#8C909E">{{ currency }}</div></div>
+<div style="margin-top:18px;display:flex;align-items:flex-end;gap:6px;height:130px">
+<sc-for list="{{ bars }}" as="b" hint-placeholder-count="14">
+<div style="flex:1;display:flex;flex-direction:column;justify-content:flex-end;height:100%"><div style="height:{{ b.h }};background:{{ b.c }};border-radius:3px 3px 0 0"></div></div>
+</sc-for>
+</div>
+<div style="margin-top:10px;display:flex;justify-content:space-between;font:400 10.5px 'JetBrains Mono',monospace;color:#8C909E"><span>30 Aug</span><span>12 Sep</span></div>
+</div>
+</div>
+</sc-if>
+
+<sc-if value="{{ vVehicles }}" hint-placeholder-val="{{ false }}">
+<div style="background:#fff;border:1px solid #D8D5CF;border-radius:12px;overflow:hidden">
+<div style="display:flex;align-items:center;gap:8px;padding:13px 16px;border-bottom:1px solid #EFEDE8;flex-wrap:wrap">
+<div style="height:32px;padding:0 12px;background:#101116;color:#fff;border-radius:8px;display:flex;align-items:center;font:600 12px Archivo,sans-serif">All depots</div>
+<div style="height:32px;padding:0 12px;background:#F6F5F2;border:1px solid #E4E2DD;border-radius:8px;display:flex;align-items:center;font:600 12px Archivo,sans-serif;color:#54576A">Needs charge</div>
+<div style="height:32px;padding:0 12px;background:#F6F5F2;border:1px solid #E4E2DD;border-radius:8px;display:flex;align-items:center;font:600 12px Archivo,sans-serif;color:#54576A">Priority</div>
+<div style="margin-left:auto;font:500 11px 'JetBrains Mono',monospace;color:#8C909E">28 VEHICLES</div>
+</div>
+<div style="overflow-x:auto">
+<table style="width:100%;border-collapse:collapse;min-width:900px">
+<thead><tr>
+<th style="text-align:left;padding:11px 16px;font:600 10px 'JetBrains Mono',monospace;letter-spacing:.1em;color:#8C909E;border-bottom:1px solid #EFEDE8">VEHICLE</th>
+<th style="text-align:left;padding:11px 16px;font:600 10px 'JetBrains Mono',monospace;letter-spacing:.1em;color:#8C909E;border-bottom:1px solid #EFEDE8">DRIVER</th>
+<th style="text-align:left;padding:11px 16px;font:600 10px 'JetBrains Mono',monospace;letter-spacing:.1em;color:#8C909E;border-bottom:1px solid #EFEDE8">SOC</th>
+<th style="text-align:left;padding:11px 16px;font:600 10px 'JetBrains Mono',monospace;letter-spacing:.1em;color:#8C909E;border-bottom:1px solid #EFEDE8">STATUS</th>
+<th style="text-align:right;padding:11px 16px;font:600 10px 'JetBrains Mono',monospace;letter-spacing:.1em;color:#8C909E;border-bottom:1px solid #EFEDE8">RANGE</th>
+<th style="text-align:left;padding:11px 16px;font:600 10px 'JetBrains Mono',monospace;letter-spacing:.1em;color:#8C909E;border-bottom:1px solid #EFEDE8">DEPOT</th>
+<th style="text-align:right;padding:11px 16px;font:600 10px 'JetBrains Mono',monospace;letter-spacing:.1em;color:#8C909E;border-bottom:1px solid #EFEDE8">DEPARTS</th>
+<th style="text-align:right;padding:11px 16px;font:600 10px 'JetBrains Mono',monospace;letter-spacing:.1em;color:#8C909E;border-bottom:1px solid #EFEDE8">PRIORITY</th>
+</tr></thead>
+<tbody>
+<sc-for list="{{ vehicles }}" as="v" hint-placeholder-count="8">
+<tr>
+<td style="padding:13px 16px;border-bottom:1px solid #F3F1EC"><div style="font:600 13.5px Archivo,sans-serif">{{ v.name }}</div><div style="margin-top:3px;font:500 11px 'JetBrains Mono',monospace;color:#8C909E">{{ v.reg }}</div></td>
+<td style="padding:13px 16px;border-bottom:1px solid #F3F1EC;font:400 13px Archivo,sans-serif;color:#54576A">{{ v.driver }}</td>
+<td style="padding:13px 16px;border-bottom:1px solid #F3F1EC;white-space:nowrap"><div style="display:flex;align-items:center;gap:9px"><div style="width:54px;height:6px;background:#EFEDE8;border-radius:3px;overflow:hidden"><div style="width:{{ v.socPct }};height:6px;background:{{ v.socColor }}"></div></div><span style="font:600 12.5px 'JetBrains Mono',monospace">{{ v.soc }}%</span></div></td>
+<td style="padding:13px 16px;border-bottom:1px solid #F3F1EC;white-space:nowrap"><span style="display:inline-flex;align-items:center;gap:6px;padding:4px 9px;border-radius:7px;background:{{ v.stBg }}"><span style="width:7px;height:7px;border-radius:4px;background:{{ v.stDot }}"></span><span style="font:600 10px 'JetBrains Mono',monospace;letter-spacing:.06em;color:{{ v.stFg }}">{{ v.status }}</span></span></td>
+<td style="padding:13px 16px;border-bottom:1px solid #F3F1EC;text-align:right;font:500 12.5px 'JetBrains Mono',monospace;white-space:nowrap">{{ v.range }} km</td>
+<td style="padding:13px 16px;border-bottom:1px solid #F3F1EC;font:400 13px Archivo,sans-serif;color:#54576A;white-space:nowrap">{{ v.depot }}</td>
+<td style="padding:13px 16px;border-bottom:1px solid #F3F1EC;text-align:right;font:500 12.5px 'JetBrains Mono',monospace;white-space:nowrap">{{ v.departs }}</td>
+<td style="padding:13px 16px;border-bottom:1px solid #F3F1EC;text-align:right;font:600 11px 'JetBrains Mono',monospace;color:{{ v.prColor }};white-space:nowrap">{{ v.priority }}</td>
+</tr>
+</sc-for>
+</tbody>
+</table>
+</div>
+</div>
+</sc-if>
+
+<sc-if value="{{ vSchedule }}" hint-placeholder-val="{{ false }}">
+<div style="background:#fff;border:1px solid #D8D5CF;border-radius:12px;padding:18px">
+<div style="display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap">
+<div><div style="font:600 15px Archivo,sans-serif">Overnight plan · Grand Anse depot</div><div style="margin-top:4px;font:400 12.5px Archivo,sans-serif;color:#8C909E">6 chargers · 18:00 to 06:00 · all vehicles meet minimum SOC before departure</div></div>
+<div style="display:flex;gap:8px;align-items:center">
+<button onClick="{{ toggleOptimise }}" style="height:34px;padding:0 13px;border:1px solid {{ optBorder }};background:{{ optBg }};color:{{ optFg }};border-radius:9px;font:600 12.5px Archivo,sans-serif;cursor:pointer">{{ optLabel }}</button>
+<div style="height:34px;padding:0 13px;border:1px solid #D8D5CF;background:#fff;border-radius:9px;display:flex;align-items:center;font:600 12.5px Archivo,sans-serif;color:#54576A">Manual override</div>
+</div>
+</div>
+
+<div style="margin-top:18px;overflow-x:auto">
+<div style="min-width:760px">
+<div style="display:flex;gap:0;padding-left:150px;border-bottom:1px solid #EFEDE8;padding-bottom:7px">
+<sc-for list="{{ hours }}" as="h" hint-placeholder-count="12">
+<div style="flex:1;font:500 10px 'JetBrains Mono',monospace;color:#8C909E;text-align:left">{{ h }}</div>
+</sc-for>
+</div>
+<sc-for list="{{ schedule }}" as="r" hint-placeholder-count="6">
+<div style="display:flex;align-items:center;height:44px;border-bottom:1px solid #F6F5F2">
+<div style="width:150px;flex:none;padding-right:12px">
+<div style="font:600 12.5px Archivo,sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ r.vehicle }}</div>
+<div style="margin-top:2px;font:500 10px 'JetBrains Mono',monospace;color:#8C909E">{{ r.charger }}</div>
+</div>
+<div style="flex:1;position:relative;height:26px;background:#F6F5F2;border-radius:5px">
+<div style="position:absolute;top:0;bottom:0;left:{{ r.left }};width:{{ r.width }};background:{{ r.color }};border-radius:5px;display:flex;align-items:center;padding:0 8px"><span style="font:600 10px 'JetBrains Mono',monospace;color:{{ r.textColor }};white-space:nowrap">{{ r.label }}</span></div>
+<div style="position:absolute;top:-5px;bottom:-5px;left:{{ r.deadline }};width:2px;background:#C13B2E"></div>
+</div>
+</div>
+</sc-for>
+</div>
+</div>
+<div style="margin-top:14px;display:flex;gap:16px;flex-wrap:wrap;font:400 11.5px Archivo,sans-serif;color:#8C909E">
+<span style="display:flex;align-items:center;gap:6px"><span style="width:12px;height:8px;border-radius:2px;background:#2B54D8"></span>Scheduled charge</span>
+<span style="display:flex;align-items:center;gap:6px"><span style="width:12px;height:8px;border-radius:2px;background:#174C4F"></span>Priority charge</span>
+<span style="display:flex;align-items:center;gap:6px"><span style="width:2px;height:12px;background:#C13B2E"></span>Departure deadline</span>
+</div>
+</div>
+
+<div style="margin-top:14px;padding:16px 18px;background:#fff;border:1px dashed #B9B6AE;border-radius:12px">
+<div style="display:flex;align-items:center;gap:9px"><span style="padding:3px 7px;border-radius:5px;background:#E3E52C;color:#174C4F;font:600 9px 'JetBrains Mono',monospace;letter-spacing:.1em">FUTURE</span><span style="font:600 14px Archivo,sans-serif">Energy-aware optimisation</span></div>
+<div style="margin-top:8px;font:400 13px/1.55 Archivo,sans-serif;color:#6B6E7A;max-width:680px;text-wrap:pretty">The same scheduler will accept solar forecast, site load limit, battery state of charge and time-of-use tariff as constraints. The inputs are stubbed in the interface now so the layout does not change when the solver ships.</div>
+<div style="margin-top:13px;display:flex;gap:8px;flex-wrap:wrap">
+<div style="padding:9px 12px;background:#F6F5F2;border:1px solid #E4E2DD;border-radius:9px;font:500 12px Archivo,sans-serif;color:#9A9DA8">Solar forecast — off</div>
+<div style="padding:9px 12px;background:#F6F5F2;border:1px solid #E4E2DD;border-radius:9px;font:500 12px Archivo,sans-serif;color:#9A9DA8">Site load limit — off</div>
+<div style="padding:9px 12px;background:#F6F5F2;border:1px solid #E4E2DD;border-radius:9px;font:500 12px Archivo,sans-serif;color:#9A9DA8">Tariff windows — off</div>
+<div style="padding:9px 12px;background:#F6F5F2;border:1px solid #E4E2DD;border-radius:9px;font:500 12px Archivo,sans-serif;color:#9A9DA8">Battery storage — off</div>
+</div>
+</div>
+</sc-if>
+
+<sc-if value="{{ vDepot }}" hint-placeholder-val="{{ false }}">
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px">
+<div style="background:#fff;border:1px solid #D8D5CF;border-radius:12px;padding:18px">
+<div style="font:600 15px Archivo,sans-serif">Grand Anse depot · bay layout</div>
+<div style="margin-top:14px;display:grid;grid-template-columns:repeat(3,1fr);gap:9px">
+<sc-for list="{{ bays }}" as="b" hint-placeholder-count="6">
+<div style="border:1px solid {{ b.border }};background:{{ b.bg }};border-radius:10px;padding:13px;min-height:104px;display:flex;flex-direction:column">
+<div style="display:flex;align-items:center;justify-content:space-between"><span style="font:600 11px 'JetBrains Mono',monospace;color:{{ b.fg }}">{{ b.id }}</span><span style="width:8px;height:8px;border-radius:4px;background:{{ b.dot }}"></span></div>
+<div style="margin-top:9px;font:600 12.5px Archivo,sans-serif;color:{{ b.fg }}">{{ b.vehicle }}</div>
+<div style="margin-top:auto;font:500 10px 'JetBrains Mono',monospace;color:{{ b.fg }};opacity:.75">{{ b.detail }}</div>
+</div>
+</sc-for>
+</div>
+</div>
+<div style="display:flex;flex-direction:column;gap:14px">
+<div style="background:#174C4F;border-radius:12px;padding:18px">
+<div style="font:500 10px 'JetBrains Mono',monospace;letter-spacing:.12em;color:#8FB3B2">SITE LOAD NOW</div>
+<div style="margin-top:12px;display:flex;align-items:baseline;gap:8px"><span style="font:600 40px/1 'JetBrains Mono',monospace;color:#F1F5F3">184</span><span style="font:500 14px Archivo,sans-serif;color:#8FB3B2">kW of 250 kW</span></div>
+<div style="margin-top:14px;height:8px;background:#0F3B3E;border-radius:4px;overflow:hidden"><div style="width:74%;height:8px;background:#E3E52C"></div></div>
+<div style="margin-top:10px;font:400 12px Archivo,sans-serif;color:#8FB3B2">Headroom 66 kW · load cap enforced by the scheduler</div>
+</div>
+<div style="background:#fff;border:1px solid #D8D5CF;border-radius:12px;padding:18px;display:grid;grid-template-columns:1fr 1fr;gap:14px">
+<div><div style="font:500 10px 'JetBrains Mono',monospace;letter-spacing:.11em;color:#8C909E">ENERGY TODAY</div><div style="margin-top:9px;font:600 24px/1 'JetBrains Mono',monospace">612 kWh</div></div>
+<div><div style="font:500 10px 'JetBrains Mono',monospace;letter-spacing:.11em;color:#8C909E">COST TODAY</div><div style="margin-top:9px;font:600 24px/1 'JetBrains Mono',monospace">{{ depotCost }}</div></div>
+<div><div style="font:500 10px 'JetBrains Mono',monospace;letter-spacing:.11em;color:#8C909E">AVAILABLE</div><div style="margin-top:9px;font:600 24px/1 'JetBrains Mono',monospace">2 / 6</div></div>
+<div><div style="font:500 10px 'JetBrains Mono',monospace;letter-spacing:.11em;color:#8C909E">FAULTS</div><div style="margin-top:9px;font:600 24px/1 'JetBrains Mono',monospace;color:#C13B2E">1</div></div>
+</div>
+</div>
+</div>
+</sc-if>
+
+<sc-if value="{{ vCosts }}" hint-placeholder-val="{{ false }}">
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(168px,1fr));gap:10px">
+<sc-for list="{{ costKpis }}" as="k" hint-placeholder-count="4">
+<div style="background:#fff;border:1px solid #D8D5CF;border-radius:12px;padding:15px">
+<div style="font:500 10px 'JetBrains Mono',monospace;letter-spacing:.11em;color:#8C909E">{{ k.label }}</div>
+<div style="margin-top:11px;font:600 26px/1 'JetBrains Mono',monospace">{{ k.value }}</div>
+<div style="margin-top:7px;font:400 11.5px Archivo,sans-serif;color:#8C909E">{{ k.note }}</div>
+</div>
+</sc-for>
+</div>
+<div style="margin-top:16px;background:#fff;border:1px solid #D8D5CF;border-radius:12px;padding:18px">
+<div style="font:600 15px Archivo,sans-serif">Cost by vehicle · this month ({{ currency }})</div>
+<div style="margin-top:16px;display:flex;flex-direction:column;gap:10px">
+<sc-for list="{{ costRows }}" as="r" hint-placeholder-count="6">
+<div style="display:flex;align-items:center;gap:14px">
+<div style="width:160px;flex:none;font:500 12.5px Archivo,sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ r.name }}</div>
+<div style="flex:1;height:22px;background:#F6F5F2;border-radius:4px;overflow:hidden"><div style="width:{{ r.w }};height:22px;background:#174C4F"></div></div>
+<div style="width:86px;flex:none;text-align:right;font:600 12.5px 'JetBrains Mono',monospace;white-space:nowrap">{{ r.value }}</div>
+<div style="width:74px;flex:none;text-align:right;font:500 11.5px 'JetBrains Mono',monospace;color:#8C909E;white-space:nowrap">{{ r.perKm }}/km</div>
+</div>
+</sc-for>
+</div>
+</div>
+</sc-if>
+
+<sc-if value="{{ vOpOverview }}" hint-placeholder-val="{{ false }}">
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(168px,1fr));gap:10px">
+<sc-for list="{{ opKpis }}" as="k" hint-placeholder-count="8">
+<div style="background:#fff;border:1px solid #D8D5CF;border-radius:12px;padding:15px">
+<div style="font:500 10px 'JetBrains Mono',monospace;letter-spacing:.11em;color:#8C909E">{{ k.label }}</div>
+<div style="margin-top:11px;font:600 26px/1 'JetBrains Mono',monospace;color:{{ k.color }}">{{ k.value }}</div>
+<div style="margin-top:7px;font:400 11.5px Archivo,sans-serif;color:#8C909E">{{ k.note }}</div>
+</div>
+</sc-for>
+</div>
+<div style="margin-top:22px;display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:14px">
+<div style="background:#fff;border:1px solid #D8D5CF;border-radius:12px;padding:18px">
+<div style="display:flex;align-items:baseline;justify-content:space-between"><div style="font:600 15px Archivo,sans-serif">Revenue, last 14 days</div><div style="font:600 12px 'JetBrains Mono',monospace;color:#8C909E">{{ currency }}</div></div>
+<div style="margin-top:18px;display:flex;align-items:flex-end;gap:6px;height:140px">
+<sc-for list="{{ revBars }}" as="b" hint-placeholder-count="14">
+<div style="flex:1;display:flex;flex-direction:column;justify-content:flex-end;height:100%"><div style="height:{{ b.h }};background:{{ b.c }};border-radius:3px 3px 0 0"></div></div>
+</sc-for>
+</div>
+<div style="margin-top:10px;display:flex;justify-content:space-between;font:400 10.5px 'JetBrains Mono',monospace;color:#8C909E"><span>30 Aug</span><span>12 Sep</span></div>
+</div>
+<div style="background:#fff;border:1px solid #D8D5CF;border-radius:12px;padding:18px">
+<div style="font:600 15px Archivo,sans-serif">Alerts &amp; faults</div>
+<div style="margin-top:14px;display:flex;flex-direction:column;gap:9px">
+<sc-for list="{{ opAlerts }}" as="a" hint-placeholder-count="4">
+<div style="display:flex;align-items:flex-start;gap:11px;padding:12px;border:1px solid #EFEDE8;border-radius:10px">
+<span style="margin-top:4px;width:8px;height:8px;border-radius:4px;background:{{ a.dot }};flex:none"></span>
+<div style="min-width:0"><div style="font:600 13.5px Archivo,sans-serif">{{ a.title }}</div><div style="margin-top:3px;font:400 12px/1.45 Archivo,sans-serif;color:#8C909E">{{ a.body }}</div></div>
+<span style="margin-left:auto;font:600 9.5px 'JetBrains Mono',monospace;color:{{ a.dot }};white-space:nowrap;flex:none">{{ a.tag }}</span>
+</div>
+</sc-for>
+</div>
+</div>
+</div>
+</sc-if>
+
+<sc-if value="{{ vChargers }}" hint-placeholder-val="{{ false }}">
+<div style="background:#fff;border:1px solid #D8D5CF;border-radius:12px;overflow:hidden">
+<div style="overflow-x:auto">
+<table style="width:100%;border-collapse:collapse;min-width:940px">
+<thead><tr>
+<th style="text-align:left;padding:11px 16px;font:600 10px 'JetBrains Mono',monospace;letter-spacing:.1em;color:#8C909E;border-bottom:1px solid #EFEDE8">CHARGER</th>
+<th style="text-align:left;padding:11px 16px;font:600 10px 'JetBrains Mono',monospace;letter-spacing:.1em;color:#8C909E;border-bottom:1px solid #EFEDE8">SITE</th>
+<th style="text-align:left;padding:11px 16px;font:600 10px 'JetBrains Mono',monospace;letter-spacing:.1em;color:#8C909E;border-bottom:1px solid #EFEDE8">HARDWARE</th>
+<th style="text-align:right;padding:11px 16px;font:600 10px 'JetBrains Mono',monospace;letter-spacing:.1em;color:#8C909E;border-bottom:1px solid #EFEDE8">POWER</th>
+<th style="text-align:left;padding:11px 16px;font:600 10px 'JetBrains Mono',monospace;letter-spacing:.1em;color:#8C909E;border-bottom:1px solid #EFEDE8">OCPP</th>
+<th style="text-align:right;padding:11px 16px;font:600 10px 'JetBrains Mono',monospace;letter-spacing:.1em;color:#8C909E;border-bottom:1px solid #EFEDE8">HEARTBEAT</th>
+<th style="text-align:right;padding:11px 16px;font:600 10px 'JetBrains Mono',monospace;letter-spacing:.1em;color:#8C909E;border-bottom:1px solid #EFEDE8">UTIL.</th>
+<th style="text-align:right;padding:11px 16px;font:600 10px 'JetBrains Mono',monospace;letter-spacing:.1em;color:#8C909E;border-bottom:1px solid #EFEDE8"></th>
+</tr></thead>
+<tbody>
+<sc-for list="{{ chargers }}" as="c" hint-placeholder-count="7">
+<tr>
+<td style="padding:13px 16px;border-bottom:1px solid #F3F1EC"><div style="font:600 13px 'JetBrains Mono',monospace">{{ c.id }}</div><div style="margin-top:3px;font:400 11.5px Archivo,sans-serif;color:#8C909E">{{ c.connectors }}</div></td>
+<td style="padding:13px 16px;border-bottom:1px solid #F3F1EC;font:400 13px Archivo,sans-serif;color:#54576A;white-space:nowrap">{{ c.site }}</td>
+<td style="padding:13px 16px;border-bottom:1px solid #F3F1EC;font:400 13px Archivo,sans-serif;color:#54576A;white-space:nowrap">{{ c.hw }}</td>
+<td style="padding:13px 16px;border-bottom:1px solid #F3F1EC;text-align:right;font:500 12.5px 'JetBrains Mono',monospace;white-space:nowrap">{{ c.power }}</td>
+<td style="padding:13px 16px;border-bottom:1px solid #F3F1EC;white-space:nowrap"><span style="display:inline-flex;align-items:center;gap:6px;padding:4px 9px;border-radius:7px;background:{{ c.stBg }}"><span style="width:7px;height:7px;border-radius:4px;background:{{ c.stDot }}"></span><span style="font:600 10px 'JetBrains Mono',monospace;letter-spacing:.06em;color:{{ c.stFg }}">{{ c.status }}</span></span></td>
+<td style="padding:13px 16px;border-bottom:1px solid #F3F1EC;text-align:right;font:500 12px 'JetBrains Mono',monospace;color:{{ c.hbColor }};white-space:nowrap">{{ c.heartbeat }}</td>
+<td style="padding:13px 16px;border-bottom:1px solid #F3F1EC;text-align:right;font:500 12.5px 'JetBrains Mono',monospace;white-space:nowrap">{{ c.util }}</td>
+<td style="padding:13px 16px;border-bottom:1px solid #F3F1EC;text-align:right"><button onClick="{{ c.open }}" style="height:32px;padding:0 12px;border:1px solid #D8D5CF;background:#fff;border-radius:8px;font:600 12px Archivo,sans-serif;color:#14151A;cursor:pointer;white-space:nowrap">Manage</button></td>
+</tr>
+</sc-for>
+</tbody>
+</table>
+</div>
+</div>
+</sc-if>
+
+<sc-if value="{{ vSessions }}" hint-placeholder-val="{{ false }}">
+<div style="background:#fff;border:1px solid #D8D5CF;border-radius:12px;overflow:hidden">
+<div style="overflow-x:auto">
+<table style="width:100%;border-collapse:collapse;min-width:880px">
+<thead><tr>
+<th style="text-align:left;padding:11px 16px;font:600 10px 'JetBrains Mono',monospace;letter-spacing:.1em;color:#8C909E;border-bottom:1px solid #EFEDE8">SESSION</th>
+<th style="text-align:left;padding:11px 16px;font:600 10px 'JetBrains Mono',monospace;letter-spacing:.1em;color:#8C909E;border-bottom:1px solid #EFEDE8">DRIVER</th>
+<th style="text-align:left;padding:11px 16px;font:600 10px 'JetBrains Mono',monospace;letter-spacing:.1em;color:#8C909E;border-bottom:1px solid #EFEDE8">CHARGER</th>
+<th style="text-align:right;padding:11px 16px;font:600 10px 'JetBrains Mono',monospace;letter-spacing:.1em;color:#8C909E;border-bottom:1px solid #EFEDE8">START</th>
+<th style="text-align:right;padding:11px 16px;font:600 10px 'JetBrains Mono',monospace;letter-spacing:.1em;color:#8C909E;border-bottom:1px solid #EFEDE8">DURATION</th>
+<th style="text-align:right;padding:11px 16px;font:600 10px 'JetBrains Mono',monospace;letter-spacing:.1em;color:#8C909E;border-bottom:1px solid #EFEDE8">kWh</th>
+<th style="text-align:right;padding:11px 16px;font:600 10px 'JetBrains Mono',monospace;letter-spacing:.1em;color:#8C909E;border-bottom:1px solid #EFEDE8">COST</th>
+<th style="text-align:left;padding:11px 16px;font:600 10px 'JetBrains Mono',monospace;letter-spacing:.1em;color:#8C909E;border-bottom:1px solid #EFEDE8">PAYMENT</th>
+</tr></thead>
+<tbody>
+<sc-for list="{{ opSessions }}" as="s" hint-placeholder-count="8">
+<tr>
+<td style="padding:13px 16px;border-bottom:1px solid #F3F1EC;font:500 12px 'JetBrains Mono',monospace;color:#54576A;white-space:nowrap">{{ s.id }}</td>
+<td style="padding:13px 16px;border-bottom:1px solid #F3F1EC;font:400 13px Archivo,sans-serif;white-space:nowrap">{{ s.driver }}</td>
+<td style="padding:13px 16px;border-bottom:1px solid #F3F1EC;font:500 12px 'JetBrains Mono',monospace;color:#54576A;white-space:nowrap">{{ s.charger }}</td>
+<td style="padding:13px 16px;border-bottom:1px solid #F3F1EC;text-align:right;font:500 12px 'JetBrains Mono',monospace;white-space:nowrap">{{ s.start }}</td>
+<td style="padding:13px 16px;border-bottom:1px solid #F3F1EC;text-align:right;font:500 12px 'JetBrains Mono',monospace;white-space:nowrap">{{ s.dur }}</td>
+<td style="padding:13px 16px;border-bottom:1px solid #F3F1EC;text-align:right;font:600 12.5px 'JetBrains Mono',monospace;white-space:nowrap">{{ s.kwh }}</td>
+<td style="padding:13px 16px;border-bottom:1px solid #F3F1EC;text-align:right;font:600 12.5px 'JetBrains Mono',monospace;white-space:nowrap">{{ s.cost }}</td>
+<td style="padding:13px 16px;border-bottom:1px solid #F3F1EC;white-space:nowrap"><span style="display:inline-flex;align-items:center;gap:6px;padding:4px 9px;border-radius:7px;background:{{ s.pBg }}"><span style="width:7px;height:7px;border-radius:4px;background:{{ s.pDot }}"></span><span style="font:600 10px 'JetBrains Mono',monospace;color:{{ s.pFg }}">{{ s.payment }}</span></span></td>
+</tr>
+</sc-for>
+</tbody>
+</table>
+</div>
+</div>
+</sc-if>
+
+<sc-if value="{{ vTariffs }}" hint-placeholder-val="{{ false }}">
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px">
+<div style="background:#fff;border:1px solid #D8D5CF;border-radius:12px;padding:18px">
+<div style="font:600 15px Archivo,sans-serif">Tariff builder</div>
+<div style="margin-top:4px;font:400 12.5px Archivo,sans-serif;color:#8C909E">Public DC — Grand Anse</div>
+<div style="margin-top:16px;display:flex;flex-direction:column;gap:11px">
+<sc-for list="{{ tariffRows }}" as="t" hint-placeholder-count="5">
+<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:13px 14px;border:1px solid #EFEDE8;border-radius:10px">
+<div style="min-width:0"><div style="font:600 13.5px Archivo,sans-serif">{{ t.label }}</div><div style="margin-top:3px;font:400 11.5px Archivo,sans-serif;color:#8C909E">{{ t.note }}</div></div>
+<div style="font:600 14px 'JetBrains Mono',monospace;white-space:nowrap;flex:none">{{ t.value }}</div>
+</div>
+</sc-for>
+</div>
+<div style="margin-top:14px;padding:14px;background:#F6F5F2;border-radius:10px;display:flex;align-items:center;justify-content:space-between">
+<span style="font:600 13.5px Archivo,sans-serif">Typical 30 kWh session</span><span style="font:600 17px 'JetBrains Mono',monospace">{{ tariffExample }}</span>
+</div>
+</div>
+<div style="background:#fff;border:1px solid #D8D5CF;border-radius:12px;padding:18px">
+<div style="font:600 15px Archivo,sans-serif">Tariff assignment</div>
+<div style="margin-top:14px;display:flex;flex-direction:column;gap:9px">
+<sc-for list="{{ tariffAssign }}" as="a" hint-placeholder-count="4">
+<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:13px 14px;border:1px solid #EFEDE8;border-radius:10px">
+<div style="min-width:0"><div style="font:600 13.5px Archivo,sans-serif">{{ a.scope }}</div><div style="margin-top:3px;font:400 11.5px Archivo,sans-serif;color:#8C909E">{{ a.detail }}</div></div>
+<div style="font:600 12px 'JetBrains Mono',monospace;color:#2B54D8;white-space:nowrap;flex:none">{{ a.rate }}</div>
+</div>
+</sc-for>
+</div>
+</div>
+</div>
+</sc-if>
+
+<sc-if value="{{ vRevenue }}" hint-placeholder-val="{{ false }}">
+<div style="background:#fff;border:1px solid #D8D5CF;border-radius:12px;padding:20px;max-width:620px">
+<div style="font:600 15px Archivo,sans-serif">Settlement waterfall · September ({{ currency }})</div>
+<div style="margin-top:18px;display:flex;flex-direction:column">
+<sc-for list="{{ waterfall }}" as="w" hint-placeholder-count="6">
+<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 0;border-bottom:1px solid #F3F1EC">
+<div style="display:flex;align-items:center;gap:11px;min-width:0"><span style="width:4px;height:26px;border-radius:2px;background:{{ w.color }};flex:none"></span><div><div style="font:{{ w.font }}">{{ w.label }}</div><div style="margin-top:2px;font:400 11.5px Archivo,sans-serif;color:#8C909E">{{ w.note }}</div></div></div>
+<div style="font:{{ w.valueFont }};color:{{ w.valueColor }};white-space:nowrap;flex:none">{{ w.value }}</div>
+</div>
+</sc-for>
+</div>
+</div>
+<div style="margin-top:14px;display:grid;grid-template-columns:repeat(auto-fit,minmax(168px,1fr));gap:10px;max-width:620px">
+<div style="background:#fff;border:1px solid #D8D5CF;border-radius:12px;padding:15px"><div style="font:500 10px 'JetBrains Mono',monospace;letter-spacing:.11em;color:#8C909E">SETTLEMENTS DUE</div><div style="margin-top:11px;font:600 22px/1 'JetBrains Mono',monospace">{{ settlementsDue }}</div></div>
+<div style="background:#fff;border:1px solid #D8D5CF;border-radius:12px;padding:15px"><div style="font:500 10px 'JetBrains Mono',monospace;letter-spacing:.11em;color:#8C909E">FAILED PAYMENTS</div><div style="margin-top:11px;font:600 22px/1 'JetBrains Mono',monospace;color:#C13B2E">4</div></div>
+<div style="background:#fff;border:1px solid #D8D5CF;border-radius:12px;padding:15px"><div style="font:500 10px 'JetBrains Mono',monospace;letter-spacing:.11em;color:#8C909E">REFUNDS</div><div style="margin-top:11px;font:600 22px/1 'JetBrains Mono',monospace">{{ refunds }}</div></div>
+</div>
+</sc-if>
+
+<sc-if value="{{ vHostSite }}" hint-placeholder-val="{{ false }}">
+<div style="max-width:860px;display:flex;flex-direction:column;gap:14px">
+<div style="background:#fff;border:1px solid #D8D5CF;border-radius:12px;padding:20px">
+<div style="display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:12px">
+<div>
+<div style="font:600 17px Archivo,sans-serif">Blue Horizon Grand Anse</div>
+<div style="margin-top:5px;font:400 13px Archivo,sans-serif;color:#6B6E7A">Camerhogne Park, Grand Anse, St. George &middot; hosted for REAP Charge</div>
+</div>
+<span style="padding:6px 10px;border-radius:7px;background:#E6F4F0;font:600 9.5px 'JetBrains Mono',monospace;letter-spacing:.1em;color:#0A6E55;flex:none">HOST AGREEMENT ACTIVE</span>
+</div>
+<div style="margin-top:18px;display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px">
+<sc-for list="{{ hostKpis }}" as="k" hint-placeholder-count="4">
+<div style="background:#FBFAF8;border:1px solid #EFEDE8;border-radius:11px;padding:14px">
+<div style="font:500 10px 'JetBrains Mono',monospace;letter-spacing:.11em;color:#8C909E">{{ k.label }}</div>
+<div style="margin-top:10px;font:600 21px/1 'JetBrains Mono',monospace">{{ k.value }}</div>
+<div style="margin-top:7px;font:400 11.5px Archivo,sans-serif;color:#8C909E">{{ k.note }}</div>
+</div>
+</sc-for>
+</div>
+</div>
+
+<div style="background:#fff;border:1px solid #D8D5CF;border-radius:12px;padding:20px">
+<div style="font:600 15px Archivo,sans-serif">Your share of September ({{ currency }})</div>
+<div style="margin-top:6px;font:400 12.5px/1.5 Archivo,sans-serif;color:#6B6E7A;max-width:560px;text-wrap:pretty">A site host sees the revenue their site produced and the share due to them. Driver identity, other operators&rsquo; sites and REAP&rsquo;s own margin are outside this scope.</div>
+<div style="margin-top:16px;display:flex;flex-direction:column">
+<sc-for list="{{ hostShare }}" as="w" hint-placeholder-count="4">
+<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:13px 0;border-bottom:1px solid #F3F1EC">
+<div style="display:flex;align-items:center;gap:11px;min-width:0"><span style="width:4px;height:24px;border-radius:2px;background:{{ w.color }};flex:none"></span><div><div style="font:{{ w.font }}">{{ w.label }}</div><div style="margin-top:2px;font:400 11.5px Archivo,sans-serif;color:#8C909E">{{ w.note }}</div></div></div>
+<div style="font:{{ w.valueFont }};white-space:nowrap;flex:none">{{ w.value }}</div>
+</div>
+</sc-for>
+</div>
+<button onClick="{{ openStatement }}" style="margin-top:16px;height:40px;padding:0 16px;border:1px solid #D8D5CF;background:#fff;border-radius:9px;font:600 12.5px Archivo,sans-serif;color:#14151A;cursor:pointer">Export period statement</button>
+</div>
+
+<div style="background:#fff;border:1px solid #D8D5CF;border-radius:12px;padding:20px">
+<div style="font:600 15px Archivo,sans-serif">Site events this month</div>
+<div style="margin-top:14px;display:flex;flex-direction:column;gap:10px">
+<sc-for list="{{ hostEvents }}" as="e" hint-placeholder-count="3">
+<div style="display:flex;gap:11px;align-items:flex-start;padding:12px 13px;background:#FBFAF8;border-radius:10px">
+<span style="width:7px;height:7px;margin-top:6px;flex:none;border-radius:4px;background:{{ e.dot }}"></span>
+<div><div style="font:600 13px Archivo,sans-serif">{{ e.title }}</div><div style="margin-top:3px;font:400 12px/1.5 Archivo,sans-serif;color:#6B6E7A">{{ e.body }}</div></div>
+</div>
+</sc-for>
+</div>
+</div>
+</div>
+</sc-if>
+
+<sc-if value="{{ vHealth }}" hint-placeholder-val="{{ false }}">
+<div style="max-width:860px;display:flex;flex-direction:column;gap:14px">
+<div style="background:#fff;border:1px solid #D8D5CF;border-radius:12px;padding:20px">
+<div style="display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:12px">
+<div style="font:600 16px Archivo,sans-serif">Platform services</div>
+<div style="font:400 12px 'JetBrains Mono',monospace;color:#8C909E">CHECKED 14:12 AST</div>
+</div>
+<div style="margin-top:16px;display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:10px">
+<sc-for list="{{ services }}" as="v" hint-placeholder-count="8">
+<div style="background:#FBFAF8;border:1px solid #EFEDE8;border-radius:11px;padding:14px">
+<div style="display:flex;align-items:center;justify-content:space-between;gap:10px">
+<span style="font:600 13.5px Archivo,sans-serif">{{ v.name }}</span>
+<span style="padding:4px 8px;border-radius:6px;background:{{ v.bg }};color:{{ v.fg }};font:600 9px 'JetBrains Mono',monospace;letter-spacing:.08em;flex:none">{{ v.state }}</span>
+</div>
+<div style="margin-top:8px;font:400 11.5px/1.5 Archivo,sans-serif;color:#8C909E;text-wrap:pretty">{{ v.note }}</div>
+</div>
+</sc-for>
+</div>
+<div style="margin-top:14px;padding:13px 15px;background:#FBFAF8;border:1px dashed #D8D5CF;border-radius:10px;font:400 12px/1.55 Archivo,sans-serif;color:#6B6E7A;text-wrap:pretty">Visible to Tropos staff only. Customers see a degraded service as a plain message on the screen it affects, not as an infrastructure list.</div>
+</div>
+</div>
+</sc-if>
+
+<sc-if value="{{ vPortfolio }}" hint-placeholder-val="{{ false }}">
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(168px,1fr));gap:10px">
+<sc-for list="{{ portKpis }}" as="k" hint-placeholder-count="6">
+<div style="background:#fff;border:1px solid #D8D5CF;border-radius:12px;padding:15px">
+<div style="font:500 10px 'JetBrains Mono',monospace;letter-spacing:.11em;color:#8C909E">{{ k.label }}</div>
+<div style="margin-top:11px;font:600 26px/1 'JetBrains Mono',monospace;color:{{ k.color }}">{{ k.value }}</div>
+<div style="margin-top:7px;font:400 11.5px Archivo,sans-serif;color:#8C909E">{{ k.note }}</div>
+</div>
+</sc-for>
+</div>
+<div style="margin-top:20px;background:#fff;border:1px solid #D8D5CF;border-radius:12px;overflow:hidden">
+<div style="display:flex;align-items:center;gap:10px;padding:14px 16px;border-bottom:1px solid #EFEDE8;flex-wrap:wrap">
+<div style="font:600 15px Archivo,sans-serif">Sites by parish</div>
+<div style="margin-left:auto;font:500 11px 'JetBrains Mono',monospace;color:#8C909E">14 SITES · 41 CHARGERS</div>
+</div>
+<div style="overflow-x:auto">
+<table style="width:100%;border-collapse:collapse;min-width:880px">
+<thead><tr>
+<th style="text-align:left;padding:11px 16px;font:600 10px 'JetBrains Mono',monospace;letter-spacing:.1em;color:#8C909E;border-bottom:1px solid #EFEDE8">SITE</th>
+<th style="text-align:left;padding:11px 16px;font:600 10px 'JetBrains Mono',monospace;letter-spacing:.1em;color:#8C909E;border-bottom:1px solid #EFEDE8">PARISH</th>
+<th style="text-align:left;padding:11px 16px;font:600 10px 'JetBrains Mono',monospace;letter-spacing:.1em;color:#8C909E;border-bottom:1px solid #EFEDE8">DEPARTMENT</th>
+<th style="text-align:right;padding:11px 16px;font:600 10px 'JetBrains Mono',monospace;letter-spacing:.1em;color:#8C909E;border-bottom:1px solid #EFEDE8">CHARGERS</th>
+<th style="text-align:left;padding:11px 16px;font:600 10px 'JetBrains Mono',monospace;letter-spacing:.1em;color:#8C909E;border-bottom:1px solid #EFEDE8">STATUS</th>
+<th style="text-align:right;padding:11px 16px;font:600 10px 'JetBrains Mono',monospace;letter-spacing:.1em;color:#8C909E;border-bottom:1px solid #EFEDE8">ENERGY MTD</th>
+<th style="text-align:right;padding:11px 16px;font:600 10px 'JetBrains Mono',monospace;letter-spacing:.1em;color:#8C909E;border-bottom:1px solid #EFEDE8">UPTIME</th>
+</tr></thead>
+<tbody>
+<sc-for list="{{ portfolio }}" as="p" hint-placeholder-count="7">
+<tr>
+<td style="padding:13px 16px;border-bottom:1px solid #F3F1EC;font:600 13.5px Archivo,sans-serif;white-space:nowrap">{{ p.site }}</td>
+<td style="padding:13px 16px;border-bottom:1px solid #F3F1EC;font:400 13px Archivo,sans-serif;color:#54576A;white-space:nowrap">{{ p.parish }}</td>
+<td style="padding:13px 16px;border-bottom:1px solid #F3F1EC;font:400 13px Archivo,sans-serif;color:#54576A;white-space:nowrap">{{ p.dept }}</td>
+<td style="padding:13px 16px;border-bottom:1px solid #F3F1EC;text-align:right;font:500 12.5px 'JetBrains Mono',monospace">{{ p.chargers }}</td>
+<td style="padding:13px 16px;border-bottom:1px solid #F3F1EC;white-space:nowrap"><span style="display:inline-flex;align-items:center;gap:6px;padding:4px 9px;border-radius:7px;background:{{ p.stBg }}"><span style="width:7px;height:7px;border-radius:4px;background:{{ p.stDot }}"></span><span style="font:600 10px 'JetBrains Mono',monospace;color:{{ p.stFg }}">{{ p.status }}</span></span></td>
+<td style="padding:13px 16px;border-bottom:1px solid #F3F1EC;text-align:right;font:500 12.5px 'JetBrains Mono',monospace;white-space:nowrap">{{ p.energy }}</td>
+<td style="padding:13px 16px;border-bottom:1px solid #F3F1EC;text-align:right;font:500 12.5px 'JetBrains Mono',monospace;color:{{ p.upColor }};white-space:nowrap">{{ p.uptime }}</td>
+</tr>
+</sc-for>
+</tbody>
+</table>
+</div>
+</div>
+</sc-if>
+
+<sc-if value="{{ vDepartments }}" hint-placeholder-val="{{ false }}">
+<div style="background:#fff;border:1px solid #D8D5CF;border-radius:12px;padding:18px">
+<div style="display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:10px"><div style="font:600 15px Archivo,sans-serif">Budget against actual · this quarter</div><div style="font:600 12px 'JetBrains Mono',monospace;color:#8C909E">{{ currency }}</div></div>
+<div style="margin-top:18px;display:flex;flex-direction:column;gap:16px">
+<sc-for list="{{ departments }}" as="d" hint-placeholder-count="5">
+<div>
+<div style="display:flex;align-items:baseline;justify-content:space-between;gap:12px">
+<div style="font:600 13.5px Archivo,sans-serif">{{ d.name }}</div>
+<div style="font:500 12px 'JetBrains Mono',monospace;color:#8C909E;white-space:nowrap;flex:none">{{ d.spend }} of {{ d.budget }}</div>
+</div>
+<div style="margin-top:8px;height:20px;background:#F6F5F2;border-radius:4px;overflow:hidden;position:relative">
+<div style="width:{{ d.w }};height:20px;background:{{ d.c }}"></div>
+<div style="position:absolute;top:-3px;bottom:-3px;left:{{ d.budgetMark }};width:2px;background:#14151A"></div>
+</div>
+<div style="margin-top:6px;display:flex;gap:16px;font:400 11.5px Archivo,sans-serif;color:#8C909E"><span>{{ d.kwh }} kWh</span><span>{{ d.vehicles }} vehicles</span><span>{{ d.perKm }} / km</span></div>
+</div>
+</sc-for>
+</div>
+<div style="margin-top:18px;padding-top:16px;border-top:1px solid #EFEDE8;display:flex;gap:16px;flex-wrap:wrap;font:400 11.5px Archivo,sans-serif;color:#8C909E">
+<span style="display:flex;align-items:center;gap:6px"><span style="width:12px;height:8px;border-radius:2px;background:#174C4F"></span>Within budget</span>
+<span style="display:flex;align-items:center;gap:6px"><span style="width:12px;height:8px;border-radius:2px;background:#C13B2E"></span>Over budget</span>
+<span style="display:flex;align-items:center;gap:6px"><span style="width:2px;height:12px;background:#14151A"></span>Quarter allocation</span>
+</div>
+</div>
+</sc-if>
+
+<sc-if value="{{ vAccess }}" hint-placeholder-val="{{ false }}">
+<div style="padding:14px 16px;background:#E7F0EE;border:1px solid #B9D4D0;border-radius:11px;font:500 13px/1.5 Archivo,sans-serif;color:#0E3336">Delegated administration. The central account holds the contract and the tariff; each department administers only its own sites, users and vehicles.</div>
+<div style="margin-top:14px;background:#fff;border:1px solid #D8D5CF;border-radius:12px;overflow:hidden">
+<div style="overflow-x:auto">
+<table style="width:100%;border-collapse:collapse;min-width:780px">
+<thead><tr>
+<th style="text-align:left;padding:11px 16px;font:600 10px 'JetBrains Mono',monospace;letter-spacing:.1em;color:#8C909E;border-bottom:1px solid #EFEDE8">USER</th>
+<th style="text-align:left;padding:11px 16px;font:600 10px 'JetBrains Mono',monospace;letter-spacing:.1em;color:#8C909E;border-bottom:1px solid #EFEDE8">ROLE</th>
+<th style="text-align:left;padding:11px 16px;font:600 10px 'JetBrains Mono',monospace;letter-spacing:.1em;color:#8C909E;border-bottom:1px solid #EFEDE8">SCOPE</th>
+<th style="text-align:left;padding:11px 16px;font:600 10px 'JetBrains Mono',monospace;letter-spacing:.1em;color:#8C909E;border-bottom:1px solid #EFEDE8">CAN SPEND</th>
+<th style="text-align:right;padding:11px 16px;font:600 10px 'JetBrains Mono',monospace;letter-spacing:.1em;color:#8C909E;border-bottom:1px solid #EFEDE8">LAST ACTIVE</th>
+</tr></thead>
+<tbody>
+<sc-for list="{{ orgUsers }}" as="u" hint-placeholder-count="6">
+<tr>
+<td style="padding:13px 16px;border-bottom:1px solid #F3F1EC"><div style="font:600 13.5px Archivo,sans-serif">{{ u.name }}</div><div style="margin-top:3px;font:400 11.5px Archivo,sans-serif;color:#8C909E">{{ u.email }}</div></td>
+<td style="padding:13px 16px;border-bottom:1px solid #F3F1EC;font:400 13px Archivo,sans-serif;color:#54576A;white-space:nowrap">{{ u.role }}</td>
+<td style="padding:13px 16px;border-bottom:1px solid #F3F1EC;font:400 13px Archivo,sans-serif;color:#54576A;white-space:nowrap">{{ u.scope }}</td>
+<td style="padding:13px 16px;border-bottom:1px solid #F3F1EC;white-space:nowrap"><span style="display:inline-flex;align-items:center;gap:6px;padding:4px 9px;border-radius:7px;background:{{ u.pBg }}"><span style="font:600 10px 'JetBrains Mono',monospace;color:{{ u.pFg }}">{{ u.spend }}</span></span></td>
+<td style="padding:13px 16px;border-bottom:1px solid #F3F1EC;text-align:right;font:500 12px 'JetBrains Mono',monospace;color:#8C909E;white-space:nowrap">{{ u.last }}</td>
+</tr>
+</sc-for>
+</tbody>
+</table>
+</div>
+</div>
+</sc-if>
+
+<sc-if value="{{ vAdmin }}" hint-placeholder-val="{{ false }}">
+<div style="padding:14px 16px;background:#FDF6E7;border:1px solid #E8D9B0;border-radius:11px;display:flex;align-items:center;gap:11px">
+<span style="width:8px;height:8px;border-radius:4px;background:#B4700A;flex:none"></span>
+<div style="font:500 13px/1.45 Archivo,sans-serif;color:#7A4E06">You are viewing customer tenants as a Tropos administrator. Access is <strong>read-only</strong> unless a support elevation is requested and logged in the audit trail.</div>
+</div>
+<div style="margin-top:14px;background:#fff;border:1px solid #D8D5CF;border-radius:12px;overflow:hidden">
+<div style="overflow-x:auto">
+<table style="width:100%;border-collapse:collapse;min-width:860px">
+<thead><tr>
+<th style="text-align:left;padding:11px 16px;font:600 10px 'JetBrains Mono',monospace;letter-spacing:.1em;color:#8C909E;border-bottom:1px solid #EFEDE8">ORGANISATION</th>
+<th style="text-align:left;padding:11px 16px;font:600 10px 'JetBrains Mono',monospace;letter-spacing:.1em;color:#8C909E;border-bottom:1px solid #EFEDE8">TYPE</th>
+<th style="text-align:left;padding:11px 16px;font:600 10px 'JetBrains Mono',monospace;letter-spacing:.1em;color:#8C909E;border-bottom:1px solid #EFEDE8">MARKET</th>
+<th style="text-align:right;padding:11px 16px;font:600 10px 'JetBrains Mono',monospace;letter-spacing:.1em;color:#8C909E;border-bottom:1px solid #EFEDE8">SITES</th>
+<th style="text-align:right;padding:11px 16px;font:600 10px 'JetBrains Mono',monospace;letter-spacing:.1em;color:#8C909E;border-bottom:1px solid #EFEDE8">CHARGERS</th>
+<th style="text-align:right;padding:11px 16px;font:600 10px 'JetBrains Mono',monospace;letter-spacing:.1em;color:#8C909E;border-bottom:1px solid #EFEDE8">MTD ENERGY</th>
+<th style="text-align:left;padding:11px 16px;font:600 10px 'JetBrains Mono',monospace;letter-spacing:.1em;color:#8C909E;border-bottom:1px solid #EFEDE8">ACCESS</th>
+</tr></thead>
+<tbody>
+<sc-for list="{{ orgs }}" as="o" hint-placeholder-count="5">
+<tr>
+<td style="padding:13px 16px;border-bottom:1px solid #F3F1EC"><div style="display:flex;align-items:center;gap:9px"><span style="width:8px;height:8px;border-radius:2px;background:{{ o.dot }};flex:none"></span><span style="font:600 13.5px Archivo,sans-serif">{{ o.name }}</span></div></td>
+<td style="padding:13px 16px;border-bottom:1px solid #F3F1EC;font:400 13px Archivo,sans-serif;color:#54576A;white-space:nowrap">{{ o.type }}</td>
+<td style="padding:13px 16px;border-bottom:1px solid #F3F1EC;font:400 13px Archivo,sans-serif;color:#54576A;white-space:nowrap">{{ o.market }}</td>
+<td style="padding:13px 16px;border-bottom:1px solid #F3F1EC;text-align:right;font:500 12.5px 'JetBrains Mono',monospace">{{ o.sites }}</td>
+<td style="padding:13px 16px;border-bottom:1px solid #F3F1EC;text-align:right;font:500 12.5px 'JetBrains Mono',monospace">{{ o.chargers }}</td>
+<td style="padding:13px 16px;border-bottom:1px solid #F3F1EC;text-align:right;font:500 12.5px 'JetBrains Mono',monospace;white-space:nowrap">{{ o.energy }}</td>
+<td style="padding:13px 16px;border-bottom:1px solid #F3F1EC;white-space:nowrap"><span style="display:inline-flex;align-items:center;gap:6px;padding:4px 9px;border-radius:7px;background:{{ o.aBg }}"><span style="font:600 10px 'JetBrains Mono',monospace;color:{{ o.aFg }}">{{ o.access }}</span></span></td>
+</tr>
+</sc-for>
+</tbody>
+</table>
+</div>
+</div>
+</sc-if>
+
+<sc-if value="{{ vDriver }}" hint-placeholder-val="{{ false }}">
+<div style="display:flex;gap:22px;flex-wrap:wrap;align-items:flex-start">
+<div style="width:330px;flex:none;background:#0C0D11;border-radius:26px;padding:22px;border:8px solid #1B1D24">
+<div style="display:flex;align-items:center;justify-content:space-between"><span style="font:500 10px 'JetBrains Mono',monospace;letter-spacing:.16em;color:#8C909E">TROPOS FLEET</span><span style="font:500 10px 'JetBrains Mono',monospace;color:#8C909E">06:12</span></div>
+<div style="margin-top:22px;display:flex;align-items:center;gap:8px"><span style="width:8px;height:8px;border-radius:4px;background:#0E8F6E"></span><span style="font:600 10.5px 'JetBrains Mono',monospace;letter-spacing:.13em;color:#0E8F6E">READY TO DEPART</span></div>
+<div style="margin-top:12px;font:600 30px/1.1 Archivo,sans-serif;color:#F6F5F2">Van 04</div>
+<div style="margin-top:5px;font:500 12px 'JetBrains Mono',monospace;color:#6B6E7A">G 7712 · e-Transit</div>
+<div style="margin-top:22px;background:#15171D;border:1px solid #23252E;border-radius:14px;padding:16px">
+<div style="display:flex;align-items:baseline;justify-content:space-between"><span style="font:600 44px/1 'JetBrains Mono',monospace;color:#F6F5F2">94<span style="font-size:19px;color:#6B6E7A">%</span></span><span style="font:400 12.5px Archivo,sans-serif;color:#8C909E">312 km</span></div>
+<div style="margin-top:13px;height:7px;background:#23252E;border-radius:4px;overflow:hidden"><div style="width:94%;height:7px;background:#0E8F6E"></div></div>
+</div>
+<div style="margin-top:11px;display:flex;flex-direction:column;gap:9px">
+<div style="display:flex;justify-content:space-between;padding:13px 14px;background:#15171D;border:1px solid #23252E;border-radius:12px"><span style="font:500 13px Archivo,sans-serif;color:#8C909E">Departure</span><span style="font:600 13px 'JetBrains Mono',monospace;color:#F6F5F2">06:30</span></div>
+<div style="display:flex;justify-content:space-between;padding:13px 14px;background:#15171D;border:1px solid #23252E;border-radius:12px"><span style="font:500 13px Archivo,sans-serif;color:#8C909E">Bay</span><span style="font:600 13px 'JetBrains Mono',monospace;color:#F6F5F2">GA-B4</span></div>
+<div style="display:flex;justify-content:space-between;padding:13px 14px;background:#15171D;border:1px solid #23252E;border-radius:12px"><span style="font:500 13px Archivo,sans-serif;color:#8C909E">Tonight's bay</span><span style="font:600 13px 'JetBrains Mono',monospace;color:#F6F5F2">GA-B2</span></div>
+</div>
+<div style="margin-top:16px;padding:13px 14px;background:#122A22;border:1px solid #1B4438;border-radius:12px;font:400 12.5px/1.5 Archivo,sans-serif;color:#7FC8AC">Unplug and stow the cable in the bay holster before leaving. No payment needed — charging is billed to the depot.</div>
+</div>
+<div style="flex:1;min-width:280px;max-width:520px;background:#fff;border:1px solid #D8D5CF;border-radius:12px;padding:18px">
+<div style="font:600 15px Archivo,sans-serif">What the fleet driver never sees</div>
+<div style="margin-top:12px;display:flex;flex-direction:column;gap:8px">
+<sc-for list="{{ driverHidden }}" as="h" hint-placeholder-count="5">
+<div style="display:flex;align-items:center;gap:10px;padding:11px 13px;border:1px solid #EFEDE8;border-radius:10px"><span style="width:16px;height:2px;background:#C9C6BE;flex:none"></span><span style="font:400 13px Archivo,sans-serif;color:#54576A">{{ h }}</span></div>
+</sc-for>
+</div>
+<div style="margin-top:16px;font:400 12.5px/1.6 Archivo,sans-serif;color:#8C909E;text-wrap:pretty">One screen, one question: can I drive this vehicle now. Everything commercial belongs to the fleet manager's console.</div>
+</div>
+</div>
+</sc-if>
+
+<sc-if value="{{ vEnergy }}" hint-placeholder-val="{{ false }}">
+<div style="background:#174C4F;border-radius:14px;padding:24px">
+<div style="display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:12px">
+<div><div style="font:600 18px Archivo,sans-serif;color:#F1F5F3">Grand Anse site · energy flow</div><div style="margin-top:5px;font:400 13px Archivo,sans-serif;color:#8FB3B2">Concept. Same shell, same tables, same status vocabulary — one additional module.</div></div>
+<div style="font:500 10px 'JetBrains Mono',monospace;letter-spacing:.13em;color:#8FB3B2">LIVE · 13:42</div>
+</div>
+<div style="margin-top:22px;display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:11px">
+<sc-for list="{{ energyTiles }}" as="e" hint-placeholder-count="5">
+<div style="background:#0F3B3E;border:1px solid #2A6467;border-radius:12px;padding:16px">
+<div style="font:500 10px 'JetBrains Mono',monospace;letter-spacing:.11em;color:#8FB3B2">{{ e.label }}</div>
+<div style="margin-top:12px;font:600 28px/1 'JetBrains Mono',monospace;color:{{ e.color }}">{{ e.value }}</div>
+<div style="margin-top:8px;font:400 11.5px Archivo,sans-serif;color:#8FB3B2">{{ e.note }}</div>
+</div>
+</sc-for>
+</div>
+<div style="margin-top:16px;background:#0F3B3E;border:1px solid #2A6467;border-radius:12px;padding:18px">
+<div style="font:500 10px 'JetBrains Mono',monospace;letter-spacing:.12em;color:#8FB3B2">DISPATCH TODAY</div>
+<div style="margin-top:16px;display:flex;flex-direction:column;gap:12px">
+<sc-for list="{{ energyFlow }}" as="f" hint-placeholder-count="4">
+<div style="display:flex;align-items:center;gap:14px">
+<div style="width:130px;flex:none;font:500 12.5px Archivo,sans-serif;color:#F1F5F3">{{ f.label }}</div>
+<div style="flex:1;height:20px;background:#0A2E31;border-radius:4px;overflow:hidden;display:flex"><div style="width:{{ f.w }};height:20px;background:{{ f.c }}"></div></div>
+<div style="width:88px;flex:none;text-align:right;font:600 12.5px 'JetBrains Mono',monospace;color:#F1F5F3;white-space:nowrap">{{ f.value }}</div>
+</div>
+</sc-for>
+</div>
+</div>
+<div style="margin-top:16px;display:flex;gap:8px;flex-wrap:wrap">
+<div style="padding:9px 13px;background:#0F3B3E;border:1px solid #2A6467;border-radius:9px;font:500 12px Archivo,sans-serif;color:#8FB3B2">Solar PV</div>
+<div style="padding:9px 13px;background:#0F3B3E;border:1px solid #2A6467;border-radius:9px;font:500 12px Archivo,sans-serif;color:#8FB3B2">Battery storage</div>
+<div style="padding:9px 13px;background:#0F3B3E;border:1px solid #2A6467;border-radius:9px;font:500 12px Archivo,sans-serif;color:#8FB3B2">Demand response</div>
+<div style="padding:9px 13px;background:#0F3B3E;border:1px solid #2A6467;border-radius:9px;font:500 12px Archivo,sans-serif;color:#8FB3B2">Virtual power plant</div>
+</div>
+</div>
+</sc-if>
+
+<sc-if value="{{ vReadiness }}" hint-placeholder-val="{{ false }}">
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(168px,1fr));gap:10px">
+<sc-for list="{{ readyKpis }}" as="k" hint-placeholder-count="5">
+<div style="background:#fff;border:1px solid #D8D5CF;border-radius:12px;padding:15px">
+<div style="font:500 10px 'JetBrains Mono',monospace;letter-spacing:.11em;color:#8C909E">{{ k.label }}</div>
+<div style="margin-top:11px;font:600 26px/1 'JetBrains Mono',monospace;color:{{ k.color }}">{{ k.value }}</div>
+<div style="margin-top:7px;font:400 11.5px Archivo,sans-serif;color:#8C909E">{{ k.note }}</div>
+</div>
+</sc-for>
+</div>
+
+<div style="margin-top:14px;padding:14px 16px;background:#FDF6E7;border:1px solid #E8D9B0;border-radius:11px;display:flex;align-items:flex-start;gap:11px">
+<span style="width:8px;height:8px;border-radius:4px;background:#B4700A;margin-top:5px;flex:none"></span>
+<div style="font:400 12.5px/1.6 Archivo,sans-serif;color:#7A4E06;max-width:880px;text-wrap:pretty">{{ staleBanner }}</div>
+</div>
+
+<div style="margin-top:14px;background:#fff;border:1px solid #D8D5CF;border-radius:12px;overflow:hidden">
+<div style="padding:16px 18px;border-bottom:1px solid #EFEDE8;display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap">
+<div style="font:600 15px Archivo,sans-serif">This morning's departures</div>
+<div style="font:400 12.5px Archivo,sans-serif;color:#8C909E;max-width:620px;text-wrap:pretty">{{ readyScope }}</div>
+</div>
+<div style="overflow-x:auto">
+<table style="width:100%;border-collapse:collapse;min-width:1040px">
+<thead><tr>
+<th style="text-align:left;padding:11px 18px;font:600 10px 'JetBrains Mono',monospace;letter-spacing:.1em;color:#8C909E;border-bottom:1px solid #EFEDE8">VEHICLE</th>
+<th style="text-align:right;padding:11px 14px;font:600 10px 'JetBrains Mono',monospace;letter-spacing:.1em;color:#8C909E;border-bottom:1px solid #EFEDE8">SOC</th>
+<th style="text-align:right;padding:11px 14px;font:600 10px 'JetBrains Mono',monospace;letter-spacing:.1em;color:#8C909E;border-bottom:1px solid #EFEDE8">RANGE</th>
+<th style="text-align:left;padding:11px 14px;font:600 10px 'JetBrains Mono',monospace;letter-spacing:.1em;color:#8C909E;border-bottom:1px solid #EFEDE8">STATUS</th>
+<th style="text-align:left;padding:11px 14px;font:600 10px 'JetBrains Mono',monospace;letter-spacing:.1em;color:#8C909E;border-bottom:1px solid #EFEDE8">SOURCE</th>
+<th style="text-align:right;padding:11px 14px;font:600 10px 'JetBrains Mono',monospace;letter-spacing:.1em;color:#8C909E;border-bottom:1px solid #EFEDE8">DEPARTS</th>
+<th style="text-align:right;padding:11px 14px;font:600 10px 'JetBrains Mono',monospace;letter-spacing:.1em;color:#8C909E;border-bottom:1px solid #EFEDE8">NEEDS</th>
+<th style="text-align:left;padding:11px 14px;font:600 10px 'JetBrains Mono',monospace;letter-spacing:.1em;color:#8C909E;border-bottom:1px solid #EFEDE8">CHARGER</th>
+<th style="text-align:right;padding:11px 18px;font:600 10px 'JetBrains Mono',monospace;letter-spacing:.1em;color:#8C909E;border-bottom:1px solid #EFEDE8">READY BY</th>
+</tr></thead>
+<tbody>
+<sc-for list="{{ fleetVehicles }}" as="v" hint-placeholder-count="8">
+<tr onClick="{{ v.pick }}" style="cursor:pointer;background:{{ v.rowBg }}">
+<td style="padding:13px 18px;border-bottom:1px solid #F3F1EC;white-space:nowrap"><div style="font:600 13.5px Archivo,sans-serif">{{ v.id }}</div><div style="margin-top:3px;font:400 11.5px Archivo,sans-serif;color:#8C909E">{{ v.model }}</div></td>
+<td style="padding:13px 14px;border-bottom:1px solid #F3F1EC;text-align:right;font:600 13px 'JetBrains Mono',monospace;color:{{ v.socColor }}">{{ v.soc }}</td>
+<td style="padding:13px 14px;border-bottom:1px solid #F3F1EC;text-align:right;font:500 12.5px 'JetBrains Mono',monospace;color:#6B6E7A">{{ v.range }}</td>
+<td style="padding:13px 14px;border-bottom:1px solid #F3F1EC;white-space:nowrap"><span style="display:inline-flex;align-items:center;gap:6px;padding:4px 9px;border-radius:7px;background:{{ v.stBg }}"><span style="width:7px;height:7px;border-radius:4px;background:{{ v.stDot }}"></span><span style="font:600 9.5px 'JetBrains Mono',monospace;letter-spacing:.08em;color:{{ v.stFg }}">{{ v.status }}</span></span></td>
+<td style="padding:13px 14px;border-bottom:1px solid #F3F1EC;white-space:nowrap"><div style="font:500 11px 'JetBrains Mono',monospace;color:#54576A">{{ v.source }}</div><div style="margin-top:3px;font:400 10.5px 'JetBrains Mono',monospace;color:{{ v.ageColor }}">{{ v.age }}</div></td>
+<td style="padding:13px 14px;border-bottom:1px solid #F3F1EC;text-align:right;font:500 12.5px 'JetBrains Mono',monospace;white-space:nowrap">{{ v.departs }}</td>
+<td style="padding:13px 14px;border-bottom:1px solid #F3F1EC;text-align:right;font:500 12.5px 'JetBrains Mono',monospace;white-space:nowrap">{{ v.needs }}</td>
+<td style="padding:13px 14px;border-bottom:1px solid #F3F1EC;font:400 12.5px Archivo,sans-serif;color:#6B6E7A;white-space:nowrap">{{ v.charger }}</td>
+<td style="padding:13px 18px;border-bottom:1px solid #F3F1EC;text-align:right;font:500 12.5px 'JetBrains Mono',monospace;color:{{ v.readyColor }};white-space:nowrap">{{ v.readyBy }}</td>
+</tr>
+</sc-for>
+</tbody>
+</table>
+</div>
+</div>
+
+<div style="margin-top:14px;display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:14px">
+<div style="background:#174C4F;border-radius:12px;padding:20px">
+<div style="display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap">
+<div style="font:600 17px Archivo,sans-serif;color:#F1F5F3">{{ fv.id }} · {{ fv.model }}</div>
+<span style="font:500 10px 'JetBrains Mono',monospace;letter-spacing:.12em;color:#8FB3B2">{{ fv.depot }}</span>
+</div>
+<div style="margin-top:16px;display:grid;grid-template-columns:repeat(auto-fit,minmax(96px,1fr));gap:14px">
+<div><div style="font:600 22px/1 'JetBrains Mono',monospace;color:#F1F5F3">{{ fv.soc }}</div><div style="margin-top:5px;font:400 10.5px Archivo,sans-serif;color:#8FB3B2">state of charge</div></div>
+<div><div style="font:600 22px/1 'JetBrains Mono',monospace;color:#F1F5F3">{{ fv.needs }}</div><div style="margin-top:5px;font:400 10.5px Archivo,sans-serif;color:#8FB3B2">required by departure</div></div>
+<div><div style="font:600 22px/1 'JetBrains Mono',monospace;color:#F1F5F3">{{ fv.power }}</div><div style="margin-top:5px;font:400 10.5px Archivo,sans-serif;color:#8FB3B2">charging now</div></div>
+<div><div style="font:600 22px/1 'JetBrains Mono',monospace;color:{{ fv.readyLight }}">{{ fv.readyBy }}</div><div style="margin-top:5px;font:400 10.5px Archivo,sans-serif;color:#8FB3B2">ready by</div></div>
+</div>
+<div style="margin-top:18px;padding:15px 16px;background:#0F3B3E;border:1px solid #2A6467;border-radius:11px">
+<div style="font:500 9.5px 'JetBrains Mono',monospace;letter-spacing:.12em;color:#8FB3B2">WHY TROPOS CHOSE THIS PLAN</div>
+<div style="margin-top:9px;font:400 13px/1.6 Archivo,sans-serif;color:#F1F5F3;text-wrap:pretty">{{ fv.why }}</div>
+</div>
+<div style="margin-top:14px;display:flex;gap:8px;flex-wrap:wrap">
+<div style="height:40px;padding:0 14px;background:#E3E52C;border-radius:9px;display:flex;align-items:center;font:600 13px Archivo,sans-serif;color:#174C4F">Accept the plan</div>
+<div style="height:40px;padding:0 14px;background:transparent;border:1px solid #2A6467;border-radius:9px;display:flex;align-items:center;font:600 13px Archivo,sans-serif;color:#F1F5F3">Prioritise now</div>
+<div style="height:40px;padding:0 14px;background:transparent;border:1px solid #2A6467;border-radius:9px;display:flex;align-items:center;font:600 13px Archivo,sans-serif;color:#F1F5F3">Change departure</div>
+<div style="height:40px;padding:0 14px;background:transparent;border:1px solid #2A6467;border-radius:9px;display:flex;align-items:center;font:600 13px Archivo,sans-serif;color:#F1F5F3">Set required SOC</div>
+<div style="height:40px;padding:0 14px;background:transparent;border:1px solid #2A6467;border-radius:9px;display:flex;align-items:center;font:600 13px Archivo,sans-serif;color:#8FB3B2">Pause charging</div>
+</div>
+</div>
+
+<div style="background:#fff;border:1px solid #D8D5CF;border-radius:12px;padding:20px">
+<div style="font:600 15px Archivo,sans-serif">What this view is allowed to show</div>
+<div style="margin-top:4px;font:400 12.5px Archivo,sans-serif;color:#8C909E">Fleet administrator scope · {{ org }}</div>
+<div style="margin-top:16px;display:flex;flex-direction:column;gap:10px">
+<sc-for list="{{ scopeNotes }}" as="n" hint-placeholder-count="4">
+<div style="display:flex;align-items:flex-start;gap:10px">
+<span style="width:7px;height:7px;border-radius:4px;background:{{ n.dot }};margin-top:6px;flex:none"></span>
+<div><div style="font:500 13px Archivo,sans-serif">{{ n.label }}</div><div style="margin-top:3px;font:400 12px/1.5 Archivo,sans-serif;color:#8C909E;text-wrap:pretty">{{ n.note }}</div></div>
+</div>
+</sc-for>
+</div>
+<div style="margin-top:16px;padding-top:14px;border-top:1px solid #EFEDE8;font:400 12.5px/1.6 Archivo,sans-serif;color:#6B6E7A;text-wrap:pretty">Opening a vehicle record writes an entry to the audit log with your user id. Drivers can see that their vehicle is connected and what the organisation receives.</div>
+</div>
+</div>
+</sc-if>
+
+<sc-if value="{{ vFleetAccess }}" hint-placeholder-val="{{ false }}">
+<div style="background:#fff;border:1px solid #D8D5CF;border-radius:12px;padding:18px 18px 8px;overflow-x:auto">
+<div style="display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:12px">
+<div>
+<div style="font:600 16px Archivo,sans-serif">Who sees which category of data</div>
+<div style="margin-top:4px;font:400 12.5px Archivo,sans-serif;color:#8C909E">Granted by role, inside this organisation only</div>
+</div>
+<div style="display:flex;gap:16px;font:400 12px Archivo,sans-serif;color:#8C909E">
+<span><strong style="color:#14151A">●</strong> full</span>
+<span><strong style="color:#14151A">◐</strong> aggregated or own records only</span>
+<span><strong style="color:#14151A">○</strong> none</span>
+</div>
+</div>
+<table style="margin-top:16px;width:100%;border-collapse:collapse;min-width:720px">
+<thead><tr>
+<th style="text-align:left;padding:10px 14px 10px 0;font:600 10px 'JetBrains Mono',monospace;letter-spacing:.1em;color:#8C909E;border-bottom:1px solid #EFEDE8">DATA CATEGORY</th>
+<sc-for list="{{ fleetRoleCols }}" as="c" hint-placeholder-count="4">
+<th style="text-align:center;padding:10px 10px;font:600 10px 'JetBrains Mono',monospace;letter-spacing:.08em;color:#8C909E;border-bottom:1px solid #EFEDE8;white-space:nowrap">{{ c }}</th>
+</sc-for>
+</tr></thead>
+<tbody>
+<sc-for list="{{ fleetAccessRows }}" as="row" hint-placeholder-count="9">
+<tr>
+<td style="padding:12px 14px 12px 0;border-bottom:1px solid #F3F1EC"><div style="font:500 13.5px Archivo,sans-serif">{{ row.label }}</div><div style="margin-top:3px;font:400 11.5px Archivo,sans-serif;color:#8C909E">{{ row.note }}</div></td>
+<sc-for list="{{ row.cells }}" as="m" hint-placeholder-count="4">
+<td style="padding:12px 10px;border-bottom:1px solid #F3F1EC;text-align:center;font:400 15px Archivo,sans-serif;color:#14151A">{{ m }}</td>
+</sc-for>
+</tr>
+</sc-for>
+</tbody>
+</table>
+</div>
+
+<div style="margin-top:14px;display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:14px">
+<div style="background:#fff;border:1px solid #D8D5CF;border-radius:12px;padding:18px">
+<div style="font:600 15px Archivo,sans-serif">Monitoring settings for this fleet</div>
+<div style="margin-top:14px;display:flex;flex-direction:column;gap:11px">
+<sc-for list="{{ monitorRows }}" as="m" hint-placeholder-count="4">
+<div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding-bottom:11px;border-bottom:1px solid #F3F1EC">
+<div style="padding-right:8px"><div style="font:500 13.5px Archivo,sans-serif">{{ m.label }}</div><div style="margin-top:3px;font:400 12px/1.5 Archivo,sans-serif;color:#8C909E;text-wrap:pretty">{{ m.note }}</div></div>
+<span style="padding:4px 9px;border-radius:7px;background:{{ m.bg }};color:{{ m.fg }};font:600 9.5px 'JetBrains Mono',monospace;letter-spacing:.08em;flex:none">{{ m.state }}</span>
+</div>
+</sc-for>
+</div>
+<div style="margin-top:6px;font:400 12.5px/1.6 Archivo,sans-serif;color:#6B6E7A;text-wrap:pretty">Turning any of these on shows every affected driver a notice before it takes effect, and writes the change to the audit log. There is no covert setting.</div>
+</div>
+
+<div style="background:#fff;border:1px dashed #B9B6AE;border-radius:12px;padding:18px">
+<div style="font:600 15px Archivo,sans-serif">Deliberately not available</div>
+<div style="margin-top:12px;display:flex;flex-direction:column;gap:12px">
+<div><div style="font:500 13px Archivo,sans-serif">Finance cannot see location or driver behaviour</div><div style="margin-top:3px;font:400 12px/1.5 Archivo,sans-serif;color:#8C909E;text-wrap:pretty">Finance needs cost, energy and invoices. Nothing in a budget review requires knowing where a van was at 20:12.</div></div>
+<div><div style="font:500 13px Archivo,sans-serif">Tropos support cannot see your telemetry</div><div style="margin-top:3px;font:400 12px/1.5 Archivo,sans-serif;color:#8C909E;text-wrap:pretty">Support sees charger and session records. Vehicle telemetry needs a time-boxed elevation you approve, and it appears in your audit log.</div></div>
+<div><div style="font:500 13px Archivo,sans-serif">Government users get aggregates</div><div style="margin-top:3px;font:400 12px/1.5 Archivo,sans-serif;color:#8C909E;text-wrap:pretty">The ministry view reports energy and emissions by parish, never a named driver, vehicle history or location.</div></div>
+</div>
+</div>
+</div>
+</sc-if>
+
+<sc-if value="{{ vNotice }}" hint-placeholder-val="{{ false }}">
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(330px,1fr));gap:14px;align-items:start">
+<div style="background:#0E2E30;border-radius:14px;padding:24px">
+<div style="font:500 10px 'JetBrains Mono',monospace;letter-spacing:.14em;color:#8FB3B2">SHOWN ONCE, ON ASSIGNMENT</div>
+<div style="margin-top:14px;font:600 24px/1.15 Archivo,sans-serif;letter-spacing:-.02em;color:#F1F5F3">Your fleet vehicle is<br>connected to Tropos</div>
+<div style="margin-top:12px;font:400 13.5px/1.6 Archivo,sans-serif;color:#8FB3B2;text-wrap:pretty">Van 07 belongs to {{ org }}. While it is assigned to you, the organisation receives the following from the vehicle and the chargers it uses.</div>
+
+<div style="margin-top:20px;display:flex;flex-direction:column;gap:9px">
+<sc-for list="{{ noticeGets }}" as="n" hint-placeholder-count="6">
+<div style="display:flex;align-items:center;gap:10px"><span style="width:6px;height:6px;border-radius:3px;background:#E3E52C;flex:none"></span><span style="font:400 13px Archivo,sans-serif;color:#F1F5F3">{{ n }}</span></div>
+</sc-for>
+</div>
+
+<div style="margin-top:20px;display:flex;flex-direction:column;gap:9px">
+<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:13px 15px;background:#0F3B3E;border:1px solid #2A6467;border-radius:11px"><span style="font:500 13px Archivo,sans-serif;color:#F1F5F3">Vehicle location</span><span style="padding:4px 9px;border-radius:7px;background:#14403F;font:600 9.5px 'JetBrains Mono',monospace;letter-spacing:.08em;color:#8FB3B2">DISABLED</span></div>
+<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:13px 15px;background:#0F3B3E;border:1px solid #2A6467;border-radius:11px"><span style="font:500 13px Archivo,sans-serif;color:#F1F5F3">Driving-behaviour analytics</span><span style="padding:4px 9px;border-radius:7px;background:#14403F;font:600 9.5px 'JetBrains Mono',monospace;letter-spacing:.08em;color:#8FB3B2">DISABLED</span></div>
+<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:13px 15px;background:#0F3B3E;border:1px solid #2A6467;border-radius:11px"><span style="font:500 13px Archivo,sans-serif;color:#F1F5F3">Outside working hours</span><span style="padding:4px 9px;border-radius:7px;background:#14403F;font:600 9.5px 'JetBrains Mono',monospace;letter-spacing:.08em;color:#8FB3B2">NOT COLLECTED</span></div>
+</div>
+
+<div style="margin-top:20px;display:flex;gap:9px;flex-wrap:wrap">
+<div style="height:44px;padding:0 16px;background:#E3E52C;border-radius:10px;display:flex;align-items:center;font:600 14px Archivo,sans-serif;color:#174C4F">I understand</div>
+<div style="height:44px;padding:0 16px;background:transparent;border:1px solid #2A6467;border-radius:10px;display:flex;align-items:center;font:600 14px Archivo,sans-serif;color:#F1F5F3">View full notice</div>
+</div>
+</div>
+
+<div style="display:flex;flex-direction:column;gap:14px">
+<div style="background:#fff;border:1px solid #D8D5CF;border-radius:12px;padding:18px">
+<div style="font:600 15px Archivo,sans-serif">Why this screen exists</div>
+<div style="margin-top:9px;font:400 13px/1.65 Archivo,sans-serif;color:#6B6E7A;text-wrap:pretty">A fleet vehicle is owned by an organisation and driven by a person. The organisation has a legitimate operational need for battery level, charging and readiness. It does not automatically acquire the right to know where an employee drove, or how they drove. Tropos states the boundary in plain words before the first reading is taken, rather than in a policy the driver never sees.</div>
+</div>
+<div style="background:#fff;border:1px solid #D8D5CF;border-radius:12px;padding:18px">
+<div style="font:600 15px Archivo,sans-serif">If the vehicle can also be used privately</div>
+<div style="margin-top:9px;font:400 13px/1.65 Archivo,sans-serif;color:#6B6E7A;text-wrap:pretty">Where an organisation permits private use, the driver gets an off-duty mode. Charging that happens in off-duty mode is recorded for billing but is not attributed to a work trip, and readiness reporting pauses. The mode is visible to both sides — the driver sees that it is on, the fleet sees that the vehicle is off duty, and neither can turn it on for the other.</div>
+<div style="margin-top:14px;display:flex;align-items:center;gap:9px"><span style="padding:4px 8px;border-radius:6px;background:#F2EFE3;font:600 9px 'JetBrains Mono',monospace;letter-spacing:.1em;color:#7A5510">FLEET V2</span><span style="font:400 12.5px Archivo,sans-serif;color:#8C909E">Off-duty mode is not in the MVP</span></div>
+</div>
+<div style="background:#fff;border:1px solid #D8D5CF;border-radius:12px;padding:18px">
+<div style="font:600 15px Archivo,sans-serif">How long it is kept</div>
+<div style="margin-top:12px;display:flex;flex-direction:column;gap:10px">
+<div style="display:flex;align-items:baseline;justify-content:space-between;gap:12px"><span style="font:400 13px Archivo,sans-serif;color:#6B6E7A">Readiness and battery readings</span><span style="font:600 12px 'JetBrains Mono',monospace">90 DAYS</span></div>
+<div style="display:flex;align-items:baseline;justify-content:space-between;gap:12px"><span style="font:400 13px Archivo,sans-serif;color:#6B6E7A">Charging and cost records</span><span style="font:600 12px 'JetBrains Mono',monospace">7 YEARS</span></div>
+<div style="display:flex;align-items:baseline;justify-content:space-between;gap:12px"><span style="font:400 13px Archivo,sans-serif;color:#6B6E7A">Driver assignment history</span><span style="font:600 12px 'JetBrains Mono',monospace">24 MONTHS</span></div>
+<div style="display:flex;align-items:baseline;justify-content:space-between;gap:12px"><span style="font:400 13px Archivo,sans-serif;color:#6B6E7A">Location</span><span style="font:600 12px 'JetBrains Mono',monospace;color:#0A6E55">NOT HELD</span></div>
+</div>
+</div>
+</div>
+</div>
+</sc-if>
+
+<sc-if value="{{ vAudit }}" hint-placeholder-val="{{ false }}">
+<div style="display:flex;flex-wrap:wrap;gap:7px">
+<div style="height:32px;padding:0 13px;background:#101116;color:#fff;border-radius:8px;display:flex;align-items:center;font:600 12.5px Archivo,sans-serif">All actions</div>
+<div style="height:32px;padding:0 13px;background:#fff;border:1px solid #D8D5CF;border-radius:8px;display:flex;align-items:center;font:600 12.5px Archivo,sans-serif;color:#54576A">Telemetry access</div>
+<div style="height:32px;padding:0 13px;background:#fff;border:1px solid #D8D5CF;border-radius:8px;display:flex;align-items:center;font:600 12.5px Archivo,sans-serif;color:#54576A">Money</div>
+<div style="height:32px;padding:0 13px;background:#fff;border:1px solid #D8D5CF;border-radius:8px;display:flex;align-items:center;font:600 12.5px Archivo,sans-serif;color:#54576A">Permissions</div>
+<div style="height:32px;padding:0 13px;background:#fff;border:1px solid #D8D5CF;border-radius:8px;display:flex;align-items:center;font:600 12.5px Archivo,sans-serif;color:#54576A">Charger commands</div>
+<div style="height:32px;padding:0 13px;background:#fff;border:1px solid #D8D5CF;border-radius:8px;display:flex;align-items:center;font:600 12.5px Archivo,sans-serif;color:#54576A">Elevations</div>
+</div>
+
+<div style="margin-top:14px;background:#fff;border:1px solid #D8D5CF;border-radius:12px;overflow:hidden">
+<div style="overflow-x:auto">
+<table style="width:100%;border-collapse:collapse;min-width:940px">
+<thead><tr>
+<th style="text-align:left;padding:11px 18px;font:600 10px 'JetBrains Mono',monospace;letter-spacing:.1em;color:#8C909E;border-bottom:1px solid #EFEDE8">TIME</th>
+<th style="text-align:left;padding:11px 16px;font:600 10px 'JetBrains Mono',monospace;letter-spacing:.1em;color:#8C909E;border-bottom:1px solid #EFEDE8">ACTOR</th>
+<th style="text-align:left;padding:11px 16px;font:600 10px 'JetBrains Mono',monospace;letter-spacing:.1em;color:#8C909E;border-bottom:1px solid #EFEDE8">ACTION</th>
+<th style="text-align:left;padding:11px 16px;font:600 10px 'JetBrains Mono',monospace;letter-spacing:.1em;color:#8C909E;border-bottom:1px solid #EFEDE8">OBJECT</th>
+<th style="text-align:left;padding:11px 16px;font:600 10px 'JetBrains Mono',monospace;letter-spacing:.1em;color:#8C909E;border-bottom:1px solid #EFEDE8">ORGANISATION</th>
+<th style="text-align:left;padding:11px 18px;font:600 10px 'JetBrains Mono',monospace;letter-spacing:.1em;color:#8C909E;border-bottom:1px solid #EFEDE8">CLASS</th>
+</tr></thead>
+<tbody>
+<sc-for list="{{ auditRows }}" as="a" hint-placeholder-count="10">
+<tr>
+<td style="padding:12px 18px;border-bottom:1px solid #F3F1EC;font:500 12px 'JetBrains Mono',monospace;color:#6B6E7A;white-space:nowrap">{{ a.time }}</td>
+<td style="padding:12px 16px;border-bottom:1px solid #F3F1EC;font:600 13px Archivo,sans-serif;white-space:nowrap">{{ a.actor }}</td>
+<td style="padding:12px 16px;border-bottom:1px solid #F3F1EC;font:400 13px Archivo,sans-serif;color:#14151A">{{ a.action }}</td>
+<td style="padding:12px 16px;border-bottom:1px solid #F3F1EC;font:500 12px 'JetBrains Mono',monospace;color:#174C4F;white-space:nowrap">{{ a.object }}</td>
+<td style="padding:12px 16px;border-bottom:1px solid #F3F1EC;font:400 12.5px Archivo,sans-serif;color:#6B6E7A;white-space:nowrap">{{ a.orgName }}</td>
+<td style="padding:12px 18px;border-bottom:1px solid #F3F1EC;white-space:nowrap"><span style="padding:4px 9px;border-radius:7px;background:{{ a.bg }};color:{{ a.fg }};font:600 9.5px 'JetBrains Mono',monospace;letter-spacing:.08em">{{ a.cls }}</span></td>
+</tr>
+</sc-for>
+</tbody>
+</table>
+</div>
+<div style="padding:14px 18px;background:#FBFAF8;border-top:1px solid #EFEDE8;font:400 12.5px/1.6 Archivo,sans-serif;color:#8C909E;text-wrap:pretty">Entries are append-only and retained for 12 months. A customer administrator sees their own organisation's entries; Tropos staff actions inside a tenant appear in that tenant's log, not only in ours.</div>
+</div>
+</sc-if>
+
+<sc-if value="{{ vDisputes }}" hint-placeholder-val="{{ false }}">
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(168px,1fr));gap:10px">
+<sc-for list="{{ disputeKpis }}" as="k" hint-placeholder-count="5">
+<div style="background:#fff;border:1px solid #D8D5CF;border-radius:12px;padding:15px">
+<div style="font:500 10px 'JetBrains Mono',monospace;letter-spacing:.11em;color:#8C909E">{{ k.label }}</div>
+<div style="margin-top:11px;font:600 26px/1 'JetBrains Mono',monospace;color:{{ k.color }}">{{ k.value }}</div>
+<div style="margin-top:7px;font:400 11.5px Archivo,sans-serif;color:#8C909E">{{ k.note }}</div>
+</div>
+</sc-for>
+</div>
+
+<div style="margin-top:22px;display:grid;grid-template-columns:minmax(300px,380px) minmax(340px,1fr);gap:14px;align-items:start">
+
+<div style="display:flex;flex-direction:column;gap:8px">
+<div style="font:500 10px 'JetBrains Mono',monospace;letter-spacing:.12em;color:#8C909E">OPEN QUEUE · OLDEST FIRST</div>
+<sc-for list="{{ cases }}" as="c" hint-placeholder-count="5">
+<button onClick="{{ c.pick }}" style="text-align:left;background:{{ c.bg }};border:{{ c.border }};border-radius:12px;padding:14px 15px;cursor:pointer;display:block;width:100%">
+<div style="display:flex;align-items:center;justify-content:space-between;gap:10px">
+<span style="font:600 11.5px 'JetBrains Mono',monospace;color:#54576A">{{ c.id }}</span>
+<span style="padding:3px 7px;border-radius:6px;background:{{ c.slaBg }};color:{{ c.slaFg }};font:600 9px 'JetBrains Mono',monospace;letter-spacing:.08em">{{ c.sla }}</span>
+</div>
+<div style="margin-top:9px;font:600 14px Archivo,sans-serif;color:#14151A">{{ c.reason }}</div>
+<div style="margin-top:5px;font:400 12px Archivo,sans-serif;color:#8C909E">{{ c.driver }} · {{ c.site }} · open {{ c.age }}</div>
+<div style="margin-top:10px;display:flex;align-items:center;justify-content:space-between;gap:10px">
+<span style="font:500 11px 'JetBrains Mono',monospace;color:#8C909E">{{ c.tx }}</span>
+<span style="font:600 13px 'JetBrains Mono',monospace;color:#14151A">{{ c.amountLabel }}</span>
+</div>
+</button>
+</sc-for>
+</div>
+
+<div style="background:#fff;border:1px solid #D8D5CF;border-radius:12px;overflow:hidden">
+<div style="padding:18px 20px;border-bottom:1px solid #EFEDE8;display:flex;align-items:flex-start;justify-content:space-between;gap:14px;flex-wrap:wrap">
+<div>
+<div style="font:600 18px Archivo,sans-serif">{{ sel.reason }}</div>
+<div style="margin-top:5px;font:400 13px Archivo,sans-serif;color:#8C909E">{{ sel.id }} · {{ sel.driver }} · {{ sel.site }} · {{ sel.tx }}</div>
+</div>
+<div style="text-align:right;flex:none"><div style="font:600 22px/1 'JetBrains Mono',monospace">{{ sel.amountLabel }}</div><div style="margin-top:5px;font:400 11px Archivo,sans-serif;color:#8C909E">{{ currency }} in dispute</div></div>
+</div>
+
+<div style="padding:18px 20px;display:flex;flex-direction:column;gap:14px">
+<div style="padding:15px 16px;background:#FBFAF8;border:1px solid #EFEDE8;border-radius:11px">
+<div style="font:500 9.5px 'JetBrains Mono',monospace;letter-spacing:.12em;color:#8C909E">WHAT THE DRIVER SAYS</div>
+<div style="margin-top:9px;font:400 13.5px/1.6 Archivo,sans-serif;color:#14151A;text-wrap:pretty">{{ sel.claim }}</div>
+</div>
+
+<div style="padding:15px 16px;background:#0E2E30;border-radius:11px">
+<div style="font:500 9.5px 'JetBrains Mono',monospace;letter-spacing:.12em;color:#8FB3B2">WHAT THE METER SAYS</div>
+<div style="margin-top:10px;font:500 12.5px/1.7 'JetBrains Mono',monospace;color:#F1F5F3;text-wrap:pretty">{{ sel.evidence }}</div>
+<div style="margin-top:14px;padding-top:13px;border-top:1px solid #1C4E50;display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:14px">
+<div><div style="font:600 16px/1 'JetBrains Mono',monospace;color:#F1F5F3">{{ sel.kwh }}</div><div style="margin-top:5px;font:400 10.5px Archivo,sans-serif;color:#8FB3B2">kWh metered</div></div>
+<div><div style="font:600 16px/1 'JetBrains Mono',monospace;color:#F1F5F3">{{ sel.amountLabel }}</div><div style="margin-top:5px;font:400 10.5px Archivo,sans-serif;color:#8FB3B2">settled</div></div>
+<div><div style="font:600 16px/1 'JetBrains Mono',monospace;color:#F1F5F3">{{ sel.partialLabel }}</div><div style="margin-top:5px;font:400 10.5px Archivo,sans-serif;color:#8FB3B2">disputed portion</div></div>
+</div>
+</div>
+
+<sc-if value="{{ refundOpen }}" hint-placeholder-val="{{ false }}">
+<div style="padding:15px 16px;background:#FDF1EF;border:1px solid #EDC8C2;border-radius:11px">
+<div style="font:600 14px Archivo,sans-serif;color:#8E2B20">{{ refundLabel }} — {{ refundAmount }} {{ currency }}?</div>
+<div style="margin-top:7px;font:400 12.5px/1.55 Archivo,sans-serif;color:#8E2B20;opacity:.85;text-wrap:pretty">{{ refundWarning }}</div>
+<div style="margin-top:14px;display:flex;gap:9px;flex-wrap:wrap">
+<button onClick="{{ commitRefund }}" style="height:40px;padding:0 16px;border:0;border-radius:9px;background:#C13B2E;color:#fff;font:600 13px Archivo,sans-serif;cursor:pointer">Confirm and notify the driver</button>
+<button onClick="{{ cancelRefund }}" style="height:40px;padding:0 16px;border:1px solid #D8D5CF;border-radius:9px;background:#fff;font:600 13px Archivo,sans-serif;cursor:pointer">Cancel</button>
+</div>
+</div>
+</sc-if>
+
+<sc-if value="{{ refundDone }}" hint-placeholder-val="{{ false }}">
+<div style="padding:15px 16px;background:#E6F4F0;border:1px solid #B9DFD2;border-radius:11px;display:flex;align-items:center;gap:10px">
+<span style="width:8px;height:8px;border-radius:4px;background:#0E8F6E;flex:none"></span>
+<div style="font:600 13.5px Archivo,sans-serif;color:#0A6E55">Decision recorded · driver notified in the app · written to the audit log</div>
+</div>
+</sc-if>
+
+<div style="display:flex;gap:9px;flex-wrap:wrap">
+<button onClick="{{ openRefund }}" style="height:42px;padding:0 15px;border:0;border-radius:9px;background:#174C4F;color:#fff;font:600 13px Archivo,sans-serif;cursor:pointer">Refund in full</button>
+<button onClick="{{ openPartial }}" style="height:42px;padding:0 15px;border:1px solid #D8D5CF;border-radius:9px;background:#fff;font:600 13px Archivo,sans-serif;color:#14151A;cursor:pointer">Refund disputed portion</button>
+<button onClick="{{ openDecline }}" style="height:42px;padding:0 15px;border:1px solid #D8D5CF;border-radius:9px;background:#fff;font:600 13px Archivo,sans-serif;color:#C13B2E;cursor:pointer">Decline with reason</button>
+<div style="height:42px;padding:0 15px;border:1px solid #D8D5CF;border-radius:9px;background:#fff;display:flex;align-items:center;font:600 13px Archivo,sans-serif;color:#54576A">Ask the driver for more</div>
+</div>
+
+<div style="padding:14px 16px;background:#FBFAF8;border:1px solid #EFEDE8;border-radius:11px;font:400 12.5px/1.6 Archivo,sans-serif;color:#6B6E7A;text-wrap:pretty">A refund over 150.00 EC$ or a second refund to the same driver in 30 days needs a second approver. Tariff GD-PUB-01 governs what is billable: energy at the meter, idle time after 15 minutes, nothing for vehicle-side losses.</div>
+</div>
+</div>
+</div>
+</sc-if>
+
+<sc-if value="{{ vSupport }}" hint-placeholder-val="{{ false }}">
+<div style="background:#fff;border:1px solid #D8D5CF;border-radius:12px;overflow:hidden">
+<div style="padding:16px 18px;border-bottom:1px solid #EFEDE8;display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap">
+<div style="font:600 15px Archivo,sans-serif">{{ supportHeading }}</div>
+<div style="font:400 12.5px Archivo,sans-serif;color:#8C909E">In-app, WhatsApp and the published support line all land in one queue</div>
+</div>
+<div style="overflow-x:auto">
+<table style="width:100%;border-collapse:collapse;min-width:880px">
+<thead><tr>
+<th style="text-align:left;padding:11px 18px;font:600 10px 'JetBrains Mono',monospace;letter-spacing:.1em;color:#8C909E;border-bottom:1px solid #EFEDE8">CASE</th>
+<th style="text-align:left;padding:11px 16px;font:600 10px 'JetBrains Mono',monospace;letter-spacing:.1em;color:#8C909E;border-bottom:1px solid #EFEDE8">CHANNEL</th>
+<th style="text-align:left;padding:11px 16px;font:600 10px 'JetBrains Mono',monospace;letter-spacing:.1em;color:#8C909E;border-bottom:1px solid #EFEDE8">FROM</th>
+<th style="text-align:left;padding:11px 16px;font:600 10px 'JetBrains Mono',monospace;letter-spacing:.1em;color:#8C909E;border-bottom:1px solid #EFEDE8">SUBJECT</th>
+<th style="text-align:left;padding:11px 16px;font:600 10px 'JetBrains Mono',monospace;letter-spacing:.1em;color:#8C909E;border-bottom:1px solid #EFEDE8">SESSION</th>
+<th style="text-align:left;padding:11px 16px;font:600 10px 'JetBrains Mono',monospace;letter-spacing:.1em;color:#8C909E;border-bottom:1px solid #EFEDE8">OWNER</th>
+<th style="text-align:right;padding:11px 16px;font:600 10px 'JetBrains Mono',monospace;letter-spacing:.1em;color:#8C909E;border-bottom:1px solid #EFEDE8">WAITING</th>
+<th style="text-align:left;padding:11px 18px;font:600 10px 'JetBrains Mono',monospace;letter-spacing:.1em;color:#8C909E;border-bottom:1px solid #EFEDE8">STATE</th>
+</tr></thead>
+<tbody>
+<sc-for list="{{ supportRows }}" as="r" hint-placeholder-count="6">
+<tr>
+<td style="padding:13px 18px;border-bottom:1px solid #F3F1EC;font:500 12.5px 'JetBrains Mono',monospace;white-space:nowrap">{{ r.id }}</td>
+<td style="padding:13px 16px;border-bottom:1px solid #F3F1EC;font:400 12.5px Archivo,sans-serif;color:#6B6E7A;white-space:nowrap">{{ r.channel }}</td>
+<td style="padding:13px 16px;border-bottom:1px solid #F3F1EC;font:600 13px Archivo,sans-serif;white-space:nowrap">{{ r.who }}</td>
+<td style="padding:13px 16px;border-bottom:1px solid #F3F1EC;font:400 13px Archivo,sans-serif;color:#14151A">{{ r.subject }}</td>
+<td style="padding:13px 16px;border-bottom:1px solid #F3F1EC;font:500 12px 'JetBrains Mono',monospace;color:#174C4F;white-space:nowrap">{{ r.session }}</td>
+<td style="padding:13px 16px;border-bottom:1px solid #F3F1EC;font:400 12.5px Archivo,sans-serif;color:#6B6E7A;white-space:nowrap">{{ r.owner }}</td>
+<td style="padding:13px 16px;border-bottom:1px solid #F3F1EC;text-align:right;font:500 12.5px 'JetBrains Mono',monospace;white-space:nowrap">{{ r.age }}</td>
+<td style="padding:13px 18px;border-bottom:1px solid #F3F1EC;white-space:nowrap"><span style="padding:4px 9px;border-radius:7px;background:{{ r.bg }};color:{{ r.fg }};font:600 9.5px 'JetBrains Mono',monospace;letter-spacing:.08em">{{ r.state }}</span></td>
+</tr>
+</sc-for>
+</tbody>
+</table>
+</div>
+<div style="padding:14px 18px;background:#FBFAF8;border-top:1px solid #EFEDE8;font:400 12.5px/1.6 Archivo,sans-serif;color:#8C909E;text-wrap:pretty">Anything about money moves to Refunds &amp; disputes, where the meter evidence is attached. Support answers questions; disputes make decisions.</div>
+</div>
+
+<div style="margin-top:14px;display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px">
+<div style="background:#fff;border:1px solid #D8D5CF;border-radius:12px;padding:18px">
+<div style="font:600 15px Archivo,sans-serif">Standard replies</div>
+<div style="margin-top:4px;font:400 12.5px Archivo,sans-serif;color:#8C909E">Editable before sending; the session data fills itself in</div>
+<div style="margin-top:14px;display:flex;flex-wrap:wrap;gap:7px">
+<div style="padding:9px 13px;background:#FBFAF8;border:1px solid #EFEDE8;border-radius:9px;font:500 12.5px Archivo,sans-serif;color:#54576A">Why the hold is more than the charge</div>
+<div style="padding:9px 13px;background:#FBFAF8;border:1px solid #EFEDE8;border-radius:9px;font:500 12.5px Archivo,sans-serif;color:#54576A">Resending a receipt</div>
+<div style="padding:9px 13px;background:#FBFAF8;border:1px solid #EFEDE8;border-radius:9px;font:500 12.5px Archivo,sans-serif;color:#54576A">How idle fees work</div>
+<div style="padding:9px 13px;background:#FBFAF8;border:1px solid #EFEDE8;border-radius:9px;font:500 12.5px Archivo,sans-serif;color:#54576A">RFID tag not recognised</div>
+<div style="padding:9px 13px;background:#FBFAF8;border:1px solid #EFEDE8;border-radius:9px;font:500 12.5px Archivo,sans-serif;color:#54576A">Planned outage at a site</div>
+</div>
+</div>
+<div style="background:#fff;border:1px solid #D8D5CF;border-radius:12px;padding:18px">
+<div style="font:600 15px Archivo,sans-serif">Service commitments</div>
+<div style="margin-top:14px;display:flex;flex-direction:column;gap:11px">
+<div style="display:flex;align-items:baseline;justify-content:space-between;gap:12px"><span style="font:400 13px Archivo,sans-serif;color:#6B6E7A">First response, in-app</span><span style="font:600 12.5px 'JetBrains Mono',monospace">2 HOURS</span></div>
+<div style="display:flex;align-items:baseline;justify-content:space-between;gap:12px"><span style="font:400 13px Archivo,sans-serif;color:#6B6E7A">First response, stranded driver</span><span style="font:600 12.5px 'JetBrains Mono',monospace">15 MINUTES</span></div>
+<div style="display:flex;align-items:baseline;justify-content:space-between;gap:12px"><span style="font:400 13px Archivo,sans-serif;color:#6B6E7A">Refund decision</span><span style="font:600 12.5px 'JetBrains Mono',monospace">24 HOURS</span></div>
+<div style="display:flex;align-items:baseline;justify-content:space-between;gap:12px"><span style="font:400 13px Archivo,sans-serif;color:#6B6E7A">Money back on the card</span><span style="font:600 12.5px 'JetBrains Mono',monospace">3 WORKING DAYS</span></div>
+</div>
+<div style="margin-top:14px;padding-top:13px;border-top:1px solid #EFEDE8;font:400 12.5px/1.55 Archivo,sans-serif;color:#8C909E;text-wrap:pretty">A stranded driver at a faulted charger is the only contact that pages someone. Everything else waits for working hours.</div>
+</div>
+</div>
+</sc-if>
+
+<sc-if value="{{ vNational }}" hint-placeholder-val="{{ false }}">
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(168px,1fr));gap:10px">
+<sc-for list="{{ natKpis }}" as="k" hint-placeholder-count="6">
+<div style="background:#fff;border:1px solid #D8D5CF;border-radius:12px;padding:15px">
+<div style="font:500 10px 'JetBrains Mono',monospace;letter-spacing:.11em;color:#8C909E">{{ k.label }}</div>
+<div style="margin-top:11px;font:600 26px/1 'JetBrains Mono',monospace;color:{{ k.color }}">{{ k.value }}</div>
+<div style="margin-top:7px;font:400 11.5px Archivo,sans-serif;color:#8C909E">{{ k.note }}</div>
+</div>
+</sc-for>
+</div>
+
+<div style="margin-top:22px;display:grid;grid-template-columns:repeat(auto-fit,minmax(380px,1fr));gap:14px">
+<div style="background:#174C4F;border-radius:12px;padding:20px">
+<div style="display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap">
+<div style="font:600 16px Archivo,sans-serif;color:#F1F5F3">National target · 20% EV share of new registrations by 2030</div>
+<span style="font:500 10px 'JetBrains Mono',monospace;letter-spacing:.12em;color:#8FB3B2">NDC TRANSPORT</span>
+</div>
+<div style="margin-top:20px;display:flex;align-items:flex-end;gap:10px">
+<div style="font:600 42px/1 'JetBrains Mono',monospace;color:#E3E52C">4.1<span style="font-size:19px;color:#8FB3B2">%</span></div>
+<div style="padding-bottom:6px;font:400 12.5px Archivo,sans-serif;color:#8FB3B2">of new registrations, year to date</div>
+</div>
+<div style="margin-top:16px;height:8px;background:#0F3B3E;border-radius:4px;overflow:hidden"><div style="width:20.5%;height:8px;background:#E3E52C"></div></div>
+<div style="margin-top:9px;display:flex;justify-content:space-between;font:400 11.5px Archivo,sans-serif;color:#8FB3B2"><span>2026 · 4.1%</span><span>2030 target · 20%</span></div>
+<div style="margin-top:18px;padding-top:16px;border-top:1px solid #2A6467;display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:14px">
+<div><div style="font:600 18px/1 'JetBrains Mono',monospace;color:#F1F5F3">386</div><div style="margin-top:5px;font:400 11px Archivo,sans-serif;color:#8FB3B2">EVs registered</div></div>
+<div><div style="font:600 18px/1 'JetBrains Mono',monospace;color:#F1F5F3">+64</div><div style="margin-top:5px;font:400 11px Archivo,sans-serif;color:#8FB3B2">This quarter</div></div>
+<div><div style="font:600 18px/1 'JetBrains Mono',monospace;color:#F1F5F3">1 : 6.7</div><div style="margin-top:5px;font:400 11px Archivo,sans-serif;color:#8FB3B2">Public connector per EV</div></div>
+</div>
+</div>
+
+<div style="background:#fff;border:1px solid #D8D5CF;border-radius:12px;padding:18px">
+<div style="font:600 15px Archivo,sans-serif">Charging energy by month</div>
+<div style="margin-top:4px;font:400 12.5px Archivo,sans-serif;color:#8C909E">All operators reporting to Tropos · MWh delivered nationally</div>
+<div style="margin-top:20px;display:flex;align-items:flex-end;gap:8px;height:150px">
+<sc-for list="{{ natMonths }}" as="m" hint-placeholder-count="9">
+<div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:8px;height:100%;justify-content:flex-end">
+<div style="font:500 10px 'JetBrains Mono',monospace;color:#8C909E">{{ m.value }}</div>
+<div style="width:100%;flex:none;height:{{ m.h }};background:{{ m.c }};border-radius:4px 4px 0 0;min-height:3px"></div>
+<div style="font:500 9.5px 'JetBrains Mono',monospace;letter-spacing:.06em;color:#B0B2BA">{{ m.label }}</div>
+</div>
+</sc-for>
+</div>
+</div>
+</div>
+
+<div style="margin-top:22px;background:#fff;border:1px solid #D8D5CF;border-radius:12px;overflow:hidden">
+<div style="padding:16px 18px;border-bottom:1px solid #EFEDE8;display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap">
+<div style="font:600 15px Archivo,sans-serif">Coverage by parish</div>
+<div style="font:400 12.5px Archivo,sans-serif;color:#8C909E">Six parishes and dependency · sites operated by four licensed operators</div>
+</div>
+<div style="overflow-x:auto">
+<table style="width:100%;border-collapse:collapse;min-width:760px">
+<thead><tr>
+<th style="text-align:left;padding:11px 18px;font:600 10px 'JetBrains Mono',monospace;letter-spacing:.1em;color:#8C909E;border-bottom:1px solid #EFEDE8">PARISH</th>
+<th style="text-align:right;padding:11px 16px;font:600 10px 'JetBrains Mono',monospace;letter-spacing:.1em;color:#8C909E;border-bottom:1px solid #EFEDE8">SITES</th>
+<th style="text-align:right;padding:11px 16px;font:600 10px 'JetBrains Mono',monospace;letter-spacing:.1em;color:#8C909E;border-bottom:1px solid #EFEDE8">CONNECTORS</th>
+<th style="text-align:right;padding:11px 16px;font:600 10px 'JetBrains Mono',monospace;letter-spacing:.1em;color:#8C909E;border-bottom:1px solid #EFEDE8">EVS</th>
+<th style="text-align:right;padding:11px 16px;font:600 10px 'JetBrains Mono',monospace;letter-spacing:.1em;color:#8C909E;border-bottom:1px solid #EFEDE8">EVS / CONNECTOR</th>
+<th style="text-align:left;padding:11px 16px;font:600 10px 'JetBrains Mono',monospace;letter-spacing:.1em;color:#8C909E;border-bottom:1px solid #EFEDE8">COVERAGE</th>
+<th style="text-align:right;padding:11px 18px;font:600 10px 'JetBrains Mono',monospace;letter-spacing:.1em;color:#8C909E;border-bottom:1px solid #EFEDE8">ENERGY MTD</th>
+</tr></thead>
+<tbody>
+<sc-for list="{{ parishes }}" as="p" hint-placeholder-count="7">
+<tr>
+<td style="padding:13px 18px;border-bottom:1px solid #F3F1EC;font:600 13.5px Archivo,sans-serif;white-space:nowrap">{{ p.name }}</td>
+<td style="padding:13px 16px;border-bottom:1px solid #F3F1EC;text-align:right;font:500 12.5px 'JetBrains Mono',monospace">{{ p.sites }}</td>
+<td style="padding:13px 16px;border-bottom:1px solid #F3F1EC;text-align:right;font:500 12.5px 'JetBrains Mono',monospace">{{ p.connectors }}</td>
+<td style="padding:13px 16px;border-bottom:1px solid #F3F1EC;text-align:right;font:500 12.5px 'JetBrains Mono',monospace">{{ p.evs }}</td>
+<td style="padding:13px 16px;border-bottom:1px solid #F3F1EC;text-align:right;font:500 12.5px 'JetBrains Mono',monospace;white-space:nowrap">{{ p.perEv }}</td>
+<td style="padding:13px 16px;border-bottom:1px solid #F3F1EC;white-space:nowrap">
+<div style="display:flex;align-items:center;gap:10px">
+<div style="width:72px;height:6px;background:#EFEDE8;border-radius:3px;overflow:hidden"><div style="width:{{ p.w }};height:6px;background:{{ p.c }}"></div></div>
+<span style="font:500 11.5px 'JetBrains Mono',monospace;color:{{ p.c }}">{{ p.label }}</span>
+</div>
+</td>
+<td style="padding:13px 18px;border-bottom:1px solid #F3F1EC;text-align:right;font:500 12.5px 'JetBrains Mono',monospace;white-space:nowrap">{{ p.energy }}</td>
+</tr>
+</sc-for>
+</tbody>
+</table>
+</div>
+<div style="padding:14px 18px;background:#FBFAF8;border-top:1px solid #EFEDE8;font:400 12.5px/1.5 Archivo,sans-serif;color:#8C909E;text-wrap:pretty">{{ ratioNote }}</div>
+</div>
+</sc-if>
+
+<sc-if value="{{ vEmissions }}" hint-placeholder-val="{{ false }}">
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px">
+<div style="background:#fff;border:1px solid #D8D5CF;border-radius:12px;padding:20px">
+<div style="font:500 10px 'JetBrains Mono',monospace;letter-spacing:.12em;color:#8C909E">REPORTING PERIOD</div>
+<div style="margin-top:12px;display:flex;gap:7px;flex-wrap:wrap">
+<sc-for list="{{ periods }}" as="p" hint-placeholder-count="4">
+<button onClick="{{ p.pick }}" style="height:34px;padding:0 13px;border:1px solid {{ p.border }};background:{{ p.bg }};color:{{ p.fg }};border-radius:8px;font:600 12.5px Archivo,sans-serif;cursor:pointer">{{ p.label }}</button>
+</sc-for>
+</div>
+<div style="margin-top:20px;font:500 10px 'JetBrains Mono',monospace;letter-spacing:.12em;color:#8C909E">FRAMEWORK</div>
+<div style="margin-top:11px;display:flex;flex-direction:column;gap:8px">
+<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:13px 15px;background:#FBFAF8;border:1px solid #EFEDE8;border-radius:10px"><span style="font:500 13.5px Archivo,sans-serif">CARICOM transport decarbonisation</span><span style="padding:4px 8px;background:#E7F0EE;border-radius:6px;font:600 9.5px 'JetBrains Mono',monospace;color:#174C4F;flex:none">SELECTED</span></div>
+<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:13px 15px;background:#FBFAF8;border:1px solid #EFEDE8;border-radius:10px"><span style="font:500 13.5px Archivo,sans-serif;color:#54576A">NDC biennial transparency report</span><span style="font:400 13px Archivo,sans-serif;color:#8C909E;flex:none">›</span></div>
+<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:13px 15px;background:#FBFAF8;border:1px solid #EFEDE8;border-radius:10px"><span style="font:500 13.5px Archivo,sans-serif;color:#54576A">GCF / IDB project indicator set</span><span style="font:400 13px Archivo,sans-serif;color:#8C909E;flex:none">›</span></div>
+</div>
+</div>
+
+<div style="background:#0E2E30;border-radius:12px;padding:20px">
+<div style="display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap">
+<div style="font:600 16px Archivo,sans-serif;color:#F1F5F3">{{ periodTitle }}</div>
+<span style="font:500 10px 'JetBrains Mono',monospace;letter-spacing:.12em;color:#8FB3B2">DRAFT · UNSUBMITTED</span>
+</div>
+<div style="margin-top:18px;display:flex;flex-direction:column;gap:13px">
+<sc-for list="{{ emissionRows }}" as="r" hint-placeholder-count="5">
+<div style="display:flex;align-items:baseline;justify-content:space-between;gap:14px;padding-bottom:12px;border-bottom:1px solid #1C4E50">
+<div style="min-width:0">
+<div style="font:500 13.5px Archivo,sans-serif;color:#F1F5F3">{{ r.label }}</div>
+<div style="margin-top:4px;font:400 11.5px/1.45 Archivo,sans-serif;color:#8FB3B2;text-wrap:pretty">{{ r.basis }}</div>
+</div>
+<div style="text-align:right;flex:none"><div style="font:600 20px/1 'JetBrains Mono',monospace;color:#E3E52C">{{ r.value }}</div><div style="margin-top:5px;font:400 10.5px 'JetBrains Mono',monospace;color:#8FB3B2">{{ r.unit }}</div></div>
+</div>
+</sc-for>
+</div>
+<div style="margin-top:8px;display:flex;gap:9px;flex-wrap:wrap">
+<div style="height:40px;padding:0 15px;background:#E3E52C;border-radius:9px;display:flex;align-items:center;font:600 13px Archivo,sans-serif;color:#174C4F">Generate report</div>
+<div style="height:40px;padding:0 15px;background:transparent;border:1px solid #2A6467;border-radius:9px;display:flex;align-items:center;font:600 13px Archivo,sans-serif;color:#F1F5F3">Download workings</div>
+</div>
+</div>
+</div>
+
+<div style="margin-top:14px;padding:16px 18px;background:#FDF6E7;border:1px solid #E8D9B0;border-radius:11px">
+<div style="display:flex;align-items:center;gap:9px"><span style="width:8px;height:8px;border-radius:4px;background:#B4700A;flex:none"></span><span style="font:600 13px Archivo,sans-serif;color:#7A4E06">Every figure carries its method and its assumptions</span></div>
+<div style="margin-top:8px;font:400 12.5px/1.6 Archivo,sans-serif;color:#7A4E06;max-width:860px;text-wrap:pretty">Emissions avoided uses the Grenlec published grid emission factor for the period and a displaced-fleet baseline of 8.1 litres per 100 km. Energy is metered at the charge point, not estimated. Vehicle-kilometres are derived from delivered energy at 6.1 km per kWh unless the operator supplies odometer data. Changing a factor restates the series and is recorded in the audit log — no figure is published without its workings attached.</div>
+</div>
+
+<div style="margin-top:22px;background:#fff;border:1px solid #D8D5CF;border-radius:12px;overflow:hidden">
+<div style="padding:16px 18px;border-bottom:1px solid #EFEDE8;font:600 15px Archivo,sans-serif">Submitted reports</div>
+<sc-for list="{{ reports }}" as="r" hint-placeholder-count="4">
+<div style="display:flex;align-items:center;justify-content:space-between;gap:14px;padding:14px 18px;border-bottom:1px solid #F3F1EC;flex-wrap:wrap">
+<div style="min-width:0">
+<div style="font:600 13.5px Archivo,sans-serif">{{ r.name }}</div>
+<div style="margin-top:4px;font:400 12px Archivo,sans-serif;color:#8C909E">{{ r.meta }}</div>
+</div>
+<div style="display:flex;align-items:center;gap:12px;flex:none">
+<span style="padding:4px 9px;border-radius:7px;background:{{ r.bg }};color:{{ r.fg }};font:600 9.5px 'JetBrains Mono',monospace;letter-spacing:.08em">{{ r.state }}</span>
+<span style="font:600 11.5px 'JetBrains Mono',monospace;color:#174C4F">PDF</span>
+</div>
+</div>
+</sc-for>
+</div>
+</sc-if>
+
+<sc-if value="{{ vGrid }}" hint-placeholder-val="{{ false }}">
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(168px,1fr));gap:10px">
+<sc-for list="{{ gridKpis }}" as="k" hint-placeholder-count="4">
+<div style="background:#fff;border:1px solid #D8D5CF;border-radius:12px;padding:15px">
+<div style="font:500 10px 'JetBrains Mono',monospace;letter-spacing:.11em;color:#8C909E">{{ k.label }}</div>
+<div style="margin-top:11px;font:600 26px/1 'JetBrains Mono',monospace;color:{{ k.color }}">{{ k.value }}</div>
+<div style="margin-top:7px;font:400 11.5px Archivo,sans-serif;color:#8C909E">{{ k.note }}</div>
+</div>
+</sc-for>
+</div>
+
+<div style="margin-top:22px;background:#fff;border:1px solid #D8D5CF;border-radius:12px;padding:20px">
+<div style="display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap">
+<div>
+<div style="font:600 15px Archivo,sans-serif">Charging load against system demand</div>
+<div style="margin-top:4px;font:400 12.5px Archivo,sans-serif;color:#8C909E">Yesterday · national system load in grey, public charging load in teal</div>
+</div>
+<div style="display:flex;gap:14px;font:400 11.5px Archivo,sans-serif;color:#8C909E">
+<span style="display:inline-flex;align-items:center;gap:6px"><span style="width:10px;height:10px;border-radius:3px;background:#DEDBD4"></span>System</span>
+<span style="display:inline-flex;align-items:center;gap:6px"><span style="width:10px;height:10px;border-radius:3px;background:#174C4F"></span>Charging</span>
+</div>
+</div>
+<div style="margin-top:22px;display:flex;align-items:flex-end;gap:5px">
+<sc-for list="{{ loadHours }}" as="h" hint-placeholder-count="12">
+<div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:7px">
+<div style="width:100%;flex:none;position:relative;height:{{ h.sys }};background:#DEDBD4;border-radius:3px 3px 0 0;min-height:4px">
+<div style="position:absolute;left:0;right:0;bottom:0;flex:none;height:{{ h.ev }};background:#174C4F;border-radius:3px 3px 0 0;min-height:2px"></div>
+</div>
+<div style="font:500 9.5px 'JetBrains Mono',monospace;color:{{ h.labelColor }}">{{ h.label }}</div>
+</div>
+</sc-for>
+</div>
+<div style="margin-top:18px;padding:14px 16px;background:#FBFAF8;border:1px solid #EFEDE8;border-radius:11px;font:400 12.5px/1.6 Archivo,sans-serif;color:#6B6E7A;text-wrap:pretty">System peak falls at 19:00. Public charging currently contributes <strong style="color:#14151A">1.9 MW of the 31.4 MW peak</strong> — six per cent. At the 2030 EV target and unmanaged charging, the same profile would add roughly 9 MW to the evening peak. Managed charging moves most of it past 22:00, which is the case for the smart-charging module rather than new generation.</div>
+</div>
+
+<div style="margin-top:14px;display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:14px">
+<div style="background:#fff;border:1px solid #D8D5CF;border-radius:12px;padding:18px">
+<div style="font:600 15px Archivo,sans-serif">Feeder headroom</div>
+<div style="margin-top:4px;font:400 12.5px Archivo,sans-serif;color:#8C909E">Where the next site can connect without reinforcement</div>
+<div style="margin-top:18px;display:flex;flex-direction:column;gap:14px">
+<sc-for list="{{ feeders }}" as="f" hint-placeholder-count="5">
+<div>
+<div style="display:flex;align-items:baseline;justify-content:space-between;gap:12px">
+<span style="font:500 13px Archivo,sans-serif">{{ f.name }}</span>
+<span style="font:600 12.5px 'JetBrains Mono',monospace;color:{{ f.c }};white-space:nowrap">{{ f.value }}</span>
+</div>
+<div style="margin-top:8px;height:7px;background:#EFEDE8;border-radius:4px;overflow:hidden"><div style="width:{{ f.w }};height:7px;background:{{ f.c }}"></div></div>
+</div>
+</sc-for>
+</div>
+</div>
+<div style="background:#fff;border:1px dashed #B9B6AE;border-radius:12px;padding:18px">
+<div style="display:flex;align-items:center;gap:9px"><span style="padding:3px 7px;border-radius:5px;background:#E3E52C;color:#174C4F;font:600 9px 'JetBrains Mono',monospace;letter-spacing:.1em">FUTURE</span><span style="font:600 15px Archivo,sans-serif">Demand response</span></div>
+<div style="margin-top:9px;font:400 13px/1.6 Archivo,sans-serif;color:#6B6E7A;text-wrap:pretty">Once the utility is a tenant rather than a data recipient, the same connectors become a dispatchable resource: an event window, a target reduction, per-site opt-in, and settlement against measured curtailment. The figures above are the evidence base for that conversation — this view exists to make the utility want the next module.</div>
+<div style="margin-top:14px;display:flex;gap:8px;flex-wrap:wrap">
+<div style="padding:9px 13px;background:#FBFAF8;border:1px solid #EFEDE8;border-radius:9px;font:500 12px Archivo,sans-serif;color:#54576A">Event windows</div>
+<div style="padding:9px 13px;background:#FBFAF8;border:1px solid #EFEDE8;border-radius:9px;font:500 12px Archivo,sans-serif;color:#54576A">Curtailment settlement</div>
+<div style="padding:9px 13px;background:#FBFAF8;border:1px solid #EFEDE8;border-radius:9px;font:500 12px Archivo,sans-serif;color:#54576A">Aggregated DER</div>
+</div>
+</div>
+</div>
+</sc-if>
+
+</div>
+</div>
+
+<sc-if value="{{ modalOpen }}" hint-placeholder-val="{{ false }}">
+<div style="position:fixed;inset:0;background:rgba(16,17,22,.5);display:flex;align-items:center;justify-content:center;padding:24px;z-index:900">
+<div style="width:100%;max-width:520px;background:#fff;border-radius:16px;overflow:hidden;box-shadow:0 24px 70px rgba(16,17,22,.35)">
+<div style="padding:20px 22px;border-bottom:1px solid #EFEDE8">
+<div style="font:600 18px Archivo,sans-serif">{{ modalCharger }}</div>
+<div style="margin-top:5px;font:400 13px Archivo,sans-serif;color:#8C909E">{{ modalSite }} · OCPP 1.6J · firmware 4.2.11</div>
+</div>
+<div style="padding:20px 22px">
+<sc-if value="{{ confirmOpen }}" hint-placeholder-val="{{ false }}">
+<div style="padding:15px 16px;background:#FDF1EF;border:1px solid #EDC8C2;border-radius:11px">
+<div style="font:600 14px Archivo,sans-serif;color:#8E2B20">Send {{ confirmAction }} to {{ modalCharger }}?</div>
+<div style="margin-top:7px;font:400 12.5px/1.5 Archivo,sans-serif;color:#8E2B20;opacity:.85">This interrupts any active transaction on the connector. The command and your user id are written to the audit log.</div>
+<div style="margin-top:14px;display:flex;gap:9px">
+<button onClick="{{ confirmSend }}" style="height:40px;padding:0 16px;border:0;border-radius:9px;background:#C13B2E;color:#fff;font:600 13px Archivo,sans-serif;cursor:pointer">Yes, send {{ confirmAction }}</button>
+<button onClick="{{ cancelConfirm }}" style="height:40px;padding:0 16px;border:1px solid #D8D5CF;border-radius:9px;background:#fff;font:600 13px Archivo,sans-serif;cursor:pointer">Cancel</button>
+</div>
+</div>
+</sc-if>
+<sc-if value="{{ sentOpen }}" hint-placeholder-val="{{ false }}">
+<div style="padding:15px 16px;background:#E6F4F0;border:1px solid #B9DFD2;border-radius:11px;display:flex;align-items:center;gap:10px">
+<span style="width:8px;height:8px;border-radius:4px;background:#0E8F6E"></span>
+<div style="font:600 13.5px Archivo,sans-serif;color:#0A6E55">{{ confirmAction }} accepted by the charger · logged</div>
+</div>
+</sc-if>
+<div style="margin-top:16px;display:grid;grid-template-columns:1fr 1fr;gap:11px">
+<div><div style="font:500 10px 'JetBrains Mono',monospace;letter-spacing:.11em;color:#8C909E">STATUS</div><div style="margin-top:7px;font:600 14px Archivo,sans-serif">{{ modalStatus }}</div></div>
+<div><div style="font:500 10px 'JetBrains Mono',monospace;letter-spacing:.11em;color:#8C909E">LAST HEARTBEAT</div><div style="margin-top:7px;font:600 14px 'JetBrains Mono',monospace">{{ modalHeartbeat }}</div></div>
+<div><div style="font:500 10px 'JetBrains Mono',monospace;letter-spacing:.11em;color:#8C909E">METER</div><div style="margin-top:7px;font:600 14px 'JetBrains Mono',monospace">18 442 kWh</div></div>
+<div><div style="font:500 10px 'JetBrains Mono',monospace;letter-spacing:.11em;color:#8C909E">UTILISATION 30D</div><div style="margin-top:7px;font:600 14px 'JetBrains Mono',monospace">{{ modalUtil }}</div></div>
+</div>
+<div style="margin-top:18px;font:500 10px 'JetBrains Mono',monospace;letter-spacing:.11em;color:#8C909E">REMOTE CONTROLS</div>
+<div style="margin-top:10px;display:flex;gap:9px;flex-wrap:wrap">
+<button onClick="{{ askStart }}" style="height:42px;padding:0 16px;border:1px solid #D8D5CF;background:#fff;border-radius:10px;font:600 13px Archivo,sans-serif;cursor:pointer">Remote start</button>
+<button onClick="{{ askStop }}" style="height:42px;padding:0 16px;border:1px solid #D8D5CF;background:#fff;border-radius:10px;font:600 13px Archivo,sans-serif;cursor:pointer">Remote stop</button>
+<button onClick="{{ askReset }}" style="height:42px;padding:0 16px;border:1px solid #EDC8C2;background:#FDF1EF;color:#8E2B20;border-radius:10px;font:600 13px Archivo,sans-serif;cursor:pointer">Hard reset</button>
+</div>
+</div>
+<div style="padding:16px 22px;background:#FBFAF8;border-top:1px solid #EFEDE8;display:flex;justify-content:flex-end">
+<button onClick="{{ closeModal }}" style="height:40px;padding:0 18px;border:0;border-radius:9px;background:#101116;color:#fff;font:600 13px Archivo,sans-serif;cursor:pointer">Close</button>
+</div>
+</div>
+</div>
+</sc-if>
+
+</div>
+
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props="{}">
+class Component extends DCLogic {
+  state = {
+    role: 'fleet', view: 'fleet-overview', currency: 'XCD', orgIx: 0,
+    optimise: true, modal: null, confirm: null, sent: false,
+  };
+
+  money(xcd, dp) {
+    const v = this.state.currency === 'USD' ? xcd / 2.7 : xcd;
+    const d = dp === undefined ? 0 : dp;
+    return v.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
+  }
+
+  setRole(role, view) { this.setState({ role, view, modal: null, confirm: null, sent: false }); }
+
+  navFor(role) {
+    const M = 'MVP', P = 'POST-MVP', F = 'FUTURE';
+    if (role === 'fleet') return [
+      ['fleet-overview', 'Overview', M], ['vehicles', 'Vehicles', M], ['readiness', 'Vehicle readiness', P],
+      ['schedule', 'Charging schedule', M], ['fleet-access', 'Roles & data access', M],
+      ['depot', 'Depot', P], ['costs', 'Cost analytics', P],
+    ];
+    if (role === 'operator') return [
+      ['op-overview', 'Overview', M], ['chargers', 'Chargers', M], ['sessions', 'Sessions', M],
+      ['disputes', 'Refunds & disputes', M], ['support', 'Support inbox', M],
+      ['tariffs', 'Tariffs', M], ['revenue', 'Revenue', M],
+    ];
+    if (role === 'orgrole') return [
+      ['portfolio', 'Portfolio', M], ['departments', 'Departments & budget', P], ['access', 'Users & access', M],
+    ];
+    if (role === 'ministry') return [
+      ['national', 'National overview', M], ['emissions', 'Decarbonisation report', M], ['grid', 'Grid impact', P],
+    ];
+    if (role === 'host') return [['host-site', 'Site performance', M]];
+    if (role === 'admin') return [['admin', 'Organisations', M], ['health', 'System health', M], ['audit', 'Audit log', M]];
+    if (role === 'driver') return [['driver', 'My vehicle', M], ['notice', 'Privacy notice', M]];
+    return [['energy', 'Energy flow', F]];
+  }
+
+  renderVals() {
+    const s = this.state;
+    const cur = s.currency === 'USD' ? 'USD' : 'EC$';
+    const orgs = ['REAP Charge (Grenada)', 'Government of Grenada', 'Spice Isle Logistics', 'Blue Horizon Hotels'];
+    const seg = (k) => ({
+      b: s.role === k ? '#101116' : '#D8D5CF',
+      g: s.role === k ? '#101116' : '#fff',
+      c: s.role === k ? '#fff' : '#54576A',
+    });
+    const f = seg('fleet'), o = seg('operator'), a = seg('admin'), d = seg('driver'), e = seg('energy'), g = seg('orgrole'), mn = seg('ministry');
+    const per = s.period || 'q3';
+    const periodMeta = {
+      m: { title: 'September 2026 · month to date', energy: '38.4', avoided: '19.1', km: '234', inj: '61' },
+      q3: { title: 'Q3 2026 · July to September', energy: '112.7', avoided: '56.2', km: '688', inj: '58' },
+      y: { title: '2026 · year to date', energy: '286.4', avoided: '142.8', km: '1,747', inj: '54' },
+      b: { title: '2025–2026 · biennial', energy: '441.9', avoided: '218.6', km: '2,696', inj: '49' },
+    };
+    const pm = periodMeta[per] || periodMeta.q3;
+    // displaced litres from delivered energy: 6.1 km/kWh at 8.1 l/100 km, landed cost EC$ 8.50/l
+    const fuelM = (parseFloat(pm.energy.replace(/,/g, '')) * 1000 * 6.1 * 0.081 * 8.5) / 1000000;
+
+    const parishes = [
+      ['St. George', 6, 26, 214, '14.8 MWh'],
+      ['St. David', 2, 8, 41, '3.1 MWh'],
+      ['St. Andrew', 2, 9, 58, '4.2 MWh'],
+      ['St. Patrick', 1, 5, 22, '1.4 MWh'],
+      ['St. John', 1, 4, 19, '1.1 MWh'],
+      ['St. Mark', 1, 2, 21, '0.7 MWh'],
+      ['Carriacou', 1, 4, 11, '0.9 MWh'],
+    ].map(([name, sites, connectors, evs, energy]) => {
+      const ratio = (connectors / evs) * 8;
+      const ok = ratio >= 1;
+      return {
+        name, sites, connectors, evs, energy, ratio, ok,
+        perEv: (evs / connectors).toFixed(1),
+        w: Math.round(Math.min(1, ratio / 2) * 100) + '%',
+        c: ok ? '#0E8F6E' : '#C13B2E',
+        label: ok ? 'AT RATIO' : 'BELOW',
+      };
+    });
+    const rawCases = [
+      { id: 'CS-4412', driver: 'A. Charles', site: 'Grand Anse', tx: 'TX-90412', reason: 'Charging stopped at 41%', amount: 71.04, partial: 38.2, age: '31h', sla: 'BREACH', kwh: '38.4', claim: 'Session ended on its own after 18 minutes. I was billed for the full energy but the car reached 41%, not the 80% I paid a hold for.', evidence: 'MeterStop 38.4 kWh · StopTransaction reason EVDisconnected · connector fault logged 90 s earlier' },
+      { id: 'CS-4409', driver: 'R. Baptiste', site: 'Port Louis Marina', tx: 'TX-90402', reason: 'Never started, card charged', amount: 44.2, partial: 44.2, age: '19h', sla: 'ON TRACK', kwh: '0.0', claim: 'The app said charging, the cable never locked. Nothing was delivered.', evidence: 'MeterStart equals MeterStop · 0.0 kWh delivered · authorisation captured in error' },
+      { id: 'CS-4404', driver: 'T. Andall', site: 'True Blue Bay', tx: 'TX-90301', reason: 'Idle fee disputed', amount: 11.0, partial: 5.5, age: '2d', sla: 'AWAITING DRIVER', kwh: '15.8', claim: 'The bay was blocked by another car, I could not move mine.', evidence: 'Charge complete 18:22 · unplugged 18:59 · 37 connected minutes, 22 billable after the 15-minute grace at 0.50' },
+      { id: 'CS-4398', driver: 'Visitor · +1 646', site: 'Maurice Bishop Airport', tx: 'TX-90244', reason: 'Charged twice', amount: 82.0, partial: 82.0, age: '4h', sla: 'ON TRACK', kwh: '41.0', claim: 'Two identical amounts left my card for one charge.', evidence: 'Two captures against one transaction id · acquirer duplicate suspected' },
+      { id: 'CS-4390', driver: 'K. Bain', site: 'Grenville Town Centre', tx: 'TX-90188', reason: 'Overbilled energy', amount: 45.54, partial: 9.1, age: '6h', sla: 'ON TRACK', kwh: '25.3', claim: 'My car shows 21 kWh added, the receipt says 25.3.', evidence: 'Meter values continuous · vehicle-side losses not billable to driver under tariff GD-PUB-01' },
+    ];
+    const selIx = Math.min(s.caseIx || 0, rawCases.length - 1);
+    const caseList = rawCases.map((c, i) => {
+      const active = i === selIx;
+      const sc = c.sla === 'BREACH' ? { bg: '#FDF1EF', fg: '#8E2B20' }
+        : c.sla === 'AWAITING DRIVER' ? { bg: '#FDF6E7', fg: '#7A4E06' } : { bg: '#E6F4F0', fg: '#0A6E55' };
+      return Object.assign({}, c, {
+        amountLabel: this.money(c.amount, 2),
+        pick: () => this.setState({ caseIx: i, refundKind: null, refunded: false }),
+        bg: active ? '#F1F3FE' : '#fff',
+        border: active ? '1px solid #2B54D8' : '1px solid #E4E2DD',
+        slaBg: sc.bg, slaFg: sc.fg,
+      });
+    });
+    const selCase = Object.assign({}, rawCases[selIx], { amountLabel: this.money(rawCases[selIx].amount, 2), partialLabel: this.money(rawCases[selIx].partial, 2) });
+    const awaiting = rawCases.filter((c) => c.sla === 'AWAITING DRIVER').length;
+    const breaching = rawCases.filter((c) => c.sla === 'BREACH');
+    const refundedMtd = 412.6;
+    const supportList = [
+      ['SP-2291', 'In-app', 'A. Charles', 'Charger stopped at 41%', 'TX-90412', 'M. Joseph', '14m', 'OPEN'],
+      ['SP-2288', 'WhatsApp', 'R. Baptiste', 'Cannot start with RFID tag', 'TX-90402', 'Unassigned', '1h 08m', 'OPEN'],
+      ['SP-2284', 'Phone', 'Visitor · +1 646', 'Card declined at Grand Anse', '—', 'M. Joseph', '2h 41m', 'WAITING'],
+      ['SP-2280', 'In-app', 'K. Bain', 'Receipt not received', 'TX-90366', 'D. Peters', '5h 12m', 'WAITING'],
+      ['SP-2274', 'In-app', 'Spice Isle Logistics', 'Depot bay 3 offline since 06:00', '—', 'M. Joseph', '9h 30m', 'ESCALATED'],
+      ['SP-2266', 'WhatsApp', 'T. Andall', 'Idle fee query', 'TX-90301', 'D. Peters', '1d 04h', 'RESOLVED'],
+    ];
+    const supportOpen = supportList.filter((r) => r[7] !== 'RESOLVED').length;
+    const words = ['no', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine'];
+
+    const rawFleet = [
+      { id: 'EV-001', model: 'e-Transit', soc: 91, range: 370, status: 'READY', source: 'GEOTAB', age: 'live · 40 s', departs: '06:00', needs: '80%', charger: 'Unplugged', power: '—', readyBy: 'READY', depot: 'GRAND ANSE DEPOT', why: 'No charging scheduled. The vehicle is already above its 80% departure requirement and the depot supply is better spent on EV-003.' },
+      { id: 'EV-002', model: 'e-Transit', soc: 42, range: 168, status: 'CHARGING', source: 'GEOTAB', age: 'live · 1 m', departs: '06:15', needs: '80%', charger: 'GA-B2 · 22 kW', power: '21.6 kW', readyBy: '04:10', depot: 'GRAND ANSE DEPOT', why: 'Charging at full available power since 22:00. Needs 24 kWh, which takes 68 minutes, so it finishes well before the 06:15 departure even if it is interrupted once.' },
+      { id: 'EV-003', model: 'eVito', soc: 19, range: 74, status: 'PRIORITY', source: 'GEOTAB', age: 'live · 30 s', departs: '06:45', needs: '70%', charger: 'GA-B1 · 60 kW', power: '57.2 kW', readyBy: '05:52', depot: 'GRAND ANSE DEPOT', why: 'Prioritised because it departs at 06:45 and needs a further 31 kWh. It holds the only 60 kW bay until 05:52; EV-006 waits because its own deadline is two hours later.' },
+      { id: 'EV-004', model: 'eVito', soc: 78, range: 310, status: 'READY', source: 'GEOTAB', age: 'live · 2 m', departs: '07:00', needs: '60%', charger: 'Unplugged', power: '—', readyBy: 'READY', depot: 'TRUE BLUE DEPOT', why: 'Above requirement. No action needed before 07:00.' },
+      { id: 'EV-005', model: 'Kona', soc: 64, range: 250, status: 'WAITING', source: 'OEM API', age: 'live · 4 m', departs: '08:30', needs: '70%', charger: 'Queued for GA-B1', power: '0.0 kW', readyBy: '06:30', depot: 'GRAND ANSE DEPOT', why: 'Deliberately deferred. It needs 4 kWh and has until 08:30, so it charges after EV-003 releases the fast bay rather than competing for site capacity now.' },
+      { id: 'EV-006', model: 'eVito', soc: 33, range: 132, status: 'WAITING', source: 'OEM API', age: 'live · 3 m', departs: '09:00', needs: '70%', charger: 'Queued for GA-B1', power: '0.0 kW', readyBy: '07:40', depot: 'GRAND ANSE DEPOT', why: 'Queued behind EV-003. Needs 24 kWh and has a 09:00 deadline, so waiting costs nothing and keeps the depot under its 120 kW limit.' },
+      { id: 'EV-007', model: 'e-Transit', soc: 57, range: 228, status: 'DATA STALE', source: 'GEOTAB', age: '1 h 12 m ago', departs: '06:30', needs: '80%', charger: 'GA-B4 · 22 kW', power: '20.8 kW', readyBy: '05:05 est.', depot: 'GRAND ANSE DEPOT', why: 'The charger is delivering power, but the vehicle has not reported since 04:58 — the 57% is over an hour old. Readiness is estimated from the meter, not from the car, and is marked as such.' },
+      { id: 'EV-008', model: 'Kona', soc: 12, range: 47, status: 'ACTION REQUIRED', source: 'OEM API', age: '3 h 20 m ago', departs: '06:00', needs: '70%', charger: 'Not plugged in', power: '—', readyBy: 'WILL MISS', depot: 'TRUE BLUE DEPOT', why: 'Not plugged in and not reporting. At 12% it cannot reach 70% by 06:00 on any available bay. Someone has to walk to the vehicle — Tropos cannot fix this remotely.' },
+      { id: 'EV-009', model: 'eVito', soc: 28, range: 112, status: 'ACTION REQUIRED', source: 'GEOTAB', age: 'live · 2 m', departs: '06:30', needs: '70%', charger: 'GA-B6 · faulted', power: '0.0 kW', readyBy: 'WILL MISS', depot: 'GRAND ANSE DEPOT', why: 'Plugged into GA-B6, which faulted on overtemperature at 01:14. The vehicle reports normally; the charger does not. Move it to GA-B3 and it still makes 06:30 with nine minutes to spare.' },
+      { id: 'EV-010', model: 'e-Transit', soc: 45, range: 180, status: 'ACTION REQUIRED', source: 'GEOTAB', age: '2 h 05 m ago', departs: '06:00', needs: '80%', charger: 'No comms · TB-B2', power: 'unknown', readyBy: 'UNKNOWN', depot: 'TRUE BLUE DEPOT', why: 'Neither the vehicle nor the charger has reported for two hours. Tropos cannot tell whether it is charging. Treat the 45% as unverified and check it physically before the 06:00 run.' },
+    ];
+    const fvIx = Math.min(s.fvIx === undefined ? 2 : s.fvIx, rawFleet.length - 1);
+    const statusStyle = {
+      READY: { bg: '#E6F4F0', fg: '#0A6E55', dot: '#0E8F6E' },
+      CHARGING: { bg: '#F1F3FE', fg: '#2B54D8', dot: '#2B54D8' },
+      PRIORITY: { bg: '#FDF6E7', fg: '#7A4E06', dot: '#B4700A' },
+      WAITING: { bg: '#F2F0EB', fg: '#54576A', dot: '#9A9DA8' },
+      'DATA STALE': { bg: '#FDF6E7', fg: '#7A4E06', dot: '#B4700A' },
+      'ACTION REQUIRED': { bg: '#FDF1EF', fg: '#8E2B20', dot: '#C13B2E' },
+      OFFLINE: { bg: '#F2F0EB', fg: '#54576A', dot: '#9A9DA8' },
+    };
+    const fleetVehicles = rawFleet.map((v, i) => {
+      const st = statusStyle[v.status];
+      const st2 = v.age.indexOf('ago') >= 0;
+      return {
+        id: v.id, model: v.model, soc: v.soc + '%', range: v.range + ' km', status: v.status,
+        source: v.source, age: v.age, departs: v.departs, needs: v.needs, charger: v.charger, readyBy: v.readyBy,
+        pick: () => this.setState({ fvIx: i }),
+        rowBg: i === fvIx ? '#F7F9FF' : 'transparent',
+        socColor: v.soc < 25 ? '#C13B2E' : (st2 ? '#6B6E7A' : '#14151A'),
+        ageColor: st2 ? '#B4700A' : '#6B6E7A',
+        readyColor: v.readyBy === 'WILL MISS' ? '#C13B2E' : (v.readyBy === 'READY' ? '#0A6E55' : '#54576A'),
+        stBg: st.bg, stFg: st.fg, stDot: st.dot,
+      };
+    });
+    const staleList = rawFleet.filter((v) => v.age.indexOf('ago') >= 0);
+    const staleCount = staleList.length;
+    const staleIds = staleList.map((v) => v.id);
+    const fvRaw = rawFleet[fvIx];
+    const fv = {
+      id: fvRaw.id, model: fvRaw.model, depot: fvRaw.depot, soc: fvRaw.soc + '%', needs: fvRaw.needs,
+      power: fvRaw.power, readyBy: fvRaw.readyBy, why: fvRaw.why,
+      readyLight: fvRaw.readyBy === 'WILL MISS' ? '#E58A7D' : '#E3E52C',
+    };
+
+    const belowNames = parishes.filter((x) => !x.ok).map((x) => x.name);
+    const marginal = parishes.filter((x) => !x.ok && x.ratio >= 0.95).map((x) => x.name);
+
+    const nav = this.navFor(s.role).map(([id, label, tag]) => ({
+      label, tag,
+      go: () => this.setState({ view: id }),
+      bg: s.view === id ? '#F1F3FE' : 'transparent',
+      color: s.view === id ? '#2B54D8' : '#54576A',
+      font: (s.view === id ? '600' : '500') + ' 13.5px Archivo,sans-serif',
+      tagColor: tag === 'MVP' ? '#B0B2BA' : (tag === 'FUTURE' ? '#B4700A' : '#9A9DA8'),
+    }));
+
+    const titles = {
+      'fleet-overview': ['Fleet overview', 'Three questions, answered above the fold: what needs charging, what is charging, what it will cost.', 'MVP'],
+      'vehicles': ['Vehicles', '28 vehicles across Grand Anse and True Blue depots. Sort by state of charge, departure time or priority.', 'MVP'],
+      'schedule': ['Charging schedule', 'Automatic plan with manual override. Every vehicle reaches its minimum state of charge before its departure deadline.', 'MVP'],
+      'readiness': ['Vehicle readiness', 'What the vehicles say about themselves, next to what the chargers are doing. Every reading carries its source and its age.', 'POST-MVP'],
+      'fleet-access': ['Roles & data access', 'Who in the organisation sees which category of data. Operational need, not general availability.', 'MVP'],
+      'notice': ['Privacy notice', 'What the driver is told when they are assigned a connected vehicle.', 'MVP'],
+      'audit': ['Audit log', 'Who looked at what, who changed what, and when. Telemetry access is logged like any other action.', 'MVP'],
+      'depot': ['Depot', 'Physical view of a charging site: bays, connector state, vehicles plugged in and the site load limit.', 'POST-MVP'],
+      'costs': ['Cost analytics', 'Energy and cost by vehicle and depot, with cost per kilometre. Export to CSV or PDF.', 'POST-MVP'],
+      'op-overview': ['Operator overview', 'Uptime, faults, active sessions and revenue for every site you operate.', 'MVP'],
+      'chargers': ['Chargers', 'OCPP state for every charge point, with confirmed remote start, stop and reset.', 'MVP'],
+      'sessions': ['Sessions', 'Every transaction with its meter values, tariff applied and payment state.', 'MVP'],
+      'disputes': ['Refunds & disputes', 'Every contested session with the meter evidence beside it. A refund is a decision with a reason, not a button.', 'MVP'],
+      'support': ['Support inbox', 'Driver contacts across every channel, each one linked to the session it is about.', 'MVP'],
+      'tariffs': ['Tariffs', 'Energy price, connection fee, idle fee and per-customer rates, assignable by site or charger.', 'MVP'],
+      'revenue': ['Revenue', 'Gross charging revenue down to net operator revenue, with the site-host share and Tropos fee itemised.', 'MVP'],
+      'portfolio': ['Charging portfolio', 'One account, many sites. For a ministry, utility, hotel group or campus operating chargers across several locations.', 'MVP'],
+      'departments': ['Departments & budget', 'Energy and spend allocated to the department that incurred it, against its quarterly allocation.', 'POST-MVP'],
+      'access': ['Users & access', 'Delegated administration: who can see which sites, and who is allowed to spend.', 'MVP'],
+      'admin': ['Organisations', 'Every tenant on Tropos. Read-only by default; elevation is explicit and audited.', 'MVP'],
+      'driver': ['Fleet driver', 'The deliberately small surface a depot driver sees on their phone.', 'MVP'],
+      'host-site': ['Site performance', 'What the owner of the land sees: their own site, its uptime, and the share of revenue due to them. Nothing about drivers, nothing about other sites.', 'MVP'],
+      'health': ['System health', 'Platform services as Tropos staff see them. Degradation is described to customers in plain language on the screen it affects.', 'MVP'],
+      'energy': ['Energy orchestration', 'Where Tropos goes after EV charging: solar, storage, building load and grid export in the same shell.', 'FUTURE'],
+      'national': ['National overview', 'The whole country, across every licensed operator: where charging exists, where it does not, and how far the transport target has moved.', 'MVP'],
+      'emissions': ['Decarbonisation report', 'The figures a ministry has to defend, each one shown with the method and assumptions behind it.', 'MVP'],
+      'grid': ['Grid impact', 'What charging does to the national load curve today, and what it would do at the 2030 target.', 'POST-MVP'],
+    };
+    const t = titles[s.view] || titles['fleet-overview'];
+    const phaseStyles = { 'MVP': ['#EEF1FE', '#2B54D8'], 'POST-MVP': ['#F1F0EC', '#6B6E7A'], 'FUTURE': ['#E3E52C', '#174C4F'] };
+    const ph = phaseStyles[t[2]];
+
+    const barH = [42, 61, 38, 74, 88, 52, 33, 67, 80, 95, 58, 71, 86, 64];
+    const bars = barH.map((h, i) => ({ h: h + '%', c: i === 13 ? '#2B54D8' : '#C8CFE9' }));
+    const revH = [55, 48, 72, 64, 81, 39, 44, 76, 88, 69, 92, 74, 83, 97];
+    const revBars = revH.map((h, i) => ({ h: h + '%', c: i === 13 ? '#174C4F' : '#BFD1CF' }));
+
+    const st = {
+      ready: ['#E6F4F0', '#0E8F6E', '#0A6E55'],
+      charging: ['#EEF1FE', '#2B54D8', '#2B54D8'],
+      waiting: ['#F1F0EC', '#9A9DA8', '#6B6E7A'],
+      attention: ['#FDF6E7', '#B4700A', '#7A4E06'],
+      offline: ['#FDF1EF', '#C13B2E', '#8E2B20'],
+    };
+    const veh = (name, reg, driver, soc, status, depot, departs, priority) => {
+      const k = st[status];
+      return {
+        name, reg, driver, soc, socPct: soc + '%',
+        socColor: soc < 30 ? '#C13B2E' : (soc < 60 ? '#B4700A' : '#0E8F6E'),
+        status: status.toUpperCase(), stBg: k[0], stDot: k[1], stFg: k[2],
+        range: Math.round(soc * 3.3), depot, departs, priority,
+        prColor: priority === 'HIGH' ? '#C13B2E' : (priority === 'MED' ? '#B4700A' : '#8C909E'),
+      };
+    };
+
+    const chg = (id, site, hw, power, status, heartbeat, util, connectors) => {
+      const k = st[status === 'available' ? 'ready' : (status === 'charging' ? 'charging' : (status === 'faulted' ? 'offline' : (status === 'offline' ? 'offline' : 'waiting')))];
+      return {
+        id, site, hw, power, connectors, heartbeat, util,
+        status: status.toUpperCase(), stBg: k[0], stDot: k[1], stFg: k[2],
+        hbColor: status === 'offline' || status === 'faulted' ? '#C13B2E' : '#54576A',
+        open: () => this.setState({ modal: { id, site, status: status.toUpperCase(), heartbeat, util }, confirm: null, sent: false }),
+      };
+    };
+
+    const pay = (label) => {
+      const k = label === 'PAID' ? st.ready : (label === 'FAILED' ? st.offline : st.waiting);
+      return { payment: label, pBg: k[0], pDot: k[1], pFg: k[2] };
+    };
+    const sess = (id, driver, charger, start, dur, kwh, cost, p) =>
+      Object.assign({ id, driver, charger, start, dur, kwh, cost: this.money(cost, 2) }, pay(p));
+
+    return {
+      currency: cur,
+      toggleCurrency: () => this.setState({ currency: s.currency === 'USD' ? 'XCD' : 'USD' }),
+      org: orgs[s.orgIx],
+      cycleOrg: () => this.setState({ orgIx: (s.orgIx + 1) % orgs.length }),
+      setFleet: () => this.setRole('fleet', 'fleet-overview'),
+      setOperator: () => this.setRole('operator', 'op-overview'),
+      setOrgRole: () => this.setRole('orgrole', 'portfolio'),
+      bOrgRole: g.b, gOrgRole: g.g, cOrgRole: g.c,
+      setAdmin: () => this.setRole('admin', 'admin'),
+      setDriver: () => this.setRole('driver', 'driver'),
+      setEnergy: () => this.setRole('energy', 'energy'),
+      setHost: () => this.setRole('host', 'host-site'),
+      bHost: seg('host').b, gHost: seg('host').g, cHost: seg('host').c,
+      vHostSite: s.view === 'host-site', vHealth: s.view === 'health',
+      openStatement: () => this.setState({ sent: true }),
+      hostKpis: [
+        { label: 'ENERGY DELIVERED', value: '4 180 kWh', note: 'September, this site' },
+        { label: 'SESSIONS', value: '312', note: '84 unique drivers' },
+        { label: 'UPTIME', value: '99.2%', note: 'Connector-hours available' },
+        { label: 'YOUR SHARE', value: cur + ' 1 420', note: 'Due 5 October' },
+      ],
+      hostShare: [
+        { label: 'Gross charging revenue', note: 'All sessions at this site', value: cur + ' 7 733', color: '#0E2E30', font: '600 14px Archivo,sans-serif', valueFont: '600 15px \'JetBrains Mono\',monospace' },
+        { label: 'Energy cost and processing fees', note: 'Utility and card fees', value: '\u2212 ' + cur + ' 3 946', color: '#D8D5CF', font: '500 13.5px Archivo,sans-serif', valueFont: '500 14px \'JetBrains Mono\',monospace' },
+        { label: 'Operator and platform fees', note: 'REAP Charge operation, Tropos software', value: '\u2212 ' + cur + ' 2 367', color: '#D8D5CF', font: '500 13.5px Archivo,sans-serif', valueFont: '500 14px \'JetBrains Mono\',monospace' },
+        { label: 'Host share · 18.4% of gross', note: 'Per agreement HA-2026-014', value: cur + ' 1 420', color: '#0E8F6E', font: '600 14px Archivo,sans-serif', valueFont: '600 16px \'JetBrains Mono\',monospace' },
+      ],
+      hostEvents: [
+        { dot: '#C13B2E', title: 'GA-03 faulted for 2 h 14 m', body: 'EVSE overtemperature on 11 September. Resolved by REAP the same day; excluded from your uptime figure.' },
+        { dot: '#0E8F6E', title: 'Busiest day: Saturday 6 September', body: '31 sessions, 412 kWh. Both DC bays occupied for six consecutive hours.' },
+        { dot: '#9A9DA8', title: 'Tariff unchanged since 1 July', body: 'Any change to the public price requires 14 days notice to you under the host agreement.' },
+      ],
+      services: [
+        ['Tropos API', 'OPERATIONAL', 'p95 210 ms over the last hour'],
+        ['Database', 'OPERATIONAL', 'Replication lag under 1 s'],
+        ['CPMS / OCPP', 'DEGRADED', 'Two chargers reconnecting after a carrier outage in St. Andrew'],
+        ['Payments', 'OPERATIONAL', 'Authorisation success 98.4% today'],
+        ['Email', 'OPERATIONAL', 'Receipts delivering normally'],
+        ['Push notifications', 'OPERATIONAL', 'No queue backlog'],
+        ['OEM vehicle APIs', 'DEGRADED', 'One provider rate-limiting; affected vehicles show stale data rather than a wrong figure'],
+        ['Map services', 'OPERATIONAL', 'Tiles and geocoding responding'],
+      ].map((v) => {
+        const c = v[1] === 'OPERATIONAL' ? { bg: '#E6F4F0', fg: '#0A6E55' }
+          : v[1] === 'DEGRADED' ? { bg: '#FDF6E7', fg: '#7A4E06' } : { bg: '#FBEDEA', fg: '#9A2D22' };
+        return { name: v[0], state: v[1], note: v[2], bg: c.bg, fg: c.fg };
+      }),
+      setMinistry: () => this.setRole('ministry', 'national'),
+      vDisputes: s.view === 'disputes', vSupport: s.view === 'support',
+      vReadiness: s.view === 'readiness', vFleetAccess: s.view === 'fleet-access',
+      vNotice: s.view === 'notice', vAudit: s.view === 'audit',
+      fleetVehicles, fv,
+      readyKpis: [
+        { label: 'IN THIS WINDOW', value: String(rawFleet.length) + ' / 28', note: 'departures before 09:00', color: '#14151A' },
+        { label: 'READY TO GO', value: String(rawFleet.filter((v) => v.status === 'READY').length), note: 'above their departure SOC', color: '#0E8F6E' },
+        { label: 'CHARGING', value: String(rawFleet.filter((v) => v.status === 'CHARGING' || v.status === 'PRIORITY' || v.status === 'DATA STALE').length), note: 'drawing power now', color: '#2B54D8' },
+        { label: 'WAITING BY PLAN', value: String(rawFleet.filter((v) => v.status === 'WAITING').length), note: 'deferred, still make deadline', color: '#14151A' },
+        { label: 'ACTION REQUIRED', value: String(rawFleet.filter((v) => v.status === 'ACTION REQUIRED').length), note: 'every exception in the fleet', color: '#C13B2E' },
+        { label: 'STALE TELEMETRY', value: String(rawFleet.filter((v) => v.age.indexOf('ago') >= 0).length), note: 'vehicle not reporting', color: '#B4700A' },
+      ],
+      staleBanner: staleCount + (staleCount === 1 ? ' vehicle has' : ' vehicles have') + ' not reported in over an hour ('
+        + staleIds.join(', ') + '). Their battery levels below are the last known values, not current ones — the charger state beside them is live where the charger is still talking. Do not dispatch on a stale reading.',
+      readyScope: rawFleet.length + ' of 28 vehicles — those departing before 09:00. The other 18 are parked with no deadline today; all three fleet exceptions are in this window.',
+      scopeNotes: [
+        { label: 'Battery, charging and readiness', note: 'The operational data this view exists for. Read from the telematics provider or the carmaker.', dot: '#0E8F6E' },
+        { label: 'Odometer and energy use', note: 'Used for cost per kilometre. Aggregated per vehicle, not per trip.', dot: '#0E8F6E' },
+        { label: 'Vehicle location', note: 'Off for this fleet. Depot presence is inferred from which charger the vehicle is plugged into.', dot: '#C9C6BE' },
+        { label: 'Driving behaviour and trip history', note: 'Off for this fleet. Turning it on notifies every affected driver first.', dot: '#C9C6BE' },
+      ],
+      fleetRoleCols: ['ADMIN', 'SUPERVISOR', 'DRIVER', 'FINANCE'],
+      fleetAccessRows: [
+        ['Battery and charging status', 'All vehicles in scope', '●', '◐', '◐', '○'],
+        ['Vehicle readiness and schedule', 'Departure and required SOC', '●', '◐', '◐', '○'],
+        ['Charging cost and energy', 'By vehicle and depot', '●', '◐', '○', '●'],
+        ['Invoices and billing', 'Organisation level', '●', '○', '○', '●'],
+        ['Odometer and efficiency', 'Per vehicle, aggregated', '●', '◐', '◐', '◐'],
+        ['Vehicle location', 'Only if enabled for the fleet', '◐', '○', '◐', '○'],
+        ['Driving behaviour', 'Only if enabled for the fleet', '◐', '○', '◐', '○'],
+        ['Trip history', 'Individual journeys', '◐', '○', '◐', '○'],
+        ['Driver assignment', 'Who is driving what', '●', '●', '◐', '○'],
+        ['Audit log', 'Own organisation', '●', '○', '○', '◐'],
+      ].map((row) => ({ label: row[0], note: row[1], cells: row.slice(2) })),
+      monitorRows: [
+        { label: 'Vehicle location', note: 'Where the vehicle is, from the telematics provider.', state: 'OFF', bg: '#F2F0EB', fg: '#54576A' },
+        { label: 'Location during working hours only', note: 'Available when location is on; collection stops outside the shift pattern.', state: 'NOT SET', bg: '#F2F0EB', fg: '#54576A' },
+        { label: 'Driving-behaviour analytics', note: 'Harsh braking, acceleration, speed against limit.', state: 'OFF', bg: '#F2F0EB', fg: '#54576A' },
+        { label: 'Battery, charging and readiness', note: 'Required for depot scheduling. Cannot be turned off while the fleet uses Tropos charging.', state: 'ON', bg: '#E6F4F0', fg: '#0A6E55' },
+      ],
+      noticeGets: [
+        'Battery state of charge and estimated range',
+        'Charging status and which charger you used',
+        'Charging history, energy and cost',
+        'Odometer reading',
+        'Vehicle readiness against its departure time',
+        'Depot charging activity',
+      ],
+      auditRows: [
+        ['13:42', 'M. Joseph', 'Sent Reset to a charge point', 'GND-GA-01', 'REAP Charge (Grenada)', 'CHARGER'],
+        ['13:31', 'M. Joseph', 'Refunded a disputed session in full', 'CS-4409 · 44.20', 'REAP Charge (Grenada)', 'MONEY'],
+        ['12:58', 'A. Charles', 'Granted odometer permission', 'Vehicle G 4182', 'Driver account', 'PERMISSION'],
+        ['12:40', 'D. Peters', 'Viewed vehicle telemetry', 'EV-003', 'Spice Isle Logistics', 'TELEMETRY'],
+        ['11:21', 'L. Andall (customer admin)', 'Approved the support elevation', 'Scope: sessions and chargers', 'Spice Isle Logistics', 'ELEVATION'],
+        ['11:19', 'Tropos support · R. Kumar', 'Requested a 60-minute support elevation', 'Spice Isle Logistics', 'Spice Isle Logistics', 'ELEVATION'],
+        ['10:04', 'L. Andall', 'Changed a charging priority', 'EV-003 · manual override', 'Spice Isle Logistics', 'FLEET'],
+        ['09:47', 'F. Charles', 'Changed a tariff', 'GD-PUB-01 · 1.85/kWh', 'REAP Charge (Grenada)', 'MONEY'],
+        ['09:12', 'T. Andall', 'Revoked the carmaker connection', 'Vehicle G 7719', 'Driver account', 'PERMISSION'],
+        ['08:36', 'Ministry analyst · C. Baptiste', 'Exported an aggregate report', 'Q3 2026 CARICOM return', 'Government of Grenada', 'EXPORT'],
+      ].map(([time, actor, action, object, orgName, cls]) => {
+        const c = cls === 'MONEY' ? { bg: '#FDF1EF', fg: '#8E2B20' }
+          : cls === 'TELEMETRY' || cls === 'PERMISSION' ? { bg: '#F1F3FE', fg: '#2B54D8' }
+            : cls === 'ELEVATION' ? { bg: '#FDF6E7', fg: '#7A4E06' } : { bg: '#F2F0EB', fg: '#54576A' };
+        return { time, actor, action, object, orgName, cls, bg: c.bg, fg: c.fg };
+      }),
+      disputeKpis: [
+        { label: 'OPEN CASES', value: String(caseList.length), note: awaiting + (awaiting === 1 ? ' awaiting the driver' : ' awaiting the driver'), color: '#14151A' },
+        { label: 'REFUNDED MTD', value: this.money(refundedMtd, 2), note: cur + ' across 9 sessions', color: '#14151A' },
+        { label: 'REFUND RATE', value: '0.8%', note: 'of settled sessions', color: '#0E8F6E' },
+        { label: 'MEDIAN RESOLUTION', value: '6h 20m', note: 'target is under 24 hours', color: '#0E8F6E' },
+        { label: 'BREACHING SLA', value: String(breaching.length), note: breaching.length ? breaching[0].id + ' · ' + breaching[0].age + ' open' : 'none open', color: '#C13B2E' },
+      ],
+      supportHeading: words[supportOpen] + ' open contacts',
+      cases: caseList,
+      sel: selCase,
+      refundDone: !!s.refunded,
+      openRefund: () => this.setState({ refundKind: 'full' }),
+      openPartial: () => this.setState({ refundKind: 'partial' }),
+      openDecline: () => this.setState({ refundKind: 'decline' }),
+      cancelRefund: () => this.setState({ refundKind: null }),
+      commitRefund: () => this.setState({ refundKind: null, refunded: true }),
+      refundOpen: !!s.refundKind,
+      refundLabel: s.refundKind === 'decline' ? 'Decline this claim' : (s.refundKind === 'partial' ? 'Refund the disputed energy only' : 'Refund in full'),
+      refundAmount: s.refundKind === 'decline' ? this.money(0, 2) : (s.refundKind === 'partial' ? this.money(selCase.partial, 2) : this.money(selCase.amount, 2)),
+      refundWarning: s.refundKind === 'decline'
+        ? 'The driver is told why, in the words you enter, and can escalate once. Declines are reviewed monthly.'
+        : 'The refund is raised against the original authorisation and appears on the driver\u2019s statement within three working days. Your user id is written to the audit log.',
+      supportRows: supportList.map(([id, channel, who, subject, session, owner, age, state]) => {
+        const c = state === 'OPEN' ? { bg: '#E7F0EE', fg: '#174C4F' }
+          : state === 'WAITING' ? { bg: '#FDF6E7', fg: '#7A4E06' }
+            : state === 'ESCALATED' ? { bg: '#FDF1EF', fg: '#8E2B20' } : { bg: '#F2F0EB', fg: '#54576A' };
+        return { id, channel, who, subject, session, owner, age, state, bg: c.bg, fg: c.fg };
+      }),
+      bMinistry: mn.b, gMinistry: mn.g, cMinistry: mn.c,
+      vNational: s.view === 'national', vEmissions: s.view === 'emissions', vGrid: s.view === 'grid',
+      natKpis: [
+        { label: 'EVS REGISTERED', value: '386', note: '4.1% of new registrations', color: '#14151A' },
+        { label: 'PUBLIC SITES', value: '14', note: '58 connectors, 4 operators', color: '#14151A' },
+        { label: 'ENERGY YTD', value: '286 MWh', note: 'metered at the charge point', color: '#14151A' },
+        { label: 'CO₂ AVOIDED YTD', value: '142 t', note: 'against a petrol baseline', color: '#0E8F6E' },
+        { label: 'NETWORK UPTIME', value: '96.8%', note: 'national weighted average', color: '#0E8F6E' },
+        { label: 'PARISHES BELOW RATIO', value: String(belowNames.length), note: belowNames.join(', '), color: '#C13B2E' },
+      ],
+      natMonths: [
+        ['JAN', 18.2], ['FEB', 20.1], ['MAR', 24.4], ['APR', 26.8], ['MAY', 29.6],
+        ['JUN', 33.1], ['JUL', 36.9], ['AUG', 37.4], ['SEP', 38.4],
+      ].map(([label, v]) => ({
+        label, value: v.toFixed(1),
+        h: Math.round((v / 40) * 108) + 'px',
+        c: label === 'SEP' ? '#174C4F' : '#9FBFBB',
+      })),
+      parishes,
+      ratioNote: 'Coverage compares public connectors per registered EV against the national planning ratio of one connector per eight EVs. '
+        + (belowNames.length === 0
+          ? 'Every parish currently meets it.'
+          : belowNames.join(' and ') + (belowNames.length > 1 ? ' are below it' : ' is below it') + '. '
+            + (marginal.length ? marginal.join(' and ') + ' sits within five per cent of the line, so one additional connector closes it.' : '')),
+      periods: [
+        ['m', 'Month'], ['q3', 'Quarter'], ['y', 'Year'], ['b', 'Biennial'],
+      ].map(([k, label]) => ({
+        label,
+        pick: () => this.setState({ period: k }),
+        bg: per === k ? '#101116' : '#fff',
+        fg: per === k ? '#fff' : '#54576A',
+        border: per === k ? '#101116' : '#D8D5CF',
+      })),
+      periodTitle: pm.title,
+      emissionRows: [
+        { label: 'Energy delivered to electric vehicles', basis: 'Metered at the charge point across all reporting operators.', value: pm.energy, unit: 'MWH' },
+        { label: 'Greenhouse gas emissions avoided', basis: 'Grid factor for the period against an 8.1 l/100 km petrol baseline.', value: pm.avoided, unit: 'TONNES CO₂E' },
+        { label: 'Electric vehicle-kilometres travelled', basis: 'Delivered energy at 6.1 km per kWh, or odometer data where supplied.', value: pm.km, unit: 'THOUSAND KM' },
+        { label: 'Share of charging from renewable generation', basis: 'On-site solar plus the renewable share of grid supply in the period.', value: pm.inj, unit: 'PER CENT' },
+        { label: 'Fuel import substitution', basis: 'Displaced litres at the customs-declared landed cost for the period.', value: fuelM.toFixed(2), unit: 'MILLION EC$' },
+      ],
+      reports: [
+        { name: 'Q2 2026 · CARICOM transport decarbonisation', meta: 'Submitted 14 Jul 2026 · Ministry of Infrastructure · v2', state: 'ACCEPTED', bg: '#E6F4F0', fg: '#0A6E55' },
+        { name: '2025 NDC biennial transparency input', meta: 'Submitted 03 Mar 2026 · restated 19 Apr after factor update', state: 'RESTATED', bg: '#FDF6E7', fg: '#7A4E06' },
+        { name: 'IDB GN-3021 project indicator return', meta: 'Submitted 28 Jan 2026 · quarterly disbursement condition', state: 'ACCEPTED', bg: '#E6F4F0', fg: '#0A6E55' },
+        { name: 'Q1 2026 · CARICOM transport decarbonisation', meta: 'Submitted 12 Apr 2026 · Ministry of Infrastructure', state: 'ACCEPTED', bg: '#E6F4F0', fg: '#0A6E55' },
+      ],
+      gridKpis: [
+        { label: 'SYSTEM PEAK', value: '31.4 MW', note: 'yesterday at 19:00', color: '#14151A' },
+        { label: 'CHARGING AT PEAK', value: '1.9 MW', note: '6% of system peak', color: '#14151A' },
+        { label: 'PEAK COINCIDENCE', value: '0.61', note: 'charging load vs system peak', color: '#B4700A' },
+        { label: 'AT 2030 TARGET', value: '+9 MW', note: 'unmanaged evening charging', color: '#C13B2E' },
+      ],
+      loadHours: [
+        ['00', 52, 3], ['02', 46, 4], ['04', 44, 2], ['06', 58, 2], ['08', 71, 3], ['10', 78, 4],
+        ['12', 82, 5], ['14', 84, 5], ['16', 88, 4], ['18', 97, 6], ['20', 92, 7], ['22', 68, 5],
+      ].map(([label, sys, ev]) => ({
+        label,
+        sys: Math.round((sys / 100) * 170) + 'px',
+        ev: Math.round((ev / 100) * 170) + 'px',
+        labelColor: label === '18' || label === '20' ? '#14151A' : '#B0B2BA',
+      })),
+      feeders: [
+        ['Grand Anse 11 kV', 0.34, '2.9 MW free', '#0E8F6E'],
+        ['St. George town 11 kV', 0.72, '0.8 MW free', '#B4700A'],
+        ['Grenville 11 kV', 0.41, '1.7 MW free', '#0E8F6E'],
+        ['Sauteurs 11 kV', 0.88, '0.2 MW free', '#C13B2E'],
+        ['Hillsborough 11 kV', 0.55, '0.6 MW free', '#B4700A'],
+      ].map(([name, u, value, c]) => ({ name, value, c, w: Math.round(u * 100) + '%' })),
+      bFleet: f.b, gFleet: f.g, cFleet: f.c,
+      bOperator: o.b, gOperator: o.g, cOperator: o.c,
+      bAdmin: a.b, gAdmin: a.g, cAdmin: a.c,
+      bDriver: d.b, gDriver: d.g, cDriver: d.c,
+      bEnergy: e.b, gEnergy: e.g, cEnergy: e.c,
+      nav,
+      navTitle: { fleet: 'FLEET', operator: 'OPERATOR', orgrole: 'ORGANISATION', admin: 'TROPOS ADMIN', driver: 'FLEET DRIVER', energy: 'ENERGY', ministry: 'MINISTRY' }[s.role],
+      navFooter: s.role === 'admin'
+        ? 'Read-only across tenants. Support elevation is logged.'
+        : (s.role === 'orgrole' ? 'One contract, many departments. Each sees only its own scope.'
+          : (s.role === 'ministry' ? 'National, across every licensed operator. Aggregate only — no personal or commercial data.'
+            : (s.role === 'host' ? 'One site, the one you own. Revenue share and uptime, no driver data.' : 'Future modules attach here without moving anything above.'))),
+      title: t[0], subtitle: t[1], phase: t[2], phaseBg: ph[0], phaseColor: ph[1],
+
+      vFleetOverview: s.view === 'fleet-overview', vVehicles: s.view === 'vehicles',
+      vSchedule: s.view === 'schedule', vDepot: s.view === 'depot', vCosts: s.view === 'costs',
+      vOpOverview: s.view === 'op-overview', vChargers: s.view === 'chargers',
+      vSessions: s.view === 'sessions', vTariffs: s.view === 'tariffs', vRevenue: s.view === 'revenue',
+      vAdmin: s.view === 'admin', vDriver: s.view === 'driver', vEnergy: s.view === 'energy',
+      vPortfolio: s.view === 'portfolio', vDepartments: s.view === 'departments', vAccess: s.view === 'access',
+      portKpis: [
+        { label: 'SITES', value: '14', note: '5 parishes', color: '#14151A' },
+        { label: 'CHARGERS', value: '41', note: '39 online', color: '#14151A' },
+        { label: 'AVAILABLE NOW', value: '26', note: 'of 58 connectors', color: '#0E8F6E' },
+        { label: 'NEEDS ATTENTION', value: '2', note: '1 faulted, 1 no comms', color: '#C13B2E' },
+        { label: 'ENERGY MTD', value: '31 440', note: 'kWh', color: '#14151A' },
+        { label: 'SPEND MTD', value: this.money(41500), note: cur, color: '#14151A' },
+        { label: 'UPTIME 30D', value: '98.9%', note: 'contract target 98.0%', color: '#0E8F6E' },
+        { label: 'CO₂ AVOIDED', value: '19.4 t', note: 'vs petrol equivalent', color: '#14151A' },
+      ],
+      portfolio: [
+        { site: 'Ministerial Complex', parish: 'St. George', dept: 'Central Administration', chargers: '8', status: 'ONLINE', energy: '6 210 kWh', uptime: '99.4%', stBg: st.ready[0], stDot: st.ready[1], stFg: st.ready[2], upColor: '#14151A' },
+        { site: 'Maurice Bishop Airport', parish: 'St. George', dept: 'Airports Authority', chargers: '6', status: 'DEGRADED', energy: '5 480 kWh', uptime: '94.2%', stBg: st.attention[0], stDot: st.attention[1], stFg: st.attention[2], upColor: '#C13B2E' },
+        { site: 'Port Louis Marina', parish: 'St. George', dept: 'Ports Authority', chargers: '4', status: 'ONLINE', energy: '4 120 kWh', uptime: '99.1%', stBg: st.ready[0], stDot: st.ready[1], stFg: st.ready[2], upColor: '#14151A' },
+        { site: 'Grenville Depot', parish: 'St. Andrew', dept: 'Public Works', chargers: '7', status: 'ONLINE', energy: '5 060 kWh', uptime: '98.6%', stBg: st.ready[0], stDot: st.ready[1], stFg: st.ready[2], upColor: '#14151A' },
+        { site: 'Sauteurs Health Centre', parish: 'St. Patrick', dept: 'Health Services', chargers: '4', status: 'ONLINE', energy: '2 940 kWh', uptime: '98.2%', stBg: st.ready[0], stDot: st.ready[1], stFg: st.ready[2], upColor: '#14151A' },
+        { site: 'Gouyave Fisheries', parish: 'St. John', dept: 'Fisheries', chargers: '5', status: 'FAULTED', energy: '3 180 kWh', uptime: '91.8%', stBg: st.offline[0], stDot: st.offline[1], stFg: st.offline[2], upColor: '#C13B2E' },
+        { site: 'Carriacou Ferry Terminal', parish: 'Carriacou', dept: 'Ports Authority', chargers: '3', status: 'ONLINE', energy: '1 620 kWh', uptime: '97.4%', stBg: st.ready[0], stDot: st.ready[1], stFg: st.ready[2], upColor: '#B4700A' },
+        { site: 'St. David Police Post', parish: 'St. David', dept: 'Police Service', chargers: '4', status: 'ONLINE', energy: '2 830 kWh', uptime: '99.0%', stBg: st.ready[0], stDot: st.ready[1], stFg: st.ready[2], upColor: '#14151A' },
+      ],
+      departments: [
+        { name: 'Public Works', spend: this.money(12400), budget: this.money(14000), w: '71%', budgetMark: '80%', c: '#174C4F', kwh: '9 380', vehicles: '18', perKm: this.money(0.38, 2) },
+        { name: 'Health Services', spend: this.money(8620), budget: this.money(9500), w: '78%', budgetMark: '86%', c: '#174C4F', kwh: '6 520', vehicles: '11', perKm: this.money(0.41, 2) },
+        { name: 'Police Service', spend: this.money(10900), budget: this.money(10000), w: '95%', budgetMark: '87%', c: '#C13B2E', kwh: '8 240', vehicles: '14', perKm: this.money(0.44, 2) },
+        { name: 'Ports Authority', spend: this.money(5340), budget: this.money(7500), w: '46%', budgetMark: '65%', c: '#174C4F', kwh: '4 040', vehicles: '7', perKm: this.money(0.36, 2) },
+        { name: 'Fisheries', spend: this.money(4240), budget: this.money(6000), w: '44%', budgetMark: '62%', c: '#174C4F', kwh: '3 260', vehicles: '6', perKm: this.money(0.39, 2) },
+      ],
+      orgUsers: [
+        { name: 'Marcia Joseph', email: 'm.joseph@gov.gd', role: 'Account owner', scope: 'All 14 sites', spend: 'UNLIMITED', last: '4 min ago', pBg: '#E7F0EE', pFg: '#0E3336' },
+        { name: 'Devon Alexis', email: 'd.alexis@gov.gd', role: 'Department admin', scope: 'Public Works · 3 sites', spend: 'TO BUDGET', last: '1 h ago', pBg: '#EEF1FE', pFg: '#2B54D8' },
+        { name: 'Sherma Frederick', email: 's.frederick@gov.gd', role: 'Department admin', scope: 'Health Services · 2 sites', spend: 'TO BUDGET', last: '3 h ago', pBg: '#EEF1FE', pFg: '#2B54D8' },
+        { name: 'Kern Baptiste', email: 'k.baptiste@gov.gd', role: 'Site supervisor', scope: 'Grenville Depot', spend: 'NO', last: 'Yesterday', pBg: '#F1F0EC', pFg: '#6B6E7A' },
+        { name: 'Finance office', email: 'finance@gov.gd', role: 'Billing viewer', scope: 'All sites · reports only', spend: 'NO', last: '2 days ago', pBg: '#F1F0EC', pFg: '#6B6E7A' },
+        { name: 'REAP support', email: 'support@reap.gd', role: 'Tropos support', scope: 'Read-only · audited', spend: 'NO', last: '6 days ago', pBg: '#FDF6E7', pFg: '#7A4E06' },
+      ],
+
+      fleetKpis: [
+        { label: 'VEHICLES', value: '28', note: '2 depots', color: '#14151A' },
+        { label: 'CHARGING NOW', value: '9', note: 'of 12 connectors', color: '#2B54D8' },
+        { label: 'READY TO DEPART', value: '14', note: 'above minimum SOC', color: '#0E8F6E' },
+        { label: 'ACTION REQUIRED', value: '3', note: 'will miss departure', color: '#C13B2E' },
+        { label: 'ENERGY TODAY', value: '612', note: 'kWh', color: '#14151A' },
+        { label: 'COST TODAY', value: this.money(1132), note: cur, color: '#14151A' },
+        { label: 'COST / KM', value: this.money(0.41, 2), note: cur + ' · fleet average', color: '#14151A' },
+        { label: 'UTILISATION', value: '68%', note: 'connector hours', color: '#14151A' },
+      ],
+      statusBoard: [
+        { label: 'READY', count: '14', note: 'Above departure SOC', dot: '#0E8F6E', bg: '#E6F4F0', border: '#B9DFD2', fg: '#0A6E55' },
+        { label: 'CHARGING', count: '9', note: 'Session in progress', dot: '#2B54D8', bg: '#EEF1FE', border: '#C8CFE9', fg: '#22409F' },
+        { label: 'WAITING', count: '2', note: 'Queued for a bay', dot: '#9A9DA8', bg: '#F6F5F2', border: '#E4E2DD', fg: '#54576A' },
+        { label: 'OFFLINE', count: '0', note: 'No telemetry', dot: '#6B6E7A', bg: '#F6F5F2', border: '#E4E2DD', fg: '#54576A' },
+        { label: 'ACTION REQUIRED', count: '3', note: 'Escalate now', dot: '#C13B2E', bg: '#FDF1EF', border: '#EDC8C2', fg: '#8E2B20' },
+      ],
+      alerts: [
+        { title: 'Van 07 will miss its 06:30 departure', body: 'At 34% and queued behind Van 12. Reassign to bay GA-B5 or delay 40 minutes.', dot: '#C13B2E', tag: 'ACTION' },
+        { title: 'Charger GA-03 faulted', body: 'Connector 1 reported EVSE overtemperature at 11:04. Two vehicles rerouted.', dot: '#C13B2E', tag: 'FAULT' },
+        { title: 'True Blue depot near load limit', body: 'Site drew 236 kW of a 250 kW cap at 19:40 yesterday.', dot: '#B4700A', tag: 'WATCH' },
+      ],
+      bars,
+      vehicles: [
+        veh('Van 04 · e-Transit', 'G 7712', 'M. Joseph', 94, 'ready', 'Grand Anse', '06:30', 'LOW'),
+        veh('Van 07 · e-Transit', 'G 7718', 'K. Baptiste', 34, 'attention', 'Grand Anse', '06:30', 'HIGH'),
+        veh('Van 12 · eVito', 'G 8024', 'R. Noel', 62, 'charging', 'Grand Anse', '07:00', 'MED'),
+        veh('Car 02 · Kona', 'G 4182', 'A. Charles', 88, 'ready', 'True Blue', '08:00', 'LOW'),
+        veh('Van 15 · eVito', 'G 8031', 'S. Frederick', 51, 'charging', 'True Blue', '06:45', 'HIGH'),
+        veh('Van 18 · e-Transit', 'G 7740', 'D. Alexis', 27, 'attention', 'True Blue', '06:15', 'HIGH'),
+        veh('Car 05 · Leaf', 'G 4410', 'P. Mitchell', 72, 'waiting', 'Grand Anse', '09:00', 'LOW'),
+        veh('Van 21 · eVito', 'G 8046', 'L. Andall', 80, 'ready', 'Grand Anse', '07:30', 'MED'),
+      ],
+      hours: ['18', '19', '20', '21', '22', '23', '00', '01', '02', '03', '04', '05'],
+      schedule: [
+        { vehicle: 'Van 07 · e-Transit', charger: 'GA-B1 · 60 kW', left: '2%', width: '34%', deadline: '70%', color: '#174C4F', textColor: '#E3E52C', label: '34 → 90%' },
+        { vehicle: 'Van 18 · e-Transit', charger: 'TB-B2 · 60 kW', left: '4%', width: '38%', deadline: '66%', color: '#174C4F', textColor: '#E3E52C', label: '27 → 90%' },
+        { vehicle: 'Van 12 · eVito', charger: 'GA-B3 · 22 kW', left: '30%', width: '40%', deadline: '78%', color: '#2B54D8', textColor: '#fff', label: '62 → 95%' },
+        { vehicle: 'Van 15 · eVito', charger: 'TB-B1 · 22 kW', left: '38%', width: '32%', deadline: '74%', color: '#2B54D8', textColor: '#fff', label: '51 → 88%' },
+        { vehicle: 'Car 05 · Leaf', charger: 'GA-B4 · 22 kW', left: '56%', width: '26%', deadline: '92%', color: '#2B54D8', textColor: '#fff', label: '72 → 100%' },
+        { vehicle: 'Van 21 · eVito', charger: 'GA-B5 · 22 kW', left: '62%', width: '24%', deadline: '84%', color: '#2B54D8', textColor: '#fff', label: '80 → 100%' },
+      ],
+      optimise: s.optimise,
+      optLabel: s.optimise ? 'Auto-optimise · on' : 'Auto-optimise · off',
+      optBg: s.optimise ? '#101116' : '#fff',
+      optFg: s.optimise ? '#fff' : '#54576A',
+      optBorder: s.optimise ? '#101116' : '#D8D5CF',
+      toggleOptimise: () => this.setState({ optimise: !s.optimise }),
+      bays: [
+        { id: 'GA-B1', vehicle: 'Van 07', detail: '58 kW · 34%', dot: '#2B54D8', bg: '#EEF1FE', border: '#C8CFE9', fg: '#22409F' },
+        { id: 'GA-B2', vehicle: 'Van 12', detail: '21 kW · 62%', dot: '#2B54D8', bg: '#EEF1FE', border: '#C8CFE9', fg: '#22409F' },
+        { id: 'GA-B3', vehicle: 'Free', detail: '22 kW AC', dot: '#0E8F6E', bg: '#E6F4F0', border: '#B9DFD2', fg: '#0A6E55' },
+        { id: 'GA-B4', vehicle: 'Car 05', detail: 'Plugged, idle', dot: '#B4700A', bg: '#FDF6E7', border: '#E8D9B0', fg: '#7A4E06' },
+        { id: 'GA-B5', vehicle: 'Free', detail: '60 kW DC', dot: '#0E8F6E', bg: '#E6F4F0', border: '#B9DFD2', fg: '#0A6E55' },
+        { id: 'GA-B6', vehicle: 'Faulted', detail: 'Overtemperature', dot: '#C13B2E', bg: '#FDF1EF', border: '#EDC8C2', fg: '#8E2B20' },
+      ],
+      depotCost: this.money(1132),
+      costKpis: [
+        { label: 'ENERGY MTD', value: '8 412', note: 'kWh' },
+        { label: 'COST MTD', value: this.money(15562), note: cur },
+        { label: 'COST / VEHICLE', value: this.money(556), note: cur + ' · average' },
+        { label: 'COST / KM', value: this.money(0.41, 2), note: cur },
+      ],
+      costRows: [
+        { name: 'Van 07 · e-Transit', w: '96%', value: this.money(1284), perKm: this.money(0.46, 2) },
+        { name: 'Van 18 · e-Transit', w: '88%', value: this.money(1176), perKm: this.money(0.44, 2) },
+        { name: 'Van 12 · eVito', w: '71%', value: this.money(948), perKm: this.money(0.39, 2) },
+        { name: 'Van 15 · eVito', w: '64%', value: this.money(856), perKm: this.money(0.38, 2) },
+        { name: 'Van 21 · eVito', w: '52%', value: this.money(694), perKm: this.money(0.36, 2) },
+        { name: 'Car 02 · Kona', w: '31%', value: this.money(412), perKm: this.money(0.28, 2) },
+      ],
+      opKpis: [
+        { label: 'CHARGERS ONLINE', value: '22', note: 'of 24', color: '#14151A' },
+        { label: 'CHARGERS OFFLINE', value: '2', note: '1 faulted, 1 no comms', color: '#C13B2E' },
+        { label: 'ACTIVE SESSIONS', value: '7', note: 'across 6 sites', color: '#2B54D8' },
+        { label: 'ENERGY TODAY', value: '1 284', note: 'kWh', color: '#14151A' },
+        { label: 'REVENUE TODAY', value: this.money(2375), note: cur, color: '#14151A' },
+        { label: 'REVENUE MTD', value: this.money(28640), note: cur, color: '#14151A' },
+        { label: 'UTILISATION', value: '41%', note: 'connector hours', color: '#14151A' },
+        { label: 'UPTIME 30D', value: '98.6%', note: 'target 99.0%', color: '#B4700A' },
+      ],
+      revBars,
+      opAlerts: [
+        { title: 'GA-03 faulted — EVSE overtemperature', body: 'Grand Anse · since 11:04 · 2 failed session starts', dot: '#C13B2E', tag: 'FAULT' },
+        { title: 'AIR-01 no heartbeat for 46 minutes', body: 'Maurice Bishop Airport · last message 12:56', dot: '#C13B2E', tag: 'OFFLINE' },
+        { title: 'Uptime below target at Grenville', body: '97.1% over 30 days · two comms dropouts', dot: '#B4700A', tag: 'WATCH' },
+        { title: '4 failed payments today', body: 'All international cards · 3 retried successfully', dot: '#B4700A', tag: 'BILLING' },
+      ],
+      chargers: [
+        chg('GND-GA-01', 'Grand Anse', 'Alpitronic HYC50', '60 kW', 'charging', '4s', '62%', 'CCS2 · CHAdeMO'),
+        chg('GND-GA-02', 'Grand Anse', 'Alpitronic HYC50', '60 kW', 'available', '6s', '48%', 'CCS2'),
+        chg('GND-GA-03', 'Grand Anse', 'Alpitronic HYC50', '60 kW', 'faulted', '11s', '0%', 'CCS2'),
+        chg('GND-PL-01', 'Port Louis Marina', 'Zaptec Pro', '22 kW', 'charging', '3s', '55%', 'Type 2'),
+        chg('GND-TB-01', 'True Blue Bay', 'Zaptec Pro', '22 kW', 'available', '5s', '37%', 'Type 2'),
+        chg('GND-AIR-01', 'Airport', 'Kempower S-series', '120 kW', 'offline', '46m', '—', 'CCS2 ×2'),
+        chg('GND-GV-01', 'Grenville', 'Zaptec Pro', '22 kW', 'preparing', '2s', '29%', 'Type 2'),
+      ],
+      opSessions: [
+        sess('TX-90412', 'A. Charles', 'GND-GA-01', '14:06', '19:04', '27.3', 50.51, 'PAID'),
+        sess('TX-90411', 'Visitor ···4417', 'GND-PL-01', '13:40', '41:12', '14.8', 27.38, 'PAID'),
+        sess('TX-90410', 'Spice Isle · Van 12', 'GND-GA-02', '12:55', '55:30', '31.6', 50.56, 'INVOICED'),
+        sess('TX-90409', 'K. Baptiste', 'GND-TB-01', '11:22', '1:12:40', '22.1', 40.89, 'PAID'),
+        sess('TX-90408', 'Visitor ···9021', 'GND-GA-01', '10:48', '08:12', '3.4', 6.29, 'FAILED'),
+        sess('TX-90407', 'Blue Horizon · Car 3', 'GND-GV-01', '09:30', '2:04:10', '38.9', 62.24, 'INVOICED'),
+        sess('TX-90406', 'P. Mitchell', 'GND-GA-02', '08:15', '34:55', '18.2', 33.67, 'PAID'),
+        sess('TX-90405', 'Visitor ···1180', 'GND-PL-01', '07:41', '26:30', '11.0', 20.35, 'PAID'),
+      ],
+      tariffRows: [
+        { label: 'Energy', note: 'Per kWh delivered', value: cur + ' ' + this.money(1.85, 2) },
+        { label: 'Connection fee', note: 'Once per session', value: cur + ' ' + this.money(2.0, 2) },
+        { label: 'Time fee', note: 'Not applied on DC', value: '—' },
+        { label: 'Idle fee', note: 'Per minute after 15 min', value: cur + ' ' + this.money(0.5, 2) },
+        { label: 'Minimum charge', note: 'Per session', value: cur + ' ' + this.money(5.0, 2) },
+      ],
+      tariffExample: this.money(1.85 * 30 + 2, 2) + ' ' + cur,
+      tariffAssign: [
+        { scope: 'Public DC — all sites', detail: 'Default for drivers without an account', rate: cur + ' ' + this.money(1.85, 2) + '/kWh' },
+        { scope: 'Public AC — all sites', detail: 'Type 2, 22 kW', rate: cur + ' ' + this.money(1.25, 2) + '/kWh' },
+        { scope: 'Spice Isle Logistics', detail: 'Fleet contract · invoiced monthly', rate: cur + ' ' + this.money(1.42, 2) + '/kWh' },
+        { scope: 'Blue Horizon Hotels', detail: 'Guest charging · host share 20%', rate: cur + ' ' + this.money(1.65, 2) + '/kWh' },
+      ],
+      waterfall: [
+        { label: 'Gross charging revenue', note: '18 412 kWh delivered', value: this.money(33162), color: '#174C4F', font: '600 14px Archivo,sans-serif', valueFont: '600 15px \'JetBrains Mono\',monospace', valueColor: '#14151A' },
+        { label: 'Energy cost', note: 'Grenlec supply · 0.94/kWh', value: '−' + this.money(17307), color: '#C9C6BE', font: '500 13.5px Archivo,sans-serif', valueFont: '500 14px \'JetBrains Mono\',monospace', valueColor: '#6B6E7A' },
+        { label: 'Payment processing', note: '2.9% + fixed · card mix', value: '−' + this.money(1062), color: '#C9C6BE', font: '500 13.5px Archivo,sans-serif', valueFont: '500 14px \'JetBrains Mono\',monospace', valueColor: '#6B6E7A' },
+        { label: 'Site-host share', note: 'Hotel and marina hosts', value: '−' + this.money(2653), color: '#C9C6BE', font: '500 13.5px Archivo,sans-serif', valueFont: '500 14px \'JetBrains Mono\',monospace', valueColor: '#6B6E7A' },
+        { label: 'Tropos platform fee', note: '4% of gross', value: '−' + this.money(1326), color: '#C9C6BE', font: '500 13.5px Archivo,sans-serif', valueFont: '500 14px \'JetBrains Mono\',monospace', valueColor: '#6B6E7A' },
+        { label: 'Net operator revenue', note: '33.0% margin', value: this.money(10814), color: '#E3E52C', font: '600 15px Archivo,sans-serif', valueFont: '600 19px \'JetBrains Mono\',monospace', valueColor: '#174C4F' },
+      ],
+      settlementsDue: this.money(8240),
+      refunds: this.money(186),
+      orgs: [
+        { name: 'REAP Charge (Grenada)', type: 'Operator · first party', market: 'Grenada', sites: '6', chargers: '24', energy: '18 412 kWh', access: 'FULL', dot: '#E3E52C', aBg: '#EEF1FE', aFg: '#2B54D8' },
+        { name: 'Spice Isle Logistics', type: 'Fleet', market: 'Grenada', sites: '2', chargers: '12', energy: '8 412 kWh', access: 'READ-ONLY', dot: '#2B54D8', aBg: '#F1F0EC', aFg: '#6B6E7A' },
+        { name: 'Blue Horizon Hotels', type: 'Site host', market: 'Grenada', sites: '3', chargers: '7', energy: '2 106 kWh', access: 'READ-ONLY', dot: '#0E8F6E', aBg: '#F1F0EC', aFg: '#6B6E7A' },
+        { name: 'Government of Grenada', type: 'Organisation · public sector', market: 'Grenada', sites: '14', chargers: '41', energy: '31 440 kWh', access: 'READ-ONLY', dot: '#174C4F', aBg: '#F1F0EC', aFg: '#6B6E7A' },
+        { name: 'Castries Mobility', type: 'Operator', market: 'Saint Lucia', sites: '4', chargers: '9', energy: '3 980 kWh', access: 'READ-ONLY', dot: '#B4700A', aBg: '#F1F0EC', aFg: '#6B6E7A' },
+        { name: 'Bridgetown Transit', type: 'Fleet · pilot', market: 'Barbados', sites: '1', chargers: '4', energy: '1 204 kWh', access: 'PENDING', dot: '#9A9DA8', aBg: '#FDF6E7', aFg: '#7A4E06' },
+      ],
+      driverHidden: ['Charging cost and tariffs', 'Revenue and invoices', 'Other drivers and vehicles', 'Charger configuration', 'Fleet-wide analytics'],
+      energyTiles: [
+        { label: 'SOLAR NOW', value: '128 kW', note: '182 kWp array', color: '#E3E52C' },
+        { label: 'BATTERY SOC', value: '72%', note: '215 kWh usable', color: '#F1F5F3' },
+        { label: 'EV DEMAND', value: '84 kW', note: '4 sessions', color: '#F1F5F3' },
+        { label: 'BUILDING LOAD', value: '46 kW', note: 'Hotel block B', color: '#F1F5F3' },
+        { label: 'GRID', value: '−2 kW', note: 'Exporting', color: '#E3E52C' },
+      ],
+      energyFlow: [
+        { label: 'Solar → EV', w: '54%', value: '412 kWh', c: '#E3E52C' },
+        { label: 'Solar → building', w: '31%', value: '236 kWh', c: '#8FB3B2' },
+        { label: 'Solar → battery', w: '22%', value: '168 kWh', c: '#5E9A8E' },
+        { label: 'Grid → EV', w: '12%', value: '92 kWh', c: '#2B54D8' },
+      ],
+
+      modalOpen: !!s.modal,
+      modalCharger: s.modal ? s.modal.id : '',
+      modalSite: s.modal ? s.modal.site : '',
+      modalStatus: s.modal ? s.modal.status : '',
+      modalHeartbeat: s.modal ? s.modal.heartbeat : '',
+      modalUtil: s.modal ? s.modal.util : '',
+      closeModal: () => this.setState({ modal: null, confirm: null, sent: false }),
+      confirmOpen: !!s.confirm && !s.sent,
+      sentOpen: s.sent,
+      confirmAction: s.confirm || '',
+      askStart: () => this.setState({ confirm: 'REMOTE START', sent: false }),
+      askStop: () => this.setState({ confirm: 'REMOTE STOP', sent: false }),
+      askReset: () => this.setState({ confirm: 'HARD RESET', sent: false }),
+      cancelConfirm: () => this.setState({ confirm: null, sent: false }),
+      confirmSend: () => this.setState({ sent: true }),
+    };
+  }
+}
+</script>
+</body>
+</html>
