@@ -1,0 +1,142 @@
+openapi: 3.1.0
+info:
+  title: Tropos Core API
+  version: 0.2.0
+  description: |
+    Shared API for Tropos Driver, Operations and Energy. Development sandbox:
+    synthetic data, simulated chargers/payments/telematics. All money is integer
+    minor units + ISO-4217 currency. All timestamps ISO-8601 UTC.
+    Every error body is `{ error: { code, message, correlationId, details? } }`.
+    Mutations that move money or command equipment require `idempotencyKey`.
+servers:
+  - url: http://localhost:4000
+security:
+  - bearer: []
+components:
+  securitySchemes:
+    bearer: { type: http, scheme: bearer, bearerFormat: JWT }
+  schemas:
+    Money: { type: object, required: [amountMinor, currency], properties: { amountMinor: { type: integer }, currency: { type: string, enum: [XCD, USD] } } }
+    DataPoint:
+      type: object
+      description: Every reading carries provenance. `value` is null when unavailable — clients must not substitute a default.
+      properties:
+        value: { type: [number, 'null'] }
+        unit: { type: string }
+        source: { type: string, enum: [measured, reported, calculated, estimated] }
+        quality: { type: string, enum: [good, suspect, missing, simulated] }
+        observedAt: { type: [string, 'null'], format: date-time }
+        receivedAt: { type: [string, 'null'], format: date-time }
+        provider: { type: string }
+    Error:
+      type: object
+      properties:
+        error:
+          type: object
+          properties:
+            code: { type: string, enum: [bad_request, unauthenticated, forbidden, not_found, conflict, unprocessable, rate_limited, upstream_unavailable, internal] }
+            message: { type: string }
+            correlationId: { type: string }
+            details: {}
+paths:
+  /healthz:
+    get: { summary: Liveness, security: [], responses: { '200': { description: ok } } }
+  /readyz:
+    get: { summary: Readiness (database reachable), security: [], responses: { '200': { description: ready }, '503': { description: not ready } } }
+  /v1/meta:
+    get: { summary: Environment, simulation flags and notices, security: [], responses: { '200': { description: ok } } }
+  /v1/integrations/vendors:
+    get: { summary: Integration capability register (assessment, not access), security: [], responses: { '200': { description: ok } } }
+  /v1/plans:
+    get: { summary: Product plans and entitlements, security: [], responses: { '200': { description: ok } } }
+  /v1/emission-factors:
+    get: { summary: Versioned emission factors, security: [], responses: { '200': { description: ok } } }
+  /v1/auth/dev-login:
+    post:
+      summary: Development sign-in for synthetic example.invalid accounts (AUTH_MODE=dev only; refused in production)
+      security: []
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [email], properties: { email: { type: string, format: email } } } } } }
+      responses: { '200': { description: token }, '401': { description: unknown account }, '429': { description: rate limited } }
+  /v1/me:
+    get: { summary: Caller identity, memberships and effective permissions, responses: { '200': { description: ok }, '401': { description: unauthenticated } } }
+  /v1/sites:
+    get: { summary: Charging sites visible to the caller (public sites for anonymous; restricted sites for members), security: [{}, { bearer: [] }], responses: { '200': { description: ok } } }
+  /v1/sites/{id}:
+    get: { summary: One site with chargers, connectors (status + freshness) and current tariff, security: [{}, { bearer: [] }], parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: ok }, '404': { description: not found or not visible } } }
+  /v1/sessions:
+    get:
+      summary: Sessions — scope=mine (driver) or scope=tenant (sessions.read)
+      parameters: [{ name: scope, in: query, schema: { type: string, enum: [mine, tenant] } }, { name: limit, in: query, schema: { type: integer, maximum: 200 } }]
+      responses: { '200': { description: ok }, '403': { description: forbidden } }
+    post:
+      summary: Start a charging session (remote start via charging adapter). Idempotent.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [siteId, connectorNo, idempotencyKey]
+              properties:
+                siteId: { type: string }
+                connectorNo: { type: integer, minimum: 1, maximum: 16 }
+                vehicleId: { type: string }
+                paymentMethod: { type: string, enum: [wallet, card_sandbox, fleet_account], default: wallet }
+                idempotencyKey: { type: string }
+      responses:
+        '201': { description: 'Session created; state is authorising, or failed with failureReason (charger rejected / timed out)' }
+        '409': { description: idempotency key reused with different body }
+        '422': { description: 'incompatible connector, site not live, or payment_declined' }
+  /v1/sessions/{id}:
+    get: { summary: Session with live meter data (DataPoint) and price when completed, parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: ok }, '404': { description: not found } } }
+  /v1/sessions/{id}/stop:
+    post: { summary: Stop (driver or operator). Prices from tariff version; captures payment, parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: completed session }, '409': { description: not stoppable }, '503': { description: charger unreachable } } }
+  /v1/chargers:
+    get: { summary: Operator charger list with heartbeat freshness (chargers.read), responses: { '200': { description: ok } } }
+  /v1/chargers/{id}/commands:
+    post:
+      summary: Queue a charger command (chargers.command). Success is never inferred — completed only on confirmation.
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [command, idempotencyKey], properties: { command: { type: string, enum: [remote_start, remote_stop, soft_reset, hard_reset, unlock_connector, change_availability] }, connectorNo: { type: integer }, reason: { type: string }, idempotencyKey: { type: string } } } } } }
+      responses: { '202': { description: 'command with state submitted|accepted|rejected|timeout|completed|failed' }, '404': { description: not found or other tenant } }
+  /v1/commands/{id}:
+    get: { summary: Command status, parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: ok } } }
+  /v1/wallet:
+    get: { summary: Wallet balance and ledger, responses: { '200': { description: ok } } }
+  /v1/wallet/topups:
+    post: { summary: Top up via payment sandbox (idempotent), requestBody: { required: true, content: { application/json: { schema: { type: object, required: [amountMinor, idempotencyKey], properties: { amountMinor: { type: integer, minimum: 1000, maximum: 100000 }, idempotencyKey: { type: string } } } } } }, responses: { '201': { description: new balance }, '402': { description: declined } } }
+  /v1/payments/{id}/refunds:
+    post: { summary: Refund (payments.refund on the payment's tenant); cannot exceed captured amount, parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '201': { description: refund }, '422': { description: exceeds refundable } } }
+  /v1/support/cases:
+    get: { summary: Support inbox (support.manage), responses: { '200': { description: ok } } }
+    post: { summary: Report an issue — routed to the site operator, responses: { '201': { description: created } } }
+  /v1/vehicles:
+    get: { summary: Vehicles — scope=mine (owned/assigned) or scope=tenant (vehicles.read). SoC/range are DataPoints gated by active consent, parameters: [{ name: scope, in: query, schema: { type: string, enum: [mine, tenant] } }], responses: { '200': { description: ok } } }
+  /v1/consents:
+    get: { summary: Caller's consents, responses: { '200': { description: ok } } }
+    post: { summary: Grant vehicle-data consent (scoped), responses: { '201': { description: granted } } }
+  /v1/consents/{id}/revoke:
+    post: { summary: Revoke consent; erases telemetry collected under it, parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: revoked } } }
+  /v1/energy/sites:
+    get: { summary: Energy portfolio KPIs for visible sites (energy.read; site grants honoured), parameters: [{ name: from, in: query, schema: { type: string, format: date } }, { name: to, in: query, schema: { type: string, format: date } }], responses: { '200': { description: ok } } }
+  /v1/energy/sites/{id}:
+    get: { summary: Site KPIs, time series (bucket=day|hour, America/Grenada), alarms, work orders, integration status, parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: ok }, '404': { description: not found or not shared } } }
+  /v1/energy/sites/{id}/recommendations:
+    get: { summary: Advisory solar→EV charging windows (controlEnabled is always false), parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: ok } } }
+  /v1/energy/sites/{id}/control:
+    post: { summary: Always 403 — equipment control is disabled platform-wide, parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '403': { description: disabled } } }
+  /v1/work-orders:
+    get: { summary: Work orders (workorders.read; site grants honoured), responses: { '200': { description: ok } } }
+    post: { summary: Create a work order (workorders.write), responses: { '201': { description: created } } }
+  /v1/reports/national:
+    get: { summary: Cross-tenant AGGREGATES only (reports.aggregate); small-cell suppression; no personal identifiers, responses: { '200': { description: ok } } }
+  /v1/reports/operator:
+    get: { summary: Revenue/utilisation for the caller's operated or hosted sites (reports.tenant), responses: { '200': { description: ok } } }
+  /v1/audit-events:
+    get: { summary: Tenant-scoped append-only audit log (audit.read), parameters: [{ name: category, in: query, schema: { type: string } }], responses: { '200': { description: ok } } }
+  /v1/tenants:
+    get: { summary: Tenants (tenants.manage), responses: { '200': { description: ok } } }
+  /v1/users:
+    get: { summary: Users and memberships within administered tenants (users.manage), responses: { '200': { description: ok } } }
+  /v1/system/health:
+    get: { summary: Platform health (platform admin), responses: { '200': { description: ok } } }

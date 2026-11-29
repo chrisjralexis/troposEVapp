@@ -1,0 +1,178 @@
+import type { Hono } from 'hono';
+import { z } from 'zod';
+import {
+  avoidedSolarKg, emissionFactor, estimatedSavingsMinor, expectedGenerationKwh, money, performanceRatio, selfConsumption, selfSufficiency,
+  specificYield, underperformance, vendor, type EnergySiteSummaryDto, type EnergyTotals,
+} from '@tropos/shared';
+import type { Deps, Env } from './common';
+import { audit, body, iso, newId, num, queryParams, requireAuth } from './common';
+import { ctxFor, hasPerm, siteAllowed, type Principal } from '../auth/principal';
+import { ApiError, notFound } from '../http/errors';
+import type { Queryable } from '../db/db';
+
+type Row = Record<string, unknown>;
+const Period = z.object({ from: z.iso.date().optional(), to: z.iso.date().optional() });
+
+function period(deps: Deps, q: { from?: string; to?: string }) {
+  const to = q.to ? new Date(`${q.to}T00:00:00Z`) : new Date(Math.ceil(deps.now().getTime() / 86_400_000) * 86_400_000);
+  const from = q.from ? new Date(`${q.from}T00:00:00Z`) : new Date(to.getTime() - 30 * 86_400_000);
+  if (!(from < to)) throw new ApiError('bad_request', 'from must be before to');
+  if (to.getTime() - from.getTime() > 400 * 86_400_000) throw new ApiError('bad_request', 'period too long (max 400 days)');
+  return { from, to, days: (to.getTime() - from.getTime()) / 86_400_000 };
+}
+
+function visibleSite(p: Principal, s: Row) {
+  return siteAllowed(p, 'energy.read', s.tenant_id as string, s.id as string);
+}
+
+export async function summarise(q: Queryable, sites: Row[], from: Date, to: Date, days: number): Promise<EnergySiteSummaryDto[]> {
+  if (!sites.length) return [];
+  const ids = sites.map((s) => s.id);
+  const agg = (await q.query<Row>(`SELECT energy_site_id,
+      sum(generation_kwh) gen, sum(consumption_kwh) cons, sum(grid_import_kwh) imp, sum(grid_export_kwh) exp,
+      sum(battery_charge_kwh) bch, sum(battery_discharge_kwh) bdis,
+      CASE WHEN bool_and(poa_irradiation_kwh_m2 IS NOT NULL OR quality='missing') AND count(poa_irradiation_kwh_m2) > 0 THEN sum(poa_irradiation_kwh_m2) END poa,
+      count(*) n, count(*) FILTER (WHERE quality='missing') missing
+    FROM energy_intervals WHERE energy_site_id = ANY($1) AND interval_start >= $2 AND interval_start < $3 GROUP BY energy_site_id`, [ids, from.toISOString(), to.toISOString()])).rows;
+  const devices = (await q.query<Row>('SELECT * FROM energy_devices WHERE energy_site_id = ANY($1) ORDER BY id', [ids])).rows;
+  const alarms = (await q.query<Row>('SELECT energy_site_id, count(*) n FROM alarms WHERE energy_site_id = ANY($1) AND cleared_at IS NULL GROUP BY 1', [ids])).rows;
+  const integ = (await q.query<Row>('SELECT adapter, status FROM integration_connections WHERE tenant_id = ANY($1)', [[...new Set(sites.map((s) => s.tenant_id))]])).rows;
+  const factor = emissionFactor();
+  return sites.map((s) => {
+    const a = agg.find((x) => x.energy_site_id === s.id);
+    const expectedIntervals = Math.round(days * 96);
+    const t: EnergyTotals = { generationKwh: num(a?.gen), consumptionKwh: num(a?.cons), gridImportKwh: num(a?.imp), gridExportKwh: num(a?.exp),
+      batteryChargeKwh: num(a?.bch), batteryDischargeKwh: num(a?.bdis), poaIrradiationKwhM2: a?.poa == null ? null : num(a.poa), intervals: num(a?.n), incompleteIntervals: num(a?.missing) };
+    const kwp = num(s.dc_kwp);
+    // Expected-yield model only covers days with data, so missing days don't masquerade as underperformance.
+    const coveredDays = t.intervals / 96;
+    const expected = expectedGenerationKwh(kwp, num(s.ref_yield_kwh_per_kwp_day) * coveredDays);
+    const pr = performanceRatio(t.generationKwh, kwp, t.poaIrradiationKwhM2);
+    return {
+      id: s.id as string, tenantId: s.tenant_id as string, name: s.name as string, portfolio: s.portfolio as string, segment: s.segment as string, dcKwp: kwp, parish: s.parish as string,
+      chargingSiteId: (s.charging_site_id as string) ?? null,
+      period: { from: from.toISOString(), to: to.toISOString() },
+      generationKwh: t.generationKwh, consumptionKwh: t.consumptionKwh, gridImportKwh: t.gridImportKwh, gridExportKwh: t.gridExportKwh,
+      selfConsumption: selfConsumption(t), selfSufficiency: selfSufficiency(t), specificYield: specificYield(t.generationKwh, kwp), performanceRatio: pr,
+      expectedKwh: expected, underperformance: underperformance(t.generationKwh, expected, pr),
+      avoidedKgCo2: avoidedSolarKg(t.generationKwh, factor), emissionFactorId: factor.id,
+      estimatedSavings: money(estimatedSavingsMinor(t, num(s.import_tariff_minor_per_kwh), num(s.export_credit_minor_per_kwh)), 'XCD'),
+      dataCompleteness: expectedIntervals ? Math.min(1, (t.intervals - t.incompleteIntervals) / expectedIntervals) : 0,
+      openAlarms: num(alarms.find((x) => x.energy_site_id === s.id)?.n),
+      devices: devices.filter((d) => d.energy_site_id === s.id).map((d) => ({
+        id: d.id as string, kind: d.kind as string, manufacturer: d.manufacturer as string, model: d.model as string, adapter: d.adapter as string,
+        integrationStatus: d.adapter === 'none' ? 'no_telemetry' : (integ.find((i) => i.adapter === d.adapter)?.status as string) ?? 'not_connected',
+      })),
+      source: 'measured',
+    };
+  });
+}
+
+export function registerEnergy(app: Hono<Env>, deps: Deps) {
+  const guard = (p: Principal) => { if (!hasPerm(p, 'energy.read')) throw new ApiError('forbidden', 'energy.read required'); };
+  const SITE_SQL = `SELECT e.*, pf.name AS portfolio, (SELECT s.id FROM sites s WHERE s.energy_site_id=e.id LIMIT 1) AS charging_site_id
+    FROM energy_sites e JOIN portfolios pf ON pf.id=e.portfolio_id`;
+
+  app.get('/v1/energy/sites', async (c) => {
+    const p = requireAuth(c); guard(p);
+    const per = period(deps, queryParams(c, Period));
+    const data = await deps.db.tx(ctxFor(p, 'energy.read'), async (q) => {
+      const sites = (await q.query<Row>(`${SITE_SQL} ORDER BY e.id`)).rows.filter((s) => visibleSite(p, s));
+      return summarise(q, sites, per.from, per.to, per.days);
+    });
+    const portfolio = {
+      sites: data.length, dcKwp: data.reduce((a, s) => a + s.dcKwp, 0), generationKwh: data.reduce((a, s) => a + s.generationKwh, 0),
+      avoidedKgCo2: data.reduce((a, s) => a + s.avoidedKgCo2, 0), openAlarms: data.reduce((a, s) => a + s.openAlarms, 0),
+      estimatedSavings: money(data.reduce((a, s) => a + s.estimatedSavings.amountMinor, 0), 'XCD'),
+    };
+    return c.json({ data, portfolio, simulated: true });
+  });
+
+  app.get('/v1/energy/sites/:id', async (c) => {
+    const p = requireAuth(c); guard(p);
+    const per = period(deps, queryParams(c, Period));
+    const out = await deps.db.tx(ctxFor(p, 'energy.read'), async (q) => {
+      const s = (await q.query<Row>(`${SITE_SQL} WHERE e.id=$1`, [c.req.param('id')])).rows[0];
+      if (!s || !visibleSite(p, s)) return null;
+      const [summary] = await summarise(q, [s], per.from, per.to, per.days);
+      const bucket = c.req.query('bucket') === 'hour' ? 'hour' : 'day';
+      const series = (await q.query<Row>(`SELECT date_trunc('${bucket}', interval_start AT TIME ZONE 'America/Grenada') AS t,
+          sum(generation_kwh) gen, sum(consumption_kwh) cons, sum(grid_import_kwh) imp, sum(grid_export_kwh) exp, avg(battery_soc_pct) soc,
+          count(*) FILTER (WHERE quality='missing') missing, count(*) n
+        FROM energy_intervals WHERE energy_site_id=$1 AND interval_start >= $2 AND interval_start < $3 GROUP BY 1 ORDER BY 1`, [s.id, per.from.toISOString(), per.to.toISOString()])).rows;
+      const alarms = (await q.query<Row>('SELECT * FROM alarms WHERE energy_site_id=$1 ORDER BY raised_at DESC LIMIT 50', [s.id])).rows;
+      const workOrders = (await q.query<Row>('SELECT * FROM work_orders WHERE energy_site_id=$1 ORDER BY created_at DESC LIMIT 50', [s.id])).rows;
+      return { summary, series, alarms, workOrders };
+    });
+    if (!out) throw notFound('energy site');
+    return c.json({
+      ...out.summary,
+      bucket: c.req.query('bucket') === 'hour' ? 'hour' : 'day',
+      timezone: 'America/Grenada',
+      series: out.series.map((r) => ({ t: String(r.t instanceof Date ? r.t.toISOString().slice(0, 19) : r.t), generationKwh: num(r.gen), consumptionKwh: num(r.cons), gridImportKwh: num(r.imp), gridExportKwh: num(r.exp),
+        batterySocPct: r.soc == null ? null : Math.round(num(r.soc) * 10) / 10,
+        // A bucket is complete only if every expected 15-min interval arrived (partial first/last days are flagged).
+        complete: num(r.missing) === 0 && num(r.n) === (c.req.query('bucket') === 'hour' ? 4 : 96) })),
+      alarms: out.alarms.map((a) => ({ id: a.id, deviceId: a.device_id, severity: a.severity, message: a.message, source: a.source, raisedAt: iso(a.raised_at), clearedAt: iso(a.cleared_at) })),
+      workOrders: out.workOrders.map((w) => ({ id: w.id, kind: w.kind, title: w.title, state: w.state, dueOn: w.due_on instanceof Date ? w.due_on.toISOString().slice(0, 10) : w.due_on, alarmId: w.alarm_id })),
+      integrations: out.summary!.devices.map((d) => ({ deviceId: d.id, adapter: d.adapter, assessment: vendor(d.adapter) ?? null })),
+    });
+  });
+
+  /**
+   * Decision support for integrated solar + EV sites: recommend charging
+   * windows from historical PV surplus. ADVISORY ONLY — no control is issued.
+   */
+  app.get('/v1/energy/sites/:id/recommendations', async (c) => {
+    const p = requireAuth(c); guard(p);
+    const per = period(deps, { });
+    const rows = await deps.db.tx(ctxFor(p, 'energy.read'), async (q) => {
+      const s = (await q.query<Row>(`${SITE_SQL} WHERE e.id=$1`, [c.req.param('id')])).rows[0];
+      if (!s || !visibleSite(p, s)) return null;
+      const hours = (await q.query<Row>(`SELECT extract(hour FROM interval_start AT TIME ZONE 'America/Grenada')::int h, avg(greatest(generation_kwh - consumption_kwh, 0))*4 surplus_kw
+        FROM energy_intervals WHERE energy_site_id=$1 AND interval_start >= $2 AND quality <> 'missing' GROUP BY 1 ORDER BY 1`, [s.id, per.from.toISOString()])).rows;
+      return { s, hours };
+    });
+    if (!rows) throw notFound('energy site');
+    const ranked = rows.hours.map((h) => ({ hour: num(h.h), surplusKw: Math.round(num(h.surplus_kw) * 10) / 10 })).filter((h) => h.surplusKw > 0).sort((a, b) => b.surplusKw - a.surplusKw);
+    const best = ranked.slice(0, 4).sort((a, b) => a.hour - b.hour);
+    return c.json({
+      mode: 'recommend', controlEnabled: false, methodology: 'tropos.energy.recommend.v1 (30-day mean PV surplus over site load, by local hour; surplus currently goes to battery or export)',
+      chargingSiteId: rows.s.charging_site_id ?? null,
+      recommendations: best.length ? [{
+        kind: 'ev_charging_window', title: `Prefer EV/fleet charging ${String(best[0]!.hour).padStart(2, '0')}:00–${String(best[best.length - 1]!.hour + 1).padStart(2, '0')}:00`,
+        rationale: `Average PV surplus over site load in those hours is ${best.map((b) => b.surplusKw).join(' / ')} kW — energy now sent to the battery or exported at the credit rate could charge vehicles directly.`,
+        source: 'estimated',
+      }] : [],
+      hourly: ranked,
+    });
+  });
+
+  app.get('/v1/work-orders', async (c) => {
+    const p = requireAuth(c);
+    if (!hasPerm(p, 'workorders.read')) throw new ApiError('forbidden', 'workorders.read required');
+    const rows = (await deps.db.tx(ctxFor(p, 'workorders.read'), (q) => q.query<Row>('SELECT * FROM work_orders ORDER BY created_at DESC LIMIT 200'))).rows
+      .filter((w) => !w.energy_site_id || siteAllowed(p, 'workorders.read', w.tenant_id as string, w.energy_site_id as string));
+    return c.json({ data: rows.map((w) => ({ id: w.id, tenantId: w.tenant_id, energySiteId: w.energy_site_id, kind: w.kind, title: w.title, state: w.state, assigneeUserId: w.assignee_user_id, dueOn: w.due_on instanceof Date ? w.due_on.toISOString().slice(0, 10) : w.due_on })) });
+  });
+
+  const WorkOrder = z.object({ energySiteId: z.string().regex(/^esite_[a-z0-9_]+$/), kind: z.enum(['corrective', 'preventive', 'inspection', 'thermal_drone', 'power_quality', 'commissioning']), title: z.string().min(3).max(200), dueOn: z.iso.date().optional(), alarmId: z.string().max(64).optional() });
+  app.post('/v1/work-orders', async (c) => {
+    const p = requireAuth(c);
+    const req = await body(c, WorkOrder);
+    const s = (await deps.db.tx(ctxFor(p, 'workorders.write'), (q) => q.query<Row>('SELECT id, tenant_id FROM energy_sites WHERE id=$1', [req.energySiteId]))).rows[0];
+    if (!s || !siteAllowed(p, 'workorders.write', s.tenant_id as string, s.id as string)) throw notFound('energy site');
+    const id = newId('wo');
+    await deps.db.tx({ tenantIds: [s.tenant_id as string], userId: p.userId }, async (q) => {
+      await q.query(`INSERT INTO work_orders (id,tenant_id,energy_site_id,alarm_id,kind,title,due_on,created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`, [id, s.tenant_id, s.id, req.alarmId ?? null, req.kind, req.title, req.dueOn ?? null, p.userId]);
+      await audit(q, c, { tenantId: s.tenant_id as string, action: 'workorder.created', category: 'energy', targetType: 'work_order', targetId: id });
+    });
+    return c.json({ id, state: 'open' }, 201);
+  });
+
+  // Explicit refusal so clients can't assume control exists.
+  app.post('/v1/energy/sites/:id/control', (c) => {
+    requireAuth(c);
+    throw new ApiError('forbidden', 'Energy equipment control is disabled platform-wide pending engineering, authorisation and validation.');
+  });
+}

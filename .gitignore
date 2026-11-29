@@ -39,3 +39,20 @@ yarn-error.*
 # generated native folders
 /ios
 /android
+
+# Tropos monorepo
+.env
+.env.*
+!.env.example
+coverage/
+test-results/
+playwright-report/
+/apps/driver/ios
+/apps/driver/android
+.pglite/
+*.local.db
+# Never commit commercial/confidential inputs
+business-case/
+uploads/
+dist-demo/
+dist-live/

@@ -1,0 +1,71 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main, 'feature/**']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: Secrets, types, unit & API tests (PGlite)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm run check:secrets
+      - run: npm run typecheck
+      - run: npm test
+      - name: Dependency audit (high and critical)
+        run: npm audit --omit=dev --audit-level=high
+
+  api-postgres:
+    name: API tests on PostgreSQL 16 (RLS as non-superuser)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env: { POSTGRES_PASSWORD: postgres, POSTGRES_DB: postgres }
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - name: Create non-superuser owner (so row-level security is enforced)
+        run: |
+          PGPASSWORD=postgres psql -h localhost -U postgres -c "CREATE USER tropos_owner PASSWORD 'devpass' CREATEROLE;"
+          PGPASSWORD=postgres psql -h localhost -U postgres -c "CREATE DATABASE tropos_test OWNER tropos_owner;"
+      - run: npm test -w @tropos/core-api
+        env:
+          TEST_DATABASE_URL: postgres://tropos_owner:devpass@localhost:5432/tropos_test
+
+  e2e:
+    name: Browser end-to-end (Driver web, Energy, Operations)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run e2e:prepare
+        env: { CI: '1' }
+      - run: npm run test:e2e
+        env: { CI: '1' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: playwright-report, path: playwright-report, retention-days: 14 }

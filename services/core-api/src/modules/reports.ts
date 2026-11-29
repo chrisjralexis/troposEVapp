@@ -1,0 +1,93 @@
+import type { Hono } from 'hono';
+import { z } from 'zod';
+import { avoidedTransportKg, emissionFactor, MIN_AGGREGATE_GROUP, money } from '@tropos/shared';
+import type { Deps, Env } from './common';
+import { audit, num, queryParams, requireAuth } from './common';
+import { ctxFor, hasPerm } from '../auth/principal';
+import { ApiError } from '../http/errors';
+
+type Row = Record<string, unknown>;
+const Q = z.object({ from: z.iso.date().optional(), to: z.iso.date().optional() });
+// Displaced ICE assumptions (from the Operations prototype; VERIFY with ministry before publication).
+const ICE_L_PER_100KM = 8.1;
+const FLEET_KM_PER_KWH = 6.1;
+
+export function registerReports(app: Hono<Env>, deps: Deps) {
+  const period = (q: { from?: string; to?: string }) => {
+    const to = q.to ? new Date(`${q.to}T00:00:00Z`) : deps.now();
+    const from = q.from ? new Date(`${q.from}T00:00:00Z`) : new Date(to.getTime() - 60 * 86_400_000);
+    if (!(from < to)) throw new ApiError('bad_request', 'from must be before to');
+    return { from, to };
+  };
+
+  /**
+   * National / utility intelligence. Cross-tenant AGGREGATES ONLY:
+   *  - no user, vehicle, plate or session identifiers are ever returned
+   *  - groups with fewer than MIN_AGGREGATE_GROUP sessions are suppressed
+   */
+  app.get('/v1/reports/national', async (c) => {
+    const p = requireAuth(c);
+    if (!hasPerm(p, 'reports.aggregate')) throw new ApiError('forbidden', 'reports.aggregate required');
+    const { from, to } = period(queryParams(c, Q));
+    const args = [from.toISOString(), to.toISOString()];
+    const r = await deps.db.sys(async (q) => ({
+      totals: (await q.query<Row>(`SELECT count(*) n, sum(meter_stop_wh - meter_start_wh)/1000.0 kwh FROM charging_sessions WHERE state='completed' AND ended_at >= $1 AND ended_at < $2`, args)).rows[0]!,
+      parish: (await q.query<Row>(`SELECT s.parish, count(*) n, sum(cs.meter_stop_wh - cs.meter_start_wh)/1000.0 kwh FROM charging_sessions cs JOIN sites s ON s.id=cs.site_id
+        WHERE cs.state='completed' AND cs.ended_at >= $1 AND cs.ended_at < $2 GROUP BY 1 ORDER BY 1`, args)).rows,
+      network: (await q.query<Row>(`SELECT s.network, count(*) n, sum(cs.meter_stop_wh - cs.meter_start_wh)/1000.0 kwh FROM charging_sessions cs JOIN sites s ON s.id=cs.site_id
+        WHERE cs.state='completed' AND cs.ended_at >= $1 AND cs.ended_at < $2 GROUP BY 1 ORDER BY 1`, args)).rows,
+      hourly: (await q.query<Row>(`SELECT extract(hour FROM started_at AT TIME ZONE 'America/Grenada')::int h, count(*) n, sum(meter_stop_wh - meter_start_wh)/1000.0 kwh
+        FROM charging_sessions WHERE state='completed' AND ended_at >= $1 AND ended_at < $2 GROUP BY 1 ORDER BY 1`, args)).rows,
+      infra: (await q.query<Row>(`SELECT count(DISTINCT s.id) FILTER (WHERE s.lifecycle='live') live_sites, count(DISTINCT s.id) FILTER (WHERE s.lifecycle='planned') planned_sites,
+        count(k.*) FILTER (WHERE s.lifecycle='live') connectors, count(k.*) FILTER (WHERE s.lifecycle='live' AND k.mode='DC') dc_connectors,
+        sum(k.power_kw) FILTER (WHERE s.lifecycle='live') installed_kw
+        FROM sites s LEFT JOIN chargers c ON c.site_id=s.id LEFT JOIN connectors k ON k.charger_id=c.id`)).rows[0]!,
+      vehicles: (await q.query<Row>(`SELECT count(*) n FROM vehicles`)).rows[0]!,
+    }));
+    await deps.db.sys((q) => audit(q, c, { tenantId: p.memberships[0]?.tenantId ?? null, action: 'report.national.generated', category: 'data_access', detail: { from: from.toISOString(), to: to.toISOString() } }));
+    const factor = emissionFactor();
+    const days = (to.getTime() - from.getTime()) / 86_400_000;
+    const suppress = (rows: Row[], key: string) => rows.map((x) => num(x.n) < MIN_AGGREGATE_GROUP
+      ? { [key]: x[key], sessions: null, energyKwh: null, suppressed: true }
+      : { [key]: x[key], sessions: num(x.n), energyKwh: Math.round(num(x.kwh) * 10) / 10, suppressed: false });
+    const kwh = num(r.totals.kwh);
+    return c.json({
+      period: { from: from.toISOString(), to: to.toISOString() },
+      disclosure: { minGroupSize: MIN_AGGREGATE_GROUP, personalData: 'none', scope: 'Tropos-connected chargers only — not a census of all chargers in Grenada' },
+      infrastructure: { liveSites: num(r.infra.live_sites), plannedSites: num(r.infra.planned_sites), connectors: num(r.infra.connectors), dcConnectors: num(r.infra.dc_connectors), installedKw: num(r.infra.installed_kw), source: 'reported' },
+      utilisation: { sessions: num(r.totals.n), energyKwh: Math.round(kwh * 10) / 10, source: 'measured', simulated: true },
+      byParish: suppress(r.parish, 'parish'),
+      byNetwork: suppress(r.network, 'network'),
+      loadProfile: {
+        source: 'calculated', methodology: 'session energy attributed to local start hour, averaged per day (upper-bound proxy for peak demand)',
+        hours: r.hourly.map((h) => ({ hour: num(h.h), avgKw: Math.round((num(h.kwh) / days) * 10) / 10, suppressed: num(h.n) < MIN_AGGREGATE_GROUP })),
+      },
+      emissions: {
+        avoidedKgCo2: Math.round(avoidedTransportKg(kwh, FLEET_KM_PER_KWH, ICE_L_PER_100KM, factor)), source: 'estimated', emissionFactorId: factor.id, factorStatus: factor.status,
+        assumptions: { kmPerKwh: FLEET_KM_PER_KWH, iceLitresPer100km: ICE_L_PER_100KM, gridKgCo2PerKwh: factor.gridKgCo2PerKwh },
+      },
+      adoption: { tropoRegisteredEvs: num(r.vehicles.n), source: 'reported', note: 'Vehicles registered on Tropos — not the national vehicle registry' },
+    });
+  });
+
+  app.get('/v1/reports/operator', async (c) => {
+    const p = requireAuth(c);
+    if (!hasPerm(p, 'reports.tenant')) throw new ApiError('forbidden', 'reports.tenant required');
+    const { from, to } = period(queryParams(c, Q));
+    const rows = (await deps.db.tx(ctxFor(p, 'reports.tenant'), (q) => q.query<Row>(`SELECT cs.site_id, s.name, count(*) n, sum(cs.meter_stop_wh - cs.meter_start_wh)/1000.0 kwh,
+        sum(cs.gross_minor) gross, sum(cs.net_minor) net, sum(cs.tax_minor) tax,
+        sum(extract(epoch FROM cs.ended_at - cs.started_at))/3600.0 hours,
+        (SELECT count(*) FROM chargers c JOIN connectors k ON k.charger_id=c.id WHERE c.site_id=cs.site_id) connectors
+      FROM charging_sessions cs JOIN sites s ON s.id=cs.site_id
+      WHERE cs.state='completed' AND cs.ended_at >= $1 AND cs.ended_at < $2 AND (tropos_visible(cs.tenant_id) OR tropos_visible(s.host_tenant_id))
+      GROUP BY 1,2 ORDER BY 1`, [from.toISOString(), to.toISOString()]))).rows;
+    const hours = (to.getTime() - from.getTime()) / 3_600_000;
+    return c.json({
+      period: { from: from.toISOString(), to: to.toISOString() },
+      sites: rows.map((x) => ({ siteId: x.site_id, name: x.name, sessions: num(x.n), energyKwh: Math.round(num(x.kwh) * 10) / 10,
+        gross: money(num(x.gross), 'XCD'), net: money(num(x.net), 'XCD'), tax: money(num(x.tax), 'XCD'),
+        utilisation: num(x.connectors) ? Math.round((num(x.hours) / (num(x.connectors) * hours)) * 1000) / 1000 : null })),
+      methodology: 'Revenue from priced, completed sessions (tropos.pricing.v1); utilisation = charging hours / (connectors × period hours).',
+    });
+  });
+}
