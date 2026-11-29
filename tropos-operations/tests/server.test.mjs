@@ -1,0 +1,11 @@
+import {test,before,after} from 'node:test';
+import assert from 'node:assert/strict';
+import {createServer} from '../server.mjs';
+let server,base;
+before(async()=>{server=createServer();await new Promise(r=>server.listen(0,'127.0.0.1',r));base='http://127.0.0.1:'+server.address().port;});
+after(()=>new Promise(r=>server.close(r)));
+test('root serves existing operations template',async()=>{const r=await fetch(base);assert.equal(r.status,200);assert.match(await r.text(),/Tropos Operations/);});
+test('health explicitly says simulation',async()=>{const r=await fetch(base+'/healthz');assert.deepEqual(await r.json(),{status:'ok',mode:'simulation'});});
+test('local runtime and brand asset served',async()=>{for(const p of ['/support.js','/vendor/react.production.min.js','/vendor/react-dom.production.min.js','/assets/reap-mark.png'])assert.equal((await fetch(base+p)).status,200);});
+test('private design reference and sensitive files unavailable',async()=>{for(const p of ['/design-reference/CLAUDE-DESIGN-HANDOFF.md','/../package.json','/.env','/assets/reap-mark.png.b64'])assert.equal((await fetch(base+p)).status,404);});
+test('no mutation API',async()=>assert.equal((await fetch(base+'/healthz',{method:'POST'})).status,405));
