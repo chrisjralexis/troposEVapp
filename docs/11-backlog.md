@@ -1,0 +1,66 @@
+# 18–21 · Known limitations, technical debt, backlog and acceptance criteria
+
+## 18 · Known limitations
+
+- Everything is synthetic or simulated: chargers, payments, vehicle telemetry, inverter data, tariffs (energy-site import/export rates are placeholders), emission factor (2010–12 vintage, status *verify*).
+- Charger locations are proposals or plausible placements, not a verified registry. Green Power and GoG entries are samples.
+- Driver live mode signs in automatically as the synthetic driver; there is no real account system or OIDC sign-in UI yet. Live-mode QR scanning doesn't use the camera.
+- Operations' full UI is still the Claude Design prototype (custom runtime, `unsafe-eval` CSP). The API-backed console covers a subset.
+- Energy UI is a foundation built without its design artifact.
+- Session progress is polled (1.5 s), not pushed.
+- The rate limiter and simulator heartbeat are in-process, so they're single-instance only.
+- Tropos Energy savings and emission values are estimates and are labelled as such.
+- Tax invoices aren't produced; live receipts say "not a tax invoice".
+
+## 19 · Technical debt register
+
+| ID | Debt | Risk | Remedy |
+|---|---|---|---|
+| TD-01 | Operations prototype runtime (`support.js`, `new Function`, inline styles) | Security (CSP), maintainability, licensing | Port to React/TS on the API (OPS-P1) |
+| TD-02 | Driver `AppState.tsx` (~1,100 lines): one context mixes demo scenarios, live mode and UI state | Change risk, re-render cost | Split into domain hooks (sessions, wallet, vehicles, map); remove the demo scenario switcher from release builds |
+| TD-03 | Driver demo fixtures (history, vehicles, notifications) remain in-app | Divergence from API | Replace screen by screen with API data in live mode |
+| TD-04 | Payment-provider calls inside DB transactions (refund) | Long transactions, double-refund risk on timeout | Outbox pattern + provider idempotency keys |
+| TD-05 | In-memory rate limiting | Ineffective with more than one instance | Shared store (Redis/Upstash) or edge limiter |
+| TD-06 | Simulator drives session progress on read (`pollEvents`) | Progress pauses if nobody polls | Event-driven adapter + scheduled reconciler |
+| TD-07 | Hand-maintained OpenAPI | Drift (mitigated by the contract test) | Generate from zod schemas |
+| TD-08 | Leaflet from unpkg in the WebView; Esri tiles; public OSRM | Availability, licensing | Bundle assets; licensed tiles; self-hosted/contracted routing |
+| TD-09 | Three moderate `npm audit` advisories in dev tooling (minimatch via Expo/Jest chain) | Low (dev only) | Update when upstream releases |
+| TD-10 | `tsx` used as production runtime | Startup cost | Compile with `tsc`/esbuild for deploy |
+| TD-11 | 14 transitive packages without licence metadata | Distribution compliance | Manual licence review |
+
+## 20 · Prioritised backlog
+
+P0 = needed for a controlled external beta (Phase 2) · P1 = Phase 3 integrations · P2 = later.
+
+| ID | P | Item | Acceptance criteria |
+|---|---|---|---|
+| CORE-01 | P0 | Managed identity (OIDC) | Invite-only sign-up; `AUTH_MODE=oidc` in staging; MFA enforced for operator/admin roles; tests against the provider's test tenant |
+| CORE-02 | P0 | Staging environment | Managed Postgres with PITR, API + web hosting, CI deploy on `main`, secrets in a manager, restore drill documented |
+| CORE-03 | P0 | Observability | Structured logs with PII redaction, error tracking, uptime checks, audit export |
+| CORE-04 | P0 | Retention & data-subject tooling | Scheduled retention jobs; export/erase per user; counsel-approved schedule |
+| OPS-P1 | P0 | Port Operations to React/TS on the API, role by role, keeping the design | Parity checklist for 27 screens; the 18 prototype UAT cases pass with real data; keyboard/axe clean; prototype runtime removed |
+| OPS-P2 | P0 | Tariff management | Create a new tariff version (never edit in place); effective dating; audit; Driver shows the current price |
+| DRV-01 | P0 | Real sign-in, account and session history from the API | No demo fixtures in live mode for history, wallet or vehicles |
+| DRV-02 | P0 | Report-issue and top-up wired to the API | Case routed to the site operator; top-up via provider sandbox |
+| DRV-03 | P0 | Push notifications for session state | Expo push; session complete/fault within 10 s |
+| DRV-04 | P0 | EAS builds + TestFlight / Play internal testing | REAP-owned accounts; versioning; crash reporting |
+| DRV-05 | P1 | Camera QR scan → charger/connector resolution | Unknown code handled; no start without confirmation |
+| DRV-06 | P1 | Licensed map tiles and routing | Licence documented; offline fallback retained |
+| DRV-07 | P1 | Claude Design motion layer (busy states, banners, transitions, scan lock) | Matches the current artifact; respects reduced-motion |
+| EN-01 | P0 | Apply the Tropos Energy design artifact | Design parity; KPI definitions unchanged |
+| EN-02 | P1 | First vendor adapter (pick the brand with most REAP installs, e.g. Victron VRM or Huawei) | Read-only; 2 weeks of parallel run within ±2% of the vendor portal daily energy |
+| EN-03 | P1 | Client PDF performance report | Monthly, per site; methodology footnotes |
+| CH-01 | P1 | CSMS spike + first charger (ADR-0006) | Lab charger: boot, heartbeat, start/stop, meter values, comms-loss recovery, restart recovery; logged evidence |
+| PAY-01 | P1 | Payment provider sandbox | Hosted fields; signed webhooks; idempotent capture/refund; daily reconciliation report zero-diff |
+| VEH-01 | P1 | Vehicle eligibility study | Test 10 real local VINs against 2 aggregators; written go/no-go |
+| GOV-01 | P1 | Reporting methodology sign-off | Updated grid factor, ICE baseline, suppression threshold approved by the ministry |
+| P2 | P2 | OCPI roaming, energy optimisation (supervised), DR/VPP, multi-territory tax & currency | Separate engineering and safety review |
+
+## 21 · Release acceptance criteria (beta gate)
+
+1. `npm run check` and the e2e suite are green on `main`; the API suite is green on PostgreSQL.
+2. No P0 security item open (CORE-01…04); a pen-test or structured review has been completed.
+3. Every visible figure shows a source/freshness or is labelled demo/sandbox.
+4. Cross-tenant negative tests exist for every new endpoint.
+5. Testers use synthetic or consenting test accounts only; a privacy notice has been approved by counsel.
+6. Rollback plan and on-call owner named.
