@@ -1,0 +1,22 @@
+# Tropos ecosystem — runs Core API (4000), Energy (5174) and Operations (3000).
+# Open the webview on port 3000 → /live for the API-backed Operations console,
+# or port 5174 for Tropos Energy. Synthetic data only; do not deploy publicly.
+run = "npm install && node scripts/dev-all.mjs"
+modules = ["nodejs-22"]
+
+[env]
+TROPOS_ENV = "development"
+AUTH_MODE = "dev"
+SIMULATION = "on"
+
+[[ports]]
+localPort = 3000
+externalPort = 80
+
+[[ports]]
+localPort = 5174
+externalPort = 3001
+
+[[ports]]
+localPort = 4000
+externalPort = 3002

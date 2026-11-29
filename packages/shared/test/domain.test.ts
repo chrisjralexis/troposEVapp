@@ -4,6 +4,7 @@ import {
   selfConsumption, selfSufficiency, splitInclusiveTax, sumIntervals, tariffFromDecimal, toMinor, underperformance, VENDORS, avoidedTransportKg, emissionFactor, haversineKm,
 } from '../src';
 import { CHARGING_SITES, TENANTS, USERS, VEHICLES, ENERGY_SITES } from '../src/fixtures';
+import { GRENADA_PARISHES } from '../src/geo';
 
 describe('money', () => {
   it('rounds to minor units half-up without float drift', () => {
@@ -126,6 +127,9 @@ describe('fixtures integrity', () => {
       expect(s.lng).toBeGreaterThan(-61.82); expect(s.lng).toBeLessThan(-61.35);
       expect(s.connectors.length).toBeGreaterThan(0);
     }
+  });
+  it('parish values are canonical (reporting groups by parish)', () => {
+    for (const s of [...CHARGING_SITES, ...ENERGY_SITES]) expect(GRENADA_PARISHES as readonly string[]).toContain(s.parish);
   });
   it('all synthetic emails use the reserved example.invalid domain', () => {
     for (const u of USERS) expect(u.email.endsWith('@example.invalid')).toBe(true);

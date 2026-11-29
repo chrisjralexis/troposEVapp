@@ -1,0 +1,24 @@
+import { defineConfig, devices } from '@playwright/test';
+
+// End-to-end suite: starts a fresh Core API (embedded PGlite, synthetic seed),
+// the Energy app, the Operations server, and static Driver web builds.
+// Driver builds must exist first:  npm run e2e:prepare
+const DRIVER_DEMO = process.env.DRIVER_DEMO_DIR ?? 'apps/driver/dist-demo';
+const DRIVER_LIVE = process.env.DRIVER_LIVE_DIR ?? 'apps/driver/dist-live';
+
+export default defineConfig({
+  testDir: 'tests/e2e',
+  timeout: 60_000,
+  retries: process.env.CI ? 1 : 0,
+  workers: 1,
+  reporter: [['list'], ['html', { open: 'never', outputFolder: 'playwright-report' }]],
+  use: { trace: 'off', screenshot: 'only-on-failure' },
+  projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
+  webServer: [
+    { command: 'npm run start -w @tropos/core-api', url: 'http://127.0.0.1:4000/readyz', env: { PORT: '4000', TROPOS_ENV: 'test', RATE_LIMIT_PER_MIN: '5000' }, reuseExistingServer: false, timeout: 120_000 },
+    { command: 'npx vite --port 5174 --strictPort', cwd: 'apps/energy', url: 'http://127.0.0.1:5174', reuseExistingServer: false, timeout: 60_000 },
+    { command: 'node server.mjs', cwd: 'apps/operations', url: 'http://127.0.0.1:3000/healthz', env: { PORT: '3000' }, reuseExistingServer: false },
+    { command: `node tests/e2e/static-server.mjs ${DRIVER_DEMO} 19006`, url: 'http://127.0.0.1:19006', reuseExistingServer: false },
+    { command: `node tests/e2e/static-server.mjs ${DRIVER_LIVE} 8081`, url: 'http://127.0.0.1:8081', reuseExistingServer: false },
+  ],
+});

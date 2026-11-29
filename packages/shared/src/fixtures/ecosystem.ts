@@ -120,7 +120,7 @@ export interface EnergySiteFixture {
 export const ENERGY_SITES: readonly EnergySiteFixture[] = [
   {
     id: 'esite_coral_resort', tenantId: 'ten_coral', portfolio: 'Coral Cove Hospitality', name: 'Coral Cove Resort — rooftop PV + BESS + EV',
-    segment: 'commercial', parish: "St. George's", lat: 12.0151, lng: -61.7672, dcKwp: 180, commissionedOn: '2024-03-14', refYieldPerDay: 4.6,
+    segment: 'commercial', parish: 'St. George', lat: 12.0151, lng: -61.7672, dcKwp: 180, commissionedOn: '2024-03-14', refYieldPerDay: 4.6,
     chargingSiteId: 'reap-grand-anse',
     devices: [
       { id: 'edev_coral_pv', kind: 'pv_array', manufacturer: 'Generic', model: 'Mono PERC 550 W ×328', dcKwp: 180, adapter: 'none', serial: 'SIM-PV-0001' },
@@ -133,7 +133,7 @@ export const ENERGY_SITES: readonly EnergySiteFixture[] = [
   },
   {
     id: 'esite_harbour_cold', tenantId: 'ten_harbour', portfolio: 'Harbour Foods', name: 'Harbour Foods — cold store PV',
-    segment: 'industrial', parish: "St. George's", lat: 12.0465, lng: -61.7499, dcKwp: 250, commissionedOn: '2023-08-02', refYieldPerDay: 4.5,
+    segment: 'industrial', parish: 'St. George', lat: 12.0465, lng: -61.7499, dcKwp: 250, commissionedOn: '2023-08-02', refYieldPerDay: 4.5,
     devices: [
       { id: 'edev_harbour_pv', kind: 'pv_array', manufacturer: 'Generic', model: 'Bifacial 580 W ×431', dcKwp: 250, adapter: 'none', serial: 'SIM-PV-0002' },
       { id: 'edev_harbour_inv1', kind: 'inverter', manufacturer: 'Huawei', model: 'SUN2000-100KTL', ratedKw: 100, adapter: 'huawei.fusionsolar', serial: 'SIM-HW-1001' },
@@ -144,7 +144,7 @@ export const ENERGY_SITES: readonly EnergySiteFixture[] = [
   },
   {
     id: 'esite_reap_office', tenantId: 'ten_reap', portfolio: 'REAP own assets', name: 'REAP office — PV + battery',
-    segment: 'commercial', parish: "St. George's", lat: 12.0302, lng: -61.7446, dcKwp: 24, commissionedOn: '2022-11-20', refYieldPerDay: 4.4,
+    segment: 'commercial', parish: 'St. George', lat: 12.0302, lng: -61.7446, dcKwp: 24, commissionedOn: '2022-11-20', refYieldPerDay: 4.4,
     devices: [
       { id: 'edev_reap_inv', kind: 'inverter', manufacturer: 'Fronius', model: 'Symo GEN24 10.0 Plus ×2', ratedKw: 20, adapter: 'fronius.solarweb', serial: 'SIM-FR-2001' },
       { id: 'edev_reap_bess', kind: 'battery', manufacturer: 'BYD', model: 'Battery-Box Premium HVM 16.6', capacityKwh: 16.6, ratedKw: 10, adapter: 'fronius.solarweb', serial: 'SIM-BYD-0166' },
@@ -152,7 +152,7 @@ export const ENERGY_SITES: readonly EnergySiteFixture[] = [
   },
   {
     id: 'esite_res_morne', tenantId: 'ten_reap', portfolio: 'REAP residential clients', name: 'Residential client — Morne Jaloux (fictional)',
-    segment: 'residential', parish: "St. George's", lat: 12.0428, lng: -61.7275, dcKwp: 8.2, commissionedOn: '2025-02-10', refYieldPerDay: 4.3,
+    segment: 'residential', parish: 'St. George', lat: 12.0428, lng: -61.7275, dcKwp: 8.2, commissionedOn: '2025-02-10', refYieldPerDay: 4.3,
     devices: [
       { id: 'edev_res_inv', kind: 'inverter', manufacturer: 'Deye', model: 'SUN-8K-SG04LP3 hybrid', ratedKw: 8, adapter: 'deye.cloud', serial: 'SIM-DY-0801' },
       { id: 'edev_res_bess', kind: 'battery', manufacturer: 'Deye', model: 'SE-G5.1 Pro ×2', capacityKwh: 10.2, ratedKw: 5, adapter: 'deye.cloud', serial: 'SIM-DY-B102' },

@@ -17,3 +17,10 @@ export function haversineKm(a: LatLng, b: LatLng): number {
  * fetched. ESTIMATED value (Grenada's winding roads); calibrate against OSRM.
  */
 export const ROAD_FACTOR = 1.42;
+
+/**
+ * Canonical administrative areas (Grenada state). Use these exact strings for
+ * `parish` so reporting groups correctly ("St. George" is the parish; "St. George's"
+ * is the capital town and belongs in addresses).
+ */
+export const GRENADA_PARISHES = ['St. George', 'St. John', 'St. Mark', 'St. Patrick', 'St. Andrew', 'St. David', 'Carriacou', 'Petite Martinique'] as const;

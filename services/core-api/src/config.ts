@@ -14,7 +14,7 @@ const Env = z.object({
   OIDC_ISSUER: z.string().optional(),
   OIDC_AUDIENCE: z.string().optional(),
   OIDC_JWKS_URL: z.string().optional(),
-  CORS_ORIGINS: z.string().default('http://localhost:8081,http://localhost:5174,http://localhost:3000,http://localhost:19006'),
+  CORS_ORIGINS: z.string().default('http://localhost:8081,http://localhost:5174,http://localhost:3000,http://localhost:19006,http://127.0.0.1:8081,http://127.0.0.1:19006,http://127.0.0.1:5174'),
   /** Simulated adapters (charging, payments, vehicle). Refused in production. */
   SIMULATION: z.enum(['on', 'off']).default('on'),
   RATE_LIMIT_PER_MIN: z.coerce.number().int().default(300),

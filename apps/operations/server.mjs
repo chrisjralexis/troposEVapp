@@ -14,13 +14,32 @@ const headers = {
   // the runtime before implementing a production CSP.
   'Content-Security-Policy':"default-src 'self'; script-src 'self' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'"
 };
+// Same-origin proxy to the Tropos Core API (keeps CSP connect-src 'self').
+const apiBase = () => process.env.TROPOS_API_URL || 'http://127.0.0.1:4000';
+async function proxy(req, res, pathname) {
+  const target = new URL(pathname.replace(/^\/api/, '') + (req.url.includes('?') ? req.url.slice(req.url.indexOf('?')) : ''), apiBase());
+  const chunks = [];
+  for await (const c of req) { chunks.push(c); if (chunks.reduce((a, b) => a + b.length, 0) > 65536) { res.writeHead(413); return res.end(); } }
+  try {
+    const r = await fetch(target, { method: req.method, headers: { 'content-type': req.headers['content-type'] || 'application/json', ...(req.headers.authorization ? { authorization: req.headers.authorization } : {}), 'x-forwarded-for': req.socket.remoteAddress || '' }, body: ['GET', 'HEAD'].includes(req.method) ? undefined : Buffer.concat(chunks) });
+    res.writeHead(r.status, { ...headers, 'Content-Type': r.headers.get('content-type') || 'application/json', 'x-correlation-id': r.headers.get('x-correlation-id') || '' });
+    res.end(Buffer.from(await r.arrayBuffer()));
+  } catch {
+    res.writeHead(502, { ...headers, 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ error: { code: 'upstream_unavailable', message: 'Tropos Core API is not reachable', correlationId: 'proxy' } }));
+  }
+}
+
 export function createServer() {
   return http.createServer(async (req,res) => {
     const reply=(status,type,body,extra={})=>{res.writeHead(status,{...headers,'Content-Type':type,...extra});res.end(req.method==='HEAD'?undefined:body);};
+    const pathname = new URL(req.url, 'http://localhost').pathname;
+    if (pathname.startsWith('/api/') && ['GET','POST'].includes(req.method)) return proxy(req, res, pathname);
     if (!['GET','HEAD'].includes(req.method)) return reply(405,'text/plain','Method not allowed',{Allow:'GET, HEAD'});
     try {
       const url=new URL(req.url,'http://localhost');
       if(url.pathname==='/healthz') return reply(200,'application/json','{"status":"ok","mode":"simulation"}');
+      if(url.pathname==='/live') return reply(302,'text/plain','Live sandbox',{Location:'/live.html'});
       let name=decodeURIComponent(url.pathname);
       if(name==='/') return reply(302,'text/plain','Tropos Operations',{Location:'/operations.dc.html'});
       const file=path.resolve(base,'.'+name);

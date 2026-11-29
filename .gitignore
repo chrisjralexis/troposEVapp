@@ -54,3 +54,5 @@ playwright-report/
 # Never commit commercial/confidential inputs
 business-case/
 uploads/
+dist-demo/
+dist-live/
