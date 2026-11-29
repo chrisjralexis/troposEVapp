@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef } from 'react';
 import { StyleSheet } from 'react-native';
 import { WebView } from 'react-native-webview';
-import { ALL_SITES, DRIVER, NETWORKS } from '../data/sites';
+import { ALL_SITES, DRIVER, NETWORKS, sitesVersion } from '../data/sites';
 import { RouteResult } from '../state/AppState';
 
 // Leaflet map hosted in a WebView — React Native has no native Leaflet, and the
@@ -281,7 +281,9 @@ function buildHtml() {
 }
 
 export default function TroposMapView({ ids, selectedId, routeId, onSelectSite, onHoverSite, onDirections, onRoute }: Props) {
-  const html = useMemo(buildHtml, []);
+  // Rebuilt when live data replaces the bundled registry.
+  const v = sitesVersion();
+  const html = useMemo(buildHtml, [v]);
   const ref = useRef<WebView>(null);
 
   const apply = `window.__apply && window.__apply(${JSON.stringify({

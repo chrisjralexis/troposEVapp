@@ -74,7 +74,18 @@ function derive(s: Site): DerivedSite {
   };
 }
 
-export const ALL_SITES: DerivedSite[] = CHARGING_SITES.map(derive);
+/**
+ * The registry the app renders. Starts as the bundled fixture (demo mode) and
+ * is replaced by Core API data in live mode (see data/live.ts). ES module live
+ * binding: importers always see the current array.
+ */
+export let ALL_SITES: DerivedSite[] = CHARGING_SITES.map(derive);
+let version = 0;
+export function replaceSites(sites: Site[]): number {
+  if (sites.length) ALL_SITES = sites.map(derive);
+  return ++version;
+}
+export const sitesVersion = () => version;
 
 export function siteById(id: string): DerivedSite {
   return ALL_SITES.find((s) => s.id === id) ?? ALL_SITES[0];

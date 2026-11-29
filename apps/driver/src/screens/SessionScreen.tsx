@@ -16,6 +16,8 @@ export default function SessionScreen() {
     goIssue,
     soc,
     ringOffset,
+    sessionSoc,
+    sessionChargerLine,
     etaLabel,
     power,
     kwh,
@@ -37,7 +39,7 @@ export default function SessionScreen() {
           <Text style={[styles.liveLabel, { color: statusColor }]}>{statusLabel}</Text>
         </View>
         <Text style={styles.siteName}>REAP Charge · Grand Anse</Text>
-        <Text style={styles.siteMeta}>GND-GA-01 · CCS2 · Kona Electric</Text>
+        <Text style={styles.siteMeta}>{sessionChargerLine}</Text>
       </View>
 
       <View style={styles.ringWrap}>
@@ -57,8 +59,8 @@ export default function SessionScreen() {
         </Svg>
         <View style={styles.ringCenter}>
           <Text style={styles.socText}>
-            {soc}
-            <Text style={styles.socUnit}>%</Text>
+            {sessionSoc}
+            {sessionSoc !== '—' && <Text style={styles.socUnit}>%</Text>}
           </Text>
           <Text style={styles.etaLabel}>{etaLabel}</Text>
         </View>

@@ -1,3 +1,4 @@
+import { ModeBanner } from './src/components/ModeBanner';
 import React, { useCallback, useEffect, useState } from 'react';
 import { View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
@@ -112,6 +113,7 @@ function Root() {
       {NAV_SCREENS.has(screen) && <BottomNav />}
       <ReceiptSheet />
       <DeclinedSheet />
+      <ModeBanner />
       {__DEV__ && <ScenarioSwitcher />}
     </View>
   );

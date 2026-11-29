@@ -64,8 +64,8 @@ export default function GarageScreen() {
                 </View>
               </View>
               <Text style={[styles.vehicleSoc, { color: fg }]}>
-                {v.soc}
-                <Text style={[styles.vehicleSocUnit, { color: muted }]}>%</Text>
+                {v.soc == null ? '—' : v.soc}
+                {v.soc != null && <Text style={[styles.vehicleSocUnit, { color: muted }]}>%</Text>}
               </Text>
             </View>
 
@@ -78,7 +78,7 @@ export default function GarageScreen() {
               <View
                 style={[
                   styles.bar,
-                  { width: `${v.soc}%`, backgroundColor: v.active ? colors.lime : colors.teal },
+                  { width: `${v.soc ?? 0}%`, backgroundColor: v.active ? colors.lime : colors.teal },
                 ]}
               />
             </View>

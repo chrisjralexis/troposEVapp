@@ -16,6 +16,11 @@ export default function CompleteScreen() {
     finalNet,
     finalVat,
     endMinute,
+    sessionWindow,
+    invoiceLine,
+    co2Line,
+    paidLine,
+    settledLabel,
     priceKwh,
     currencyLabel,
   } = useApp();
@@ -30,7 +35,7 @@ export default function CompleteScreen() {
 
       <Text style={styles.headline}>{finalKwh} kWh{'\n'}delivered</Text>
       <Text style={styles.subtitle}>
-        REAP Charge · Grand Anse · GND-GA-01{'\n'}12 Sep 2026, 14:06 — 14:{endMinute}
+        {sessionWindow || `REAP Charge · Grand Anse · GND-GA-01\n12 Sep 2026, 14:06 — 14:${endMinute}`}
       </Text>
 
       <View style={styles.card}>
@@ -47,20 +52,20 @@ export default function CompleteScreen() {
       </View>
 
       <View style={styles.invoiceRow}>
-        <Text style={styles.invoiceText}>Tax invoice INV-90418 · REAP Charge Ltd. · TIN 473-00-1182</Text>
+        <Text style={styles.invoiceText}>{invoiceLine}</Text>
         <Text style={styles.invoicePdf}>PDF</Text>
       </View>
 
       <View style={styles.ecoBanner}>
         <Text style={styles.ecoText}>
           Charged on Grenada&rsquo;s grid mix{'\n'}
-          <Text style={styles.ecoTextStrong}>≈ 18 kg CO₂ avoided vs petrol</Text>
+          <Text style={styles.ecoTextStrong}>{co2Line}</Text>
         </Text>
       </View>
 
       <View style={styles.paidRow}>
-        <Text style={styles.paidText}>Paid with Visa ···· 4417</Text>
-        <Text style={styles.settledText}>SETTLED</Text>
+        <Text style={styles.paidText}>{paidLine}</Text>
+        <Text style={styles.settledText}>{settledLabel}</Text>
       </View>
 
       <View style={styles.bottom}>

@@ -58,7 +58,8 @@ export function formatMoney(m: Money): string {
   const sym = m.currency === 'XCD' ? 'EC$' : 'US$';
   const v = fromMinor(m);
   const sign = v < 0 ? '−' : '';
-  return `${sign}${sym} ${Math.abs(v).toFixed(CURRENCY_MINOR_DIGITS[m.currency])}`;
+  const [int, frac] = Math.abs(v).toFixed(CURRENCY_MINOR_DIGITS[m.currency]).split('.');
+  return `${sign}${sym} ${int!.replace(/\B(?=(\d{3})+(?!\d))/g, ',')}${frac ? `.${frac}` : ''}`;
 }
 
 /**

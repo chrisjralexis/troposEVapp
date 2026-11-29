@@ -22,6 +22,8 @@ describe('money', () => {
   it('display conversion never changes settlement currency', () => {
     expect(convertForDisplay(money(270), 'USD')).toEqual(money(100, 'USD'));
     expect(formatMoney(money(7104))).toBe('EC$ 71.04');
+    expect(formatMoney(money(5672237))).toBe('EC$ 56,722.37');
+    expect(formatMoney(money(-150))).toBe('−EC$ 1.50');
   });
 });
 

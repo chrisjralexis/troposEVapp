@@ -110,7 +110,9 @@ export function registerEnergy(app: Hono<Env>, deps: Deps) {
       bucket: c.req.query('bucket') === 'hour' ? 'hour' : 'day',
       timezone: 'America/Grenada',
       series: out.series.map((r) => ({ t: String(r.t instanceof Date ? r.t.toISOString().slice(0, 19) : r.t), generationKwh: num(r.gen), consumptionKwh: num(r.cons), gridImportKwh: num(r.imp), gridExportKwh: num(r.exp),
-        batterySocPct: r.soc == null ? null : Math.round(num(r.soc) * 10) / 10, complete: num(r.missing) === 0 })),
+        batterySocPct: r.soc == null ? null : Math.round(num(r.soc) * 10) / 10,
+        // A bucket is complete only if every expected 15-min interval arrived (partial first/last days are flagged).
+        complete: num(r.missing) === 0 && num(r.n) === (c.req.query('bucket') === 'hour' ? 4 : 96) })),
       alarms: out.alarms.map((a) => ({ id: a.id, deviceId: a.device_id, severity: a.severity, message: a.message, source: a.source, raisedAt: iso(a.raised_at), clearedAt: iso(a.cleared_at) })),
       workOrders: out.workOrders.map((w) => ({ id: w.id, kind: w.kind, title: w.title, state: w.state, dueOn: w.due_on instanceof Date ? w.due_on.toISOString().slice(0, 10) : w.due_on, alarmId: w.alarm_id })),
       integrations: out.summary!.devices.map((d) => ({ deviceId: d.id, adapter: d.adapter, assessment: vendor(d.adapter) ?? null })),

@@ -1,5 +1,8 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { ALL_SITES, DerivedSite, NetworkId, ROAD_FACTOR, siteById } from '../data/sites';
+import { avoidedTransportKg, emissionFactor, fromMinor, money as sharedMoney, splitInclusiveTax, toMinor } from '@tropos/shared';
+import { replaceSites, siteById as currentSite } from '../data/sites';
+import { api, describeError, fetchSites, IS_LIVE, pickConnector, signInSandbox, TroposApiError, type LiveSession } from '../data/live';
 
 export type Screen =
   | 'welcome'
@@ -77,7 +80,8 @@ export interface Vehicle {
   plate: string;
   battery: string;
   connector: string;
-  soc: number;
+  /** null when no supported integration supplies it — never a default or last-known value. */
+  soc: number | null;
   monthKwh: string;
   monthCostXcd: number;
   sessions: string;
@@ -474,6 +478,20 @@ interface AppContextValue {
   goSessions: () => void;
   goDirections: (id?: string) => void;
   logOut: () => void;
+  /** true when connected to the Tropos Core API (sandbox); false = bundled demo data. */
+  live: boolean;
+  /** Live session phase: authorising → handshake → charging → completed (null in demo mode). */
+  phase: string | null;
+  liveError: string | null;
+  dismissLiveError: () => void;
+  /** Session/receipt display strings: prototype copy in demo mode, derived from the session in live mode. */
+  sessionSoc: string;
+  sessionChargerLine: string;
+  sessionWindow: string;
+  invoiceLine: string;
+  co2Line: string;
+  paidLine: string;
+  settledLabel: string;
 
   // actions
   startSession: () => void;
@@ -554,6 +572,12 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
   const [route, setRouteState] = useState<RouteResult | null>(null);
   const [favs, setFavs] = useState<Record<string, boolean>>({});
 
+  // Live (Core API) mode
+  const [liveSession, setLiveSession] = useState<LiveSession | null>(null);
+  const [liveError, setLiveError] = useState<string | null>(null);
+  const [sitesV, setSitesV] = useState(0);
+  const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -563,8 +587,31 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
   scenarioRef.current = scenario;
   resumedRef.current = resumed;
 
+  const refreshWallet = useCallback(async () => {
+    const w = await api.wallet();
+    setBalanceXcd(fromMinor(w.balance));
+  }, []);
+
+  useEffect(() => {
+    if (!IS_LIVE) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        await signInSandbox();
+        const sites = await fetchSites();
+        if (cancelled) return;
+        setSitesV(replaceSites(sites));
+        await refreshWallet();
+      } catch (e) {
+        if (!cancelled) setLiveError(`Live data unavailable — showing bundled demo registry. ${describeError(e)}`);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [refreshWallet]);
+
   useEffect(() => {
     return () => {
+      if (pollRef.current) clearInterval(pollRef.current);
       if (intervalRef.current) clearInterval(intervalRef.current);
       if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
     };
@@ -596,13 +643,38 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     }, 900);
   }, [clearTick]);
 
+  const stopPolling = useCallback(() => {
+    if (pollRef.current) { clearInterval(pollRef.current); pollRef.current = null; }
+  }, []);
+
+  const startLive = useCallback(async () => {
+    const site = currentSite(selectedId);
+    const connectorNo = pickConnector(site, 'CCS2'); // active vehicle: Kona Electric (CCS2)
+    if (!connectorNo) { setLiveError('No compatible connector is free at this site right now.'); return; }
+    try {
+      const s = await api.startSession({ siteId: site.id, connectorNo, vehicleId: 'veh_kona' });
+      if (s.state === 'failed') { setLiveError(`The charger did not start: ${s.failureReason ?? 'unknown reason'}`); return; }
+      setLiveSession(s);
+      setScreen('session');
+      setCharging(true);
+      stopPolling();
+      pollRef.current = setInterval(() => {
+        api.session(s.id).then(setLiveSession).catch((e) => setLiveError(describeError(e)));
+      }, 1500);
+    } catch (e) {
+      if (e instanceof TroposApiError && /payment_declined/.test(e.message)) { setDeclined(true); return; }
+      setLiveError(describeError(e));
+    }
+  }, [selectedId, stopPolling]);
+
   const startSession = useCallback(() => {
+    if (IS_LIVE) { void startLive(); return; }
     if (scenario === 'declined' && !paidFromBalance) {
       setDeclined(true);
       return;
     }
     beginSession();
-  }, [scenario, paidFromBalance, beginSession]);
+  }, [scenario, paidFromBalance, beginSession, startLive]);
 
   const payFromBalance = useCallback(() => {
     setDeclined(false);
@@ -611,10 +683,17 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
   }, [beginSession]);
 
   const stopSession = useCallback(() => {
+    if (IS_LIVE && liveSession) {
+      stopPolling();
+      api.stopSession(liveSession.id)
+        .then((s) => { setLiveSession(s); setCharging(false); setScreen('complete'); return refreshWallet(); })
+        .catch((e) => setLiveError(describeError(e)));
+      return;
+    }
     clearTick();
     setScreen('complete');
     setCharging(false);
-  }, [clearTick]);
+  }, [clearTick, liveSession, stopPolling, refreshWallet]);
 
   const setScenario = useCallback(
     (next: Scenario) => {
@@ -653,14 +732,24 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
 
   const value = useMemo<AppContextValue>(() => {
     const roundedSoc = Math.round(soc);
-    const kwhNum = t * 0.62;
-    const secs = t * 26;
+    const ls = IS_LIVE ? liveSession : null;
+    const kwhNum = ls ? ls.energyKwh.value ?? 0 : t * 0.62;
+    const secs = ls?.startedAt ? Math.max(0, Math.round(((ls.endedAt ? Date.parse(ls.endedAt) : Date.now()) - Date.parse(ls.startedAt)) / 1000)) : ls ? 0 : t * 26;
     const mm = String(Math.floor(secs / 60)).padStart(2, '0');
     const ss = String(secs % 60).padStart(2, '0');
     const paused = scenario === 'interrupted' && charging && t >= 5 && !resumed;
-    const finalKwhNum = t === 0 ? 27.3 : kwhNum;
+    const finalKwhNum = ls ? kwhNum : t === 0 ? 27.3 : kwhNum;
     // The published tariff is VAT-inclusive, so VAT comes out of the gross.
-    const finalGrossXcd = finalKwhNum * TARIFF_XCD;
+    // Live mode: the API's priced session (tariff version, integer minor units) is authoritative.
+    const finalGrossXcd = ls?.price ? fromMinor(ls.price.gross) : fromMinor(sharedMoney(toMinor(finalKwhNum * TARIFF_XCD)));
+    const finalSplit = ls?.price ? { net: ls.price.net, tax: ls.price.tax } : splitInclusiveTax(sharedMoney(toMinor(finalGrossXcd)), VAT_RATE);
+    const livePhase = ls?.state ?? null;
+    const lsSite = ls ? currentSite(ls.siteId) : null;
+    const hhmm = (iso: string | null) => (iso ? new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Grenada' }) : '—');
+    const day = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'America/Grenada' }) : '');
+    // Estimated: Kona 6.1 km/kWh vs 8.1 L/100 km petrol, grid factor gd-grid-cm-2014 (to verify).
+    const co2Kg = avoidedTransportKg(finalKwhNum, 6.1, 8.1, emissionFactor());
+    const phaseLabel = livePhase === 'authorising' ? 'AUTHORISING' : livePhase === 'handshake' ? 'CONNECTING TO VEHICLE' : null;
 
     const stale = scenario === 'stale';
     const lost = scenario === 'lost';
@@ -673,7 +762,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         plate: 'G 4182',
         battery: '64 kWh',
         connector: 'CCS2',
-        soc: roundedSoc,
+        soc: lost ? null : roundedSoc,
         monthKwh: '142',
         monthCostXcd: 263,
         sessions: '6',
@@ -686,7 +775,8 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         plate: 'G 7719',
         battery: '40 kWh',
         connector: 'CHAdeMO',
-        soc: 61,
+        // Added manually: Tropos has no data source for this car's battery.
+        soc: null,
         monthKwh: '48',
         monthCostXcd: 88.8,
         sessions: '2',
@@ -727,25 +817,28 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       soc: roundedSoc,
       socPct: `${roundedSoc}%`,
       range: Math.round(roundedSoc * 3.9),
-      ringOffset: 641 - (641 * roundedSoc) / 100,
-      power: t < 2 ? '12.4' : roundedSoc > 80 ? '31.7' : '57.2',
+      ringOffset: IS_LIVE && liveSession ? 641 : 641 - (641 * roundedSoc) / 100,
+      power: ls ? (ls.powerKw.value == null ? '—' : ls.powerKw.value.toFixed(1)) : t < 2 ? '12.4' : roundedSoc > 80 ? '31.7' : '57.2',
       kwh: kwhNum.toFixed(1),
       elapsed: `${mm}:${ss}`,
       cost: money(kwhNum * TARIFF_XCD, currency),
-      etaLabel: paused
+      etaLabel: ls
+        ? 'BATTERY LEVEL NOT REPORTED'
+        : paused
         ? 'WAITING FOR VEHICLE'
         : roundedSoc >= 92
           ? 'TARGET REACHED'
           : `FULL IN ~${Math.max(1, Math.round((92 - roundedSoc) / 2.4))} MIN`,
-      statusLabel: paused ? 'PAUSED' : 'CHARGING',
+      statusLabel: phaseLabel ?? (paused ? 'PAUSED' : 'CHARGING'),
       statusColor: paused ? '#E8A93B' : '#E3E52C',
       paused,
       finalKwh: finalKwhNum.toFixed(1),
-      finalElapsed: t === 0 ? '19:04' : `${mm}:${ss}`,
+      finalElapsed: ls ? `${mm}:${ss}` : t === 0 ? '19:04' : `${mm}:${ss}`,
       finalCost: money(finalGrossXcd, currency),
       finalCostXcd: finalGrossXcd,
-      finalNet: money(finalGrossXcd / (1 + VAT_RATE), currency),
-      finalVat: money((finalGrossXcd * VAT_RATE) / (1 + VAT_RATE), currency),
+      // Integer minor-unit split so net + VAT always equals the gross shown.
+      finalNet: money(fromMinor(finalSplit.net), currency),
+      finalVat: money(fromMinor(finalSplit.tax), currency),
       endMinute: t === 0 ? '25' : String(6 + Math.floor(secs / 60)).padStart(2, '0'),
 
       priceKwh: money(TARIFF_XCD, currency),
@@ -911,6 +1004,17 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         go('directions');
       },
       logOut,
+      live: IS_LIVE,
+      sessionSoc: ls ? '—' : String(roundedSoc),
+      sessionChargerLine: ls ? `Connector ${ls.connectorNo} · CCS2 · Kona Electric` : 'GND-GA-01 · CCS2 · Kona Electric',
+      sessionWindow: ls ? `${lsSite?.name ?? ls.siteId} · connector ${ls.connectorNo}\n${day(ls.startedAt)}, ${hhmm(ls.startedAt)} — ${hhmm(ls.endedAt)}` : '',
+      invoiceLine: ls ? `Sandbox receipt ${ls.id} · tariff ${ls.price?.tariffVersionId ?? '—'} · not a tax invoice` : 'Tax invoice INV-90418 · REAP Charge Ltd. · TIN 473-00-1182',
+      co2Line: `≈ ${Math.round(ls ? co2Kg : 18)} kg CO₂ avoided vs petrol`,
+      paidLine: ls ? 'Paid from Tropos wallet (sandbox)' : 'Paid with Visa ···· 4417',
+      settledLabel: ls ? (ls.state === 'completed' ? 'SETTLED' : 'PENDING') : 'SETTLED',
+      phase: livePhase,
+      liveError,
+      dismissLiveError: () => setLiveError(null),
 
       startSession,
       stopSession,
@@ -1005,6 +1109,9 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     routeId,
     route,
     favs,
+    liveSession,
+    liveError,
+    sitesV,
     go,
     logOut,
     startSession,
