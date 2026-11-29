@@ -1,0 +1,85 @@
+// Wire DTOs returned by the Core API (v1). Keep in sync with docs/api/openapi.yaml.
+import type { DataPoint, Freshness, ValueSource } from './provenance';
+import type { Money } from './units';
+import type { SessionState, CommandState, CommandType, PriceBreakdown } from './domain/charging';
+import type { Role } from './rbac';
+
+export interface ApiError { error: { code: ErrorCode; message: string; correlationId: string; details?: unknown } }
+export type ErrorCode = 'bad_request' | 'unauthenticated' | 'forbidden' | 'not_found' | 'conflict' | 'rate_limited' | 'unprocessable' | 'upstream_unavailable' | 'internal';
+
+export interface Me {
+  user: { id: string; email: string; displayName: string };
+  memberships: { tenantId: string; tenantName: string; role: Role; siteIds: string[] | null }[];
+  permissions: string[];
+}
+
+export interface ConnectorDto {
+  connectorNo: number;
+  standard: string;
+  powerKw: number;
+  mode: 'AC' | 'DC';
+  status: 'available' | 'inuse' | 'faulted' | 'offline' | 'planned';
+  statusObservedAt: string | null;
+  freshness: Freshness;
+  note: string | null;
+}
+
+export interface SiteDto {
+  id: string;
+  network: string;
+  operatorTenantId: string;
+  name: string;
+  address: string;
+  parish: string;
+  lat: number;
+  lng: number;
+  access: 'public' | 'restricted';
+  lifecycle: 'live' | 'planned';
+  hours: string;
+  priceDisplay: Money | null;
+  idleFeeDisplay: Money | null;
+  amenities: string[];
+  why: string | null;
+  accessNote: string | null;
+  chargers: { id: string; ocppId: string; protocol: string; lastSeenAt: string | null; connectors: ConnectorDto[] }[];
+  dataSource: ValueSource;
+}
+
+export interface SessionDto {
+  id: string;
+  siteId: string;
+  chargerId: string;
+  connectorNo: number;
+  vehicleId: string | null;
+  state: SessionState;
+  startedAt: string | null;
+  endedAt: string | null;
+  energyKwh: DataPoint<number>;
+  powerKw: DataPoint<number>;
+  price: PriceBreakdown | null;
+  simulated: boolean;
+}
+
+export interface CommandDto { id: string; chargerId: string; command: CommandType; state: CommandState; createdAt: string; updatedAt: string; detail: string | null }
+
+export interface VehicleDto {
+  id: string; make: string; model: string; plate: string; batteryKwh: number; inlet: string; kmPerKwh: number;
+  soc: DataPoint<number>;
+  range: DataPoint<number>;
+  telematics: { linked: boolean; provider: string | null; consentId: string | null; scopes: string[] };
+}
+
+export interface EnergySiteSummaryDto {
+  id: string; tenantId: string; name: string; portfolio: string; segment: string; dcKwp: number; parish: string;
+  chargingSiteId: string | null;
+  period: { from: string; to: string };
+  generationKwh: number; consumptionKwh: number; gridImportKwh: number; gridExportKwh: number;
+  selfConsumption: number | null; selfSufficiency: number | null; specificYield: number | null; performanceRatio: number | null;
+  expectedKwh: number; underperformance: { ratio: number; severity: string; basis: string } | null;
+  avoidedKgCo2: number; emissionFactorId: string;
+  estimatedSavings: Money;
+  dataCompleteness: number;
+  openAlarms: number;
+  devices: { id: string; kind: string; manufacturer: string; model: string; adapter: string; integrationStatus: string }[];
+  source: ValueSource;
+}

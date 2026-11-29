@@ -1,0 +1,161 @@
+// Synthetic ecosystem fixtures for development and beta sandboxes.
+// ALL people, emails, plates, organisations other than REAP/GoG/Green Power
+// network labels, and all readings are FICTIONAL. Emails use the reserved
+// example.invalid domain. Never replace these with real customer data.
+
+import type { Role } from '../rbac';
+
+export interface TenantFixture {
+  id: string;
+  slug: string;
+  name: string;
+  kind: 'cpo' | 'fleet' | 'government' | 'site_host' | 'energy_client' | 'platform' | 'consumer';
+  territory: string;
+  products: ('driver' | 'operations' | 'energy')[];
+  plan: string;
+}
+
+export const TENANTS: readonly TenantFixture[] = [
+  { id: 'ten_reap', slug: 'reap', name: 'REAP Ltd. (REAP Charge & REAP Energy)', kind: 'cpo', territory: 'GD', products: ['operations', 'energy'], plan: 'internal' },
+  { id: 'ten_green', slug: 'green-power', name: 'Green Power (sample CPO)', kind: 'cpo', territory: 'GD', products: ['operations'], plan: 'cpo_per_charger' },
+  { id: 'ten_gog', slug: 'gog', name: 'Government of Grenada — Fleet (sample)', kind: 'government', territory: 'GD', products: ['operations'], plan: 'fleet_per_vehicle' },
+  { id: 'ten_coral', slug: 'coral-cove', name: 'Coral Cove Resort (fictional)', kind: 'site_host', territory: 'GD', products: ['operations', 'energy'], plan: 'energy_per_site' },
+  { id: 'ten_harbour', slug: 'harbour-foods', name: 'Harbour Foods Ltd. (fictional C&I)', kind: 'energy_client', territory: 'GD', products: ['energy'], plan: 'energy_per_site' },
+  { id: 'ten_mot', slug: 'ministry', name: 'Ministry (aggregate reporting, sample)', kind: 'government', territory: 'GD', products: ['operations'], plan: 'gov_reporting' },
+  { id: 'ten_public', slug: 'public', name: 'Tropos Driver public accounts', kind: 'consumer', territory: 'GD', products: ['driver'], plan: 'consumer' },
+  { id: 'ten_platform', slug: 'tropos', name: 'Tropos platform administration', kind: 'platform', territory: 'GD', products: ['driver', 'operations', 'energy'], plan: 'internal' },
+];
+
+export interface UserFixture {
+  id: string;
+  email: string;
+  displayName: string;
+  memberships: { tenantId: string; role: Role; siteIds?: string[] }[];
+}
+
+export const USERS: readonly UserFixture[] = [
+  { id: 'usr_driver', email: 'driver.demo@example.invalid', displayName: 'Demo Driver', memberships: [{ tenantId: 'ten_public', role: 'driver' }] },
+  { id: 'usr_fleetdriver', email: 'fleet.driver@example.invalid', displayName: 'Fleet Driver (GoG sample)', memberships: [{ tenantId: 'ten_public', role: 'driver' }, { tenantId: 'ten_gog', role: 'fleet_driver' }] },
+  { id: 'usr_fleetmgr', email: 'fleet.manager@example.invalid', displayName: 'Fleet Manager (GoG sample)', memberships: [{ tenantId: 'ten_gog', role: 'fleet_manager' }] },
+  { id: 'usr_operator', email: 'operator@example.invalid', displayName: 'REAP Charge Operator', memberships: [{ tenantId: 'ten_reap', role: 'charge_operator' }] },
+  { id: 'usr_green_op', email: 'operator.green@example.invalid', displayName: 'Green Power Operator', memberships: [{ tenantId: 'ten_green', role: 'charge_operator' }] },
+  { id: 'usr_siteowner', email: 'host@example.invalid', displayName: 'Coral Cove Site Owner', memberships: [{ tenantId: 'ten_coral', role: 'site_owner' }, { tenantId: 'ten_coral', role: 'energy_owner' }] },
+  { id: 'usr_ministry', email: 'ministry@example.invalid', displayName: 'Ministry Analyst', memberships: [{ tenantId: 'ten_mot', role: 'gov_analyst' }] },
+  { id: 'usr_energymgr', email: 'energy.manager@example.invalid', displayName: 'REAP Asset Manager', memberships: [{ tenantId: 'ten_reap', role: 'energy_manager' }, { tenantId: 'ten_coral', role: 'energy_manager' }, { tenantId: 'ten_harbour', role: 'energy_manager' }] },
+  { id: 'usr_harbour', email: 'facilities@example.invalid', displayName: 'Harbour Foods Facilities', memberships: [{ tenantId: 'ten_harbour', role: 'energy_owner' }] },
+  { id: 'usr_tech', email: 'technician@example.invalid', displayName: 'REAP O&M Technician', memberships: [{ tenantId: 'ten_harbour', role: 'om_technician', siteIds: ['esite_harbour_cold'] }] },
+  { id: 'usr_admin', email: 'admin@example.invalid', displayName: 'Tropos Platform Admin', memberships: [{ tenantId: 'ten_platform', role: 'platform_admin' }] },
+];
+
+/** Which tenant operates each Driver network. */
+export const NETWORK_TENANT = { reap: 'ten_reap', green: 'ten_green', gog: 'ten_gog' } as const;
+
+export interface VehicleFixture {
+  id: string;
+  tenantId: string;
+  ownerUserId: string | null;
+  make: string;
+  model: string;
+  plate: string;
+  batteryKwh: number;
+  inlet: string;
+  kmPerKwh: number;
+  /** 'none' = no telematics integration; SoC is never shown as measured. */
+  telematics: 'none' | 'sim.oem';
+  depot?: string;
+}
+
+export const VEHICLES: readonly VehicleFixture[] = [
+  { id: 'veh_kona', tenantId: 'ten_public', ownerUserId: 'usr_driver', make: 'Hyundai', model: 'Kona Electric', plate: 'G 4182', batteryKwh: 64, inlet: 'CCS2', kmPerKwh: 6.1, telematics: 'sim.oem' },
+  { id: 'veh_leaf', tenantId: 'ten_public', ownerUserId: 'usr_driver', make: 'Nissan', model: 'Leaf ZE1', plate: 'G 7719', batteryKwh: 40, inlet: 'CHAdeMO+Type2', kmPerKwh: 6.4, telematics: 'none' },
+  ...Array.from({ length: 12 }, (_, i): VehicleFixture => ({
+    id: `veh_gog_${String(i + 1).padStart(3, '0')}`,
+    tenantId: 'ten_gog',
+    ownerUserId: null,
+    make: i % 3 === 0 ? 'BYD' : i % 3 === 1 ? 'Nissan' : 'MG',
+    model: i % 3 === 0 ? 'Atto 3' : i % 3 === 1 ? 'e-NV200' : 'ZS EV',
+    plate: `GOV ${String(100 + i * 7)}`,
+    batteryKwh: i % 3 === 0 ? 60 : i % 3 === 1 ? 40 : 51,
+    inlet: i % 3 === 1 ? 'CHAdeMO+Type2' : 'CCS2',
+    kmPerKwh: i % 3 === 1 ? 5.4 : 6.0,
+    telematics: i < 8 ? 'sim.oem' : 'none',
+    depot: i < 6 ? 'Tanteen Depot' : 'Botanical Gardens Yard',
+  })),
+];
+
+export const FLEET_ASSIGNMENTS = [{ vehicleId: 'veh_gog_001', userId: 'usr_fleetdriver' }];
+
+// ─── Tropos Energy — synthetic renewable installations ────────────────────
+export interface EnergyDeviceFixture {
+  id: string;
+  kind: 'pv_array' | 'inverter' | 'battery' | 'meter' | 'ev_charger' | 'gateway' | 'irradiance_sensor';
+  manufacturer: string;
+  model: string;
+  ratedKw?: number;
+  capacityKwh?: number;
+  dcKwp?: number;
+  /** Adapter key from integrations/vendors.ts */
+  adapter: string;
+  serial: string;
+}
+
+export interface EnergySiteFixture {
+  id: string;
+  tenantId: string;
+  portfolio: string;
+  name: string;
+  segment: 'residential' | 'commercial' | 'industrial' | 'utility';
+  parish: string;
+  lat: number;
+  lng: number;
+  dcKwp: number;
+  commissionedOn: string;
+  /** Reference specific yield kWh/kWp/day for expected-generation model (estimated). */
+  refYieldPerDay: number;
+  /** Charging site id when the facility also hosts EV charging (cross-product link). */
+  chargingSiteId?: string;
+  devices: EnergyDeviceFixture[];
+}
+
+export const ENERGY_SITES: readonly EnergySiteFixture[] = [
+  {
+    id: 'esite_coral_resort', tenantId: 'ten_coral', portfolio: 'Coral Cove Hospitality', name: 'Coral Cove Resort — rooftop PV + BESS + EV',
+    segment: 'commercial', parish: "St. George's", lat: 12.0151, lng: -61.7672, dcKwp: 180, commissionedOn: '2024-03-14', refYieldPerDay: 4.6,
+    chargingSiteId: 'reap-grand-anse',
+    devices: [
+      { id: 'edev_coral_pv', kind: 'pv_array', manufacturer: 'Generic', model: 'Mono PERC 550 W ×328', dcKwp: 180, adapter: 'none', serial: 'SIM-PV-0001' },
+      { id: 'edev_coral_inv1', kind: 'inverter', manufacturer: 'SMA', model: 'Sunny Tripower CORE2 110', ratedKw: 110, adapter: 'sma.ennexos', serial: 'SIM-SMA-1101' },
+      { id: 'edev_coral_inv2', kind: 'inverter', manufacturer: 'SMA', model: 'Sunny Tripower 50', ratedKw: 50, adapter: 'sma.ennexos', serial: 'SIM-SMA-0502' },
+      { id: 'edev_coral_bess', kind: 'battery', manufacturer: 'Victron', model: 'Quattro + Li 200 kWh', capacityKwh: 200, ratedKw: 90, adapter: 'victron.vrm', serial: 'SIM-VIC-2001' },
+      { id: 'edev_coral_meter', kind: 'meter', manufacturer: 'Generic', model: 'Revenue-grade CT meter', adapter: 'modbus.sunspec', serial: 'SIM-MTR-0007' },
+      { id: 'edev_coral_irr', kind: 'irradiance_sensor', manufacturer: 'Generic', model: 'POA pyranometer', adapter: 'modbus.sunspec', serial: 'SIM-IRR-0003' },
+    ],
+  },
+  {
+    id: 'esite_harbour_cold', tenantId: 'ten_harbour', portfolio: 'Harbour Foods', name: 'Harbour Foods — cold store PV',
+    segment: 'industrial', parish: "St. George's", lat: 12.0465, lng: -61.7499, dcKwp: 250, commissionedOn: '2023-08-02', refYieldPerDay: 4.5,
+    devices: [
+      { id: 'edev_harbour_pv', kind: 'pv_array', manufacturer: 'Generic', model: 'Bifacial 580 W ×431', dcKwp: 250, adapter: 'none', serial: 'SIM-PV-0002' },
+      { id: 'edev_harbour_inv1', kind: 'inverter', manufacturer: 'Huawei', model: 'SUN2000-100KTL', ratedKw: 100, adapter: 'huawei.fusionsolar', serial: 'SIM-HW-1001' },
+      { id: 'edev_harbour_inv2', kind: 'inverter', manufacturer: 'Huawei', model: 'SUN2000-100KTL', ratedKw: 100, adapter: 'huawei.fusionsolar', serial: 'SIM-HW-1002' },
+      { id: 'edev_harbour_inv3', kind: 'inverter', manufacturer: 'Sungrow', model: 'SG50CX', ratedKw: 50, adapter: 'sungrow.isolarcloud', serial: 'SIM-SG-0503' },
+      { id: 'edev_harbour_meter', kind: 'meter', manufacturer: 'Generic', model: 'Utility interface meter', adapter: 'modbus.sunspec', serial: 'SIM-MTR-0011' },
+    ],
+  },
+  {
+    id: 'esite_reap_office', tenantId: 'ten_reap', portfolio: 'REAP own assets', name: 'REAP office — PV + battery',
+    segment: 'commercial', parish: "St. George's", lat: 12.0302, lng: -61.7446, dcKwp: 24, commissionedOn: '2022-11-20', refYieldPerDay: 4.4,
+    devices: [
+      { id: 'edev_reap_inv', kind: 'inverter', manufacturer: 'Fronius', model: 'Symo GEN24 10.0 Plus ×2', ratedKw: 20, adapter: 'fronius.solarweb', serial: 'SIM-FR-2001' },
+      { id: 'edev_reap_bess', kind: 'battery', manufacturer: 'BYD', model: 'Battery-Box Premium HVM 16.6', capacityKwh: 16.6, ratedKw: 10, adapter: 'fronius.solarweb', serial: 'SIM-BYD-0166' },
+    ],
+  },
+  {
+    id: 'esite_res_morne', tenantId: 'ten_reap', portfolio: 'REAP residential clients', name: 'Residential client — Morne Jaloux (fictional)',
+    segment: 'residential', parish: "St. George's", lat: 12.0428, lng: -61.7275, dcKwp: 8.2, commissionedOn: '2025-02-10', refYieldPerDay: 4.3,
+    devices: [
+      { id: 'edev_res_inv', kind: 'inverter', manufacturer: 'Deye', model: 'SUN-8K-SG04LP3 hybrid', ratedKw: 8, adapter: 'deye.cloud', serial: 'SIM-DY-0801' },
+      { id: 'edev_res_bess', kind: 'battery', manufacturer: 'Deye', model: 'SE-G5.1 Pro ×2', capacityKwh: 10.2, ratedKw: 5, adapter: 'deye.cloud', serial: 'SIM-DY-B102' },
+    ],
+  },
+];

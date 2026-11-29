@@ -1,4 +1,4 @@
-// Tropos charger registry — Grenada, Carriacou & Petite Martinique.
+// Tropos charger registry fixture — Grenada, Carriacou & Petite Martinique. Single source for Driver, seed data and API.
 //
 // PROTOTYPE DATA. REAP placements are proposals with a stated rationale; the
 // Green Power and Government of Grenada entries are plausible placements, not a
@@ -45,21 +45,6 @@ export interface Site {
   connectors: Connector[];
 }
 
-export interface DerivedSite extends Site {
-  avail: number;
-  inuse: number;
-  bad: number;
-  maxKw: number;
-  dc: boolean;
-  types: string[];
-  state: SiteState;
-  /** Great-circle km from the driver. */
-  crow: number;
-  /** Estimated road km — crow × 1.42 until a real route is fetched. */
-  km: number;
-  pill: string;
-}
-
 export interface Network {
   id: NetworkId;
   name: string;
@@ -76,7 +61,6 @@ export const NETWORKS: Record<NetworkId, Network> = {
   gog: { id: 'gog', name: 'Government of Grenada', short: 'GoG', color: '#3D5A98', ink: '#FFFFFF', tint: '#EAEEF7', deep: '#2B4171' },
 };
 
-export const DRIVER = { lat: 12.0208, lng: -61.758, label: "Grand Anse, St. George's" };
 
 const c = (type: string, kw: number, mode: 'DC' | 'AC', state: ConnectorState, extra?: Partial<Connector>): Connector => ({
   type,
@@ -517,52 +501,4 @@ const SITES: Site[] = [
   },
 ];
 
-export function haversineKm(a: { lat: number; lng: number }, b: { lat: number; lng: number }) {
-  const R = 6371;
-  const rad = Math.PI / 180;
-  const dLat = (b.lat - a.lat) * rad;
-  const dLng = (b.lng - a.lng) * rad;
-  const la1 = a.lat * rad;
-  const la2 = b.lat * rad;
-  const h = Math.sin(dLat / 2) ** 2 + Math.cos(la1) * Math.cos(la2) * Math.sin(dLng / 2) ** 2;
-  return 2 * R * Math.asin(Math.sqrt(h));
-}
-
-/** Road-distance placeholder applied to crow-flies until a real route is fetched. */
-export const ROAD_FACTOR = 1.42;
-
-function derive(s: Site): DerivedSite {
-  const live = s.status === 'live';
-  const avail = s.connectors.filter((k) => k.state === 'available').length;
-  const inuse = s.connectors.filter((k) => k.state === 'inuse').length;
-  const bad = s.connectors.filter((k) => k.state === 'faulted' || k.state === 'offline').length;
-  const maxKw = Math.max(...s.connectors.map((k) => k.kw));
-  const dc = s.connectors.some((k) => k.mode === 'DC');
-
-  let state: SiteState = 'available';
-  if (!live) state = 'planned';
-  else if (bad === s.connectors.length) state = 'offline';
-  else if (avail === 0) state = 'busy';
-
-  const crow = haversineKm(DRIVER, s);
-
-  return {
-    ...s,
-    avail,
-    inuse,
-    bad,
-    maxKw,
-    dc,
-    types: s.connectors.map((k) => k.type).filter((t, i, a) => a.indexOf(t) === i),
-    state,
-    crow,
-    km: crow * ROAD_FACTOR,
-    pill: !live ? 'SOON' : state === 'offline' ? 'OFFLINE' : state === 'busy' ? 'IN USE' : `${maxKw}kW`,
-  };
-}
-
-export const ALL_SITES: DerivedSite[] = SITES.map(derive);
-
-export function siteById(id: string): DerivedSite {
-  return ALL_SITES.find((s) => s.id === id) ?? ALL_SITES[0];
-}
+export const CHARGING_SITES: readonly Site[] = SITES;

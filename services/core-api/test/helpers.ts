@@ -1,0 +1,57 @@
+import { createApp } from '../src/http/app';
+import { buildDeps } from '../src/server';
+import { migrate } from '../src/db/migrate';
+import { seed } from '../src/db/seed';
+import type { Deps } from '../src/modules/common';
+
+export const T0 = new Date('2026-11-20T15:00:00Z');
+
+export async function harness(env: Record<string, string> = {}) {
+  let now = new Date(T0);
+  // TEST_DATABASE_URL runs the suite against real PostgreSQL (CI); otherwise embedded PGlite.
+  const pgUrl = process.env.TEST_DATABASE_URL;
+  const deps: Deps = await buildDeps({ TROPOS_ENV: 'test', AUTH_MODE: 'dev', SIMULATION: 'on', RATE_LIMIT_PER_MIN: '10000', ...(pgUrl ? { DATABASE_URL: pgUrl } : {}), ...env } as NodeJS.ProcessEnv, { now: () => new Date(now) });
+  if (pgUrl) await deps.db.exec('DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public;');
+  await migrate(deps.db);
+  await seed(deps.db, { now: T0, energyDays: 35 });
+  const app = createApp(deps);
+  const tokens = new Map<string, string>();
+  const api = {
+    deps,
+    advance(ms: number) { now = new Date(now.getTime() + ms); },
+    async token(email: string) {
+      if (!tokens.has(email)) {
+        const r = await app.request('/v1/auth/dev-login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email }) });
+        if (r.status !== 200) throw new Error(`login ${email}: ${r.status}`);
+        tokens.set(email, ((await r.json()) as { token: string }).token);
+      }
+      return tokens.get(email)!;
+    },
+    async req(method: string, path: string, opts: { as?: string; body?: unknown; headers?: Record<string, string> } = {}) {
+      const headers: Record<string, string> = { ...(opts.headers ?? {}) };
+      if (opts.as) headers.authorization = `Bearer ${await api.token(opts.as)}`;
+      if (opts.body !== undefined) headers['content-type'] = 'application/json';
+      const r = await app.request(path, { method, headers, body: opts.body === undefined ? undefined : JSON.stringify(opts.body) });
+      const text = await r.text();
+      let json: any = null;
+      try { json = text ? JSON.parse(text) : null; } catch { json = text; }
+      return { status: r.status, json, headers: r.headers };
+    },
+    close: () => deps.db.close(),
+  };
+  return api;
+}
+
+export const U = {
+  driver: 'driver.demo@example.invalid',
+  fleetDriver: 'fleet.driver@example.invalid',
+  fleetMgr: 'fleet.manager@example.invalid',
+  operator: 'operator@example.invalid',
+  greenOp: 'operator.green@example.invalid',
+  host: 'host@example.invalid',
+  ministry: 'ministry@example.invalid',
+  energyMgr: 'energy.manager@example.invalid',
+  harbour: 'facilities@example.invalid',
+  tech: 'technician@example.invalid',
+  admin: 'admin@example.invalid',
+};

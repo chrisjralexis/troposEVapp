@@ -1,0 +1,81 @@
+// Tropos charger registry — derived view for the Driver app.
+//
+// The raw registry (22 sites, networks, connector data) lives in
+// @tropos/shared/fixtures so the Driver, the database seed and the Core API
+// share one dataset. This module adds driver-relative derivations only.
+//
+// PROTOTYPE DATA — see packages/shared/src/fixtures/charging-sites.ts.
+
+import { CHARGING_SITES, NETWORKS } from '@tropos/shared/fixtures';
+import type { Connector, ConnectorState, Network, NetworkId, Site, SiteAccess, SiteState, SiteStatus } from '@tropos/shared/fixtures';
+
+export { NETWORKS };
+export type { Connector, ConnectorState, Network, NetworkId, Site, SiteAccess, SiteState, SiteStatus };
+
+export interface DerivedSite extends Site {
+  avail: number;
+  inuse: number;
+  bad: number;
+  maxKw: number;
+  dc: boolean;
+  types: string[];
+  state: SiteState;
+  /** Great-circle km from the driver. */
+  crow: number;
+  /** Estimated road km — crow × 1.42 until a real route is fetched. */
+  km: number;
+  pill: string;
+}
+
+export const DRIVER = { lat: 12.0208, lng: -61.758, label: "Grand Anse, St. George's" };
+
+
+export function haversineKm(a: { lat: number; lng: number }, b: { lat: number; lng: number }) {
+  const R = 6371;
+  const rad = Math.PI / 180;
+  const dLat = (b.lat - a.lat) * rad;
+  const dLng = (b.lng - a.lng) * rad;
+  const la1 = a.lat * rad;
+  const la2 = b.lat * rad;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(la1) * Math.cos(la2) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+
+/** Road-distance placeholder applied to crow-flies until a real route is fetched. */
+export const ROAD_FACTOR = 1.42;
+
+function derive(s: Site): DerivedSite {
+  const live = s.status === 'live';
+  const avail = s.connectors.filter((k) => k.state === 'available').length;
+  const inuse = s.connectors.filter((k) => k.state === 'inuse').length;
+  const bad = s.connectors.filter((k) => k.state === 'faulted' || k.state === 'offline').length;
+  const maxKw = Math.max(...s.connectors.map((k) => k.kw));
+  const dc = s.connectors.some((k) => k.mode === 'DC');
+
+  let state: SiteState = 'available';
+  if (!live) state = 'planned';
+  else if (bad === s.connectors.length) state = 'offline';
+  else if (avail === 0) state = 'busy';
+
+  const crow = haversineKm(DRIVER, s);
+
+  return {
+    ...s,
+    avail,
+    inuse,
+    bad,
+    maxKw,
+    dc,
+    types: s.connectors.map((k) => k.type).filter((t, i, a) => a.indexOf(t) === i),
+    state,
+    crow,
+    km: crow * ROAD_FACTOR,
+    pill: !live ? 'SOON' : state === 'offline' ? 'OFFLINE' : state === 'busy' ? 'IN USE' : `${maxKw}kW`,
+  };
+}
+
+export const ALL_SITES: DerivedSite[] = CHARGING_SITES.map(derive);
+
+export function siteById(id: string): DerivedSite {
+  return ALL_SITES.find((s) => s.id === id) ?? ALL_SITES[0];
+}

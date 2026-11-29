@@ -1,0 +1,12 @@
+{
+  "name": "@tropos/design-tokens",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "description": "Tropos/REAP brand tokens shared by Driver (React Native), Operations and Energy (web). Tokens only — no components.",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "scripts": {
+    "typecheck": "tsc --noEmit -p ."
+  }
+}
