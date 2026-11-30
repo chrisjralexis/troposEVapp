@@ -1,6 +1,10 @@
 // Starts the Core API, Tropos Energy and Tropos Operations together (Replit / local).
 // The Driver mobile app runs separately with Expo (see docs/08-setup.md).
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+
+// Operations is served from its production build (strict CSP); build it first.
+const b = spawnSync('npm', ['run', 'build', '-w', 'tropos-operations'], { stdio: 'inherit' });
+if (b.status !== 0) { console.error('Operations build failed'); process.exit(1); }
 const procs = [
   ['api', 'npm', ['run', 'dev', '-w', '@tropos/core-api']],
   ['energy', 'npm', ['run', 'dev', '-w', '@tropos/energy']],
@@ -15,4 +19,4 @@ const kids = procs.map(([name, cmd, args]) => {
 });
 const stop = () => { for (const k of kids) k.kill('SIGTERM'); process.exit(0); };
 process.on('SIGINT', stop); process.on('SIGTERM', stop);
-console.log('Core API :4000 · Energy :5174 · Operations :3000 (/live for the API console)');
+console.log('Core API :4000 · Energy :5174 · Operations :3000 — open /start.html for the sandbox landing page');

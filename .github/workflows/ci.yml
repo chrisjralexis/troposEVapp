@@ -25,6 +25,8 @@ jobs:
       - run: npm run check:secrets
       - run: npm run typecheck
       - run: npm test
+      - name: Web builds (Operations, Energy)
+        run: npm run build -w tropos-operations -w @tropos/energy
       - name: Dependency audit (high and critical)
         run: npm audit --omit=dev --audit-level=high
 

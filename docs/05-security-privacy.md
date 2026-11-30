@@ -22,13 +22,13 @@
 
 ## Not yet implemented (must exist before handling real data)
 
-1. Managed IdP tenant, MFA enforcement for privileged roles (`users.mfa_enrolled` exists but isn't enforced), session revocation.
+1. Managed IdP tenant. (MFA for privileged roles is now enforced via the OIDC `amr` claim, and session revocation and deactivation are immediate. Both are tested. See `17-release-gates.md`.)
 2. Shared rate-limit store for multi-instance deployments; WAF/edge protection.
 3. Encryption-at-rest confirmation and key management with the chosen host; backups with **tested restores**; point-in-time recovery.
 4. Secrets manager (`secret_ref` scheme) for vendor credentials; credential rotation.
 5. Structured logging with PII redaction, central log retention, alerting.
 6. Retention jobs (proposed: raw telemetry 13 months, vehicle location 30 days, audit 7 years — **confirm with counsel**); data-subject access/erasure workflows.
-7. Incident-response runbook and breach-notification procedure; named owners.
+7. Named owners for the incident-response outline in `17-release-gates.md`, plus a breach-notification procedure.
 8. Independent penetration test and threat-model review before Phase 4.
 9. Payments: provider-hosted fields/checkout only (PCI DSS SAQ-A scope), verification of signed webhooks, reconciliation. Never touch card numbers.
 

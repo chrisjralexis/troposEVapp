@@ -56,6 +56,23 @@ P0 = needed for a controlled external beta (Phase 2) · P1 = Phase 3 integration
 | GOV-01 | P1 | Reporting methodology sign-off | Updated grid factor, ICE baseline, suppression threshold approved by the ministry |
 | P2 | P2 | OCPI roaming, energy optimisation (supervised), DR/VPP, multi-territory tax & currency | Separate engineering and safety review |
 
+### Phase 2 status (30 Nov 2026)
+
+| ID | Status | Evidence / what remains |
+|---|---|---|
+| CORE-01 | Partly done | MFA enforced by `amr` for privileged roles, invitations, memberships, deactivation and sign-out everywhere are tested. **Remaining:** choose the IdP tenant and test against it |
+| CORE-02 | Templates only | `deploy/`. Provisioning needs REAP approval (gate D) |
+| CORE-03 | Not started | — |
+| CORE-04 | Not started | Needs counsel |
+| OPS-P1 | Done for 21 of 27 screens | `13-operations-parity.md`. 6 screens are still labelled design samples. The prototype runtime is now served only under `/prototype/`. The UAT ran the design's 20-step script: 15 pass live, 4 design-only, 1 verified at the API level |
+| OPS-P2 | Done | Publish UI, immutable versions; Driver price e2e-tested |
+| DRV-01 | Done (sandbox sign-in) | History, wallet and vehicles come from the API in live mode. OIDC sign-in is still to do |
+| DRV-02 | Done | Refund requests and cases are routed to the operator; top-up uses the sandbox provider (e2e) |
+| DRV-03, DRV-04 | Not started | No native builds were run |
+| EN-01 | Done | `14-energy.md` |
+| EN-02 | Simulated | 12 adapters reproduce vendor payload shapes; none is connected |
+| EN-03 | Done (HTML print-to-PDF + CSV) | Scheduled monthly delivery is still to do |
+
 ## 21 · Release acceptance criteria (beta gate)
 
 1. `npm run check` and the e2e suite are green on `main`; the API suite is green on PostgreSQL.

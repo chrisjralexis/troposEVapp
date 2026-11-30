@@ -91,3 +91,22 @@ Classification: **1** implemented & tested · **2** implemented, untested · **3
 | Automated client reports | 5 | **5** | |
 | Solar-aware EV charging recommendations | 5 | **1** advisory | control **6** (disabled) |
 | Battery optimisation, peak shaving, DR, VPP | 5 | **6** | |
+
+## Phase 2 update (30 Nov 2026)
+
+| Capability | Phase 1 | Phase 2 | Notes |
+|---|---|---|---|
+| Operations UI on React/TS (27 screens, design parity) | 3 (prototype) | **1** | Pixel parity in demo mode; 21 screens on Core data |
+| Versioned tariffs reflected in Driver | 5 | **1** | e2e |
+| Disputes and refunds through the payment outbox | 5 | **1** | API + e2e |
+| Fleet assignments, readiness, costs, departments | 3 | **1** | API + e2e |
+| Energy design UI | 5 | **1** | e2e + axe |
+| Asset register, work orders, inspections with findings | 4 | **1** | API + e2e |
+| Client report (HTML/CSV) | 5 | **1** | API + e2e |
+| Multi-brand ingestion (12 adapters, raw + normalised, dedupe) | 5 | **3** | Simulated payloads; no vendor accounts |
+| Planned 200 kWac facility | 5 | **1** | Shown as planned, with no data |
+| Driver live history, wallet, top-up, refund request | 3 | **1** | e2e |
+| Invitations, memberships, deactivation, MFA rule | 5 | **1** | API tests (mock JWKS) |
+| Interoperability scenarios A–E | 5 | **1** | `16-interoperability.md` |
+| Staging deployment | 5 | **4** | Templates only (`deploy/`) |
+| Native mobile builds | 5 | **5** | Not run |
