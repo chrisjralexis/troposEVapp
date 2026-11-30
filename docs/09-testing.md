@@ -24,9 +24,9 @@ npm run e2e:prepare && npm run test:e2e                                         
 |---|---|
 | Secret scan (tracked files) | clean |
 | Typecheck | all workspaces clean |
-| Unit + API on PGlite | 214 passed: Core 179, shared domain 23, Driver 8, api-client 4 (+ Operations server 8) |
+| Unit + API on PGlite | 218 passed: Core 179, shared domain 23, Driver 12, api-client 4 (+ Operations server 8) |
 | Core API on **PostgreSQL 16** (non-superuser owner, RLS enforced) | 179/179 passed |
-| Playwright e2e (Chromium): Driver 8, Energy 8, Operations 13 | 29/29 passed (locally and in CI) |
+| Playwright e2e (Chromium): Driver 9, Energy 8, Operations 14 | 31/31 passed (locally; CI on push) |
 | Staging-profile smoke (`scripts/staging-smoke.mjs`: mock IdP, PostgreSQL, Operations) | 15/15 checks passed; also in CI |
 | Backup → restore → verify | passes in CI (PostgreSQL 16 tools) |
 | Load test (`scripts/load-test.mjs`, 30 s, 25 concurrent, one local instance on PostgreSQL) | 11,322 requests, 377 req/s, **0 errors**; p95 65–145 ms by endpoint (`/v1/sites` p95 65 ms; energy portfolio p95 145 ms) |

@@ -188,7 +188,7 @@ export class OpsApp extends Component<OpsProps, any> {
       unavailable: { bg: '#F3F1EC', fg: '#6B6E7A', label: 'NO DATA', title: 'Not available — shown as —' },
     };
     const map = {
-      fleetKpis: { VEHICLES: 'reported', 'CHARGING NOW': 'measured', 'READY TO DEPART': 'calculated', 'ACTION REQUIRED': 'calculated', 'ENERGY TODAY': 'measured', 'COST TODAY': 'calculated', 'COST / KM': 'calculated', UTILISATION: 'calculated' },
+      fleetKpis: { VEHICLES: 'reported', 'CHARGING NOW': 'measured', 'READY TO DEPART': 'calculated', 'ACTION REQUIRED': 'calculated', 'ENERGY TODAY': 'measured', 'COST TODAY': 'calculated', 'ENERGY · MONTH': 'measured', 'COST · MONTH': 'calculated', 'COST / KM': 'calculated', UTILISATION: 'calculated' },
       costKpis: { 'ENERGY MTD': 'measured', 'COST MTD': 'calculated', 'COST / VEHICLE': 'calculated', 'COST / KM': 'calculated' },
       opKpis: { 'CHARGERS ONLINE': 'measured', 'CHARGERS OFFLINE': 'measured', 'ACTIVE SESSIONS': 'measured', 'ENERGY TODAY': 'measured', 'REVENUE TODAY': 'calculated', 'REVENUE MTD': 'calculated', UTILISATION: 'calculated', 'UPTIME 30D': 'calculated' },
       hostKpis: { 'ENERGY DELIVERED': 'measured', SESSIONS: 'measured', UTILISATION: 'calculated', UPTIME: 'calculated', 'YOUR SHARE': 'calculated' },

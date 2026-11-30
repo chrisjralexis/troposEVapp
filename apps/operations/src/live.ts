@@ -400,15 +400,21 @@ export function applyLive(out: any, live: Live, h: Helpers): any {
     o.vehClear = () => h.setState({ vFilter: 'all', depotLive: 'all' });
 
     const counts = (st: string) => ready.filter((r) => status(r) === st).length;
-    o.fleetKpis = out.fleetKpis.map((k: any) => ({
+    const fleetKpiLive: Record<string, { label?: string; value: string; note: string }> = {
       VEHICLES: { value: String(ready.length), note: `${depots.length} depots` },
       'CHARGING NOW': { value: String(counts('charging')), note: 'sessions in progress' },
       'READY TO DEPART': { value: String(counts('ready')), note: 'at or above required SoC' },
       'ACTION REQUIRED': { value: String(ready.filter((r) => r.readiness === 'ACTION REQUIRED').length), note: 'will miss a departure' },
-      'ENERGY TODAY': { value: kwhS(d.costsMtd.totals.energyKwh), note: 'month to date' },
-      'COST TODAY': { value: cur + ' ' + money(xcd(d.costsMtd.totals.cost)), note: 'month to date' },
-    } as any)[k.label] ? { ...k, ...({ VEHICLES: { value: String(ready.length), note: `${depots.length} depots` }, 'CHARGING NOW': { value: String(counts('charging')), note: 'sessions in progress' }, 'READY TO DEPART': { value: String(counts('ready')), note: 'at or above required SoC' }, 'ACTION REQUIRED': { value: String(ready.filter((r) => r.readiness === 'ACTION REQUIRED').length), note: 'will miss a departure' }, 'ENERGY TODAY': { value: kwhS(d.costsMtd.totals.energyKwh), note: 'month to date' }, 'COST TODAY': { value: cur + ' ' + money(xcd(d.costsMtd.totals.cost)), note: 'month to date' } } as any)[k.label] } : { ...k, value: '—', note: 'not yet calculated from records' });
-    o.statusBoard = out.statusBoard.map((b: any) => ({ ...b, count: String(b.label === 'READY' ? counts('ready') : b.label === 'CHARGING' ? counts('charging') : b.label === 'WAITING' ? counts('waiting') : b.label === 'ATTENTION' ? counts('attention') : b.label === 'OFFLINE' || b.label === 'ACTION' ? counts('offline') : 0) }));
+      // Core reports month-to-date fleet costs; the tiles are relabelled rather than showing a monthly figure as "today".
+      'ENERGY TODAY': { label: 'ENERGY · MONTH', value: kwhS(d.costsMtd.totals.energyKwh), note: 'month to date' },
+      'COST TODAY': { label: 'COST · MONTH', value: cur + ' ' + money(xcd(d.costsMtd.totals.cost)), note: 'month to date' },
+    };
+    o.fleetKpis = out.fleetKpis.map((k: any) => (fleetKpiLive[k.label] ? { ...k, ...fleetKpiLive[k.label] } : { ...k, value: '—', note: 'not yet calculated from records' }));
+    // Status board: every vehicle in exactly one bucket, derived from Core's readiness.
+    const bucket = (r: any) => r.charging ? 'CHARGING' : r.readiness === 'READY' ? 'READY' : r.readiness === 'ACTION REQUIRED' ? 'ACTION REQUIRED'
+      : r.readiness === 'NO DATA' || r.readiness === 'DATA STALE' ? 'OFFLINE' : 'WAITING';
+    const boardNote: Record<string, string> = { WAITING: 'Below departure charge, or no departure set', OFFLINE: 'No or stale telemetry' };
+    o.statusBoard = out.statusBoard.map((b: any) => ({ ...b, note: boardNote[b.label] ?? b.note, count: String(ready.filter((r) => bucket(r) === b.label).length) }));
     o.alerts = ready.filter((r) => r.readiness === 'ACTION REQUIRED' || r.readiness === 'DATA STALE').slice(0, 3)
       .map((r) => ({ title: `${r.plate} · ${r.readiness === 'DATA STALE' ? 'telemetry stale' : 'will miss its departure'}`, body: r.reason, dot: r.readiness === 'DATA STALE' ? '#B4700A' : '#C13B2E', tag: r.readiness === 'DATA STALE' ? 'STALE' : 'ACTION' }));
 

@@ -63,6 +63,22 @@ test('fleet manager changes a departure; readiness comes from Tropos Core and ma
   await expect(page.getByText('DATA STALE').first()).toBeVisible();
 });
 
+test('fleet overview: month figures are labelled as month, and every vehicle is in exactly one status bucket', async ({ page, request }) => {
+  await page.goto(`${OPS}/?role=fleet`);
+  await expect(page.getByText('ENERGY · MONTH')).toBeVisible();
+  await expect(page.getByText('COST · MONTH')).toBeVisible();
+  await expect(page.getByText('Queued for a bay')).toHaveCount(0);
+  const { token } = await (await request.post('http://127.0.0.1:4000/v1/auth/dev-login', { data: { email: 'fleet.manager@example.invalid' } })).json();
+  const vehicles = (await (await request.get('http://127.0.0.1:4000/v1/fleet/readiness', { headers: { authorization: `Bearer ${token}` } })).json()).data.length;
+  expect(vehicles).toBeGreaterThan(0);
+  let sum = 0;
+  for (const label of ['READY', 'CHARGING', 'WAITING', 'OFFLINE', 'ACTION REQUIRED']) {
+    const tile = page.getByText(label, { exact: true }).last().locator('xpath=ancestor::div[2]');
+    sum += Number(await tile.locator('text=/^\\d+$/').first().innerText());
+  }
+  expect(sum).toBe(vehicles);
+});
+
 test('every Operations screen is connected: none is labelled a design sample', async ({ page }) => {
   const roles: Record<string, string[]> = { fleet: ['Overview', 'Vehicles', 'Vehicle readiness', 'Charging schedule', 'Roles', 'Depot', 'Cost analytics'], driver: ['My vehicle', 'Privacy notice'], ministry: ['National overview', 'Decarbonisation report', 'Grid impact'] };
   for (const [role, views] of Object.entries(roles)) {
