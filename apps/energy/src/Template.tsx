@@ -207,6 +207,7 @@ export function Template({ v }: { v: V }) {
               <p style={{ "margin": "12px 0 0", "font": "400 12px/1.55 Archivo,sans-serif", "color": "#6B6E7A", "maxWidth": "860px", "textWrap": "pretty" }}>
                 PR (performance ratio) is shown only where plane-of-array irradiance is measured; otherwise “—”. Status then falls back to an expected-yield model (estimated). Specific yield is kWh per kWp over the last 30 days.
               </p>
+              {v.portfolioExtras ?? null}
             </>
           ) : null}
           {v.isSite ? (
@@ -245,8 +246,9 @@ export function Template({ v }: { v: V }) {
               <div style={{ "marginTop": "16px", "background": "#fff", "border": "1px solid #E4E2DD", "borderRadius": "14px", "padding": "16px" }}>
                 <div style={{ "display": "flex", "alignItems": "center", "justifyContent": "space-between", "gap": "8px", "flexWrap": "wrap" }}>
                   <h2 style={{ "margin": "0", "font": "600 16px Archivo,sans-serif" }}>
-                    Daily generation and consumption
+                    {v.chartTitle ?? 'Daily generation and consumption'}
                   </h2>
+                  {v.periodChips ?? null}
                   <button onClick={v.toggleTable} aria-pressed={v.tablePressed} style={{ "minHeight": "36px", "padding": "0 14px", "border": "1px solid #D8D5CF", "borderRadius": "10px", "background": "#fff", "font": "600 13px Archivo,sans-serif", "color": "#14151A", "cursor": "pointer" }}>
                     {v.tableLabel}
                   </button>
@@ -589,6 +591,7 @@ export function Template({ v }: { v: V }) {
                   ) : null}
                 </div>
               </div>
+              {v.siteExtras ?? null}
             </>
           ) : null}
         </main>

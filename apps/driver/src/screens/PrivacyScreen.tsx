@@ -4,6 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors, fonts, radii } from '../theme';
 import { useApp } from '../state/AppState';
 import { Card, ScreenHeader, SectionLabel } from '../components/ui';
+import { YourDataPanel } from '../components/live';
 
 const TONE_BG: Record<string, string> = {
   success: colors.successBg,
@@ -17,7 +18,7 @@ const TONE_FG: Record<string, string> = {
 };
 
 export default function PrivacyScreen() {
-  const { goAccount, goPermissions, goSessions, services, retention, scopeSummary } = useApp();
+  const { goAccount, goPermissions, goSessions, services, retention, scopeSummary, live, liveDriver } = useApp();
   const insets = useSafeAreaInsets();
 
   return (
@@ -31,6 +32,15 @@ export default function PrivacyScreen() {
       <Text style={styles.intro}>
         What Tropos holds about you, who can see it, how long it is kept, and how to stop it.
       </Text>
+
+      {live ? (
+        <YourDataPanel
+          privacy={liveDriver.privacy}
+          onExport={liveDriver.exportData}
+          onErase={liveDriver.requestErasure}
+          onAcknowledge={() => void liveDriver.acknowledgeNotice()}
+        />
+      ) : null}
 
       <View>
         <SectionLabel style={styles.sectionSpacing}>CONNECTED SERVICES</SectionLabel>
@@ -79,24 +89,24 @@ export default function PrivacyScreen() {
           </Pressable>
           <View style={[styles.controlRow, styles.controlRowBorder]}>
             <Text style={styles.controlLabel}>Phone location</Text>
-            <Text style={styles.controlValue}>While using the app ›</Text>
+            <Text style={styles.controlValue}>{live ? '›' : 'While using the app ›'}</Text>
           </View>
           <View style={[styles.controlRow, styles.controlRowBorder]}>
             <Text style={styles.controlLabel}>Consent history</Text>
-            <Text style={styles.controlValue}>7 entries ›</Text>
+            <Text style={styles.controlValue}>{live ? `${liveDriver.privacy?.consents?.length ?? '—'} entries ›` : '7 entries ›'}</Text>
           </View>
           <View style={[styles.controlRow, styles.controlRowBorder]}>
             <Text style={styles.controlLabel}>Marketing messages</Text>
-            <Text style={styles.controlValue}>Off ›</Text>
+            <Text style={styles.controlValue}>{live ? (liveDriver.privacy?.preferences?.productUpdates ? 'On ›' : 'Off ›') : 'Off ›'}</Text>
           </View>
           <Pressable style={[styles.controlRow, styles.controlRowBorder]} onPress={goSessions}>
             <Text style={styles.controlLabel}>Devices &amp; sign-ins</Text>
-            <Text style={styles.controlValue}>3 active ›</Text>
+            <Text style={styles.controlValue}>{live ? '›' : '3 active ›'}</Text>
           </Pressable>
-          <View style={[styles.controlRow, styles.controlRowBorder]}>
+          <Pressable style={[styles.controlRow, styles.controlRowBorder]} onPress={live ? () => void liveDriver.exportData() : undefined} disabled={!live}>
             <Text style={styles.controlLabel}>Download my data</Text>
             <Text style={styles.controlValue}>›</Text>
-          </View>
+          </Pressable>
           <View style={styles.controlRow}>
             <Text style={styles.controlLabelDanger}>Delete my account</Text>
             <Text style={styles.controlValue}>›</Text>

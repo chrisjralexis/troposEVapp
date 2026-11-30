@@ -5,10 +5,40 @@ import { colors, fonts, radii } from '../theme';
 import { useApp } from '../state/AppState';
 
 export default function SignInScreen() {
-  const { goWelcome, goHome } = useApp();
+  const { goWelcome, goHome, live, liveDriver } = useApp();
   const insets = useSafeAreaInsets();
   const [email, setEmail] = useState('a.charles@example.gd');
   const [password, setPassword] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  if (live) {
+    // Live: the managed identity provider handles passwords and MFA; Tropos never sees them.
+    return (
+      <View style={[styles.container, { paddingTop: insets.top + 30, paddingBottom: insets.bottom + 40 }]}>
+        <Pressable style={styles.backBtn} onPress={goWelcome} accessibilityLabel="Back">
+          <Text style={styles.backChevron}>‹</Text>
+        </Pressable>
+        <Text style={styles.title}>Sign in</Text>
+        <Text style={styles.subtitle}>You'll continue to the Tropos sign-in page, then come back here. Tropos never sees your password.</Text>
+        <View style={styles.bottom}>
+          <Pressable
+            style={[styles.primaryBtn, busy && { opacity: 0.6 }]}
+            disabled={busy}
+            accessibilityRole="button"
+            onPress={async () => {
+              setBusy(true);
+              const ok = liveDriver.auth === 'signed-in' || (await liveDriver.signIn());
+              setBusy(false);
+              if (ok) goHome();
+            }}
+          >
+            <Text style={styles.primaryBtnText}>{liveDriver.auth === 'signed-in' ? 'Continue' : busy ? 'Opening sign-in…' : 'Continue to sign-in'}</Text>
+          </Pressable>
+          <Text style={styles.caption}>Closed beta: accounts are by invitation. Visitor charging with a card is not available in the beta.</Text>
+        </View>
+      </View>
+    );
+  }
 
   return (
     <View style={[styles.container, { paddingTop: insets.top + 30, paddingBottom: insets.bottom + 40 }]}>

@@ -26,7 +26,9 @@ export async function seed(db: Db, opts: SeedOptions = {}) {
       tariff_versions, vehicles, vehicle_assignments, consents, charging_sessions, charger_commands, wallets, ledger_entries, payments,
       refunds, support_cases, portfolios, energy_sites, energy_devices, integration_connections, alarms, work_orders, documents,
       energy_intervals, device_readings, session_meter_values, vehicle_telemetry, invitations, site_agreements, case_events,
-      receipt_sequences, payment_operations, telemetry_raw CASCADE`);
+      receipt_sequences, payment_operations, telemetry_raw, auth_sessions, auth_refresh_history, rate_limit_buckets, jobs,
+      privacy_preferences, data_requests, notifications, push_tokens, maintenance_plans, report_schedules, payment_webhooks,
+      depots, charging_plans CASCADE`);
 
     await insertMany(q, 'tenants', ['id', 'slug', 'name', 'kind', 'territory', 'plan_id', 'products'],
       TENANTS.map((t) => [t.id, t.slug, t.name, t.kind, t.territory, t.plan, t.products]));
@@ -94,6 +96,11 @@ export async function seed(db: Db, opts: SeedOptions = {}) {
     // ── Vehicles, consent, wallet ───────────────────────────────────────
     await insertMany(q, 'vehicles', ['id', 'tenant_id', 'owner_user_id', 'make', 'model', 'plate', 'battery_kwh', 'inlet', 'km_per_kwh', 'depot', 'telematics', 'department_id'],
       VEHICLES.map((v) => [v.id, v.tenantId, v.ownerUserId, v.make, v.model, v.plate, v.batteryKwh, v.inlet, v.kmPerKwh, v.depot ?? null, v.telematics, v.departmentId ?? null]));
+    // Depots named on fleet vehicles. Connection capacity and bay counts are NOT known for the
+    // synthetic fleets, so they stay NULL (shown as "not recorded"); Coral Cove links to its charging site.
+    const depotRows = [...new Map(VEHICLES.filter((v) => v.depot && !v.ownerUserId).map((v) => [`${v.tenantId}|${v.depot}`, v])).values()]
+      .map((v) => [`dpt_${v.depot!.toLowerCase().replace(/[^a-z0-9]+/g, '_')}`, v.tenantId, v.depot!, v.depot === 'Coral Cove' ? 'reap-grand-anse' : null, null, null]);
+    await insertMany(q, 'depots', ['id', 'tenant_id', 'name', 'site_id', 'capacity_kw', 'bays'], depotRows);
     // Next departure at the given local (AST, UTC−4) time.
     const nextLocal = (hhmm: string) => { const [h, m] = hhmm.split(':').map(Number); let t = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), h! + 4, m!); while (t <= now.getTime()) t += 86_400_000; return new Date(t).toISOString(); };
     await insertMany(q, 'vehicle_assignments', ['vehicle_id', 'user_id', 'tenant_id', 'valid_from', 'departure_at', 'required_soc_pct', 'note', 'assigned_by'],

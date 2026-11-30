@@ -42,6 +42,8 @@ export function sessionDto(s: Row, tariff: TariffVersion | null, now: Date): Ses
   };
 }
 
+import { notify } from '../modules/driver';
+
 export function createChargingService(deps: Deps) {
   const sysFor = (tenantId: string) => ({ tenantIds: [tenantId], userId: null });
 
@@ -65,6 +67,7 @@ export function createChargingService(deps: Deps) {
   /** Price, capture and close a session. Exactly-once: guarded by state='finishing' under row lock. */
   async function finalise(s: Row, actor: Actor): Promise<Row> {
     if (s.meter_stop_wh == null) return s;
+    const box: { done: { userId: string; tenantId: string; id: string; kwh: number; grossMinor: number; receipt: string | null; status: string } | null } = { done: null };
     const result = await deps.db.sys(async (q) => {
       const cur = (await q.query<Row>('SELECT * FROM charging_sessions WHERE id=$1 FOR UPDATE', [s.id])).rows[0]!;
       if (cur.state !== 'finishing') return cur; // already finalised by another worker
@@ -88,12 +91,16 @@ export function createChargingService(deps: Deps) {
       const payId = newId('pay');
       const receipt = status === 'captured' ? await allocateReceipt(q, cur.tenant_id as string, deps.now()) : null;
       await q.query(`UPDATE charging_sessions SET state='completed', gross_minor=$2, net_minor=$3, tax_minor=$4, currency=$5 WHERE id=$1`, [cur.id, p.gross.amountMinor, p.net.amountMinor, p.tax.amountMinor, p.gross.currency]);
-      await q.query(`INSERT INTO payments (id,tenant_id,session_id,user_id,provider,provider_ref,amount_minor,currency,status,receipt_number) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
-        [payId, cur.tenant_id, cur.id, cur.user_id, provider, providerRef, p.gross.amountMinor, p.gross.currency, status, receipt]);
+      await q.query(`INSERT INTO payments (id,tenant_id,session_id,user_id,provider,provider_ref,amount_minor,currency,status,receipt_number,created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+        [payId, cur.tenant_id, cur.id, cur.user_id, provider, providerRef, p.gross.amountMinor, p.gross.currency, status, receipt, deps.now().toISOString()]);
       await q.query(`UPDATE connectors SET status='available', status_observed_at=$3 WHERE charger_id=$1 AND connector_no=$2 AND status='inuse'`, [cur.charger_id, cur.connector_no, deps.now().toISOString()]);
       await audit(q, actor, { tenantId: cur.tenant_id as string, action: `session.completed.payment_${status}`, category: 'money', targetType: 'session', targetId: cur.id as string, detail: { grossMinor: p.gross.amountMinor, tariff: t.id, receipt } });
+      box.done = { userId: cur.user_id as string, tenantId: cur.tenant_id as string, id: cur.id as string, kwh: (num(cur.meter_stop_wh) - num(cur.meter_start_wh)) / 1000, grossMinor: p.gross.amountMinor, receipt, status };
       return (await q.query<Row>('SELECT * FROM charging_sessions WHERE id=$1', [cur.id])).rows[0]!;
     });
+    const done = box.done;
+    if (done) await notify(deps, { userId: done.userId, tenantId: done.tenantId, kind: 'session', title: done.status === 'captured' ? 'Charging complete' : 'Charging complete — payment needs attention',
+      body: `${done.kwh.toFixed(1)} kWh · EC$ ${(done.grossMinor / 100).toFixed(2)}${done.receipt ? ' · receipt ' + done.receipt : ''}`, refType: 'session', refId: done.id });
     return result;
   }
 

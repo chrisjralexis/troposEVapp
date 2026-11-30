@@ -27,6 +27,12 @@ export default function HomeScreen() {
     unreadCount,
     isOffline,
     faultActive,
+    profile,
+    homeVehicle,
+    monthLabel,
+    monthKwhTotal,
+    monthSessions,
+    live,
   } = useApp();
   const insets = useSafeAreaInsets();
 
@@ -39,7 +45,7 @@ export default function HomeScreen() {
       <View style={styles.headerRow}>
         <View>
           <Text style={styles.greeting}>Good afternoon</Text>
-          <Text style={styles.name}>Anderson</Text>
+          <Text style={styles.name}>{profile.firstName || profile.name}</Text>
         </View>
         <View style={styles.headerActions}>
           <Pressable style={styles.bellBtn} onPress={goNotifications} accessibilityLabel="Notifications">
@@ -51,7 +57,7 @@ export default function HomeScreen() {
             )}
           </Pressable>
           <Pressable style={styles.avatar} onPress={goAccount}>
-            <Text style={styles.avatarText}>AC</Text>
+            <Text style={styles.avatarText}>{profile.initials}</Text>
           </Pressable>
         </View>
       </View>
@@ -86,21 +92,21 @@ export default function HomeScreen() {
       <View style={styles.vehicleCard}>
         <View style={styles.vehicleTopRow}>
           <View>
-            <Text style={styles.vehicleName}>Kona Electric</Text>
-            <Text style={styles.vehicleMeta}>G 4182 · 64 kWh</Text>
+            <Text style={styles.vehicleName}>{homeVehicle.name}</Text>
+            <Text style={styles.vehicleMeta}>{homeVehicle.meta}</Text>
           </View>
           <View style={{ alignItems: 'flex-end' }}>
             <Text style={styles.socBig}>
-              {soc}
-              <Text style={styles.socUnit}>%</Text>
+              {homeVehicle.soc ?? '—'}
+              {homeVehicle.soc != null && <Text style={styles.socUnit}>%</Text>}
             </Text>
-            <Text style={styles.rangeText}>{range} km range</Text>
+            <Text style={styles.rangeText}>{homeVehicle.rangeLabel}</Text>
           </View>
         </View>
         <View style={styles.socTrack}>
-          <View style={[styles.socFill, { width: socPct }]} />
+          <View style={[styles.socFill, { width: homeVehicle.soc == null ? '0%' : `${homeVehicle.soc}%` }]} />
         </View>
-        <Text style={styles.lastCharged}>Last charged 2 days ago · REAP Charge Grand Anse</Text>
+        <Text style={styles.lastCharged}>{homeVehicle.lastCharged}</Text>
       </View>
 
       <Pressable style={styles.findBtn} onPress={goMap}>
@@ -115,7 +121,7 @@ export default function HomeScreen() {
           </View>
           <View>
             <Text style={styles.walletTitle}>Wallet balance</Text>
-            <Text style={styles.walletSub}>Auto top-up at {autoThreshold}</Text>
+            <Text style={styles.walletSub}>{live ? 'Sandbox wallet · top up manually' : `Auto top-up at ${autoThreshold}`}</Text>
           </View>
         </View>
         <View style={{ alignItems: 'flex-end' }}>
@@ -180,10 +186,10 @@ export default function HomeScreen() {
       </View>
 
       <View>
-        <Text style={styles.sectionLabel}>SEPTEMBER</Text>
+        <Text style={styles.sectionLabel}>{monthLabel}</Text>
         <View style={styles.statsGrid}>
           <View style={styles.statCard}>
-            <Text style={styles.statCardValue}>142</Text>
+            <Text style={styles.statCardValue}>{monthKwhTotal}</Text>
             <Text style={styles.statCardLabel}>kWh</Text>
           </View>
           <View style={styles.statCard}>
@@ -191,7 +197,7 @@ export default function HomeScreen() {
             <Text style={styles.statCardLabel}>{currencyLabel} spend</Text>
           </View>
           <View style={styles.statCard}>
-            <Text style={styles.statCardValue}>6</Text>
+            <Text style={styles.statCardValue}>{monthSessions}</Text>
             <Text style={styles.statCardLabel}>Sessions</Text>
           </View>
         </View>

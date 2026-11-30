@@ -3,6 +3,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors, fonts, radii } from '../theme';
 import { useApp } from '../state/AppState';
+import { LiveDeferred } from '../components/live';
 import { Card, ScreenHeader, SectionLabel } from '../components/ui';
 
 const REFERRALS = [
@@ -21,6 +22,7 @@ export default function RewardsScreen() {
       contentContainerStyle={[styles.content, { paddingTop: insets.top + 22, paddingBottom: insets.bottom + 100 }]}
       showsVerticalScrollIndicator={false}
     >
+      <LiveDeferred what="Rewards and points" />
       <ScreenHeader title="Refer &amp; earn" onBack={goAccount} />
 
       <View style={styles.loyaltyCard}>

@@ -67,7 +67,7 @@ export async function processOutbox(deps: Deps, limit = 20): Promise<{ done: num
         if (attempts >= MAX_ATTEMPTS) { failed++; await audit(q, actor, { tenantId: op.tenant_id as string, action: 'payment.refund.failed', category: 'money', targetType: 'payment', targetId: op.payment_id as string }); }
         return;
       }
-      await q.query(`UPDATE payment_operations SET state='done', attempts=attempts+1, provider_ref=$2, processed_at=now() WHERE id=$1`, [op.id, providerRef]);
+      await q.query(`UPDATE payment_operations SET state='done', attempts=attempts+1, provider_ref=$2, processed_at=$3 WHERE id=$1`, [op.id, providerRef, deps.now().toISOString()]);
       await q.query(`UPDATE refunds SET state='processed' WHERE id=$1`, [op.refund_id]);
       const sums = (await q.query<Row>(`SELECT p.amount_minor, coalesce(sum(r.amount_minor) FILTER (WHERE r.state='processed'),0) AS refunded FROM payments p LEFT JOIN refunds r ON r.payment_id=p.id WHERE p.id=$1 GROUP BY p.amount_minor`, [op.payment_id])).rows[0]!;
       await q.query(`UPDATE payments SET status=$2 WHERE id=$1`, [op.payment_id, num(sums.refunded) >= num(sums.amount_minor) ? 'refunded' : 'partially_refunded']);

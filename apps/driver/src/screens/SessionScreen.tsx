@@ -4,6 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Circle } from 'react-native-svg';
 import { colors, fonts } from '../theme';
 import { useApp } from '../state/AppState';
+import { RecoveredBanner } from '../components/live';
 
 const RING_SIZE = 228;
 const RING_RADIUS = 102;
@@ -28,11 +29,13 @@ export default function SessionScreen() {
     statusColor,
     paused,
     isOffline,
+    liveDriver,
   } = useApp();
   const insets = useSafeAreaInsets();
 
   return (
     <View style={[styles.container, { paddingTop: insets.top + 18, paddingBottom: insets.bottom + 20 }]}>
+      {liveDriver.recovered ? <RecoveredBanner onDismiss={liveDriver.dismissRecovered} /> : null}
       <View>
         <View style={styles.liveRow}>
           <View style={[styles.pulseDot, { backgroundColor: statusColor }]} />

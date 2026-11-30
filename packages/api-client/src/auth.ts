@@ -1,0 +1,89 @@
+// Browser/React Native sign-in helpers for Tropos.
+//
+// • Authorization-code + PKCE against the managed identity provider (no client secret, no
+//   implicit flow). The resulting IdP token is exchanged at POST /v1/auth/session for a Tropos
+//   session (short access token + rotating refresh token).
+// • A small session holder that refreshes on 401 (wire it to createTroposClient's onUnauthorized).
+//
+// Storage is injected so web apps can use sessionStorage and the Driver can use the platform's
+// secure store (expo-secure-store) without this package depending on either.
+import type { SessionTokens } from './index';
+
+export interface KeyValueStore { get(key: string): string | null | Promise<string | null>; set(key: string, value: string | null): void | Promise<void> }
+
+export interface OidcSettings { issuer: string; clientId: string; redirectUri: string; scope?: string; audience?: string | null }
+interface Discovery { authorization_endpoint: string; token_endpoint: string; end_session_endpoint?: string }
+
+const b64url = (bytes: Uint8Array) => {
+  let s = '';
+  for (const b of bytes) s += String.fromCharCode(b);
+  return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+};
+export function randomString(n = 32): string {
+  const a = new Uint8Array(n);
+  crypto.getRandomValues(a);
+  return b64url(a);
+}
+export async function pkceChallenge(verifier: string): Promise<string> {
+  const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier));
+  return b64url(new Uint8Array(d));
+}
+export async function discover(issuer: string, f: typeof fetch = fetch): Promise<Discovery> {
+  const r = await f(`${issuer.replace(/\/$/, '')}/.well-known/openid-configuration`);
+  if (!r.ok) throw new Error(`OIDC discovery failed (${r.status})`);
+  return (await r.json()) as Discovery;
+}
+
+/** Build the authorization URL and remember state + verifier for the callback. */
+export async function beginSignIn(o: OidcSettings, store: KeyValueStore, f: typeof fetch = fetch): Promise<string> {
+  const d = await discover(o.issuer, f);
+  const verifier = randomString(48);
+  const state = randomString(16);
+  await store.set('tropos.oidc.pkce', JSON.stringify({ verifier, state, redirectUri: o.redirectUri }));
+  const p = new URLSearchParams({ response_type: 'code', client_id: o.clientId, redirect_uri: o.redirectUri, scope: o.scope ?? 'openid profile email', state, code_challenge: await pkceChallenge(verifier), code_challenge_method: 'S256' });
+  if (o.audience) p.set('audience', o.audience);
+  return `${d.authorization_endpoint}?${p.toString()}`;
+}
+
+/** Handle the redirect: verify state, exchange the code (PKCE), return the IdP token to send to Tropos. */
+export async function completeSignIn(o: OidcSettings, callbackUrl: string, store: KeyValueStore, f: typeof fetch = fetch): Promise<string> {
+  const u = new URL(callbackUrl);
+  const saved = JSON.parse((await store.get('tropos.oidc.pkce')) ?? 'null') as { verifier: string; state: string; redirectUri: string } | null;
+  await store.set('tropos.oidc.pkce', null);
+  if (u.searchParams.get('error')) throw new Error(`Sign-in was not completed: ${u.searchParams.get('error_description') ?? u.searchParams.get('error')}`);
+  if (!saved || u.searchParams.get('state') !== saved.state) throw new Error('Sign-in response did not match this browser session (state mismatch).');
+  const code = u.searchParams.get('code');
+  if (!code) throw new Error('No authorization code returned.');
+  const d = await discover(o.issuer, f);
+  const r = await f(d.token_endpoint, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ grant_type: 'authorization_code', code, redirect_uri: saved.redirectUri, client_id: o.clientId, code_verifier: saved.verifier }).toString() });
+  if (!r.ok) throw new Error(`Token exchange failed (${r.status})`);
+  const t = (await r.json()) as { id_token?: string; access_token?: string };
+  // When an API audience is configured the access token carries it; otherwise use the ID token (aud = client id).
+  const tok = o.audience ? t.access_token : t.id_token ?? t.access_token;
+  if (!tok) throw new Error('The identity provider returned no token.');
+  return tok;
+}
+
+/** Holds a Tropos session and refreshes it. One refresh in flight at a time. */
+export function createSessionHolder(store: KeyValueStore, refresh: (refreshToken: string) => Promise<SessionTokens>, key = 'tropos.session') {
+  let cache: SessionTokens | null = null;
+  let inflight: Promise<boolean> | null = null;
+  const load = async () => (cache ??= JSON.parse((await store.get(key)) ?? 'null'));
+  return {
+    async accessToken() { return (await load())?.accessToken ?? null; },
+    async set(s: SessionTokens | null) { cache = s; await store.set(key, s ? JSON.stringify(s) : null); },
+    async clear() { cache = null; await store.set(key, null); },
+    /** Use as createTroposClient({ onUnauthorized }). */
+    refresh(): Promise<boolean> {
+      inflight ??= (async () => {
+        const cur = await load();
+        if (!cur) return false;
+        try { const next = await refresh(cur.refreshToken); cache = next; await store.set(key, JSON.stringify(next)); return true; }
+        catch { cache = null; await store.set(key, null); return false; }
+        finally { setTimeout(() => { inflight = null; }, 0); }
+      })();
+      return inflight;
+    },
+  };
+}

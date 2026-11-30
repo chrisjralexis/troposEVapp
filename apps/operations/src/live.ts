@@ -11,7 +11,7 @@
 // portfolio, departments (budgets), users & access; national overview; site
 // performance (host statement); organisations, system health, audit log; fleet
 // driver's vehicle; energy flow. Others remain design samples and say so.
-import { createTroposClient, TroposApiError } from '@tropos/api-client';
+import { beginSignIn, completeSignIn, createSessionHolder, createTroposClient, TroposApiError, type KeyValueStore, type OidcSettings } from '@tropos/api-client';
 
 export type Role = 'fleet' | 'operator' | 'orgrole' | 'ministry' | 'host' | 'admin' | 'driver' | 'energy';
 
@@ -21,7 +21,8 @@ export const ROLE_ACCOUNTS: Record<Role, string> = {
   host: 'host@example.invalid', admin: 'admin@example.invalid', driver: 'fleet.driver@example.invalid', energy: 'host@example.invalid',
 };
 export const CONNECTED_VIEWS = new Set(['op-overview', 'chargers', 'sessions', 'disputes', 'support', 'tariffs', 'revenue', 'fleet-overview', 'vehicles', 'readiness', 'costs',
-  'portfolio', 'departments', 'access', 'national', 'host-site', 'admin', 'health', 'audit', 'driver', 'energy']);
+  'portfolio', 'departments', 'access', 'national', 'host-site', 'admin', 'health', 'audit', 'driver', 'energy',
+  'schedule', 'depot', 'fleet-access', 'notice', 'emissions', 'grid']);
 
 const API = (import.meta.env.VITE_TROPOS_API_URL as string | undefined) ?? '/api';
 const tokens = new Map<string, string>();
@@ -30,11 +31,55 @@ const saveTokens = () => { try { sessionStorage.setItem('tropos.ops.tokens', JSO
 
 export interface Live { role: Role; email: string; me: any; tenantId: string | null; tenants: { id: string; name: string }[]; data: Record<string, any>; loadedAt: string }
 
+// ── Authentication ──────────────────────────────────────────────────────────
+// Demo profile: each design role signs in as a synthetic sandbox account (dev sign-in).
+// Staging/production: one real person signs in with the managed identity provider
+// (authorization code + PKCE); the roles shown are exactly that person's memberships.
+const webStore: KeyValueStore = {
+  get: (k) => { try { return sessionStorage.getItem(k); } catch { return null; } },
+  set: (k, v) => { try { if (v == null) sessionStorage.removeItem(k); else sessionStorage.setItem(k, v); } catch { /* ignore */ } },
+};
+export interface AuthInfo { profile: 'demo' | 'staging' | 'production'; mode: 'dev' | 'oidc'; oidc: OidcSettings | null; notice: string }
+export let AUTH: AuthInfo = { profile: 'demo', mode: 'dev', oidc: null, notice: '' };
+const holder = createSessionHolder(webStore, (rt) => createTroposClient({ baseUrl: API }).refreshSession(rt), 'tropos.ops.session');
+
+/** Read /v1/meta; finish an OIDC redirect if we are on /auth/callback. Returns whether a person must sign in. */
+export async function initAuth(): Promise<{ signInRequired: boolean; error?: string }> {
+  const meta: any = await createTroposClient({ baseUrl: API }).meta();
+  const oidc = meta.authMode === 'oidc' && meta.auth?.issuer && meta.auth?.clientId
+    ? { issuer: meta.auth.issuer, clientId: meta.auth.clientId, audience: meta.auth.audience, redirectUri: `${location.origin}/auth/callback` } : null;
+  AUTH = { profile: meta.profile ?? 'demo', mode: meta.authMode, oidc, notice: meta.notice ?? '' };
+  if (AUTH.mode !== 'oidc') return { signInRequired: false };
+  if (!oidc) return { signInRequired: true, error: 'Sign-in is not configured (OIDC_CLIENT_ID missing on the API).' };
+  if (location.pathname === '/auth/callback') {
+    try {
+      const idToken = await completeSignIn(oidc, location.href, webStore);
+      await holder.set(await createTroposClient({ baseUrl: API }).exchangeSession(idToken));
+    } catch (e) { history.replaceState(null, '', '/'); return { signInRequired: true, error: e instanceof Error ? e.message : 'Sign-in failed' }; }
+    history.replaceState(null, '', '/');
+  }
+  return { signInRequired: !(await holder.accessToken()) };
+}
+export async function signIn() { if (AUTH.oidc) location.assign(await beginSignIn(AUTH.oidc, webStore)); }
+export async function signOut() {
+  try { if (AUTH.mode === 'oidc') await clientFor('', null).logout(); } catch { /* already signed out */ }
+  await holder.clear(); tokens.clear(); saveTokens();
+}
+
+/** Operations roles a membership unlocks (staging shows only these). */
+export const ROLE_OF: Record<string, Role[]> = {
+  charge_operator: ['operator'], fleet_manager: ['fleet'], org_admin: ['orgrole'], gov_analyst: ['ministry'], utility_analyst: ['ministry'],
+  site_host: ['host'], platform_admin: ['admin'], fleet_driver: ['driver'], energy_manager: ['energy'], energy_owner: ['energy'],
+};
+export function rolesFor(me: any): Role[] { return [...new Set((me?.memberships ?? []).flatMap((m: any) => ROLE_OF[m.role] ?? []))] as Role[]; }
+
 export function clientFor(email: string, tenant: string | null) {
+  if (AUTH.mode === 'oidc') return createTroposClient({ baseUrl: API, getToken: () => holder.accessToken(), onUnauthorized: () => holder.refresh(), getTenant: () => tenant, timeoutMs: 15_000 });
   return createTroposClient({ baseUrl: API, getToken: () => tokens.get(email) ?? null, getTenant: () => tenant, timeoutMs: 15_000 });
 }
 
 async function token(email: string) {
+  if (AUTH.mode === 'oidc') return;
   if (tokens.has(email)) return;
   const r = await createTroposClient({ baseUrl: API }).devLogin(email);
   tokens.set(email, r.token);
@@ -44,11 +89,12 @@ async function token(email: string) {
 const settle = async <T>(p: Promise<T>): Promise<T | null> => { try { return await p; } catch { return null; } };
 
 export async function loadLive(role: Role, tenantId: string | null = null): Promise<Live> {
-  const email = ROLE_ACCOUNTS[role];
+  const email = AUTH.mode === 'oidc' ? 'session' : ROLE_ACCOUNTS[role];
   await token(email);
   let c = clientFor(email, tenantId);
   let me: any;
   try { me = await c.me(); } catch (e) {
+    if (e instanceof TroposApiError && e.status === 401 && AUTH.mode === 'oidc') throw e;
     if (e instanceof TroposApiError && e.status === 401) { tokens.delete(email); saveTokens(); await token(email); c = clientFor(email, tenantId); me = await c.me(); } else throw e;
   }
   const allMe = tenantId ? await clientFor(email, null).me() : me;
@@ -67,6 +113,8 @@ export async function loadLive(role: Role, tenantId: string | null = null): Prom
     const [ready, costs, costsMtd, sessions] = await Promise.all([c.fleetReadiness(), c.fleetCosts(), c.fleetCosts({ from: monthStart }), c.request('GET', '/v1/sessions?scope=tenant&limit=500')]);
     Object.assign(d, { ready: ready.data, costs, costsMtd, sessions: sessions.data });
     d.drivers = (await settle(c.request('GET', '/v1/fleet/drivers')))?.data ?? [];
+    const [schedule, depots, matrix] = await Promise.all([settle(c.request('GET', '/v1/fleet/schedule')), settle(c.request('GET', '/v1/fleet/depots')), settle(c.request('GET', '/v1/access/matrix'))]);
+    Object.assign(d, { schedule, depots: depots?.data ?? [], matrix });
   }
   if (role === 'orgrole') {
     const [deps, users, sites, invites] = await Promise.all([c.departments(), c.users(), c.sites(), settle(c.request('GET', '/v1/invitations'))]);
@@ -75,17 +123,24 @@ export async function loadLive(role: Role, tenantId: string | null = null): Prom
   if (role === 'ministry') {
     const [nat, sites] = await Promise.all([c.nationalReport({ from: `${today.slice(0, 4)}-01-01` }), c.sites()]);
     Object.assign(d, { national: nat, sites: sites.data });
+    const y = Number(today.slice(0, 4)), mth = Number(today.slice(5, 7));
+    const qStart = `${y}-${String(Math.floor((mth - 1) / 3) * 3 + 1).padStart(2, '0')}-01`;
+    const periods: Record<string, string> = { m: monthStart, q3: qStart, y: `${y}-01-01`, b: `${y - 1}-01-01` };
+    const em = await Promise.all(Object.entries(periods).map(async ([k, from]) => [k, await settle(c.request('GET', `/v1/reports/emissions?from=${from}`))] as const));
+    d.emissions = Object.fromEntries(em);
+    d.emissionFrom = periods;
+    d.grid = await settle(c.request('GET', '/v1/reports/grid'));
   }
   if (role === 'host') {
     Object.assign(d, { statement: await c.hostStatement({ from: monthStart }) });
   }
   if (role === 'admin') {
-    const [tenantsL, health, audit] = await Promise.all([c.tenants(), c.health(), c.audit()]);
-    Object.assign(d, { tenants: tenantsL.data, health, audit: audit.data });
+    const [tenantsL, health, audit, plans] = await Promise.all([c.tenants(), c.health(), c.audit(), settle(c.request('GET', '/v1/plans'))]);
+    Object.assign(d, { tenants: tenantsL.data, health, audit: audit.data, plans: plans?.data ?? [] });
   }
   if (role === 'driver') {
-    const [veh, sessions] = await Promise.all([c.vehicles(), c.sessions()]);
-    Object.assign(d, { vehicles: veh.data, sessions: sessions.data });
+    const [veh, sessions, privacy] = await Promise.all([c.vehicles(), c.sessions(), settle(c.request('GET', '/v1/me/privacy'))]);
+    Object.assign(d, { vehicles: veh.data, sessions: sessions.data, privacy });
   }
   if (role === 'energy') {
     const site = await c.energySite('esite_coral_resort', { bucket: 'hour', from: new Date(Date.now() - 86_400_000).toISOString().slice(0, 10) });
@@ -120,6 +175,7 @@ const xcd = (m: { amountMinor: number } | null | undefined) => (m ? m.amountMino
 
 /** Values the template binds to in addition to the design's own. */
 export interface LiveExtras {
+  isDemo: boolean; roleVisible: (r: string) => boolean; signOut: () => void;
   bannerTitle: string; bannerText: string; dataNotice: string; dataNoticeBg: string; sampleNotice: string;
   tariffLive: boolean; tariffSiteName: string; tariffDraft: string; setTariffDraft: (e: any) => void; publishTariff: () => void;
 }
@@ -141,7 +197,8 @@ export function applyLive(out: any, live: Live, h: Helpers): any {
   const o: any = { ...out };
   const fail = (e: unknown) => h.toast(h.apiError(e), 'warn');
   o.org = live.tenants.find((t) => t.id === (live.tenantId ?? live.tenants[0]?.id))?.name ?? out.org;
-  o.dataNotice = `Sandbox · Tropos Core · synthetic data · signed in as ${live.me.user.displayName}`;
+  o.dataNotice = AUTH.profile === 'demo' ? `Sandbox · Tropos Core · synthetic data · signed in as ${live.me.user.displayName}`
+    : `${AUTH.profile === 'staging' ? 'Staging (closed beta) · chargers, payments and vendor data are simulated' : 'Tropos Core'} · signed in as ${live.me.user.displayName}`;
 
   // ── Operator ──
   if (live.role === 'operator') {
@@ -343,15 +400,21 @@ export function applyLive(out: any, live: Live, h: Helpers): any {
     o.vehClear = () => h.setState({ vFilter: 'all', depotLive: 'all' });
 
     const counts = (st: string) => ready.filter((r) => status(r) === st).length;
-    o.fleetKpis = out.fleetKpis.map((k: any) => ({
+    const fleetKpiLive: Record<string, { label?: string; value: string; note: string }> = {
       VEHICLES: { value: String(ready.length), note: `${depots.length} depots` },
       'CHARGING NOW': { value: String(counts('charging')), note: 'sessions in progress' },
       'READY TO DEPART': { value: String(counts('ready')), note: 'at or above required SoC' },
       'ACTION REQUIRED': { value: String(ready.filter((r) => r.readiness === 'ACTION REQUIRED').length), note: 'will miss a departure' },
-      'ENERGY TODAY': { value: kwhS(d.costsMtd.totals.energyKwh), note: 'month to date' },
-      'COST TODAY': { value: cur + ' ' + money(xcd(d.costsMtd.totals.cost)), note: 'month to date' },
-    } as any)[k.label] ? { ...k, ...({ VEHICLES: { value: String(ready.length), note: `${depots.length} depots` }, 'CHARGING NOW': { value: String(counts('charging')), note: 'sessions in progress' }, 'READY TO DEPART': { value: String(counts('ready')), note: 'at or above required SoC' }, 'ACTION REQUIRED': { value: String(ready.filter((r) => r.readiness === 'ACTION REQUIRED').length), note: 'will miss a departure' }, 'ENERGY TODAY': { value: kwhS(d.costsMtd.totals.energyKwh), note: 'month to date' }, 'COST TODAY': { value: cur + ' ' + money(xcd(d.costsMtd.totals.cost)), note: 'month to date' } } as any)[k.label] } : { ...k, value: '—', note: 'not yet calculated from records' });
-    o.statusBoard = out.statusBoard.map((b: any) => ({ ...b, count: String(b.label === 'READY' ? counts('ready') : b.label === 'CHARGING' ? counts('charging') : b.label === 'WAITING' ? counts('waiting') : b.label === 'ATTENTION' ? counts('attention') : b.label === 'OFFLINE' || b.label === 'ACTION' ? counts('offline') : 0) }));
+      // Core reports month-to-date fleet costs; the tiles are relabelled rather than showing a monthly figure as "today".
+      'ENERGY TODAY': { label: 'ENERGY · MONTH', value: kwhS(d.costsMtd.totals.energyKwh), note: 'month to date' },
+      'COST TODAY': { label: 'COST · MONTH', value: cur + ' ' + money(xcd(d.costsMtd.totals.cost)), note: 'month to date' },
+    };
+    o.fleetKpis = out.fleetKpis.map((k: any) => (fleetKpiLive[k.label] ? { ...k, ...fleetKpiLive[k.label] } : { ...k, value: '—', note: 'not yet calculated from records' }));
+    // Status board: every vehicle in exactly one bucket, derived from Core's readiness.
+    const bucket = (r: any) => r.charging ? 'CHARGING' : r.readiness === 'READY' ? 'READY' : r.readiness === 'ACTION REQUIRED' ? 'ACTION REQUIRED'
+      : r.readiness === 'NO DATA' || r.readiness === 'DATA STALE' ? 'OFFLINE' : 'WAITING';
+    const boardNote: Record<string, string> = { WAITING: 'Below departure charge, or no departure set', OFFLINE: 'No or stale telemetry' };
+    o.statusBoard = out.statusBoard.map((b: any) => ({ ...b, note: boardNote[b.label] ?? b.note, count: String(ready.filter((r) => bucket(r) === b.label).length) }));
     o.alerts = ready.filter((r) => r.readiness === 'ACTION REQUIRED' || r.readiness === 'DATA STALE').slice(0, 3)
       .map((r) => ({ title: `${r.plate} · ${r.readiness === 'DATA STALE' ? 'telemetry stale' : 'will miss its departure'}`, body: r.reason, dot: r.readiness === 'DATA STALE' ? '#B4700A' : '#C13B2E', tag: r.readiness === 'DATA STALE' ? 'STALE' : 'ACTION' }));
 
@@ -501,6 +564,187 @@ export function applyLive(out: any, live: Live, h: Helpers): any {
         { label: 'Imported from grid', value: kwhS(imp), w: Math.round((imp / mx) * 100) + '%', c: '#C9C6BE' },
       ];
     }
+  }
+
+
+  // ── Fleet: advisory charging schedule, depot, roles & data access ──
+  if (live.role === 'fleet' && d.schedule) {
+    const t0 = new Date(); t0.setUTCMinutes(0, 0, 0);
+    const span = 12 * 3_600_000;
+    const pctOf = (iso: string | null) => (iso ? Math.max(0, Math.min(100, ((Date.parse(iso) - t0.getTime()) / span) * 100)) : 0);
+    o.hours = Array.from({ length: 12 }, (_, i) => String((new Date(t0.getTime() + i * 3_600_000).getUTCHours() + 20) % 24).padStart(2, '0'));
+    const col: Record<string, [string, string]> = { 'OFF-PEAK': ['#174C4F', '#E3E52C'], 'PEAK REQUIRED': ['#B4700A', '#fff'], 'WILL MISS': ['#C13B2E', '#fff'], 'PLAN ON STALE DATA': ['#9A9DA8', '#fff'], READY: ['#0E8F6E', '#fff'], 'NO DATA': ['#E4E2DD', '#54576A'] };
+    o.schedule = (d.schedule.data as any[]).map((r) => {
+      const [bg, fg] = col[r.status] ?? ['#2B54D8', '#fff'];
+      const left = pctOf(r.start), right = pctOf(r.end);
+      return { vehicle: `${r.plate} · ${r.model}`, charger: `${r.depot ?? 'Depot'} · ${r.chargerKw} kW${r.kwSource.startsWith('assumed') ? ' (assumed)' : ''}`,
+        left: left.toFixed(1) + '%', width: r.start ? Math.max(3, right - left).toFixed(1) + '%' : '0%', deadline: pctOf(r.departureAt).toFixed(1) + '%', color: bg, textColor: fg,
+        label: r.status === 'NO DATA' ? 'NO DATA — no battery reading' : r.status === 'READY' ? 'Ready' : `${r.socPct} → ${r.requiredSocPct}% · ${r.status}${r.accepted ? ' · accepted' : ''}` };
+    });
+    o.optLabel = 'Accept advisory plan';
+    o.optBg = '#101116'; o.optFg = '#fff'; o.optBorder = '#101116';
+    o.toggleOptimise = async () => {
+      const ids = (d.schedule.data as any[]).filter((r) => r.start).map((r) => r.vehicleId);
+      if (!ids.length) { h.toast('No vehicle has a plan to accept.', 'info'); return; }
+      try { await h.client.request('POST', '/v1/fleet/schedule/accept', { vehicleIds: ids }); h.toast(`Advisory plan recorded for ${ids.length} vehicle(s). Drivers or depot staff start charging; Tropos does not control chargers.`); h.reload(); } catch (e) { fail(e); }
+    };
+    o.manLabel = 'Charging is started manually';
+    o.manBg = '#fff'; o.manFg = '#14151A'; o.manBorder = '#D8D5CF';
+    o.toggleManual = () => h.toast('Automatic charger control is disabled in this build. Use the plan as guidance at the depot.', 'info');
+    const rows = d.schedule.data as any[];
+    o.schedTitle = `Advisory plan · next 12 hours · ${new Set(rows.map((r) => r.depot)).size} depot(s)`;
+    o.schedSub = rows.length ? `${rows.filter((r) => r.status === 'OFF-PEAK' || r.status === 'READY').length} of ${rows.length} assigned vehicles meet departure off-peak · ${rows.filter((r) => r.status === 'NO DATA').length} without battery data · evening peak ${d.schedule.peakWindowLocal}` : 'No vehicle has a departure set. Set departures on Vehicle readiness.';
+  }
+  if (live.role === 'fleet' && (d.depots as any[])?.length) {
+    const dep = (d.depots as any[]).find((x) => x.vehicles.length) ?? d.depots[0];
+    const sty = (v: any) => v.charging ? ['#2B54D8', '#EEF1FE', '#C8CFE9', '#22409F'] : v.readiness === 'READY' ? ['#0E8F6E', '#E6F4F0', '#B9DFD2', '#0A6E55'] : v.freshness !== 'live' ? ['#9A9DA8', '#F2F0EB', '#E4E2DD', '#54576A'] : ['#B4700A', '#FDF6E7', '#E8D9B0', '#7A4E06'];
+    o.bays = (dep.vehicles as any[]).map((v) => { const [dot, bg, border, fg] = sty(v); return { id: v.plate, vehicle: v.model, detail: v.charging ? `${v.charging.powerKw ?? '—'} kW · ${v.socPct ?? '—'}%` : v.socPct == null ? 'No battery data' : `${v.socPct}% · ${String(v.readiness).toLowerCase()}`, dot, bg, border, fg }; });
+    o.depotCost = cur + ' ' + money(xcd(d.costsMtd?.totals?.cost));
+    o.depotTitle = `${dep.name} · vehicles at this depot`;
+    const dv = dep.vehicles as any[];
+    o.depotEnergyLabel = 'ENERGY MTD'; o.depotEnergy = kwhS(d.costsMtd?.totals?.energyKwh ?? 0);
+    o.depotCostLabel = 'COST MTD';
+    o.depotAvailLabel = 'CHARGING NOW'; o.depotAvail = `${dep.chargingNow} / ${dv.length}`;
+    o.depotFaultsLabel = 'NO BATTERY DATA'; o.depotFaults = String(dv.filter((v) => v.socPct == null).length);
+    o.depotLoad = String(dep.loadKw);
+    o.depotCap = dep.capacityKw == null ? 'kW · capacity not recorded' : `kW of ${dep.capacityKw} kW`;
+    o.depotLoadW = dep.capacityKw ? Math.min(100, Math.round((dep.loadKw / dep.capacityKw) * 100)) + '%' : '0%';
+    o.depotHeadroom = dep.capacityKw == null ? 'Record the connection capacity to see headroom. No load cap is enforced; charging is manual.' : `Headroom ${dep.headroomKw} kW · advisory only, not enforced`;
+    o.dataNotice += ` · ${dep.name}: ${dep.capacityKw == null ? 'connection capacity not recorded' : `${dep.loadKw} of ${dep.capacityKw} kW in use`}`;
+  }
+  if (live.role === 'fleet' && d.matrix) {
+    const glyph: Record<string, string> = { full: '●', own_or_aggregate: '◐', none: '○' };
+    o.fleetRoleCols = (d.matrix.roles as any[]).map((r) => String(r.role).replace(/_/g, ' ').toUpperCase());
+    o.fleetAccessRows = (d.matrix.rows as any[]).map((r) => ({ label: r.label, note: r.note, cells: (r.cells as string[]).map((x) => glyph[x] ?? '○') }));
+    o.monitorRows = (d.matrix.monitoring as any[]).map((m) => ({ label: m.label, note: m.note, state: m.state, bg: m.state === 'ON' ? '#E6F4F0' : '#F2F0EB', fg: m.state === 'ON' ? '#0A6E55' : '#54576A' }));
+  }
+
+  // ── Fleet driver: privacy notice acknowledgement (draft notice text pending counsel) ──
+  if (live.role === 'driver' && d.privacy) {
+    const ack = d.privacy.preferences?.noticeVersion === d.privacy.currentNoticeVersion;
+    o.ackLabel = ack ? `Acknowledged · ${dayHm(d.privacy.preferences.noticeAcknowledgedAt)}` : 'I understand';
+    o.ackBg = ack ? '#E6F4F0' : '#174C4F'; o.ackFg = ack ? '#0A6E55' : '#F1F5F3';
+    o.ackNotice = async () => {
+      if (ack) { h.toast('Already acknowledged.', 'info'); return; }
+      try { await h.client.request('POST', '/v1/me/privacy', { acknowledgeNotice: d.privacy.currentNoticeVersion }); h.toast('Acknowledgement recorded (audited).'); h.reload(); } catch (e) { fail(e); }
+    };
+    o.dataNotice += ` · privacy notice ${d.privacy.currentNoticeVersion} (${d.privacy.noticeStatus})`;
+  }
+
+  // ── Ministry: decarbonisation report and grid impact ──
+  if (live.role === 'ministry' && d.emissions) {
+    const per = s.period || 'q3';
+    const r = d.emissions[per];
+    if (r) {
+      const titles: Record<string, string> = { m: 'Month to date', q3: 'Quarter to date', y: 'Year to date', b: 'Since start of last year' };
+      o.periodTitle = `${titles[per]} · ${r.period.from} to ${r.period.to}`;
+      o.emissionRows = (r.rows as any[]).map((x) => ({ label: x.label, basis: `${x.source.toUpperCase()} · ${x.basis}`, value: x.value == null ? '—' : String(x.value), unit: x.unit.toUpperCase() }));
+      const csvUrl = `/v1/reports/emissions?from=${r.period.from}&to=${r.period.to}&format=csv`;
+      const dl = async () => {
+        const csv = await h.client.request<string>('GET', csvUrl);
+        const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+        const a = document.createElement('a'); a.href = url; a.download = `tropos-decarbonisation-${r.period.from}-${r.period.to}.csv`; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 4000);
+      };
+      o.downloadWorkings = async () => { try { await dl(); h.toast('Workings exported from Tropos Core (audited).'); } catch (e) { fail(e); } };
+      o.generateReport = async () => {
+        try { await dl(); h.setState({ genReportsLive: [{ name: `${titles[per]} · decarbonisation workings`, meta: `Generated ${dayHm(new Date().toISOString())} · draft methodology · not submitted (needs ministry sign-off)`, state: 'DRAFT', bg: '#FDF6E7', fg: '#7A4E06' }, ...(s.genReportsLive ?? [])] }); h.toast('Draft report generated. Submission requires ministry sign-off of the methodology.'); } catch (e) { fail(e); }
+      };
+      o.emissionMethod = `Avoided emissions use grid factor ${r.methodology.emissionFactorId} (status: ${r.methodology.factorStatus}) and a displaced petrol baseline of ${r.methodology.iceLitresPer100km} l/100 km. Energy is metered at the charge point. Kilometres use ${r.methodology.evKmPerKwh} km/kWh. Groups under ${r.methodology.minimumGroup} sessions are suppressed. ${r.methodology.status}`;
+      o.reports = s.genReportsLive ?? [{ name: 'No reports submitted from Tropos yet', meta: 'Generated drafts appear here for this session', state: 'NONE', bg: '#F2F0EB', fg: '#54576A' }];
+    }
+  }
+  if (live.role === 'ministry' && d.grid) {
+    const g = d.grid;
+    const prof = (g.chargingProfileKw ?? []) as { hour: number; avgKw: number }[];
+    const maxKw = Math.max(1, ...prof.map((x) => x.avgKw));
+    // No system-load data: the grey bar mirrors the charging bar so nothing implies a known system curve.
+    o.loadHours = prof.filter((x) => x.hour % 2 === 0).map((x) => { const ev = Math.round((x.avgKw / maxKw) * 170) + 'px'; return { label: String(x.hour).padStart(2, '0'), sys: ev, ev, labelColor: x.hour >= 17 && x.hour < 21 ? '#14151A' : '#6B6E7A' }; });
+    o.gridSub = `${g.period.from} to ${g.period.to} · average public charging load by hour (measured). National system load: not available.`;
+    o.gridNarrative = g.chargingPeak ? `Charging peaks at ${String(g.chargingPeak.hour).padStart(2, '0')}:00 at ${g.chargingPeak.avgKw} kW on average; ${g.shareInEveningPeak == null ? '—' : Math.round(g.shareInEveningPeak * 100) + '%'} of charging energy falls in the 17:00–21:00 evening peak. The utility's system load and feeder data are not shared with Tropos, so contribution to the national peak cannot be calculated. ${g.recommendation.text}` : 'Fewer than five sessions in the period — the profile is suppressed.';
+    o.gridKpis = [
+      { label: 'SYSTEM PEAK', value: '—', note: 'No utility data feed', color: '#6B6E7A' },
+      { label: 'CHARGING AT PEAK', value: g.chargingPeak ? `${g.chargingPeak.avgKw} kW` : '—', note: g.chargingPeak ? `busiest hour ${String(g.chargingPeak.hour).padStart(2, '0')}:00 (average)` : 'suppressed below 5 sessions', color: '#14151A' },
+      { label: 'PEAK COINCIDENCE', value: g.shareInEveningPeak == null ? '—' : `${Math.round(g.shareInEveningPeak * 100)}%`, note: 'of charging energy falls 17:00–21:00', color: '#B4700A' },
+      { label: 'AT 2030 TARGET', value: '—', note: 'Needs the national EV forecast and utility data', color: '#6B6E7A' },
+    ];
+    o.feeders = [{ name: 'Feeder headroom is not available — the utility does not share feeder data with Tropos', value: '—', c: '#C9C6BE', w: '0%' }];
+  }
+
+
+  // ── Values that were fixed sample text in the design ──
+  const dShort = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'America/Grenada' });
+  o.chartFrom = dShort(new Date(Date.now() - 13 * 86_400_000).toISOString());
+  o.chartTo = dShort(new Date().toISOString());
+  o.auditPolicy = 'Entries are append-only, cannot be deleted by any role, and are kept under the audit retention policy (proposed 7 years, pending counsel). Customer administrators see their own organisation’s entries.';
+  o.disputePolicy = 'Refund decisions are recorded with your reason and processed through the payment outbox. Billable items follow the tariff version in force when the session started. A second-approver rule is not enforced yet.';
+  if (live.role === 'fleet') {
+    const ready = d.ready as any[];
+    const depots = [...new Set(ready.map((r) => r.depot).filter(Boolean))];
+    const deps = ready.map((r) => r.assignment?.departureAt).filter(Boolean).sort() as string[];
+    o.fleetSub = `${ready.length} vehicles across ${depots.length} depot${depots.length === 1 ? '' : 's'}${deps.length ? ` · next departures ${hm(deps[0]!)}–${hm(deps[deps.length - 1]!)}` : ' · no departures set'}`;
+    const days = Array.from({ length: 14 }, (_, i) => new Date(Date.now() - (13 - i) * 86_400_000).toISOString().slice(0, 10));
+    const perDay = days.map((k) => (d.sessions as any[]).filter((x) => x.state === 'completed' && (x.endedAt ?? '').slice(0, 10) === k).reduce((a, x) => a + xcd(x.gross), 0));
+    const mx = Math.max(1, ...perDay);
+    o.bars = perDay.map((v, i) => ({ h: Math.max(2, Math.round((v / mx) * 100)) + '%', c: i === 13 ? '#2B54D8' : '#C8CFE9' }));
+  }
+  if (live.role === 'orgrole') o.portCount = `${(d.sites as any[]).length} SITES · ${(d.sites as any[]).reduce((a, x) => a + x.chargers.length, 0)} CHARGERS`;
+  if (live.role === 'operator') o.failedPayments = String((d.payments as any[]).filter((p) => p.status === 'failed' || p.status === 'declined').length);
+  if (live.role === 'admin') o.healthChecked = `CHECKED ${hm(new Date().toISOString())} AST · ${String(d.health?.status ?? '').toUpperCase()}`;
+  if (live.role === 'energy') o.energyLive = d.site?.series?.length ? `HOUR ENDING ${(d.site.series.filter((x: any) => x.complete).at(-1)?.t ?? '').slice(11, 16)} UTC · SYNTHETIC` : 'NO DATA';
+  if (live.role === 'ministry' && d.national) {
+    const n = d.national;
+    o.natShare = '—'; o.natShareLabel = 'EV share of new registrations: no registry feed'; o.natTargetLabel = 'National target: to be confirmed by the ministry';
+    o.natTargetTitle = 'EV adoption target · awaiting ministry data (vehicle registry not connected)';
+    o.natEvs = String(n.adoption?.tropoRegisteredEvs ?? '—'); o.natEvsDelta = 'on Tropos';
+    o.natRatio = '—';
+    o.natPeriodNote = `Year to date · groups under 5 sessions are suppressed`;
+  }
+  if (live.role === 'driver') {
+    const v = (d.vehicles as any[]).find((x) => x.assignment) ?? d.vehicles[0];
+    o.drvClock = hm(new Date().toISOString());
+    if (v) {
+      const soc = v.soc?.value;
+      o.drvName = `${v.make} ${v.model}`; o.drvMeta = `${v.plate}${v.ownership === 'fleet' ? ' · fleet vehicle' : ''}`;
+      o.drvSoc = soc == null ? '—' : String(Math.round(soc)); o.drvRange = v.range?.value == null ? '—' : `${Math.round(v.range.value)} km`;
+      const req = v.assignment?.requiredSocPct;
+      o.drvState = soc == null ? 'NO BATTERY DATA' : req != null && soc >= req ? 'READY TO DEPART' : req != null ? `NEEDS ${req}%` : 'NO REQUIREMENT SET';
+      o.drvDeparts = v.assignment?.departureAt ? hm(v.assignment.departureAt) : '—';
+      o.drvBay = '—'; o.drvNextLabel = 'Required charge'; o.drvNext = req != null ? `${req}%` : '—';
+    } else { o.drvName = 'No vehicle assigned'; o.drvMeta = 'Ask your fleet manager'; o.drvSoc = '—'; o.drvRange = '—'; o.drvState = 'NO VEHICLE'; o.drvDeparts = '—'; o.drvBay = '—'; o.drvNext = '—'; }
+  }
+
+
+  // ── Administration ──
+  if (live.role === 'orgrole') {
+    const tid = live.tenantId ?? live.me.memberships.find((m: any) => m.role === 'org_admin')?.tenantId;
+    if (tid) o.accessAdmin = {
+      tenantId: tid,
+      roles: ['fleet_driver', 'fleet_manager', 'org_admin', 'site_owner'].map((r) => ({ value: r, label: r.replace(/_/g, ' ') })),
+      invitations: (d.invitations as any[]).filter((i) => i.tenantId === tid),
+      users: (d.users as any[]).filter((u) => u.tenant_id === tid && u.id !== live.me.user.id).map((u) => ({ id: u.id, name: u.display_name, role: u.role, canDeactivate: u.role !== 'platform_admin' })),
+      invite: async (email: string, role: string) => { try { const r: any = await h.client.request('POST', '/v1/invitations', { tenantId: tid, email, role }); h.toast(`Invitation created for ${email}.`); h.reload(); return r.token ?? null; } catch (e) { fail(e); return null; } },
+      revoke: async (id: string) => { try { await h.client.request('POST', `/v1/invitations/${id}/revoke`, {}); h.toast('Invitation revoked.'); h.reload(); } catch (e) { fail(e); } },
+      deactivate: async (userId: string) => { try { await h.client.request('POST', `/v1/users/${userId}/deactivate`, { reason: 'Deactivated from Users & access' }); h.toast('Access removed. Their sessions were revoked.'); h.reload(); } catch (e) { fail(e); } },
+    };
+  }
+  if (live.role === 'admin') o.onboard = {
+    plans: (d.plans as any[]).map((p) => ({ id: p.id, name: p.name })),
+    onboard: async (f: any) => { try { const r: any = await h.client.request('POST', '/v1/tenants', f); h.toast(`${f.name} onboarded.`); h.reload(); return r.adminInvitation?.token ?? null; } catch (e) { fail(e); return null; } },
+  };
+
+
+  // ── Header alerts: derived from this role's live exceptions (never design samples) ──
+  {
+    const goView = (view: string) => () => h.setState({ view, panel: null });
+    const src: { title: string; meta: string; dot: string; go: () => void }[] = [];
+    if (live.role === 'operator') (o.opAlerts ?? []).forEach((a: any) => src.push({ title: a.title, meta: `Charge operator · ${a.tag}`, dot: a.dot, go: goView(a.tag === 'DISPUTE' ? 'disputes' : 'chargers') }));
+    if (live.role === 'fleet') (o.alerts ?? []).forEach((a: any) => src.push({ title: a.title, meta: 'Fleet manager · Vehicle readiness', dot: a.dot, go: goView('readiness') }));
+    o.headerAlerts = src.slice(0, 5);
+    const unread = s.unreadLive ?? src.length;
+    o.unread = String(unread);
+    o.bellDot = unread > 0 ? '#E58A7D' : '#8FB3B2';
+    o.bellLabel = unread > 0 ? `${unread} alerts` : 'Alerts, none unread';
+    o.markRead = () => { h.setState({ unreadLive: 0, panel: null }); h.toast('Alerts marked as read for this session.'); };
   }
 
   // Screens still showing design samples say so.

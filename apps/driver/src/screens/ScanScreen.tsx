@@ -1,11 +1,108 @@
-import React, { useEffect, useRef } from 'react';
-import { Animated, Easing, Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import { Animated, Easing, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { CameraView, useCameraPermissions } from 'expo-camera';
+import { CodeEntry } from '../components/live';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors, fonts } from '../theme';
 import { useApp } from '../state/AppState';
 
 export default function ScanScreen() {
+  const { live } = useApp();
+  return live ? <LiveScan /> : <DemoScan />;
+}
+
+interface Resolved { siteId: string; siteName: string; chargerId: string; ocppId: string; connectorNo: number; standard: string; powerKw: number | null; status: string; startable: boolean }
+
+/** Live: scan the charger's QR (native camera) or type its code (web / no camera), resolve it with
+ *  Tropos Core, then start on exactly that charger and connector. */
+function LiveScan() {
+  const { goStation, liveDriver, startScanned, startSession, selectedSite, priceKwh, currencyLabel } = useApp();
+  const insets = useSafeAreaInsets();
+  const [perm, requestPerm] = useCameraPermissions();
+  const [found, setFound] = useState<Resolved | null>(null);
+  const [busy, setBusy] = useState(false);
+  const lock = useRef(false);
+  const native = Platform.OS !== 'web';
+
+  const resolve = async (code: string) => {
+    if (lock.current || !code.trim()) return;
+    lock.current = true;
+    const r = await liveDriver.resolveCode(code.trim());
+    setFound(r);
+    lock.current = false;
+  };
+
+  return (
+    <View style={[styles.container, { paddingTop: insets.top + 18, paddingBottom: insets.bottom + 30 }]}>
+      <View style={styles.topRow}>
+        <Pressable style={styles.backBtn} onPress={goStation} accessibilityLabel="Back">
+          <Text style={styles.backChevron}>‹</Text>
+        </Pressable>
+        <Text style={styles.topLabel}>SCAN CHARGER QR</Text>
+        <View style={{ width: 44 }} />
+      </View>
+      <View style={styles.middle}>
+        {native && perm?.granted && !found ? (
+          <View style={styles.qrBox}>
+            <CameraView style={StyleSheet.absoluteFill} facing="back" barcodeScannerSettings={{ barcodeTypes: ['qr'] }} onBarcodeScanned={(r) => void resolve(r.data)} />
+            <View style={[styles.corner, styles.cornerTL]} />
+            <View style={[styles.corner, styles.cornerTR]} />
+            <View style={[styles.corner, styles.cornerBL]} />
+            <View style={[styles.corner, styles.cornerBR]} />
+          </View>
+        ) : null}
+        {native && !perm?.granted && !found ? (
+          <Pressable style={[styles.startBtn, { paddingHorizontal: 22 }]} onPress={() => void requestPerm()} accessibilityRole="button">
+            <Text style={styles.startBtnText}>Allow camera to scan</Text>
+          </Pressable>
+        ) : null}
+        {!found ? <CodeEntry onSubmit={(c) => void resolve(c)} /> : null}
+        {found ? (
+          <Text style={styles.caption}>{found.siteName} · {found.ocppId} · connector {found.connectorNo}</Text>
+        ) : (
+          <Text style={styles.caption}>The code is on the charger's label, e.g. a QR code or "GND-REAP-GRANDA-01".</Text>
+        )}
+      </View>
+      {found ? (
+        <View style={styles.bottom}>
+          <View style={styles.infoCard}>
+            <InfoRow label="Charger" value={`${found.ocppId} · ${found.standard}`} />
+            <InfoRow label="Power" value={found.powerKw == null ? '—' : `${found.powerKw} kW`} />
+            <InfoRow label="Tariff" value={`${priceKwh} ${currencyLabel}/kWh`} />
+            <InfoRow label="Status" value={found.status.toUpperCase()} last />
+          </View>
+          <Pressable
+            style={[styles.startBtn, (!found.startable || busy) && { opacity: 0.5 }]}
+            disabled={!found.startable || busy}
+            accessibilityRole="button"
+            onPress={async () => {
+              setBusy(true);
+              await startScanned(found);
+              setBusy(false);
+            }}
+          >
+            <Text style={styles.startBtnText}>{found.startable ? 'Start charging' : 'This connector is not available'}</Text>
+          </Pressable>
+          <Pressable onPress={() => setFound(null)} accessibilityRole="button"><Text style={styles.holdCaption}>Scan a different charger</Text></Pressable>
+        </View>
+      ) : (
+        <View style={styles.bottom}>
+          <View style={styles.infoCard}>
+            <InfoRow label="Selected station" value={selectedSite.name} />
+            <InfoRow label="Tariff" value={`${priceKwh} ${currencyLabel}/kWh`} last />
+          </View>
+          <Pressable style={styles.startBtn} onPress={startSession} accessibilityRole="button">
+            <Text style={styles.startBtnText}>Start charging</Text>
+          </Pressable>
+          <Text style={styles.holdCaption}>Without a code, Tropos picks a free compatible connector at the selected station.</Text>
+        </View>
+      )}
+    </View>
+  );
+}
+
+function DemoScan() {
   const { goStation, startSession, priceKwh, currencyLabel, hold } = useApp();
   const insets = useSafeAreaInsets();
   const sweep = useRef(new Animated.Value(0)).current;

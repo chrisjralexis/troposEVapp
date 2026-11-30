@@ -63,11 +63,74 @@ test('fleet manager changes a departure; readiness comes from Tropos Core and ma
   await expect(page.getByText('DATA STALE').first()).toBeVisible();
 });
 
-test('screens not yet connected say they show design samples', async ({ page }) => {
+test('fleet overview: month figures are labelled as month, and every vehicle is in exactly one status bucket', async ({ page, request }) => {
+  await page.goto(`${OPS}/?role=fleet`);
+  await expect(page.getByText('ENERGY · MONTH')).toBeVisible();
+  await expect(page.getByText('COST · MONTH')).toBeVisible();
+  await expect(page.getByText('Queued for a bay')).toHaveCount(0);
+  const { token } = await (await request.post('http://127.0.0.1:4000/v1/auth/dev-login', { data: { email: 'fleet.manager@example.invalid' } })).json();
+  const vehicles = (await (await request.get('http://127.0.0.1:4000/v1/fleet/readiness', { headers: { authorization: `Bearer ${token}` } })).json()).data.length;
+  expect(vehicles).toBeGreaterThan(0);
+  let sum = 0;
+  for (const label of ['READY', 'CHARGING', 'WAITING', 'OFFLINE', 'ACTION REQUIRED']) {
+    const tile = page.getByText(label, { exact: true }).last().locator('xpath=ancestor::div[2]');
+    sum += Number(await tile.locator('text=/^\\d+$/').first().innerText());
+  }
+  expect(sum).toBe(vehicles);
+});
+
+test('every Operations screen is connected: none is labelled a design sample', async ({ page }) => {
+  const roles: Record<string, string[]> = { fleet: ['Overview', 'Vehicles', 'Vehicle readiness', 'Charging schedule', 'Roles', 'Depot', 'Cost analytics'], driver: ['My vehicle', 'Privacy notice'], ministry: ['National overview', 'Decarbonisation report', 'Grid impact'] };
+  for (const [role, views] of Object.entries(roles)) {
+    await page.goto(`${OPS}/?role=${role}`);
+    await signedIn(page);
+    for (const v of views) {
+      await page.getByRole('button', { name: new RegExp('^' + v) }).first().click();
+      await expect(page.getByTestId('data-notice')).not.toContainText('Design sample');
+    }
+  }
+});
+
+test('fleet manager accepts the advisory charging plan; nothing is claimed to control chargers', async ({ page }) => {
   await page.goto(`${OPS}/?role=fleet`);
   await signedIn(page);
   await page.getByRole('button', { name: /^Charging schedule/ }).first().click();
-  await expect(page.getByTestId('data-notice')).toContainText('Design sample');
+  await expect(page.getByText(/Advisory plan · next 12 hours/)).toBeVisible();
+  await page.getByRole('button', { name: 'Accept advisory plan' }).click();
+  await expect(page.getByText(/Advisory plan recorded|No vehicle has a plan/)).toBeVisible();
+  await page.getByRole('button', { name: 'Charging is started manually' }).click();
+  await expect(page.getByText(/Automatic charger control is disabled/)).toBeVisible();
+});
+
+test('organisation admin invites a driver from Users & access', async ({ page }) => {
+  await page.goto(`${OPS}/?role=orgrole`);
+  await signedIn(page);
+  await page.getByRole('button', { name: /^Users/ }).first().click();
+  await page.getByLabel('Email').fill(`e2e.${Date.now()}@example.invalid`);
+  await page.getByRole('button', { name: 'Send invitation' }).click();
+  await expect(page.getByText(/single-use invitation code/)).toBeVisible();
+  await expect(page.getByText('PENDING').first()).toBeVisible();
+});
+
+test('platform admin onboards an organisation', async ({ page }) => {
+  await page.goto(`${OPS}/?role=admin`);
+  await signedIn(page);
+  const id = `ten_e2e_${Date.now().toString(36)}`;
+  await page.getByLabel('Organisation id').fill(id);
+  await page.getByLabel('Name', { exact: true }).fill('E2E Fleet (fictional)');
+  await page.getByLabel('First administrator email').fill('e2e.admin@example.invalid');
+  await page.getByRole('button', { name: 'Create organisation' }).click();
+  await expect(page.getByText(/Organisation created/)).toBeVisible();
+});
+
+test('ministry sees decarbonisation workings and grid impact with unavailable utility data labelled', async ({ page }) => {
+  await page.goto(`${OPS}/?role=ministry`);
+  await signedIn(page);
+  await page.getByRole('button', { name: /^Decarbonisation report/ }).first().click();
+  await expect(page.getByText(/gd-grid-cm-2014/).first()).toBeVisible();
+  await page.getByRole('button', { name: /^Grid impact/ }).first().click();
+  await expect(page.getByText(/not shared with Tropos/).first()).toBeVisible();
+  await expect(page.locator('main')).not.toContainText('31.4 MW');
 });
 
 test('demo mode keeps the design samples and labels them', async ({ page }) => {

@@ -133,8 +133,36 @@ export function registerIdentity(app: Hono<Env>, deps: Deps) {
       await q.query(`UPDATE users SET disabled_at=$2, disabled_reason=$3, session_epoch = session_epoch + 1 WHERE id=$1`, [target, disable ? deps.now().toISOString() : null, reason]);
       for (const t of new Set(ms.map((m) => m.tenant_id as string))) await audit(q, c, { tenantId: t, action: disable ? 'user.deactivated' : 'user.reactivated', category: 'auth', targetType: 'user', targetId: target });
     });
+    if (disable) await deps.sessions.revokeAll(target, 'deactivated');
     return c.json({ userId: target, active: !disable });
   }
+
+  // Account recovery. Credentials (password, MFA factors) are recovered at the identity provider.
+  // When a person loses access to their IdP identity entirely, an administrator of EVERY organisation
+  // they belong to can unlink it: sessions are revoked and a single-use re-link invitation is issued
+  // for the same email. Memberships are preserved. Fully audited.
+  app.post('/v1/users/:id/recover', async (c) => {
+    const p = requireAuth(c);
+    const target = c.req.param('id');
+    if (target === p.userId) throw new ApiError('forbidden', 'ask another administrator to recover your account');
+    const ms = (await deps.db.sys((q) => q.query<Row>('SELECT tenant_id, role FROM memberships WHERE user_id=$1 ORDER BY tenant_id, role', [target]))).rows;
+    if (!ms.length) throw notFound('user');
+    if (!ms.every((m) => canAdminister(p, m.tenant_id as string, m.role as Role))) throw new ApiError('forbidden', 'user belongs to organisations or roles you do not administer');
+    const token = randomBytes(24).toString('base64url');
+    const id = newId('inv');
+    const expires = new Date(deps.now().getTime() + 2 * 86_400_000).toISOString();
+    const first = ms[0]!;
+    await deps.db.sys(async (q) => {
+      const u = (await q.query<Row>('SELECT email FROM users WHERE id=$1', [target])).rows[0]!;
+      await q.query('UPDATE users SET auth_subject=NULL, session_epoch = session_epoch + 1 WHERE id=$1', [target]);
+      await q.query(`INSERT INTO invitations (id,tenant_id,email,role,site_ids,token_hash,invited_by,expires_at) SELECT $1,$2,email,$3,(SELECT site_ids FROM memberships WHERE user_id=$6 AND tenant_id=$2 AND role=$3),$4,$5,$7 FROM users WHERE id=$6`,
+        [id, first.tenant_id, first.role, sha(token), p.userId, target, expires]);
+      for (const t of new Set(ms.map((m) => m.tenant_id as string))) await audit(q, c, { tenantId: t, action: 'user.recovery.started', category: 'auth', targetType: 'user', targetId: target });
+      void u;
+    });
+    await deps.sessions.revokeAll(target, 'account_recovery');
+    return c.json({ userId: target, invitationId: id, expiresAt: expires, ...(deps.cfg.TROPOS_ENV === 'production' ? {} : { token }) }, 201);
+  });
   app.post('/v1/users/:id/deactivate', (c) => setDisabled(c, true));
   app.post('/v1/users/:id/reactivate', (c) => setDisabled(c, false));
 
@@ -145,6 +173,7 @@ export function registerIdentity(app: Hono<Env>, deps: Deps) {
       await q.query('UPDATE users SET session_epoch = session_epoch + 1 WHERE id=$1', [p.userId]);
       await audit(q, c, { tenantId: null, action: 'auth.logout_all', category: 'auth', targetType: 'user', targetId: p.userId });
     });
+    await deps.sessions.revokeAll(p.userId, 'logout_all');
     return c.json({ signedOut: true });
   });
 }

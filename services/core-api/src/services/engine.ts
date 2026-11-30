@@ -1,22 +1,37 @@
-// Background engine (single instance): advances simulated sessions, drains the
-// payment outbox and emits simulator heartbeats. In production with several API
-// instances, run this as one dedicated worker process (ENGINE=on on one replica).
+// Background engine: advances simulated sessions, drains the payment outbox, emits simulator
+// heartbeats and runs durable jobs (monitoring, retention, notifications, scheduled reports,
+// maintenance plans, webhook processing). With several API instances run it on ONE replica
+// (ENGINE=on) or as a dedicated worker; jobs themselves are safe with multiple workers.
 import type { Deps } from '../modules/common';
 import type { ChargingService } from './charging';
 import { processOutbox } from './payments';
 import { simulatorHeartbeat } from '../modules/sites';
+import type { JobHandler } from './jobs';
 
-export function startEngine(deps: Deps, svc: ChargingService, opts: { sessionMs?: number; outboxMs?: number; heartbeatMs?: number } = {}) {
-  let busy = false;
+export function startEngine(deps: Deps, svc: ChargingService, opts: { sessionMs?: number; outboxMs?: number; heartbeatMs?: number; jobsMs?: number; handlers?: Record<string, JobHandler> } = {}) {
+  const running = new Set<string>();
   const guard = (name: string, fn: () => Promise<unknown>) => async () => {
-    if (busy) return;
-    busy = true;
-    try { await fn(); } catch (e) { console.error(JSON.stringify({ level: 'warn', msg: `engine ${name} failed`, err: (e as Error).message })); } finally { busy = false; }
+    if (running.has(name)) return;
+    running.add(name);
+    try { await fn(); deps.heartbeat.engineAt = deps.now(); } catch (e) { deps.errors.capture(e, { component: `engine.${name}` }); } finally { running.delete(name); }
+  };
+  const handlers = opts.handlers ?? {};
+  const schedule = async () => {
+    const t = deps.now();
+    const minute = t.toISOString().slice(0, 16);
+    const day = t.toISOString().slice(0, 10);
+    await deps.jobs.enqueue('monitor.check', {}, { dedupeKey: `monitor:${minute}`, maxAttempts: 1 });
+    if (handlers['retention.sweep']) await deps.jobs.enqueue('retention.sweep', {}, { dedupeKey: `retention:${day}` });
+    if (handlers['maintenance.generate']) await deps.jobs.enqueue('maintenance.generate', {}, { dedupeKey: `maintenance:${day}` });
+    if (handlers['energy.poll'] && deps.cfg.ENERGY_CONNECTORS === 'on') await deps.jobs.enqueue('energy.poll', {}, { dedupeKey: `energy-poll:${minute}`, maxAttempts: 1 });
+    if (handlers['payments.reconcile']) await deps.jobs.enqueue('payments.reconcile', {}, { dedupeKey: `reconcile:${day}` });
+    if (handlers['reports.scheduled']) await deps.jobs.enqueue('reports.scheduled', {}, { dedupeKey: `reports:${day}` });
   };
   const timers = [
     setInterval(guard('sessions', () => svc.tick()), opts.sessionMs ?? 2_000),
     setInterval(guard('outbox', () => processOutbox(deps)), opts.outboxMs ?? 3_000),
     setInterval(guard('heartbeat', () => simulatorHeartbeat(deps)), opts.heartbeatMs ?? 60_000),
+    setInterval(guard('jobs', async () => { await schedule(); await deps.jobs.runDue(handlers); }), opts.jobsMs ?? 5_000),
   ];
   return () => timers.forEach(clearInterval);
 }

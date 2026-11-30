@@ -18,7 +18,39 @@ npm run e2e:prepare && npm run test:e2e                                         
 | API integration | `services/core-api/test` | 106 | Phase 1 suite plus Phase 2: organisation selection, invitations, deactivation and sign-out everywhere, MFA by `amr` (mock JWKS), versioned tariffs, commissioning, engine, gap-free receipts, outbox refunds, disputes, fleet readiness/costs/departments, host statements, energy assets, work orders, reports, 12 vendor adapters, **interoperability scenarios A–E**, OpenAPI contract |
 | End-to-end | `tests/e2e` | 20 | Driver (demo; live charging; live refund request reaches the operator; live top-up changes the Core balance), Energy (portfolio, planned site with no data, equipment → work order → closure → ingestion with dedupe, client report, technician scope, axe), Operations (prototype intact, legacy console, tariff publish reflected for drivers, dispute refund, readiness and stale telemetry, design-sample labelling, demo mode, ministry with no personal data, axe) |
 
-## Results — 30 Nov 2026 (this development environment)
+## Phase 3 results — 30 Nov 2026 (branch `feature/tropos-closed-beta-readiness`)
+
+| Run | Result |
+|---|---|
+| Secret scan (tracked files) | clean |
+| Typecheck | all workspaces clean |
+| Unit + API on PGlite | 218 passed: Core 179, shared domain 23, Driver 12, api-client 4 (+ Operations server 8) |
+| Core API on **PostgreSQL 16** (non-superuser owner, RLS enforced) | 179/179 passed |
+| Playwright e2e (Chromium): Driver 9, Energy 8, Operations 14 | 31/31 passed (locally; CI on push) |
+| Staging-profile smoke (`scripts/staging-smoke.mjs`: mock IdP, PostgreSQL, Operations) | 15/15 checks passed; also in CI |
+| Backup → restore → verify | passes in CI (PostgreSQL 16 tools) |
+| Load test (`scripts/load-test.mjs`, 30 s, 25 concurrent, one local instance on PostgreSQL) | 11,322 requests, 377 req/s, **0 errors**; p95 65–145 ms by endpoint (`/v1/sites` p95 65 ms; energy portfolio p95 145 ms) |
+| `npm audit --omit=dev --audit-level=high` | 0 high/critical (3 moderate in Expo build tooling) |
+
+New coverage in Phase 3: sessions/refresh/reuse detection, MFA, invitations and recovery, rate limits
+(incl. spoofed forwarding headers), job retries/dead-letter/lock recovery, privacy export/erasure/
+retention, payment webhooks (signature, replay, tamper, duplicate, failure, mismatch) and
+reconciliation, vendor polling (quota, backoff, rotation, auth failure, staleness, dedupe), telematics
+scope filtering, S3 signing, workflows 1/7/8/9, security regressions SR-01…SR-06, staging guards.
+
+### Not executed in Phase 3 (and why)
+
+| Test | Reason |
+|---|---|
+| Native Android/iOS builds, device tests, push delivery | No Android SDK, Xcode or devices here; `expo prebuild` verified plugins and permissions only. EAS needs REAP-owned Expo/Apple/Google accounts |
+| Expo SDK 57 documentation check | docs.expo.dev is blocked from this environment; APIs were checked against the installed SDK 57 type definitions and `bundledNativeModules.json` |
+| Screen-reader accessibility (VoiceOver/TalkBack) | Needs devices; axe runs on Energy and Operations web only |
+| Real IdP, real S3 bucket, real payment provider, real vendor API, real chargers | Not provisioned or not authorised; mocks and simulators used |
+| Docker image build | No Docker daemon available here (compose file validated with `docker compose config`) |
+| Independent penetration test | Must be done by an external firm |
+| Load test at production scale / multi-instance | Single local instance only; repeat on staging hardware |
+
+## Results — 30 Nov 2026 (Phase 2)
 
 | Run | Result |
 |---|---|

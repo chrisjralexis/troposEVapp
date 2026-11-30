@@ -61,3 +61,45 @@ required charge that the fleet manager set in Operations.
   both modes.
 - Consent grant and revoke are available in the API and client (`grantConsent`, `revokeConsent`).
   The Consent screen is not yet wired to them.
+
+## Phase 3 — live features and native readiness
+
+**Live features (Core API):** OIDC + PKCE sign-in (`expo-auth-session`), tokens in the platform
+keystore (`expo-secure-store`, `WHEN_UNLOCKED_THIS_DEVICE_ONLY`) or `sessionStorage` on web, session
+recovery after restart, offline banner (`expo-network`), QR scanning (`expo-camera`) with typed-code
+fallback, notification inbox and preferences, push token registration (`expo-notifications`),
+receipt download and sharing (`expo-file-system` + `expo-sharing`), privacy export/erasure/notice,
+telematics consent grant/revoke, crash reports to `/v1/client-errors`. Deferred design-only screens
+(Rewards, Home charging, Analytics, Devices, brand picker) carry a "not available in the beta" banner
+in live builds. Screens use `useApp().liveDriver` for live-only actions instead of more AppState fields.
+
+**SDK compatibility:** docs.expo.dev was not reachable from the development environment. Every
+module version comes from `expo/bundledNativeModules.json` for SDK 57, and every API used was checked
+against the installed type definitions.
+
+**Native configuration:** `app.json` — bundle id / package `gd.reap.tropos.driver`, scheme `tropos`
+(OIDC redirect `tropos://auth`), camera permission text, microphone explicitly not requested,
+background location blocked, `runtimeVersion` policy `appVersion`. `eas.json` profiles:
+`development` (emulator, local API), `beta-internal` (Android APK, internal distribution),
+`beta-testflight` (iOS store build for TestFlight), `production` (disabled until launch).
+
+### Reproducible native builds (needs REAP-owned Expo, Apple and Google accounts)
+
+```bash
+cd apps/driver
+npx eas-cli login                       # REAP's Expo account
+npx eas-cli init                        # writes extra.eas.projectId into app.json — commit it
+# Set EXPO_PUBLIC_TROPOS_API_URL in eas.json to the real staging URL first.
+npx eas-cli build -p android --profile beta-internal     # APK for internal testers
+npx eas-cli build -p ios --profile beta-testflight       # needs Apple Developer team + App Store Connect app
+# Submission (TestFlight / Play internal track) only after REAP approves: eas submit --profile beta-testflight
+```
+
+Local alternative without EAS: `npx expo prebuild` then `npx expo run:android` (Android SDK) or
+`npx expo run:ios` (macOS + Xcode). In the development session `expo prebuild --platform android` was
+run to confirm the config plugins (camera, notifications, secure store, scheme, removed microphone
+permission) and then discarded; **no native binary was compiled** (no Android SDK or Xcode) and
+nothing was submitted to any store.
+
+**Versioning:** `version` in `app.json` is the user-facing version; EAS remote app versioning
+(`appVersionSource: remote`, `autoIncrement`) manages build numbers/version codes.

@@ -7,7 +7,7 @@ import { useApp } from '../state/AppState';
 const FILTERS = ['Last 30 days', 'All vehicles', 'All sites'];
 
 export default function HistoryScreen() {
-  const { sessions, openReceipt, currencyLabel, monthSpend, formatMoney } = useApp();
+  const { sessions, openReceipt, currencyLabel, monthSpend, formatMoney, monthKwhTotal } = useApp();
   const insets = useSafeAreaInsets();
   const [activeFilter, setActiveFilter] = useState(FILTERS[0]);
 
@@ -36,7 +36,7 @@ export default function HistoryScreen() {
 
       <View style={styles.statsGrid}>
         <View style={styles.statCard}>
-          <Text style={styles.statValue}>142</Text>
+          <Text style={styles.statValue}>{monthKwhTotal}</Text>
           <Text style={styles.statLabel}>kWh this month</Text>
         </View>
         <View style={styles.statCard}>

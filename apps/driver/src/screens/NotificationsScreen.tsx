@@ -4,6 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors, fonts, radii } from '../theme';
 import { useApp } from '../state/AppState';
 import { ScreenHeader, SectionLabel } from '../components/ui';
+import { LiveNotifications } from '../components/live';
 
 export default function NotificationsScreen() {
   const {
@@ -16,6 +17,8 @@ export default function NotificationsScreen() {
     finalCost,
     currencyLabel,
     idleFee,
+    live,
+    liveDriver,
   } = useApp();
   const insets = useSafeAreaInsets();
 
@@ -27,14 +30,21 @@ export default function NotificationsScreen() {
     >
       <View style={styles.header}>
         <ScreenHeader title="Notifications" onBack={goHome} />
-        {hasUnread && (
+        {!live && hasUnread && (
           <Pressable onPress={markAllRead} hitSlop={8}>
             <Text style={styles.markAllRead}>Mark all read</Text>
           </Pressable>
         )}
       </View>
 
-      {hasUnread ? (
+      {live ? (
+        <LiveNotifications
+          items={liveDriver.notifications}
+          onMarkAll={() => void liveDriver.markAllRead()}
+          prefs={liveDriver.privacy?.preferences?.notify ?? null}
+          onPref={(k, on) => void liveDriver.setNotify(k, on)}
+        />
+      ) : hasUnread ? (
         <View style={styles.groups}>
           <View>
             <SectionLabel style={styles.groupLabel}>TODAY</SectionLabel>

@@ -28,6 +28,21 @@
 | TD-10 | `tsx` used as production runtime | Startup cost | Compile with `tsc`/esbuild for deploy |
 | TD-11 | 14 transitive packages without licence metadata | Distribution compliance | Manual licence review |
 
+### Technical debt added or resolved in Phase 3
+
+| ID | Status / debt | Remedy |
+|---|---|---|
+| TD-02 | Reduced: Driver live features moved to `useLiveDriver`; screens read `liveDriver` directly instead of more AppState fields | Continue splitting demo scenario state |
+| TD-04 | **Resolved** (Phase 2 outbox; Phase 3 webhooks reconcile async refunds) | — |
+| TD-05 | **Resolved**: PostgreSQL-backed limiter, required outside demo | — |
+| TD-12 | Operations live screens fall back to design text when Core returns nothing | Remove fallbacks once every screen has a live empty state |
+| TD-13 | Payment simulator keeps its settlement ledger in memory (restarts lose it) | Real provider settlement API replaces it |
+| TD-14 | `ev-balance` assumes chargers are metered separately from site demand | Confirm metering topology per site |
+| SEC-08 | No malware scanning of uploads | ClamAV/sidecar or provider scanning |
+| SEC-10 | Rotating `SESSION_SECRET` signs everyone out | Dual-key verification window |
+| SEC-11 | Energy static hosting must set CSP/headers | Host config or a small server like Operations |
+| SEC-12 | Host-level views show small session counts | Decide suppression threshold for hosts |
+
 ## 20 · Prioritised backlog
 
 P0 = needed for a controlled external beta (Phase 2) · P1 = Phase 3 integrations · P2 = later.
@@ -72,6 +87,25 @@ P0 = needed for a controlled external beta (Phase 2) · P1 = Phase 3 integration
 | EN-01 | Done | `14-energy.md` |
 | EN-02 | Simulated | 12 adapters reproduce vendor payload shapes; none is connected |
 | EN-03 | Done (HTML print-to-PDF + CSV) | Scheduled monthly delivery is still to do |
+
+### Phase 3 status (30 Nov 2026)
+
+| ID | Status | Evidence / what remains |
+|---|---|---|
+| CORE-01 | **Built and tested against a mock IdP** | Tropos sessions, MFA, invitations, recovery; staging smoke in CI. Remaining: REAP chooses the IdP; test against its tenant |
+| CORE-02 | Templates + procedure | `docs/20-environments.md`, compose with migrate step. Remaining: REAP provisions (gate D) |
+| CORE-03 | **Done in code** | Redacting logs, error reporter, alerts, health checks, jobs. Remaining: choose destinations |
+| CORE-04 | **Done in code** | Export, erasure workflow, retention sweeps. Remaining: counsel approves periods and notice |
+| OPS-P1 | **27 of 27 screens live** | Remaining: reconciliation and vendor-connection UIs (APIs exist) |
+| DRV-01…02 | Done | OIDC + PKCE sign-in; secure storage |
+| DRV-03 | Partly | In-app notifications done; push needs Expo token and builds |
+| DRV-04 | Config only | `eas.json`, identifiers; no builds (accounts needed) |
+| DRV-05 | Done (web code entry tested; camera untested on device) | |
+| EN-02 | **First read-only connector built** (SolarEdge, public docs, mocked) | REAP confirms manufacturer + key; 2-week parallel run |
+| EN-03 | Done incl. scheduled reports | |
+| CH-01 | Strategy written (`24-ocpp-csms.md`) | CSMS spike, offline reconciliation job |
+| PAY-01 | **Done against the simulator** | Provider choice and sandbox contract test |
+| VEH-01 | Procedure + contract + triage | VIN tests with real vehicles |
 
 ## 21 · Release acceptance criteria (beta gate)
 

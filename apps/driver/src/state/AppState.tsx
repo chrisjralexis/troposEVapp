@@ -3,7 +3,8 @@ import { ALL_SITES, DerivedSite, NetworkId, ROAD_FACTOR, siteById } from '../dat
 import { avoidedTransportKg, emissionFactor, freshness, fromMinor, money as sharedMoney, splitInclusiveTax, toMinor } from '@tropos/shared';
 import { siteById as currentSite } from '../data/sites';
 import { IS_LIVE } from '../data/live';
-import { useLiveDriver, type LiveHistoryItem } from './useLiveDriver';
+import { useLiveDriver, type LiveDriver, type LiveHistoryItem } from './useLiveDriver';
+import { initialsOf, lastChargedLine, liveRetention, liveServices, monthSummary } from './liveMapping';
 import { useStationFilters } from './useStationFilters';
 import { useDemoCharging } from './useDemoCharging';
 import {
@@ -209,6 +210,14 @@ interface AppContextValue {
   idleFee: string;
   hold: string;
   monthSpend: string;
+  /** Month section heading, totals (live: from the driver's completed sessions this month). */
+  monthLabel: string;
+  monthKwhTotal: string;
+  monthSessions: string;
+  /** Signed-in person (live: from Core; demo: the design persona). */
+  profile: { name: string; firstName: string; initials: string; email: string };
+  /** Home vehicle card. soc null = not reported (shown as "—", never a guess). */
+  homeVehicle: { name: string; meta: string; soc: number | null; rangeLabel: string; lastCharged: string };
 
   // scenario flags
   isOffline: boolean;
@@ -328,6 +337,10 @@ interface AppContextValue {
   logOut: () => void;
   /** true when connected to the Tropos Core API (sandbox); false = bundled demo data. */
   live: boolean;
+  /** Live-mode domain API (auth, notifications, privacy, receipts, scanning). Screens use it directly
+   *  rather than through more AppState fields. */
+  liveDriver: LiveDriver;
+  activeVehicleIndex: number;
   /** Live session phase: authorising → handshake → charging → completed (null in demo mode). */
   phase: string | null;
   liveError: string | null;
@@ -343,6 +356,8 @@ interface AppContextValue {
 
   // actions
   startSession: () => void;
+  /** Live: start on the exact charger/connector resolved from a scanned or typed code. */
+  startScanned: (r: { siteId: string; chargerId: string; connectorNo: number }) => Promise<void>;
   stopSession: () => void;
   resumeSession: () => void;
   closeDeclined: () => void;
@@ -467,12 +482,22 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
   }, [demo]);
 
   const logOut = useCallback(() => {
+    if (IS_LIVE) void live.signOut();
     demo.reset();
     setScreen('welcome');
     setCharging(false);
     setReceipt(null);
     setDeclined(false);
-  }, [demo]);
+  }, [demo, live]);
+
+  // Live: a session still in progress (app restarted, connection dropped) reopens on the Session screen;
+  // a signed-out driver lands on Sign in rather than an empty account.
+  useEffect(() => {
+    if (IS_LIVE && live.recovered) { setScreen('session'); setCharging(true); }
+  }, [live.recovered]);
+  useEffect(() => {
+    if (IS_LIVE && live.auth === 'sign-in-required') setScreen((cur) => (cur === 'welcome' || cur === 'signin' ? cur : 'signin'));
+  }, [live.auth]);
 
   const copyCode = useCallback(() => {
     setCopied(true);
@@ -542,6 +567,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       },
     ];
 
+    const liveMonth = monthSummary(live.history, new Date());
     // Live: the driver's own and assigned fleet vehicles from Tropos Core. Battery level is shown only
     // when the vehicle reports it; otherwise "—" (never a guess).
     const vehicles: Vehicle[] = IS_LIVE && live.vehicles.length
@@ -608,7 +634,23 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       priceKwh: money(tariffXcd, currency),
       idleFee: money(IS_LIVE ? priceSite?.idle ?? 0 : 0.5, currency),
       hold: money(150, currency),
-      monthSpend: money(263, currency),
+      monthSpend: money(IS_LIVE ? liveMonth.spendXcd : 263, currency),
+      monthLabel: IS_LIVE ? liveMonth.label : 'SEPTEMBER',
+      monthKwhTotal: IS_LIVE ? liveMonth.kwh : '142',
+      monthSessions: IS_LIVE ? liveMonth.sessions : '6',
+      profile: IS_LIVE && live.me
+        ? { name: live.me.displayName, firstName: live.me.displayName.split(' ')[0] ?? live.me.displayName, initials: initialsOf(live.me.displayName), email: live.me.email }
+        : IS_LIVE ? { name: '—', firstName: '', initials: '—', email: '—' } : { name: 'Anderson Charles', firstName: 'Anderson', initials: 'AC', email: 'a.charles@example.gd' },
+      homeVehicle: IS_LIVE
+        ? (() => {
+            const v = live.vehicles[activeVehicle] ?? live.vehicles[0];
+            const shown = vehicles[activeVehicle] ?? vehicles[0];
+            if (!v) return { name: 'No vehicle yet', meta: 'Add one in Garage', soc: null, rangeLabel: '—', lastCharged: lastChargedLine(live.history, new Date()) };
+            return { name: v.model, meta: `${v.plate} · ${v.batteryKwh} kWh`, soc: shown?.soc ?? null,
+              rangeLabel: shown?.soc == null || v.range.value == null ? 'BATTERY LEVEL NOT REPORTED' : `${Math.round(v.range.value)} km range`,
+              lastCharged: lastChargedLine(live.history, new Date()) };
+          })()
+        : { name: 'Kona Electric', meta: 'G 4182 · 64 kWh', soc: roundedSoc, rangeLabel: `${Math.round(roundedSoc * 3.9)} km range`, lastCharged: 'Last charged 2 days ago · REAP Charge Grand Anse' },
 
       isOffline: scenario === 'offline',
       faultActive: scenario === 'fault',
@@ -630,9 +672,9 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       topupTotal: money(IS_LIVE ? topupPick : topupPick * 1.025, currency),
       topupDone,
 
-      unreadCount: unread,
-      unreadLabel: unread > 0 ? `${unread} new` : 'All read',
-      hasUnread: unread > 0,
+      unreadCount: IS_LIVE ? live.unread : unread,
+      unreadLabel: (IS_LIVE ? live.unread : unread) > 0 ? `${IS_LIVE ? live.unread : unread} new` : 'All read',
+      hasUnread: (IS_LIVE ? live.unread : unread) > 0,
 
       referralCredit: money(75, currency),
       referBonus: money(25, currency),
@@ -706,8 +748,9 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       })),
       splitRows: SPLIT_ROWS,
 
-      services: SERVICES,
-      retention: RETENTION,
+      // Live: from the person's actual consents and the retention the platform applies (never design copy).
+      services: IS_LIVE ? liveServices(live.privacy, live.vehicles) : SERVICES,
+      retention: IS_LIVE && live.privacy?.retention ? liveRetention(live.privacy) : RETENTION,
       devices: DEVICES,
 
       issueReasons: ISSUE_REASONS.map((label, i) => ({ label, selected: issueIx === i })),
@@ -766,6 +809,8 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       },
       logOut,
       live: IS_LIVE,
+      liveDriver: live,
+      activeVehicleIndex: activeVehicle,
       sessionSoc: ls ? '—' : String(roundedSoc),
       sessionChargerLine: ls ? `Connector ${ls.connectorNo} · CCS2 · Kona Electric` : 'GND-GA-01 · CCS2 · Kona Electric',
       sessionWindow: ls ? `${lsSite?.name ?? ls.siteId} · connector ${ls.connectorNo}\n${day(ls.startedAt)}, ${hhmm(ls.startedAt)} — ${hhmm(ls.endedAt)}` : '',
@@ -778,6 +823,9 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       dismissLiveError: live.dismissError,
 
       startSession,
+      startScanned: async (r: { siteId: string; chargerId: string; connectorNo: number }) => {
+        if (await live.startScanned(r, activeVehicle)) { setScreen('session'); setCharging(true); }
+      },
       stopSession,
       resumeSession: demo.resume,
       closeDeclined: () => { setDeclined(false); live.closeDeclined(); },
@@ -795,7 +843,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         setDemoBalanceXcd((b) => b + topupPick);
         setTopupDone(true);
       },
-      markAllRead: () => setUnread(0),
+      markAllRead: () => { if (IS_LIVE) void live.markAllRead(); else setUnread(0); },
       resetUnread: () => setUnread(2),
       copyCode,
       selectVehicle: setActiveVehicle,
@@ -807,6 +855,15 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       },
       authoriseVehicle: () => {
         setScenarioState('normal');
+        if (IS_LIVE) {
+          // Map the design's scope toggles onto the read-only consent scopes. "Remote commands" has no
+          // scope: Tropos does not request vehicle control.
+          const scopes: ('soc' | 'range' | 'charge_state' | 'location' | 'odometer')[] = ['soc', 'range', 'charge_state'];
+          if (perms.odo) scopes.push('odometer');
+          if (perms.loc) scopes.push('location');
+          void live.grantTelematics(activeVehicle, scopes).then((ok) => { if (ok) go('ev'); });
+          return;
+        }
         go('ev');
       },
       refreshVehicle: () => setScenarioState('normal'),

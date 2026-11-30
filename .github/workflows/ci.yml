@@ -53,6 +53,19 @@ jobs:
       - run: npm test -w @tropos/core-api
         env:
           TEST_DATABASE_URL: postgres://tropos_owner:devpass@localhost:5432/tropos_test
+      - name: Backup → restore → verify (scripts/db-*.sh)
+        env: { PG_DOCKER_IMAGE: 'postgres:16' }
+        run: |
+          PGPASSWORD=postgres psql -h localhost -U postgres -c "CREATE DATABASE tropos_restore OWNER tropos_owner;"
+          (cd services/core-api && DATABASE_URL=postgres://tropos_owner:devpass@localhost:5432/tropos_test npx tsx src/db/cli.ts seed)
+          DATABASE_URL=postgres://tropos_owner:devpass@localhost:5432/tropos_test scripts/db-backup.sh /tmp/backups
+          TARGET_DATABASE_URL=postgres://tropos_owner:devpass@localhost:5432/tropos_restore scripts/db-restore.sh "$(ls -t /tmp/backups/*.dump | head -1)"
+          SOURCE_DATABASE_URL=postgres://tropos_owner:devpass@localhost:5432/tropos_test TARGET_DATABASE_URL=postgres://tropos_owner:devpass@localhost:5432/tropos_restore scripts/db-verify.sh
+      - name: Staging-profile smoke test (mock IdP, PostgreSQL, Operations server)
+        run: |
+          PGPASSWORD=postgres psql -h localhost -U postgres -c "CREATE DATABASE tropos_smoke OWNER tropos_owner;"
+          npm run build -w tropos-operations
+          STAGING_SMOKE_DATABASE_URL=postgres://tropos_owner:devpass@localhost:5432/tropos_smoke node scripts/staging-smoke.mjs
 
   e2e:
     name: Browser end-to-end (Driver web, Energy, Operations)

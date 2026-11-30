@@ -1,0 +1,85 @@
+#!/usr/bin/env node
+// Production-like local smoke test of the STAGING profile, against a mock OpenID provider.
+// Requires an empty PostgreSQL database: STAGING_SMOKE_DATABASE_URL=postgres://… node scripts/staging-smoke.mjs
+// Checks: config guards, migrations, admin bootstrap → invitation → IdP sign-in (with MFA) → Tropos
+// session, dev sign-in refused, synthetic data absent, Operations prototypes/dev routes hidden.
+import { createServer } from 'node:http';
+import { spawn, execFileSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+
+const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+const req = createRequire(path.join(root, 'services/core-api/package.json'));
+const { generateKeyPair, exportJWK, SignJWT } = await import(req.resolve('jose'));
+
+const DB = process.env.STAGING_SMOKE_DATABASE_URL;
+if (!DB) { console.error('Set STAGING_SMOKE_DATABASE_URL to an EMPTY PostgreSQL database'); process.exit(2); }
+const IDP = 'http://127.0.0.1:4210', API = 'http://127.0.0.1:4200', OPS = 'http://127.0.0.1:4300';
+const AUD = 'tropos-staging-api';
+let failures = 0;
+const check = (ok, msg) => { console.log(`${ok ? '✓' : '✗'} ${msg}`); if (!ok) failures++; };
+
+// ── Mock IdP: discovery + JWKS; tokens are minted locally ───────────────────
+const { publicKey, privateKey } = await generateKeyPair('RS256');
+const jwk = { ...(await exportJWK(publicKey)), kid: 'smoke-1', alg: 'RS256', use: 'sig' };
+const idp = createServer((rq, rs) => {
+  rs.setHeader('content-type', 'application/json');
+  if (rq.url === '/.well-known/openid-configuration') return rs.end(JSON.stringify({ issuer: IDP, jwks_uri: `${IDP}/jwks`, authorization_endpoint: `${IDP}/authorize`, token_endpoint: `${IDP}/token` }));
+  if (rq.url === '/jwks') return rs.end(JSON.stringify({ keys: [jwk] }));
+  rs.statusCode = 404; rs.end('{}');
+}).listen(4210, '127.0.0.1');
+const idToken = (sub, amr) => new SignJWT({ amr }).setProtectedHeader({ alg: 'RS256', kid: 'smoke-1' }).setIssuer(IDP).setAudience(AUD).setSubject(sub).setIssuedAt().setExpirationTime('10m').sign(privateKey);
+
+const env = { ...process.env, TROPOS_ENV: 'staging', AUTH_MODE: 'oidc', OIDC_ISSUER: IDP, OIDC_JWKS_URL: `${IDP}/jwks`, OIDC_AUDIENCE: AUD, OIDC_CLIENT_ID: 'tropos-ops',
+  DATABASE_URL: DB, SESSION_SECRET: randomBytes(32).toString('hex'), RATE_LIMIT_STORE: 'postgres', AUTO_SEED: 'off', PORT: '4200', OBJECT_STORAGE_DIR: path.join(root, '.data/smoke-objects') };
+const procs = [];
+const stop = () => { procs.forEach((p) => p.kill()); idp.close(); };
+try {
+  // Config guards: dev auth must be refused before anything starts.
+  let refused = false;
+  try { execFileSync('npx', ['tsx', '-e', "import('./src/config.ts').then(m=>m.loadConfig(process.env))"], { cwd: path.join(root, 'services/core-api'), env: { ...env, AUTH_MODE: 'dev' }, stdio: 'pipe' }); } catch { refused = true; }
+  check(refused, 'staging refuses AUTH_MODE=dev');
+
+  execFileSync('npm', ['run', 'db:migrate', '-w', '@tropos/core-api'], { cwd: root, env, stdio: 'pipe' });
+  const boot = execFileSync('npm', ['run', 'db:bootstrap-admin', '-w', '@tropos/core-api', '--', 'smoke.admin@example.invalid'], { cwd: root, env, stdio: 'pipe' }).toString();
+  const invite = /Single-use token[^:]*: (\S+)/.exec(boot)?.[1];
+  check(!!invite, 'bootstrap-admin issued a single-use platform_admin invitation');
+
+  procs.push(spawn('npx', ['tsx', 'src/server.ts'], { cwd: path.join(root, 'services/core-api'), env, stdio: 'ignore' }));
+  procs.push(spawn('node', ['server.mjs'], { cwd: path.join(root, 'apps/operations'), env: { ...process.env, TROPOS_ENV: 'staging', PORT: '4300' }, stdio: 'ignore' }));
+  for (let i = 0; i < 60; i++) { try { if ((await fetch(`${API}/readyz`)).ok) break; } catch { /* starting */ } await new Promise((r) => setTimeout(r, 1000)); }
+  for (let i = 0; i < 30; i++) { try { if ((await fetch(`${OPS}/healthz`)).ok) break; } catch { /* starting */ } await new Promise((r) => setTimeout(r, 500)); }
+
+  const meta = await (await fetch(`${API}/v1/meta`)).json();
+  check(meta.authMode === 'oidc' && meta.profile === 'staging', `API reports staging + oidc (${meta.profile}/${meta.authMode})`);
+  check((await fetch(`${API}/v1/auth/dev-login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"email":"admin@example.invalid"}' })).status >= 400, 'dev sign-in endpoint refused');
+  const sites = await (await fetch(`${API}/v1/sites`)).json();
+  check(Array.isArray(sites.data) && sites.data.length === 0, `no synthetic demo data in staging (sites: ${sites.data?.length})`);
+
+  // Accept the invitation as the IdP user, then exchange for a Tropos session.
+  const noMfa = await idToken('idp|smoke-admin', ['pwd']);
+  const acc = await fetch(`${API}/v1/invitations/accept`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${noMfa}` }, body: JSON.stringify({ token: invite, displayName: 'Smoke Admin' }) });
+  check(acc.status === 200 || acc.status === 201, `invitation accepted with an IdP token (${acc.status})`);
+  const s1 = await fetch(`${API}/v1/auth/session`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ idToken: noMfa }) });
+  const sess1 = s1.ok ? await s1.json() : null;
+  const h1 = sess1 ? await fetch(`${API}/v1/system/health`, { headers: { authorization: `Bearer ${sess1.accessToken}` } }) : { status: 0 };
+  check(h1.status === 403 || s1.status === 403, `platform admin without MFA is refused privileged access (${s1.status}/${h1.status})`);
+  const mfa = await idToken('idp|smoke-admin', ['pwd', 'mfa']);
+  const s2 = await fetch(`${API}/v1/auth/session`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ idToken: mfa }) });
+  const sess = s2.ok ? await s2.json() : {};
+  check(s2.ok && /^rt_/.test(sess.refreshToken ?? ''), `MFA sign-in exchanged for a Tropos session (${s2.status})`);
+  const health = await fetch(`${API}/v1/system/health`, { headers: { authorization: `Bearer ${sess.accessToken}` } });
+  const hj = health.ok ? await health.json() : {};
+  check(health.ok && hj.profile === 'staging' && hj.rateLimitStore === 'postgres', `health visible to MFA admin (profile ${hj.profile}, limiter ${hj.rateLimitStore})`);
+  const forged = await new SignJWT({ amr: ['mfa'] }).setProtectedHeader({ alg: 'HS256' }).setIssuer(IDP).setAudience(AUD).setSubject('idp|smoke-admin').setExpirationTime('10m').sign(new TextEncoder().encode('x'.repeat(32)));
+  check((await fetch(`${API}/v1/auth/session`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ idToken: forged }) })).status === 401, 'token not signed by the IdP is refused');
+  const out = await fetch(`${API}/v1/auth/logout`, { method: 'POST', headers: { authorization: `Bearer ${sess.accessToken}`, 'content-type': 'application/json' }, body: '{}' });
+  check(out.ok && (await fetch(`${API}/v1/me`, { headers: { authorization: `Bearer ${sess.accessToken}` } })).status === 401, 'logout revokes the access token immediately');
+
+  for (const p of ['/prototype/', '/live', '/start.html']) check((await fetch(`${OPS}${p}`)).status === 404, `Operations hides ${p} in staging`);
+  check((await (await fetch(`${OPS}/healthz`)).json()).profile === 'staging', 'Operations reports the staging profile');
+} catch (e) { console.error(e); failures++; } finally { stop(); }
+console.log(failures ? `\n${failures} check(s) failed` : '\nstaging smoke: all checks passed');
+process.exit(failures ? 1 : 0);

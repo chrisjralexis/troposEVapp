@@ -57,3 +57,7 @@ uploads/
 dist-demo/
 dist-live/
 apps/operations/dist/
+
+# Local object storage and backups (development)
+.data/
+backups/

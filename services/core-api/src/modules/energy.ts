@@ -13,11 +13,11 @@ import type { Queryable } from '../db/db';
 type Row = Record<string, unknown>;
 const Period = z.object({ from: z.iso.date().optional(), to: z.iso.date().optional() });
 
-function period(deps: Deps, q: { from?: string; to?: string }) {
+function period(deps: Deps, q: { from?: string; to?: string }, long = false) {
   const to = q.to ? new Date(`${q.to}T00:00:00Z`) : new Date(Math.ceil(deps.now().getTime() / 86_400_000) * 86_400_000);
   const from = q.from ? new Date(`${q.from}T00:00:00Z`) : new Date(to.getTime() - 30 * 86_400_000);
   if (!(from < to)) throw new ApiError('bad_request', 'from must be before to');
-  if (to.getTime() - from.getTime() > 400 * 86_400_000) throw new ApiError('bad_request', 'period too long (max 400 days)');
+  if (to.getTime() - from.getTime() > (long ? 3700 : 400) * 86_400_000) throw new ApiError('bad_request', `period too long (max ${long ? '10 years for monthly/annual' : '400 days'})`);
   return { from, to, days: (to.getTime() - from.getTime()) / 86_400_000 };
 }
 
@@ -38,6 +38,7 @@ export async function summarise(q: Queryable, sites: Row[], from: Date, to: Date
       count(*) n, count(*) FILTER (WHERE quality='missing') missing
     FROM energy_intervals WHERE energy_site_id = ANY($1) AND interval_start >= $2 AND interval_start < $3 GROUP BY energy_site_id`, [ids, from.toISOString(), to.toISOString()])).rows;
   const devices = (await q.query<Row>('SELECT * FROM energy_devices WHERE energy_site_id = ANY($1) ORDER BY id', [ids])).rows;
+  const latest = (await q.query<Row>(`SELECT energy_site_id, max(interval_start) t, max(received_at) r FROM energy_intervals WHERE energy_site_id = ANY($1) AND quality <> 'missing' GROUP BY 1`, [ids])).rows;
   const alarms = (await q.query<Row>('SELECT energy_site_id, count(*) n FROM alarms WHERE energy_site_id = ANY($1) AND cleared_at IS NULL GROUP BY 1', [ids])).rows;
   const integ = (await q.query<Row>('SELECT adapter, status FROM integration_connections WHERE tenant_id = ANY($1)', [[...new Set(sites.map((s) => s.tenant_id))]])).rows;
   const factor = emissionFactor();
@@ -64,6 +65,10 @@ export async function summarise(q: Queryable, sites: Row[], from: Date, to: Date
       avoidedKgCo2: avoidedSolarKg(t.generationKwh, factor), emissionFactorId: factor.id,
       estimatedSavings: money(estimatedSavingsMinor(t, num(s.import_tariff_minor_per_kwh), num(s.export_credit_minor_per_kwh)), 'XCD'),
       dataCompleteness: expectedIntervals ? Math.min(1, (t.intervals - t.incompleteIntervals) / expectedIntervals) : 0,
+      // Telemetry freshness: latest complete 15-min interval. live ≤ 2 h, stale beyond, unavailable if none.
+      ...(() => { const l = latest.find((x) => x.energy_site_id === s.id); const at = l?.t ? new Date(l.t as string) : null;
+        const ageH = at ? (to.getTime() > Date.now() ? Date.now() - at.getTime() : to.getTime() - at.getTime()) / 3_600_000 : null;
+        return { latestIntervalAt: at ? at.toISOString() : null, telemetryFreshness: ageH == null ? 'unavailable' : ageH <= 2.25 ? 'live' : 'stale' }; })(),
       openAlarms: num(alarms.find((x) => x.energy_site_id === s.id)?.n),
       devices: devices.filter((d) => d.energy_site_id === s.id).map((d) => ({
         id: d.id as string, kind: d.kind as string, manufacturer: d.manufacturer as string, model: d.model as string, adapter: d.adapter as string,
@@ -76,6 +81,14 @@ export async function summarise(q: Queryable, sites: Row[], from: Date, to: Date
 
 export const SITE_SQL = `SELECT e.*, pf.name AS portfolio, (SELECT s.id FROM sites s WHERE s.energy_site_id=e.id LIMIT 1) AS charging_site_id
     FROM energy_sites e JOIN portfolios pf ON pf.id=e.portfolio_id`;
+
+/** 15-minute intervals a complete bucket must contain. */
+export function expectedIntervalsIn(t: string, bucket: string | undefined): number {
+  if (bucket === 'hour') return 4;
+  if (bucket === 'month') { const d = new Date(t.slice(0, 10) + 'T00:00:00Z'); return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate() * 96; }
+  if (bucket === 'year') { const y = Number(t.slice(0, 4)); return ((y % 4 === 0 && y % 100 !== 0) || y % 400 === 0 ? 366 : 365) * 96; }
+  return 96;
+}
 
 export function registerEnergy(app: Hono<Env>, deps: Deps) {
   const guard = (p: Principal) => { if (!hasPerm(p, 'energy.read')) throw new ApiError('forbidden', 'energy.read required'); };
@@ -99,12 +112,13 @@ export function registerEnergy(app: Hono<Env>, deps: Deps) {
 
   app.get('/v1/energy/sites/:id', async (c) => {
     const p = requireAuth(c); guard(p);
-    const per = period(deps, queryParams(c, Period));
+    const per = period(deps, queryParams(c, Period), ['month', 'year'].includes(c.req.query('bucket') ?? ''));
     const out = await deps.db.tx(ctxFor(p, 'energy.read'), async (q) => {
       const s = (await q.query<Row>(`${SITE_SQL} WHERE e.id=$1`, [c.req.param('id')])).rows[0];
       if (!s || !visibleSite(p, s)) return null;
       const [summary] = await summarise(q, [s], per.from, per.to, per.days);
-      const bucket = c.req.query('bucket') === 'hour' ? 'hour' : 'day';
+      const bq = c.req.query('bucket');
+      const bucket = bq === 'hour' || bq === 'month' || bq === 'year' ? bq : 'day'; // whitelisted before interpolation
       const series = (await q.query<Row>(`SELECT date_trunc('${bucket}', interval_start AT TIME ZONE 'America/Grenada') AS t,
           sum(generation_kwh) gen, sum(consumption_kwh) cons, sum(grid_import_kwh) imp, sum(grid_export_kwh) exp, avg(battery_soc_pct) soc,
           count(*) FILTER (WHERE quality='missing') missing, count(*) n
@@ -117,12 +131,12 @@ export function registerEnergy(app: Hono<Env>, deps: Deps) {
     if (!canSeeMoney(p)) out.summary!.estimatedSavings = null;
     return c.json({
       ...out.summary,
-      bucket: c.req.query('bucket') === 'hour' ? 'hour' : 'day',
+      bucket: ((b) => (b === 'hour' || b === 'month' || b === 'year' ? b : 'day'))(c.req.query('bucket')),
       timezone: 'America/Grenada',
       series: out.series.map((r) => ({ t: String(r.t instanceof Date ? r.t.toISOString().slice(0, 19) : r.t), generationKwh: num(r.gen), consumptionKwh: num(r.cons), gridImportKwh: num(r.imp), gridExportKwh: num(r.exp),
         batterySocPct: r.soc == null ? null : Math.round(num(r.soc) * 10) / 10,
         // A bucket is complete only if every expected 15-min interval arrived (partial first/last days are flagged).
-        complete: num(r.missing) === 0 && num(r.n) === (c.req.query('bucket') === 'hour' ? 4 : 96) })),
+        complete: num(r.missing) === 0 && num(r.n) === expectedIntervalsIn(String(r.t instanceof Date ? r.t.toISOString() : r.t), c.req.query('bucket')) })),
       alarms: out.alarms.map((a) => ({ id: a.id, deviceId: a.device_id, severity: a.severity, message: a.message, source: a.source, raisedAt: iso(a.raised_at), clearedAt: iso(a.cleared_at) })),
       workOrders: out.workOrders.map((w) => ({ id: w.id, kind: w.kind, title: w.title, state: w.state, dueOn: w.due_on instanceof Date ? w.due_on.toISOString().slice(0, 10) : w.due_on, alarmId: w.alarm_id, deviceId: w.device_id ?? null, findings: w.findings ?? null, completedAt: iso(w.completed_at) })),
       integrations: out.summary!.devices.map((d) => ({ deviceId: d.id, adapter: d.adapter, assessment: vendor(d.adapter) ?? null })),
@@ -155,6 +169,62 @@ export function registerEnergy(app: Hono<Env>, deps: Deps) {
         source: 'estimated',
       }] : [],
       hourly: ranked,
+    });
+  });
+
+  // Workflow 7: EV charging energy at the linked charging site compared with site generation and demand.
+  // Every channel carries its data class; nothing is filled in where data does not exist.
+  app.get('/v1/energy/sites/:id/ev-balance', async (c) => {
+    const p = requireAuth(c); guard(p);
+    const per = period(deps, queryParams(c, Period));
+    const out = await deps.db.tx(ctxFor(p, 'energy.read'), async (q) => {
+      const s = (await q.query<Row>(`${SITE_SQL} WHERE e.id=$1`, [c.req.param('id')])).rows[0];
+      if (!s || !visibleSite(p, s)) return null;
+      const iv = (await q.query<Row>(`SELECT interval_start, generation_kwh, consumption_kwh, grid_import_kwh, quality FROM energy_intervals
+        WHERE energy_site_id=$1 AND interval_start >= $2 AND interval_start < $3 ORDER BY interval_start`, [s.id, per.from.toISOString(), per.to.toISOString()])).rows;
+      return { s, iv };
+    });
+    if (!out) throw notFound('energy site');
+    const chargingSiteId = (out.s.charging_site_id as string) ?? null;
+    // Charging sessions are read through the privileged path, aggregated only (no driver or vehicle fields).
+    const sessions = chargingSiteId ? (await deps.db.sys((q) => q.query<Row>(`SELECT started_at, ended_at, (meter_stop_wh - meter_start_wh) wh FROM charging_sessions
+      WHERE site_id=$1 AND state='completed' AND started_at IS NOT NULL AND ended_at > started_at AND ended_at >= $2 AND started_at < $3`, [chargingSiteId, per.from.toISOString(), per.to.toISOString()]))).rows : [];
+    const Q = 900_000;
+    const ev = new Map<number, number>(); // kWh per 15-min interval, spread evenly over each session (calculated)
+    for (const x of sessions) {
+      const a = new Date(x.started_at as string).getTime(), b = new Date(x.ended_at as string).getTime();
+      const kw = num(x.wh) / 1000 / ((b - a) / 3_600_000);
+      for (let t = Math.floor(a / Q) * Q; t < b; t += Q) {
+        const overlap = Math.min(b, t + Q) - Math.max(a, t);
+        if (overlap > 0) ev.set(t, (ev.get(t) ?? 0) + (kw * overlap) / 3_600_000);
+      }
+    }
+    let gen = 0, load = 0, evKwh = 0, evInSurplus = 0, missing = 0;
+    for (const r of out.iv) {
+      const t = new Date(r.interval_start as string).getTime();
+      const e = ev.get(t) ?? 0;
+      evKwh += e;
+      if (r.quality === 'missing' || r.generation_kwh == null) { missing++; continue; }
+      gen += num(r.generation_kwh);
+      if (r.consumption_kwh != null) load += num(r.consumption_kwh);
+      const surplus = Math.max(0, num(r.generation_kwh) - (r.consumption_kwh == null ? 0 : num(r.consumption_kwh)));
+      evInSurplus += Math.min(e, surplus);
+    }
+    const r1 = (x: number) => Math.round(x * 10) / 10;
+    const expected = Math.round(per.days * 96);
+    return c.json({
+      energySiteId: out.s.id, chargingSiteId, period: { from: per.from.toISOString(), to: per.to.toISOString() },
+      generationKwh: { value: r1(gen), source: out.iv.some((r) => r.quality === 'simulated') ? 'simulated' : 'reported' },
+      siteDemandKwh: { value: r1(load), source: out.iv.some((r) => r.quality === 'simulated') ? 'simulated' : 'reported' },
+      evChargingKwh: chargingSiteId ? { value: r1(evKwh), source: 'measured', sessions: sessions.length } : { value: null, source: 'unavailable', note: 'no charging site is linked to this energy site' },
+      evFromSolarSurplusKwh: chargingSiteId ? { value: r1(evInSurplus), source: 'calculated', note: 'per 15-min interval: min(EV energy, PV surplus over site demand); assumes the charger is metered separately from site demand' } : { value: null, source: 'unavailable' },
+      solarShareOfEv: chargingSiteId && evKwh > 0 ? { value: Math.round((evInSurplus / evKwh) * 1000) / 1000, source: 'calculated' } : { value: null, source: 'unavailable' },
+      completeness: { intervals: out.iv.length, expected, missing },
+      gridImportKwh: { value: null, source: 'unavailable', note: 'no utility meter feed; import is not inferred' },
+      mode: 'recommend', controlEnabled: false,
+      advisory: chargingSiteId && evKwh > 0 && evInSurplus / evKwh < 0.5
+        ? 'Less than half of EV charging used solar surplus. Encourage daytime charging (see the charging-window recommendation); no equipment is controlled automatically.'
+        : null,
     });
   });
 

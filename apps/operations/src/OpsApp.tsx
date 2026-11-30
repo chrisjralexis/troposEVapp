@@ -6,7 +6,8 @@
 import { Component } from 'react';
 import { Template } from './Template';
 import { TroposApiError } from '@tropos/api-client';
-import { applyLive, clientFor, loadLive, CONNECTED_VIEWS, ROLE_ACCOUNTS, type Live, type LiveExtras, type Role } from './live';
+import { applyLive, AUTH, clientFor, initAuth, loadLive, rolesFor, signIn, signOut, CONNECTED_VIEWS, ROLE_ACCOUNTS, type Live, type LiveExtras, type Role } from './live';
+import { SignIn } from './SignIn';
 
 export interface OpsProps {
   startRole?: string;
@@ -34,6 +35,7 @@ export class OpsApp extends Component<OpsProps, any> {
     supportPick: 'SP-2288', supportState: {}, framework: 'caricom', genReports: [],
     chgOver: {}, cmdFail: '', statementAt: '', testsDone: {}, cmd: null,
     live: {}, liveStatus: {}, liveErr: {}, liveTenant: {},
+    authChecked: false, authRequired: false, authError: '', allowedRoles: null,
   };
   _poll: any;
 
@@ -82,7 +84,7 @@ export class OpsApp extends Component<OpsProps, any> {
     if (r && r !== 'fleet') { next.role = r; next.view = this.navFor(r)[0][0]; }
     if (Object.keys(next).length) this.setState(next);
     if (this.liveMode()) {
-      this.loadRole(next.role || this.state.role);
+      void this.startAuth(next.role || this.state.role);
       // Keep connected screens fresh (sessions advance, heartbeats age) without hammering the API.
       this._poll = setInterval(() => { if (document.visibilityState === 'visible' && !this.state.modal) this.loadRole(this.state.role, true); }, 20_000);
     }
@@ -186,7 +188,7 @@ export class OpsApp extends Component<OpsProps, any> {
       unavailable: { bg: '#F3F1EC', fg: '#6B6E7A', label: 'NO DATA', title: 'Not available — shown as —' },
     };
     const map = {
-      fleetKpis: { VEHICLES: 'reported', 'CHARGING NOW': 'measured', 'READY TO DEPART': 'calculated', 'ACTION REQUIRED': 'calculated', 'ENERGY TODAY': 'measured', 'COST TODAY': 'calculated', 'COST / KM': 'calculated', UTILISATION: 'calculated' },
+      fleetKpis: { VEHICLES: 'reported', 'CHARGING NOW': 'measured', 'READY TO DEPART': 'calculated', 'ACTION REQUIRED': 'calculated', 'ENERGY TODAY': 'measured', 'COST TODAY': 'calculated', 'ENERGY · MONTH': 'measured', 'COST · MONTH': 'calculated', 'COST / KM': 'calculated', UTILISATION: 'calculated' },
       costKpis: { 'ENERGY MTD': 'measured', 'COST MTD': 'calculated', 'COST / VEHICLE': 'calculated', 'COST / KM': 'calculated' },
       opKpis: { 'CHARGERS ONLINE': 'measured', 'CHARGERS OFFLINE': 'measured', 'ACTIVE SESSIONS': 'measured', 'ENERGY TODAY': 'measured', 'REVENUE TODAY': 'calculated', 'REVENUE MTD': 'calculated', UTILISATION: 'calculated', 'UPTIME 30D': 'calculated' },
       hostKpis: { 'ENERGY DELIVERED': 'measured', SESSIONS: 'measured', UTILISATION: 'calculated', UPTIME: 'calculated', 'YOUR SHARE': 'calculated' },
@@ -200,10 +202,11 @@ export class OpsApp extends Component<OpsProps, any> {
     Object.keys(map).forEach((list) => {
       if (!Array.isArray(m[list])) return;
       m[list] = m[list].map((k) => {
-        const src = map[list][k.label] || 'calculated';
+        // Any figure Tropos does not hold ("—") is badged NO DATA, whatever its usual source.
+        const src = k.value === '—' ? 'unavailable' : (map[list][k.label] || 'calculated');
         const p = P[src];
         const extra = src === 'unavailable'
-          ? { value: '—', note: k.label === 'NETWORK UPTIME' ? 'Green Power and the GoG network do not report uptime to Tropos yet' : 'Not reported', color: '#6B6E7A' }
+          ? { value: '—', note: k.label === 'NETWORK UPTIME' ? 'Green Power and the GoG network do not report uptime to Tropos yet' : (k.value === '—' && k.note ? k.note : 'Not reported'), color: '#6B6E7A' }
           : {};
         return Object.assign({}, k, extra, { src: p.label, srcTitle: p.title, pBg: p.bg, pFg: p.fg });
       });
@@ -231,12 +234,34 @@ export class OpsApp extends Component<OpsProps, any> {
   }
 
   setRole(role, view) {
+    if (this.state.allowedRoles && !this.state.allowedRoles.includes(role)) { this.toast('Your account does not have this role.', 'warn'); return; }
     this.setState({ role, view, modal: null, confirm: null, sent: false, panel: null, fvEdit: null, refundKind: null, cmdFail: '' });
     if (this.liveMode() && !this.state.live[role]) this.loadRole(role);
   }
 
   // ── Tropos Core connection ──
   liveMode() { return (this.props.mode ?? 'live') === 'live'; }
+  /** Demo: per-role dev sign-in. Staging/production: one IdP sign-in; only the person's own roles. */
+  async startAuth(role: string) {
+    try {
+      const r = await initAuth();
+      if (r.signInRequired) { this.setState({ authChecked: true, authRequired: true, authError: r.error ?? '' }); return; }
+      if (AUTH.mode === 'oidc') {
+        const me = await clientFor('', null).me();
+        const allowed = rolesFor(me);
+        if (!allowed.length) { this.setState({ authChecked: true, authRequired: true, authError: 'Your account has no Operations role. Ask your organisation administrator for access.' }); return; }
+        const first = allowed.includes(role as Role) ? role : allowed[0]!;
+        this.setState({ authChecked: true, authRequired: false, allowedRoles: allowed, role: first, view: this.navFor(first)[0][0] });
+        this.loadRole(first);
+        return;
+      }
+      this.setState({ authChecked: true });
+      this.loadRole(role);
+    } catch (e) {
+      this.setState({ authChecked: true, liveStatus: { ...this.state.liveStatus, [role]: 'offline' }, liveErr: { ...this.state.liveErr, [role]: this.apiError(e) } });
+    }
+  }
+  isDemo() { return !this.liveMode() || AUTH.profile === 'demo'; }
   loadRole(role: string, quiet = false) {
     const r = role as Role;
     if (!quiet) this.setState((st) => ({ liveStatus: { ...st.liveStatus, [r]: st.live[r] ? 'live' : 'loading' } }));
@@ -1381,6 +1406,7 @@ export class OpsApp extends Component<OpsProps, any> {
     const status = s.liveStatus[role];
     const defaults: LiveExtras = {
       bannerTitle: 'TEST BUILD · 29 NOV 2026', bannerText: 'Sample data only. No real drivers, payments or chargers are connected.',
+      isDemo: this.isDemo(), roleVisible: (r: string) => !s.allowedRoles || s.allowedRoles.includes(r), signOut: () => void signOut().then(() => location.assign('/')),
       dataNotice: '', dataNoticeBg: 'transparent', sampleNotice: '', tariffLive: false, tariffSiteName: '', tariffDraft: '', setTariffDraft: () => {}, publishTariff: () => {},
     };
     if (!this.liveMode()) return { ...base, ...defaults, dataNotice: 'Demo mode · design sample data only (add ?mode=live to connect to Tropos Core).', dataNoticeBg: '#F3F1EC' };
@@ -1391,7 +1417,8 @@ export class OpsApp extends Component<OpsProps, any> {
         dataNoticeBg: status === 'offline' ? '#FDF6E7' : '#F3F1EC' };
     }
     const client = clientFor(live.email, live.tenantId);
-    const out = applyLive({ ...base, ...defaults, bannerTitle: 'DEVELOPMENT SANDBOX', bannerText: 'Synthetic data from Tropos Core. Chargers and payments are simulated; equipment control is disabled.' }, live, {
+    const out = applyLive({ ...base, ...defaults, ...(AUTH.profile === 'demo' ? { bannerTitle: 'DEVELOPMENT SANDBOX', bannerText: 'Synthetic data from Tropos Core. Chargers and payments are simulated; equipment control is disabled.' }
+      : { bannerTitle: AUTH.profile === 'staging' ? 'CLOSED BETA · STAGING' : 'TROPOS', bannerText: 'Chargers, payments and vendor data are simulated. Equipment control is disabled.' }) }, live, {
       s, cur: base.currency, money: (x, dp) => this.money(x, dp), setState: (p) => this.setState(p), toast: (m, t) => this.toast(m, t),
       reload: () => this.loadRole(role, true), client, apiError: (e) => this.apiError(e),
     });
@@ -1436,6 +1463,8 @@ export class OpsApp extends Component<OpsProps, any> {
   }
 
   override render() {
+    const s = this.state;
+    if (this.liveMode() && s.authRequired) return <SignIn profile={AUTH.profile} notice={AUTH.notice} error={s.authError} onSignIn={() => void signIn()} />;
     return <Template v={this.renderVals()} />;
   }
 }

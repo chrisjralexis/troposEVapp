@@ -3,6 +3,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors, fonts, radii } from '../theme';
 import { useApp } from '../state/AppState';
+import { LiveDeferred } from '../components/live';
 import { Card, LabelChip, ScreenHeader, SectionLabel, Toggle } from '../components/ui';
 
 export default function HomeChargeScreen() {
@@ -27,6 +28,7 @@ export default function HomeChargeScreen() {
       contentContainerStyle={[styles.content, { paddingTop: insets.top + 22, paddingBottom: insets.bottom + 100 }]}
       showsVerticalScrollIndicator={false}
     >
+      <LiveDeferred what="Home charging and solar scheduling" />
       <ScreenHeader title="Home charging" onBack={goAccount} />
 
       <View style={styles.hero}>

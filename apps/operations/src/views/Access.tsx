@@ -5,6 +5,7 @@
 /* eslint-disable */
 import { Fragment } from 'react';
 import type { V } from '../types';
+import { AccessAdmin } from '../AdminForms';
 
 export function Access({ v }: { v: V }) {
   return (
@@ -69,6 +70,7 @@ export function Access({ v }: { v: V }) {
           </table>
         </div>
       </div>
+      {v.accessAdmin ? <AccessAdmin {...v.accessAdmin} /> : null}
     </>
   );
 }

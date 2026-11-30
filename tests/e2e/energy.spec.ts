@@ -39,7 +39,7 @@ test('asset manager registers equipment, runs a work order to closure and ingest
   await page.getByRole('textbox', { name: 'Serial number' }).fill('GW-E2E-0001');
   await page.getByRole('button', { name: 'Save to register' }).click();
   await expect(page.getByText('Equipment added to the asset register.')).toBeVisible();
-  await expect(page.getByText('GW50K-SMT')).toBeVisible();
+  await expect(page.getByText('GW50K-SMT').first()).toBeVisible();
 
   await page.getByRole('button', { name: 'New work order' }).click();
   await page.getByRole('textbox', { name: 'Title' }).fill('E2E thermal drone inspection');
@@ -88,4 +88,30 @@ test('energy portfolio has no serious accessibility violations', async ({ page }
   const r = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
   const serious = r.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
   expect(serious.map((v) => `${v.id}: ${v.nodes.length}`)).toEqual([]);
+});
+
+test('asset manager switches resolution, uploads a document and downloads it, and creates a maintenance plan', async ({ page }) => {
+  await signIn(page, 'REAP asset manager');
+  await page.getByRole('button', { name: /Harbour Foods/ }).click();
+  await page.getByRole('button', { name: '12 months' }).click();
+  await expect(page.getByRole('heading', { name: 'Monthly generation and consumption' })).toBeVisible();
+  await expect(page.getByText('GENERATION (12 M)')).toBeVisible();
+  await page.locator('input[type=file]').setInputFiles({ name: 'e2e-sld.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 e2e single-line diagram') });
+  await expect(page.getByText('e2e-sld.pdf').first()).toBeVisible();
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Download', exact: true }).first().click()]);
+  expect(dl.suggestedFilename()).toMatch(/\.pdf$/);
+  // A file whose bytes are not a PDF is refused.
+  await page.locator('input[type=file]').setInputFiles({ name: 'fake.pdf', mimeType: 'application/pdf', buffer: Buffer.from('not a pdf') });
+  await expect(page.getByText(/does not match its declared type/)).toBeVisible();
+  await page.getByRole('button', { name: 'New maintenance plan' }).click();
+  await page.getByRole('textbox', { name: 'Title' }).last().fill('E2E quarterly inspection');
+  await page.getByRole('button', { name: 'Create plan' }).click();
+  await expect(page.getByText('E2E quarterly inspection')).toBeVisible();
+});
+
+test('the planned facility can hold documents but shows no telemetry', async ({ page }) => {
+  await signIn(page, 'REAP asset manager');
+  await page.getByRole('button', { name: /200 kWac/ }).click();
+  await expect(page.getByText(/telemetry not available/)).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Documents' })).toBeVisible();
 });

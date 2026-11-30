@@ -19,6 +19,7 @@ export default function WalletScreen() {
     autoThreshold,
     hold,
     monthSpend,
+    live,
   } = useApp();
   const insets = useSafeAreaInsets();
 
@@ -54,9 +55,18 @@ export default function WalletScreen() {
             Add {autoAmount} when balance drops below {autoThreshold}
           </Text>
         </View>
-        <Toggle value={autoTopUp} onToggle={toggleAutoTopUp} />
+        {live ? <Text style={styles.rowSub}>Not in the beta</Text> : <Toggle value={autoTopUp} onToggle={toggleAutoTopUp} />}
       </View>
 
+      {live ? (
+        <Card style={{ padding: 16 }}>
+          <Text style={styles.rowTitle}>Beta sandbox payments</Text>
+          <Text style={styles.rowSub}>
+            Top-ups and charging use a payment simulator in the beta. No card details are collected and no real money moves. Saved cards, employer billing and card holds arrive with the payment provider.
+          </Text>
+        </Card>
+      ) : (
+      <>
       <View>
         <SectionLabel style={styles.sectionSpacing}>PAYMENT METHODS</SectionLabel>
         <Card>
@@ -160,6 +170,8 @@ export default function WalletScreen() {
           </View>
         </Card>
       </View>
+      </>
+      )}
     </ScrollView>
   );
 }

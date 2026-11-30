@@ -1,0 +1,65 @@
+# 29 · Developer onboarding guide
+
+For a competent TypeScript developer new to Tropos. Allow half a day to work through it.
+
+## 1 · What Tropos is
+Three applications on one API, for Grenada's EV and renewable-energy ecosystem:
+**Driver** (Expo/React Native: drivers charge and pay), **Operations** (React web: charge operators,
+fleets, hosts, government), **Energy** (React web: solar/storage asset management). **Core**
+(`services/core-api`, Hono + PostgreSQL) holds all data and rules. Read `docs/01-overview.md` and
+`docs/02-architecture.md` first.
+
+## 2 · Repository map
+```
+apps/driver        Expo SDK 57 app (demo mode on fixtures, live mode on Core)
+apps/operations    React/TS console + small Node server (CSP, staging hardening)
+apps/energy        React/TS (Vite) asset-management app
+services/core-api  API: src/modules (routes), src/services (jobs, engine), src/integrations (contracts + simulators), test/
+packages/shared    domain types, zod schemas, RBAC, fixtures, methodologies — never duplicate in an app
+packages/api-client typed client + PKCE/session helpers used by all apps
+database/migrations SQL migrations (0001–0008), applied in order
+docs/              this documentation; docs/api/openapi.yaml is enforced by a contract test
+scripts/           dev-all, db backup/restore/verify, load test, staging smoke, secret scan
+deploy/            Dockerfile and staging compose template (not provisioned)
+```
+
+## 3 · Run it (demo profile)
+```bash
+npm install
+node scripts/dev-all.mjs          # Core :4000, Energy :5174, Operations :3000 (synthetic data)
+npm run web -w tropos-driver       # Driver in the browser (demo fixtures)
+EXPO_PUBLIC_TROPOS_API_URL=http://127.0.0.1:4000 npm run web -w tropos-driver   # Driver on Core
+```
+Sign in with the synthetic accounts listed on `http://localhost:3000/start.html` (demo only).
+
+## 4 · Test it
+```bash
+npm run check                      # secret scan, typecheck, unit + API tests (PGlite)
+TEST_DATABASE_URL=postgres://owner:pw@host/db npm test -w @tropos/core-api   # real PostgreSQL (non-superuser!)
+npm run e2e:prepare && npm run test:e2e                                       # Playwright
+STAGING_SMOKE_DATABASE_URL=postgres://… node scripts/staging-smoke.mjs        # staging profile
+```
+
+## 5 · Rules of the house (AGENTS.md)
+* Every new endpoint: zod-validated input, permission check, RLS context, audit for changes, an
+  `openapi.yaml` entry, and a **cross-tenant negative test**.
+* Unknown values are `null` and render as "—"; every reading carries source and freshness.
+* Money is integer minor units; financial and audit rows are never deleted.
+* No real equipment, payment or vendor connection without an authorised test plan. Equipment control
+  stays disabled.
+* Never commit secrets or real personal data; fixtures use `@example.invalid`.
+* Don't redesign the Driver/Operations visuals.
+
+## 6 · Key concepts
+* **Profiles:** demo / staging / production with startup guards (`docs/20-environments.md`).
+* **Auth:** IdP token → `POST /v1/auth/session` → Tropos access (15 min) + rotating refresh token.
+  Permissions come from memberships (`packages/shared/src/rbac.ts`).
+* **Two-layer authorisation:** code checks (`hasPerm`, `siteAllowed`) + PostgreSQL RLS (`db.tx(ctx)`).
+  `db.sys` bypasses RLS and must only be used with explicit ownership checks.
+* **Jobs:** `deps.jobs.enqueue(type, payload, { dedupeKey })`; handlers in `src/services/handlers.ts`.
+* **Integrations:** add a provider by implementing the contract in `src/integrations/<domain>/types.ts`.
+
+## 7 · Where to start
+Pick a backlog item from `docs/11-backlog.md` (Phase 3 status) or `docs/26-feature-status.md` (OUT
+items). Good first tasks: Operations UI for payment reconciliation (API ready), vendor-connection
+management UI (API ready).

@@ -50,7 +50,7 @@ export function Revenue({ v }: { v: V }) {
             FAILED PAYMENTS
           </div>
           <div style={{ "marginTop": "11px", "font": "600 22px/1 'JetBrains Mono',monospace", "color": "#C13B2E" }}>
-            4
+            {v.failedPayments ?? "4"}
           </div>
         </div>
         <div style={{ "background": "#fff", "border": "1px solid #D8D5CF", "borderRadius": "12px", "padding": "15px" }}>

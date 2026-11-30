@@ -4,7 +4,7 @@ import { secureHeaders } from 'hono/secure-headers';
 import { bodyLimit } from 'hono/body-limit';
 import { randomUUID } from 'node:crypto';
 import { ApiError } from './errors';
-import { createRateLimiter } from './rate-limit';
+import { createPgRateLimiter, createRateLimiter } from './rate-limit';
 import { hasMfa, loadPrincipal, narrowToTenant, PRIVILEGED_ROLES, type VerifiedToken } from '../auth/principal';
 import type { Deps, Env } from '../modules/common';
 import { registerSystem } from '../modules/system';
@@ -20,41 +20,87 @@ import { registerFleet } from '../modules/fleet';
 import { registerIdentity } from '../modules/identity';
 import { registerAssets } from '../modules/assets';
 import { createChargingService, type ChargingService } from '../services/charging';
-import { registerAdmin } from '../modules/admin';
+import { registerAdmin, registerJobsAdmin, registerOnboarding } from '../modules/admin';
+import { registerPrivacy } from '../modules/privacy';
+import { registerPlanning } from '../modules/planning';
+import { registerMaintenance } from '../modules/maintenance';
+import { registerDriverServices } from '../modules/driver';
+import { registerPayments } from '../modules/payments';
+import { registerIntegrations } from '../modules/integrations';
+
+/** Client address for rate limiting. X-Forwarded-For is honoured only for the configured number of
+ *  trusted proxy hops, reading from the right (entries further left are client-controlled). */
+export function clientIp(c: { req: { header(n: string): string | undefined }; env?: unknown }, trustedHops: number): string {
+  if (trustedHops > 0) {
+    const chain = (c.req.header('x-forwarded-for') ?? '').split(',').map((x) => x.trim()).filter(Boolean);
+    const hit = chain[chain.length - trustedHops];
+    if (hit) return hit;
+  }
+  const sock = (c.env as { incoming?: { socket?: { remoteAddress?: string } } } | undefined)?.incoming?.socket?.remoteAddress;
+  return sock || 'local';
+}
 
 export function createApp(deps: Deps, svc: ChargingService = createChargingService(deps)) {
   const app = new Hono<Env>();
-  const limiter = createRateLimiter(deps.cfg.RATE_LIMIT_PER_MIN);
-  const authLimiter = createRateLimiter(20); // sign-in attempts per IP per minute
+  const mk = (n: number) => (deps.cfg.RATE_LIMIT_STORE === 'postgres' ? createPgRateLimiter(deps.db, n) : createRateLimiter(n));
+  const limiter = mk(deps.cfg.RATE_LIMIT_PER_MIN);
+  const authLimiter = mk(deps.cfg.AUTH_RATE_LIMIT_PER_MIN); // credential presentations per IP per minute
   const origins = deps.cfg.CORS_ORIGINS.split(',').map((s) => s.trim()).filter(Boolean);
 
   app.use('*', async (c, next) => {
     const inbound = c.req.header('x-correlation-id');
     c.set('cid', inbound && /^[A-Za-z0-9-]{8,64}$/.test(inbound) ? inbound : randomUUID());
     c.set('principal', null);
+    const t0 = Date.now();
     await next();
     c.header('x-correlation-id', c.get('cid'));
+    c.header('x-tropos-api-version', '1');
+    // Access log: method, route path, status, duration, correlation id, pseudonymous user id. No bodies, no query strings.
+    if (c.req.path !== '/healthz') deps.log.info('request', { cid: c.get('cid'), method: c.req.method, path: c.req.path.replace(/\/[A-Za-z0-9_-]{16,}/g, '/:id'), status: c.res.status, ms: Date.now() - t0, user: c.get('principal')?.userId ?? null });
   });
   app.use('*', secureHeaders({ crossOriginResourcePolicy: 'same-site' }));
   app.use('*', cors({ origin: (o) => (origins.includes(o) ? o : null), allowHeaders: ['authorization', 'content-type', 'x-correlation-id', 'x-tropos-tenant'], allowMethods: ['GET', 'POST', 'OPTIONS'], maxAge: 600 }));
-  app.use('/v1/*', bodyLimit({ maxSize: 64 * 1024, onError: () => { throw new ApiError('bad_request', 'request body too large'); } }));
+  // 64 KB for JSON APIs; 15 MB only on the document upload route (validated and sniffed there).
+  const smallBody = bodyLimit({ maxSize: 64 * 1024, onError: () => { throw new ApiError('bad_request', 'request body too large'); } });
+  const uploadBody = bodyLimit({ maxSize: 15 * 1024 * 1024, onError: () => { throw new ApiError('unprocessable', 'file larger than 15 MB'); } });
+  app.use('/v1/*', (c, next) => (c.req.path === '/v1/documents/upload' ? uploadBody(c, next) : smallBody(c, next)));
   app.use('/v1/*', async (c, next) => {
-    const ip = c.req.header('x-forwarded-for')?.split(',')[0]?.trim() || 'local';
-    const group = c.req.path.startsWith('/v1/auth') ? 'auth' : 'api';
-    const r = (group === 'auth' ? authLimiter : limiter)(`${group}:${ip}`);
+    const ip = clientIp(c, deps.cfg.TRUSTED_PROXY_HOPS);
+    // Credential-presenting endpoints get a strict per-IP limit; refresh/logout use the general limit.
+    const group = ['/v1/auth/session', '/v1/auth/dev-login', '/v1/invitations/accept'].includes(c.req.path) ? 'auth' : 'api';
+    const r = await (group === 'auth' ? authLimiter : limiter)(`${group}:${ip}`);
     c.header('x-ratelimit-remaining', String(r.remaining));
     if (!r.ok) throw new ApiError('rate_limited', 'too many requests');
     await next();
   });
   app.use('/v1/*', async (c, next) => {
     const h = c.req.header('authorization');
-    if (h?.startsWith('Bearer ')) {
-      let tok: VerifiedToken;
-      try { tok = await deps.auth.verify(h.slice(7)); } catch { throw new ApiError('unauthenticated', 'invalid or expired token'); }
-      let p = await loadPrincipal(deps.db, tok.sub, tok.kind, tok.epoch);
-      if (!p) throw new ApiError('unauthenticated', 'account not found, disabled or signed out');
-      if (tok.kind === 'oidc' && p.memberships.some((m) => PRIVILEGED_ROLES.includes(m.role)) && !hasMfa(tok.amr)) {
-        throw new ApiError('forbidden', 'mfa_required: privileged accounts must sign in with multi-factor authentication');
+    c.set('sessionId', null);
+    // Invitation acceptance verifies the (not yet linked) identity-provider token itself.
+    const unlinkedOk = c.req.path === '/v1/invitations/accept';
+    if (h?.startsWith('Bearer ') && !unlinkedOk) {
+      const raw = h.slice(7);
+      let p;
+      // 1) Tropos session access token (issued by /v1/auth/session or /v1/auth/refresh).
+      const sess = await deps.sessions.verifyAccess(raw);
+      if (sess === 'revoked') throw new ApiError('unauthenticated', 'session revoked or expired');
+      if (sess) {
+        if (sess.method === 'dev' && deps.cfg.AUTH_MODE !== 'dev') throw new ApiError('unauthenticated', 'development sessions are not accepted here');
+        p = await loadPrincipal(deps.db, sess.userId, 'session', sess.epoch);
+        if (!p) throw new ApiError('unauthenticated', 'account not found, disabled or signed out');
+        if (sess.method === 'oidc' && p.memberships.some((m) => PRIVILEGED_ROLES.includes(m.role)) && !sess.mfa) {
+          throw new ApiError('forbidden', 'mfa_required: privileged accounts must sign in with multi-factor authentication');
+        }
+        c.set('sessionId', sess.sessionId);
+      } else {
+        // 2) Identity-provider token (OIDC) or a demo dev token, verified directly.
+        let tok: VerifiedToken;
+        try { tok = await deps.auth.verify(raw); } catch { throw new ApiError('unauthenticated', 'invalid or expired token'); }
+        p = await loadPrincipal(deps.db, tok.sub, tok.kind, tok.epoch);
+        if (!p) throw new ApiError('unauthenticated', 'account not found, disabled or signed out');
+        if (tok.kind === 'oidc' && p.memberships.some((m) => PRIVILEGED_ROLES.includes(m.role)) && !hasMfa(tok.amr)) {
+          throw new ApiError('forbidden', 'mfa_required: privileged accounts must sign in with multi-factor authentication');
+        }
       }
       const tenant = c.req.header('x-tropos-tenant');
       if (tenant) {
@@ -82,6 +128,14 @@ export function createApp(deps: Deps, svc: ChargingService = createChargingServi
   registerEnergy(app, deps);
   registerReports(app, deps);
   registerAdmin(app, deps);
+  registerJobsAdmin(app, deps);
+  registerOnboarding(app, deps);
+  registerPrivacy(app, deps);
+  registerPlanning(app, deps);
+  registerMaintenance(app, deps);
+  registerDriverServices(app, deps);
+  registerPayments(app, deps);
+  registerIntegrations(app, deps);
 
   app.notFound((c) => c.json({ error: { code: 'not_found', message: 'route not found', correlationId: c.get('cid') } }, 404));
   app.onError((err, c) => {
@@ -89,7 +143,7 @@ export function createApp(deps: Deps, svc: ChargingService = createChargingServi
     if (err instanceof ApiError) return c.json({ error: { code: err.code, message: err.message, correlationId: cid, details: err.details } }, err.status as 400);
     // Unique-violation on active connector → conflict, not 500.
     if ((err as { code?: string }).code === '23505') return c.json({ error: { code: 'conflict', message: 'conflicting state (already in use)', correlationId: cid } }, 409);
-    console.error(JSON.stringify({ level: 'error', cid, msg: (err as Error).message }));
+    deps.errors.capture(err, { cid, path: c.req.path, method: c.req.method });
     return c.json({ error: { code: 'internal', message: 'internal error', correlationId: cid } }, 500);
   });
   return app;

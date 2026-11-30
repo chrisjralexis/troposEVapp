@@ -1,6 +1,7 @@
 // Support, disputes and driver refund requests.
 // A dispute is a support case linked to a session/payment. Operators decide
 // (refund | decline) with a reason; refunds go through the payment outbox.
+import { notify } from './driver';
 import type { Context, Hono } from 'hono';
 import { z } from 'zod';
 import { SupportCaseRequest } from '@tropos/shared';
@@ -132,6 +133,8 @@ export function registerSupport(app: Hono<Env>, deps: Deps) {
       await q.query(`INSERT INTO case_events (case_id,tenant_id,actor_user_id,kind,body) VALUES ($1,$2,$3,'decision',$4)`, [sc.id, sc.tenant_id, p.userId, `${req.decision}: ${req.reason}`]);
       await audit(q, c, { tenantId: sc.tenant_id as string, action: `dispute.${req.decision}`, category: req.decision === 'refund' ? 'money' : 'support', targetType: 'support_case', targetId: sc.id as string });
     });
+      await notify(deps, { userId: sc.reporter_user_id as string, tenantId: sc.tenant_id as string, kind: 'support', title: req.decision === 'refund' ? 'Refund approved' : 'Your request was declined',
+      body: req.decision === 'refund' ? `EC$ ${((req.amountMinor ?? num(sc.requested_amount_minor)) / 100).toFixed(2)} is being refunded. ${req.reason}` : req.reason, refType: 'support_case', refId: sc.id as string });
     await processOutbox(deps);
     return c.json({ id: sc.id, decision: req.decision, state: 'resolved', refundId: refund ? (refund as { refundId: string }).refundId : null });
   });

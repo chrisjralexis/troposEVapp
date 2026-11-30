@@ -1,4 +1,6 @@
 import { ModeBanner } from './src/components/ModeBanner';
+import { OfflineBanner } from './src/components/live';
+import { installCrashReporting } from './src/data/device';
 import React, { useCallback, useEffect, useState } from 'react';
 import { View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
@@ -51,6 +53,7 @@ import DevicesScreen from './src/screens/DevicesScreen';
 import DirectionsScreen from './src/screens/DirectionsScreen';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
+installCrashReporting();
 
 // The tab bar is hidden on the task flows (onboarding, charging, and the
 // connect/consent/report journeys) and shown everywhere else.
@@ -75,7 +78,7 @@ const NAV_SCREENS = new Set([
 const DARK_SCREENS = new Set(['welcome', 'scan', 'session']);
 
 function Root() {
-  const { screen } = useApp();
+  const { screen, live } = useApp();
 
   const ScreenComponent = {
     welcome: WelcomeScreen,
@@ -113,6 +116,11 @@ function Root() {
       {NAV_SCREENS.has(screen) && <BottomNav />}
       <ReceiptSheet />
       <DeclinedSheet />
+      {live && (
+        <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, bottom: NAV_SCREENS.has(screen) ? 84 : 0 }}>
+          <OfflineBanner />
+        </View>
+      )}
       <ModeBanner />
       {__DEV__ && <ScenarioSwitcher />}
     </View>

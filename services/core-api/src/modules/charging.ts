@@ -37,9 +37,14 @@ export function registerCharging(app: Hono<Env>, deps: Deps, svc: ChargingServic
       if (!site) throw notFound('site');
       if (site.lifecycle !== 'live') throw new ApiError('unprocessable', 'site is not live yet');
       if (site.access === 'restricted' && !p.memberships.some((m) => m.tenantId === site.tenant_id)) throw new ApiError('forbidden', 'restricted site');
-      const charger = (await deps.db.tx(ctx, (q) => q.query<Row>(`SELECT id FROM chargers WHERE site_id=$1 AND lifecycle='live' ORDER BY id LIMIT 1`, [req.siteId]))).rows[0];
-      if (!charger) throw notFound('charger');
-      const ref = await deps.db.sys((q) => chargerRef(q, charger.id as string, req.connectorNo));
+      // Resolve the physical connector: an explicit charger (QR scan) or the site-wide position.
+      const conns = (await deps.db.tx(ctx, (q) => q.query<Row>(`SELECT c.id, c.lifecycle, k.connector_no FROM chargers c JOIN connectors k ON k.charger_id=c.id WHERE c.site_id=$1 ORDER BY c.id, k.connector_no`, [req.siteId]))).rows;
+      const target = req.chargerId ? conns.find((k) => k.id === req.chargerId && num(k.connector_no) === req.connectorNo) : conns[req.connectorNo - 1];
+      if (!target) throw notFound('connector');
+      if (target.lifecycle !== 'live') throw new ApiError('unprocessable', 'this charger is not commissioned yet');
+      const charger = { id: target.id };
+      const chargerConnector = num(target.connector_no);
+      const ref = await deps.db.sys((q) => chargerRef(q, charger.id as string, chargerConnector));
       let vehicleTenant: string | null = null;
       if (req.vehicleId) {
         const v = (await deps.db.tx(ctx, (q) => q.query<Row>('SELECT * FROM vehicles WHERE id=$1', [req.vehicleId]))).rows[0];
@@ -63,11 +68,11 @@ export function registerCharging(app: Hono<Env>, deps: Deps, svc: ChargingServic
       await deps.db.tx(ctxFor(p), (q) => q.query(
         `INSERT INTO charging_sessions (id,tenant_id,driver_tenant_id,user_id,vehicle_id,site_id,charger_id,connector_no,state,tariff_version_id,payment_method,requested_at,failure_reason,simulated)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
-        [id, site.tenant_id, vehicleTenant ?? 'ten_public', p.userId, req.vehicleId ?? null, req.siteId, ref.chargerId, req.connectorNo, state, tariff.id, req.paymentMethod, now, state === 'failed' ? result.detail : null, deps.charging.simulated]));
+        [id, site.tenant_id, vehicleTenant ?? 'ten_public', p.userId, req.vehicleId ?? null, req.siteId, ref.chargerId, chargerConnector, state, tariff.id, req.paymentMethod, now, state === 'failed' ? result.detail : null, deps.charging.simulated]));
       await deps.db.tx(sysFor(site.tenant_id as string), async (q) => {
         if (state === 'failed') await q.query(`UPDATE charging_sessions SET ended_at=$2 WHERE id=$1`, [id, now]);
-        if (state === 'authorising') await q.query(`UPDATE connectors SET status='inuse', status_observed_at=$3 WHERE charger_id=$1 AND connector_no=$2`, [ref.chargerId, req.connectorNo, now]);
-        await audit(q, c, { tenantId: site.tenant_id as string, action: `session.start.${result.state}`, category: 'charger', targetType: 'session', targetId: id, detail: { charger: ref.ocppId, connector: req.connectorNo } });
+        if (state === 'authorising') await q.query(`UPDATE connectors SET status='inuse', status_observed_at=$3 WHERE charger_id=$1 AND connector_no=$2`, [ref.chargerId, chargerConnector, now]);
+        await audit(q, c, { tenantId: site.tenant_id as string, action: `session.start.${result.state}`, category: 'charger', targetType: 'session', targetId: id, detail: { charger: ref.ocppId, connector: chargerConnector } });
       });
       return { status: 201, body: await respond({ id }) };
     });
@@ -243,7 +248,7 @@ export function registerCharging(app: Hono<Env>, deps: Deps, svc: ChargingServic
         await q.query('UPDATE wallets SET balance_minor = balance_minor + $2 WHERE user_id=$1', [p.userId, req.amountMinor]);
         const payId = newId('pay');
         const receipt = await allocateReceipt(q, 'ten_public', deps.now());
-        await q.query(`INSERT INTO payments (id,tenant_id,user_id,provider,provider_ref,amount_minor,currency,status,receipt_number) VALUES ($1,'ten_public',$2,$3,$4,$5,'XCD','captured',$6)`, [payId, p.userId, deps.payments.key, r.providerRef, req.amountMinor, receipt]);
+        await q.query(`INSERT INTO payments (id,tenant_id,user_id,provider,provider_ref,amount_minor,currency,status,receipt_number,created_at) VALUES ($1,'ten_public',$2,$3,$4,$5,'XCD','captured',$6,$7)`, [payId, p.userId, deps.payments.key, r.providerRef, req.amountMinor, receipt, deps.now().toISOString()]);
         await q.query(`INSERT INTO ledger_entries (tenant_id,user_id,kind,amount_minor,currency,payment_id) VALUES ('ten_public',$1,'topup',$2,'XCD',$3)`, [p.userId, req.amountMinor, payId]);
         await audit(q, c, { tenantId: 'ten_public', action: 'wallet.topup', category: 'money', targetType: 'wallet', targetId: p.userId, detail: { amountMinor: req.amountMinor, receipt } });
       });

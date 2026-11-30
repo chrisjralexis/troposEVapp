@@ -53,13 +53,13 @@ export function createAuthProvider(cfg: Config): AuthProvider {
   };
 }
 
-export async function loadPrincipal(db: Db, sub: string, kind: 'dev' | 'oidc', epoch?: number): Promise<Principal | null> {
+export async function loadPrincipal(db: Db, sub: string, kind: 'dev' | 'oidc' | 'session', epoch?: number): Promise<Principal | null> {
   return db.sys(async (q) => {
     const u = (await q.query<{ id: string; email: string; display_name: string; disabled_at: string | null; session_epoch: number }>(
-      kind === 'dev' ? 'SELECT id,email,display_name,disabled_at,session_epoch FROM users WHERE id=$1' : 'SELECT id,email,display_name,disabled_at,session_epoch FROM users WHERE auth_subject=$1', [sub])).rows[0];
+      kind === 'oidc' ? 'SELECT id,email,display_name,disabled_at,session_epoch FROM users WHERE auth_subject=$1' : 'SELECT id,email,display_name,disabled_at,session_epoch FROM users WHERE id=$1', [sub])).rows[0];
     if (!u || u.disabled_at) return null;
     // Dev tokens issued before "sign out everywhere"/deactivation are rejected.
-    if (kind === 'dev' && (epoch ?? 0) !== Number(u.session_epoch)) return null;
+    if (kind !== 'oidc' && (epoch ?? 0) !== Number(u.session_epoch)) return null;
     const ms = (await q.query<{ tenant_id: string; name: string; role: Role; site_ids: string[] | null }>(
       'SELECT m.tenant_id, t.name, m.role, m.site_ids FROM memberships m JOIN tenants t ON t.id=m.tenant_id WHERE m.user_id=$1 ORDER BY m.tenant_id, m.role', [u.id])).rows;
     const memberships = ms.map((m) => ({ tenantId: m.tenant_id, tenantName: m.name, role: m.role, siteIds: m.site_ids }));
