@@ -2,10 +2,12 @@
 import type { Deps } from '../modules/common';
 import type { JobHandler } from './jobs';
 import { runMonitor } from './monitor';
+import { retentionSweep } from '../modules/privacy';
 
 export function jobHandlers(deps: Deps, extra: Record<string, JobHandler> = {}): Record<string, JobHandler> {
   return {
     'monitor.check': async () => { await runMonitor(deps); },
+    'retention.sweep': async () => { await retentionSweep(deps); },
     ...extra,
   };
 }
