@@ -61,6 +61,11 @@ jobs:
           DATABASE_URL=postgres://tropos_owner:devpass@localhost:5432/tropos_test scripts/db-backup.sh /tmp/backups
           TARGET_DATABASE_URL=postgres://tropos_owner:devpass@localhost:5432/tropos_restore scripts/db-restore.sh "$(ls -t /tmp/backups/*.dump | head -1)"
           SOURCE_DATABASE_URL=postgres://tropos_owner:devpass@localhost:5432/tropos_test TARGET_DATABASE_URL=postgres://tropos_owner:devpass@localhost:5432/tropos_restore scripts/db-verify.sh
+      - name: Staging-profile smoke test (mock IdP, PostgreSQL, Operations server)
+        run: |
+          PGPASSWORD=postgres psql -h localhost -U postgres -c "CREATE DATABASE tropos_smoke OWNER tropos_owner;"
+          npm run build -w tropos-operations
+          STAGING_SMOKE_DATABASE_URL=postgres://tropos_owner:devpass@localhost:5432/tropos_smoke node scripts/staging-smoke.mjs
 
   e2e:
     name: Browser end-to-end (Driver web, Energy, Operations)

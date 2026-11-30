@@ -11,12 +11,15 @@ import type { Config } from '../config';
 
 export type Level = 'debug' | 'info' | 'warn' | 'error';
 const ORDER: Record<Level, number> = { debug: 10, info: 20, warn: 30, error: 40 };
-const SENSITIVE_KEYS = /^(authorization|cookie|password|secret|token|access_?token|refresh_?token|id_?token|email|phone|display_?name|name|address|lat|lng|vin|plate|card|pan|cvv|iban|payload)$/i;
+const SENSITIVE_KEYS = /^(authorization|cookie|password|secret|token|access_?token|refresh_?token|id_?token|api_?key|client_?secret|signature|x-tropos-signature|credential|email|phone|display_?name|name|address|lat|lng|vin|plate|card|pan|cvv|iban|payload)$/i;
 
 const PATTERNS: [RegExp, string][] = [
   [/eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g, '[jwt]'],
   [/\bBearer\s+[A-Za-z0-9._~+/=-]{8,}/gi, 'Bearer [redacted]'],
   [/\brt_[A-Za-z0-9_-]{16,}/g, '[refresh-token]'],
+  // Credentials passed as URL query parameters (some vendor APIs, e.g. SolarEdge api_key).
+  [/([?&](?:api_?key|apikey|key|token|access_token|client_secret|signature|sig|password)=)[^&#\s"']+/gi, '$1[redacted]'],
+  [/\bt=\d{9,},v1=[0-9a-f]{64}\b/g, '[webhook-signature]'],
   [/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, '[email]'],
   [/(?<![\w-])\+?\d[\d\s().-]{8,}\d(?![\w-])/g, '[number]'],
 ];
