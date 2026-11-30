@@ -9,6 +9,7 @@ import { audit, body, iso, newId, num, requireAuth } from './common';
 import { ApiError, notFound } from '../http/errors';
 import type { Queryable } from '../db/db';
 import { redact } from '../obs/log';
+import { hasPerm } from '../auth/principal';
 
 type Row = Record<string, unknown>;
 export type NotificationKind = 'session' | 'receipts' | 'support' | 'fleet' | 'system';
@@ -111,7 +112,7 @@ export function registerDriverServices(app: Hono<Env>, deps: Deps) {
       FROM charging_sessions s JOIN sites st ON st.id=s.site_id JOIN tenants t ON t.id=s.tenant_id LEFT JOIN tariff_versions tv ON tv.id=s.tariff_version_id
       LEFT JOIN LATERAL (SELECT receipt_number, status FROM payments WHERE session_id=s.id ORDER BY created_at DESC LIMIT 1) pay ON true WHERE s.id=$1`, [c.req.param('id')]))).rows[0];
     const own = s && s.user_id === p.userId;
-    const operator = s && p.memberships.some((m) => m.tenantId === s.tenant_id && (m.role === 'charge_operator' || m.role === 'platform_admin'));
+    const operator = s && hasPerm(p, 'sessions.read', s.tenant_id as string);
     if (!s || !(own || operator)) throw notFound('session');
     if (s.state !== 'completed' || s.gross_minor == null) throw new ApiError('unprocessable', 'receipt available after the session is completed and priced');
     const kwh = (num(s.meter_stop_wh) - num(s.meter_start_wh)) / 1000;

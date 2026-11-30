@@ -331,3 +331,33 @@ paths:
     post: { summary: Poll a connection now (read-only; refused when ENERGY_CONNECTORS=off), parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: result }, '409': { description: polling switched off } } }
   /v1/energy/sites/{id}/ev-balance:
     get: { summary: EV charging energy at the linked charging site vs site generation and demand. EV energy measured; solar share calculated; grid import unavailable without a utility feed. Advisory only, parameters: [{ name: id, in: path, required: true, schema: { type: string } }, { name: from, in: query, schema: { type: string, format: date } }, { name: to, in: query, schema: { type: string, format: date } }], responses: { '200': { description: ok }, '404': { description: unknown or not permitted } } }
+  /v1/platform/overview:
+    get: { summary: 'Platform admin: organisations with counts and states, health, jobs, open incidents, pending approvals (no customer records)', responses: { '200': { description: ok }, '403': { description: platform administrators only } } }
+  /v1/platform/users:
+    get: { summary: 'Platform admin: accounts (identity and roles) of one or all organisations', parameters: [{ name: tenantId, in: query, schema: { type: string } }], responses: { '200': { description: ok } } }
+  /v1/platform/users/{id}/suspend:
+    post: { summary: 'Platform admin: suspend a compromised account immediately (revokes all sessions; audited; security event)', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: suspended } } }
+  /v1/platform/jobs:
+    get: { summary: 'Platform admin: background jobs by state (default dead)', parameters: [{ name: state, in: query, schema: { type: string } }], responses: { '200': { description: ok } } }
+  /v1/platform/integrations:
+    get: { summary: 'Platform admin: integration connection health across organisations (states only)', responses: { '200': { description: ok } } }
+  /v1/platform/approvals:
+    get: { summary: Approval requests (platform admins; organisation admins see support-access requests for their organisation), responses: { '200': { description: ok } } }
+    post: { summary: 'Request a sensitive operation: support_access (scoped, ≤ 8 h), tenant_suspend, tenant_reactivate, retention_shorten', responses: { '201': { description: requested } } }
+  /v1/platform/approvals/{id}/decide:
+    post: { summary: Approve or reject. Two-person rule enforced by the API and the database; support access may be approved by the customer's organisation admin, parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: decided }, '403': { description: requester cannot decide }, '409': { description: already decided or expired } } }
+  /v1/platform/access-grants:
+    get: { summary: Support-access grants (platform admins; organisation admins for their organisation), responses: { '200': { description: ok } } }
+  /v1/platform/access-grants/{id}/revoke:
+    post: { summary: End a support-access grant early, parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: revoked } } }
+  /v1/platform/incidents:
+    get: { summary: 'Platform admin: incidents with timelines', responses: { '200': { description: ok } } }
+    post: { summary: 'Platform admin: open an incident (S1/S2 raise an alert)', responses: { '201': { description: opened } } }
+  /v1/platform/incidents/{id}/update:
+    post: { summary: 'Platform admin: add a note, change status or severity', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: updated } } }
+  /v1/platform/security-events:
+    get: { summary: 'Platform admin: security events (hashed client addresses)', parameters: [{ name: severity, in: query, schema: { type: string } }], responses: { '200': { description: ok } } }
+  /v1/platform/audit/seal:
+    post: { summary: 'Platform admin: seal new audit events into the hash chain (also hourly job)', responses: { '200': { description: sealed } } }
+  /v1/platform/audit/verify:
+    get: { summary: 'Platform admin: recompute the audit hash chain; alerts on failure', responses: { '200': { description: verification result } } }

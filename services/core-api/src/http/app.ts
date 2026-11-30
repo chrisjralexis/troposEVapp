@@ -27,18 +27,10 @@ import { registerMaintenance } from '../modules/maintenance';
 import { registerDriverServices } from '../modules/driver';
 import { registerPayments } from '../modules/payments';
 import { registerIntegrations } from '../modules/integrations';
-
-/** Client address for rate limiting. X-Forwarded-For is honoured only for the configured number of
- *  trusted proxy hops, reading from the right (entries further left are client-controlled). */
-export function clientIp(c: { req: { header(n: string): string | undefined }; env?: unknown }, trustedHops: number): string {
-  if (trustedHops > 0) {
-    const chain = (c.req.header('x-forwarded-for') ?? '').split(',').map((x) => x.trim()).filter(Boolean);
-    const hit = chain[chain.length - trustedHops];
-    if (hit) return hit;
-  }
-  const sock = (c.env as { incoming?: { socket?: { remoteAddress?: string } } } | undefined)?.incoming?.socket?.remoteAddress;
-  return sock || 'local';
-}
+import { registerPlatform } from '../modules/platform';
+import { clientIp } from './client-ip';
+import { recordSecurityEvent } from '../services/security';
+export { clientIp };
 
 export function createApp(deps: Deps, svc: ChargingService = createChargingService(deps)) {
   const app = new Hono<Env>();
@@ -70,7 +62,10 @@ export function createApp(deps: Deps, svc: ChargingService = createChargingServi
     const group = ['/v1/auth/session', '/v1/auth/dev-login', '/v1/invitations/accept'].includes(c.req.path) ? 'auth' : 'api';
     const r = await (group === 'auth' ? authLimiter : limiter)(`${group}:${ip}`);
     c.header('x-ratelimit-remaining', String(r.remaining));
-    if (!r.ok) throw new ApiError('rate_limited', 'too many requests');
+    if (!r.ok) {
+      if (group === 'auth') await recordSecurityEvent(deps, { kind: 'auth.rate_limited', ip, detail: { path: c.req.path } });
+      throw new ApiError('rate_limited', 'too many requests');
+    }
     await next();
   });
   app.use('/v1/*', async (c, next) => {
@@ -86,7 +81,7 @@ export function createApp(deps: Deps, svc: ChargingService = createChargingServi
       if (sess === 'revoked') throw new ApiError('unauthenticated', 'session revoked or expired');
       if (sess) {
         if (sess.method === 'dev' && deps.cfg.AUTH_MODE !== 'dev') throw new ApiError('unauthenticated', 'development sessions are not accepted here');
-        p = await loadPrincipal(deps.db, sess.userId, 'session', sess.epoch);
+        p = await loadPrincipal(deps.db, sess.userId, 'session', sess.epoch, deps.now());
         if (!p) throw new ApiError('unauthenticated', 'account not found, disabled or signed out');
         if (sess.method === 'oidc' && p.memberships.some((m) => PRIVILEGED_ROLES.includes(m.role)) && !sess.mfa) {
           throw new ApiError('forbidden', 'mfa_required: privileged accounts must sign in with multi-factor authentication');
@@ -96,7 +91,7 @@ export function createApp(deps: Deps, svc: ChargingService = createChargingServi
         // 2) Identity-provider token (OIDC) or a demo dev token, verified directly.
         let tok: VerifiedToken;
         try { tok = await deps.auth.verify(raw); } catch { throw new ApiError('unauthenticated', 'invalid or expired token'); }
-        p = await loadPrincipal(deps.db, tok.sub, tok.kind, tok.epoch);
+        p = await loadPrincipal(deps.db, tok.sub, tok.kind, tok.epoch, deps.now());
         if (!p) throw new ApiError('unauthenticated', 'account not found, disabled or signed out');
         if (tok.kind === 'oidc' && p.memberships.some((m) => PRIVILEGED_ROLES.includes(m.role)) && !hasMfa(tok.amr)) {
           throw new ApiError('forbidden', 'mfa_required: privileged accounts must sign in with multi-factor authentication');
@@ -136,6 +131,7 @@ export function createApp(deps: Deps, svc: ChargingService = createChargingServi
   registerDriverServices(app, deps);
   registerPayments(app, deps);
   registerIntegrations(app, deps);
+  registerPlatform(app, deps);
 
   app.notFound((c) => c.json({ error: { code: 'not_found', message: 'route not found', correlationId: c.get('cid') } }, 404));
   app.onError((err, c) => {

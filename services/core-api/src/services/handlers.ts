@@ -7,6 +7,7 @@ import { generateMaintenance, runScheduledReports } from '../modules/maintenance
 import { deliverPush } from '../modules/driver';
 import { reconcile } from '../modules/payments';
 import { pollConnections } from './energy-connectors';
+import { sealAudit } from './security';
 
 export function jobHandlers(deps: Deps, extra: Record<string, JobHandler> = {}): Record<string, JobHandler> {
   return {
@@ -21,6 +22,7 @@ export function jobHandlers(deps: Deps, extra: Record<string, JobHandler> = {}):
       if (!r.balanced) deps.alerts.alert(`payments.reconcile.${date}`, `Payment reconciliation for ${date} is unbalanced`, { missingAtProvider: r.missingAtProvider.length, missingInTropos: r.missingInTropos.length, amountMismatches: r.amountMismatches.length, refundMismatches: r.refundMismatches.length });
     },
     'energy.poll': async () => { await pollConnections(deps); },
+    'audit.seal': async () => { await sealAudit(deps); },
     'notify.push': async (payload) => { await deliverPush(deps, payload); },
     ...extra,
   };

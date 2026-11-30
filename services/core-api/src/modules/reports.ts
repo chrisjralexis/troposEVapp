@@ -106,8 +106,9 @@ export function registerHostReports(app: Hono<Env>, deps: Deps) {
     const rq = queryParams(c, Q2);
     const to = rq.to ? new Date(`${rq.to}T00:00:00Z`) : deps.now();
     const from = rq.from ? new Date(`${rq.from}T00:00:00Z`) : new Date(Date.UTC(to.getUTCFullYear(), to.getUTCMonth(), 1));
-    const hostTenants = p.memberships.filter((m) => m.role === 'site_owner').map((m) => m.tenantId);
-    if (!hostTenants.length && !p.memberships.some((m) => m.role === 'platform_admin')) throw new ApiError('forbidden', 'site owners only');
+    // Site owners see their own hosted sites; platform staff only with an approved support grant (reports.tenant).
+    const hostTenants = [...new Set([...p.memberships.filter((m) => m.role === 'site_owner').map((m) => m.tenantId), ...(p.grants ?? []).filter((g) => g.permissions.includes('reports.tenant')).map((g) => g.tenantId)])];
+    if (!hostTenants.length) throw new ApiError('forbidden', 'site owners only');
     const rows = (await deps.db.sys((q) => q.query<Row>(
       `SELECT s.id, s.name, a.host_share_bps, a.agreement_ref, count(cs.id) n, coalesce(sum(cs.meter_stop_wh - cs.meter_start_wh),0) wh,
          coalesce(sum(cs.gross_minor),0) gross, coalesce(sum(cs.net_minor),0) net, coalesce(sum(cs.tax_minor),0) tax,
@@ -115,8 +116,8 @@ export function registerHostReports(app: Hono<Env>, deps: Deps) {
          (SELECT count(*) FROM chargers c JOIN connectors k ON k.charger_id=c.id WHERE c.site_id=s.id) conns
        FROM sites s JOIN site_agreements a ON a.site_id=s.id
        LEFT JOIN charging_sessions cs ON cs.site_id=s.id AND cs.state='completed' AND cs.ended_at >= $1 AND cs.ended_at < $2
-       WHERE a.host_tenant_id = ANY($3) OR $4 GROUP BY s.id, s.name, a.host_share_bps, a.agreement_ref ORDER BY s.id`,
-      [from.toISOString(), to.toISOString(), hostTenants, hostTenants.length === 0]))).rows;
+       WHERE a.host_tenant_id = ANY($3) AND $4 GROUP BY s.id, s.name, a.host_share_bps, a.agreement_ref ORDER BY s.id`,
+      [from.toISOString(), to.toISOString(), hostTenants, true]))).rows;
     const hours = (to.getTime() - from.getTime()) / 3_600_000;
     const sites = rows.map((r) => {
       const net = num(r.net);

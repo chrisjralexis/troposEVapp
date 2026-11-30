@@ -13,6 +13,8 @@ import { ApiError } from '../http/errors';
 import { allocateReceipt } from '../services/payments';
 import { notify } from './driver';
 import { signWebhook } from '../integrations/payments/sandbox';
+import { recordSecurityEvent } from '../services/security';
+import { clientIp } from '../http/client-ip';
 import type { WebhookEvent } from '../integrations/payments/types';
 
 type Row = Record<string, unknown>;
@@ -159,6 +161,7 @@ export function registerPayments(app: Hono<Env>, deps: Deps) {
     const e = deps.payments.verifyWebhook(raw, { 'x-tropos-signature': c.req.header('x-tropos-signature') }, deps.cfg.PAYMENT_WEBHOOK_SECRET, deps.now());
     if (!e) {
       deps.log.warn('payment webhook rejected', { provider, reason: 'signature_or_payload' });
+      await recordSecurityEvent(deps, { kind: 'webhook.signature_invalid', ip: clientIp(c, deps.cfg.TRUSTED_PROXY_HOPS), detail: { provider } });
       throw new ApiError('unauthenticated', 'invalid webhook signature');
     }
     const r = await applyWebhook(deps, provider, e);

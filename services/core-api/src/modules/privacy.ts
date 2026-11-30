@@ -227,6 +227,8 @@ export function registerPrivacy(app: Hono<Env>, deps: Deps) {
       const cur = (await q.query<Row>('SELECT * FROM retention_policies WHERE data_class=$1', [c.req.param('dataClass')])).rows[0];
       if (!cur) throw notFound('retention policy');
       if (cur.action === 'keep') throw new ApiError('unprocessable', 'financial and audit records are kept; their retention is a legal decision, not a setting');
+      // Shortening deletes data sooner: it needs a second administrator (POST /v1/platform/approvals, kind retention_shorten).
+      if (cur.retain_days != null && req.retainDays < Number(cur.retain_days)) throw new ApiError('conflict', 'shortening a retention period needs a second administrator\'s approval (kind retention_shorten)');
       await q.query('UPDATE retention_policies SET retain_days=$2, updated_at=$3 WHERE data_class=$1', [cur.data_class, req.retainDays, deps.now().toISOString()]);
       await audit(q, c, { tenantId: null, action: 'privacy.retention.changed', category: 'config', targetType: 'retention_policy', targetId: cur.data_class as string, detail: { from: cur.retain_days, to: req.retainDays, reason: req.reason } });
       return { dataClass: cur.data_class, retainDays: req.retainDays };

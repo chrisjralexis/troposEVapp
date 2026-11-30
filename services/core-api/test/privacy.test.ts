@@ -81,7 +81,12 @@ describe('retention', () => {
     expect(list.json.data.find((p: any) => p.dataClass === 'payments').action).toBe('keep');
     expect((await h.req('POST', '/v1/privacy/retention/payments', { as: U.admin, body: { retainDays: 30, reason: 'try to shorten' } })).status).toBe(422);
     expect((await h.req('POST', '/v1/privacy/retention/notifications', { as: U.operator, body: { retainDays: 30, reason: 'x x x x x' } })).status).toBe(403);
-    expect((await h.req('POST', '/v1/privacy/retention/vehicle_telemetry', { as: U.admin, body: { retainDays: 1, reason: 'test short retention' } })).status).toBe(200);
+    // Shortening needs a second administrator.
+    expect((await h.req('POST', '/v1/privacy/retention/vehicle_telemetry', { as: U.admin, body: { retainDays: 1, reason: 'test short retention' } })).status).toBe(409);
+    const apr = await h.req('POST', '/v1/platform/approvals', { as: U.admin, body: { kind: 'retention_shorten', dataClass: 'vehicle_telemetry', retainDays: 1, reason: 'test short retention policy' } });
+    expect(apr.status).toBe(201);
+    expect((await h.req('POST', `/v1/platform/approvals/${apr.json.id}/decide`, { as: U.admin, body: { decision: 'approve', note: 'self' } })).status).toBe(403);
+    expect((await h.req('POST', `/v1/platform/approvals/${apr.json.id}/decide`, { as: U.admin2, body: { decision: 'approve', note: 'agreed for the test' } })).status).toBe(200);
     const before = (await h.deps.db.sys((q) => q.query<{ n: number }>('SELECT count(*)::int n FROM vehicle_telemetry'))).rows[0]!.n;
     h.advance(3 * 86_400_000);
     const out = await retentionSweep(h.deps);

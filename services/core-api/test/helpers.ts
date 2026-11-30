@@ -62,6 +62,7 @@ export const U = {
   harbour: 'facilities@example.invalid',
   tech: 'technician@example.invalid',
   admin: 'admin@example.invalid',
+  admin2: 'admin2@example.invalid',
   orgAdmin: 'org.admin@example.invalid',
   shuttle: 'shuttle.driver@example.invalid',
   synth1: 'driver1@example.invalid',
