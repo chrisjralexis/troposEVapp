@@ -310,3 +310,24 @@ paths:
     get: { summary: Printable receipt for a completed session (payer or operator; audited). Sandbox receipts are not tax invoices, parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: HTML receipt }, '404': { description: not found or not permitted } } }
   /v1/client-errors:
     post: { summary: Crash and error reports from the apps (anonymous allowed; redacted; rate limited), security: [{}, { bearer: [] }], responses: { '202': { description: received } } }
+  /v1/wallet/topups/checkout:
+    post: { summary: Start a hosted-checkout wallet top-up (card details are entered on the provider's page; the wallet is credited only by a signed capture webhook), responses: { '201': { description: checkout created } } }
+  /v1/payments/{id}/status:
+    get: { summary: Status of the caller's own payment (pending, captured, failed), parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: ok }, '404': { description: not found or not yours } } }
+  /v1/payments/webhooks/{provider}:
+    post: { summary: Provider webhook. Authenticated only by HMAC signature (x-tropos-signature t=,v1=) with a 300 s replay window; duplicates are ignored, security: [{}], parameters: [{ name: provider, in: path, required: true, schema: { type: string } }], responses: { '200': { description: received with outcome }, '401': { description: bad signature or stale }, '404': { description: unknown provider } } }
+  /v1/payments/sandbox/complete:
+    post: { summary: SIMULATOR ONLY (refused in production) - complete or fail the caller's hosted checkout via the signed webhook path, responses: { '200': { description: outcome }, '404': { description: not available or not yours } } }
+  /v1/payments/reconciliation:
+    get: { summary: Daily reconciliation of one organisation's payments against the provider settlement report, parameters: [{ name: date, in: query, required: true, schema: { type: string, format: date } }, { name: tenantId, in: query, required: true, schema: { type: string } }], responses: { '200': { description: report }, '403': { description: not an operator of that organisation } } }
+  /v1/energy/connectors:
+    get: { summary: Read-only live vendor connectors available (and whether polling is on in this environment), responses: { '200': { description: ok } } }
+  /v1/energy/connections:
+    get: { summary: Read-only vendor connections for an energy site with polling health; the secret name is shown only to people who can manage it, parameters: [{ name: energySiteId, in: query, required: true, schema: { type: string } }], responses: { '200': { description: ok }, '404': { description: unknown or not permitted } } }
+    post: { summary: Register a read-only vendor connection (disabled; secretRef names a secret, e.g. env://NAME, never the key). Refused for planned facilities, responses: { '201': { description: created }, '409': { description: source already connected }, '422': { description: planned facility } } }
+  /v1/energy/connections/{id}/enable:
+    post: { summary: Enable or disable polling for a connection (audited, reason required), parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: updated } } }
+  /v1/energy/connections/{id}/poll:
+    post: { summary: Poll a connection now (read-only; refused when ENERGY_CONNECTORS=off), parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: result }, '409': { description: polling switched off } } }
+  /v1/energy/sites/{id}/ev-balance:
+    get: { summary: EV charging energy at the linked charging site vs site generation and demand. EV energy measured; solar share calculated; grid import unavailable without a utility feed. Advisory only, parameters: [{ name: id, in: path, required: true, schema: { type: string } }, { name: from, in: query, schema: { type: string, format: date } }, { name: to, in: query, schema: { type: string, format: date } }], responses: { '200': { description: ok }, '404': { description: unknown or not permitted } } }

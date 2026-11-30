@@ -28,7 +28,7 @@ export async function buildDeps(env: NodeJS.ProcessEnv = process.env, overrides:
   const log = overrides.log ?? createLogger(cfg.TROPOS_ENV === 'test' ? 'error' : cfg.LOG_LEVEL);
   const alerts = overrides.alerts ?? createAlertSink(cfg, log, now);
   return {
-    cfg, db, auth: createAuthProvider(cfg), charging: createChargingSimulator({ now }), payments: createPaymentSandbox(), now,
+    cfg, db, auth: createAuthProvider(cfg), charging: createChargingSimulator({ now }), payments: createPaymentSandbox({ now }), now,
     sessions: createSessionService(cfg, db, now), log, errors: createErrorReporter(cfg, log), alerts,
     jobs: createJobQueue(db, now, (j) => alerts.alert(`job.dead.${j.kind}`, `Background job ${j.kind} #${j.id} failed permanently`, { error: j.error })),
     objects: createObjectStore(cfg), heartbeat: { engineAt: null }, ...overrides,

@@ -172,6 +172,62 @@ export function registerEnergy(app: Hono<Env>, deps: Deps) {
     });
   });
 
+  // Workflow 7: EV charging energy at the linked charging site compared with site generation and demand.
+  // Every channel carries its data class; nothing is filled in where data does not exist.
+  app.get('/v1/energy/sites/:id/ev-balance', async (c) => {
+    const p = requireAuth(c); guard(p);
+    const per = period(deps, queryParams(c, Period));
+    const out = await deps.db.tx(ctxFor(p, 'energy.read'), async (q) => {
+      const s = (await q.query<Row>(`${SITE_SQL} WHERE e.id=$1`, [c.req.param('id')])).rows[0];
+      if (!s || !visibleSite(p, s)) return null;
+      const iv = (await q.query<Row>(`SELECT interval_start, generation_kwh, consumption_kwh, grid_import_kwh, quality FROM energy_intervals
+        WHERE energy_site_id=$1 AND interval_start >= $2 AND interval_start < $3 ORDER BY interval_start`, [s.id, per.from.toISOString(), per.to.toISOString()])).rows;
+      return { s, iv };
+    });
+    if (!out) throw notFound('energy site');
+    const chargingSiteId = (out.s.charging_site_id as string) ?? null;
+    // Charging sessions are read through the privileged path, aggregated only (no driver or vehicle fields).
+    const sessions = chargingSiteId ? (await deps.db.sys((q) => q.query<Row>(`SELECT started_at, ended_at, (meter_stop_wh - meter_start_wh) wh FROM charging_sessions
+      WHERE site_id=$1 AND state='completed' AND started_at IS NOT NULL AND ended_at > started_at AND ended_at >= $2 AND started_at < $3`, [chargingSiteId, per.from.toISOString(), per.to.toISOString()]))).rows : [];
+    const Q = 900_000;
+    const ev = new Map<number, number>(); // kWh per 15-min interval, spread evenly over each session (calculated)
+    for (const x of sessions) {
+      const a = new Date(x.started_at as string).getTime(), b = new Date(x.ended_at as string).getTime();
+      const kw = num(x.wh) / 1000 / ((b - a) / 3_600_000);
+      for (let t = Math.floor(a / Q) * Q; t < b; t += Q) {
+        const overlap = Math.min(b, t + Q) - Math.max(a, t);
+        if (overlap > 0) ev.set(t, (ev.get(t) ?? 0) + (kw * overlap) / 3_600_000);
+      }
+    }
+    let gen = 0, load = 0, evKwh = 0, evInSurplus = 0, missing = 0;
+    for (const r of out.iv) {
+      const t = new Date(r.interval_start as string).getTime();
+      const e = ev.get(t) ?? 0;
+      evKwh += e;
+      if (r.quality === 'missing' || r.generation_kwh == null) { missing++; continue; }
+      gen += num(r.generation_kwh);
+      if (r.consumption_kwh != null) load += num(r.consumption_kwh);
+      const surplus = Math.max(0, num(r.generation_kwh) - (r.consumption_kwh == null ? 0 : num(r.consumption_kwh)));
+      evInSurplus += Math.min(e, surplus);
+    }
+    const r1 = (x: number) => Math.round(x * 10) / 10;
+    const expected = Math.round(per.days * 96);
+    return c.json({
+      energySiteId: out.s.id, chargingSiteId, period: { from: per.from.toISOString(), to: per.to.toISOString() },
+      generationKwh: { value: r1(gen), source: out.iv.some((r) => r.quality === 'simulated') ? 'simulated' : 'reported' },
+      siteDemandKwh: { value: r1(load), source: out.iv.some((r) => r.quality === 'simulated') ? 'simulated' : 'reported' },
+      evChargingKwh: chargingSiteId ? { value: r1(evKwh), source: 'measured', sessions: sessions.length } : { value: null, source: 'unavailable', note: 'no charging site is linked to this energy site' },
+      evFromSolarSurplusKwh: chargingSiteId ? { value: r1(evInSurplus), source: 'calculated', note: 'per 15-min interval: min(EV energy, PV surplus over site demand); assumes the charger is metered separately from site demand' } : { value: null, source: 'unavailable' },
+      solarShareOfEv: chargingSiteId && evKwh > 0 ? { value: Math.round((evInSurplus / evKwh) * 1000) / 1000, source: 'calculated' } : { value: null, source: 'unavailable' },
+      completeness: { intervals: out.iv.length, expected, missing },
+      gridImportKwh: { value: null, source: 'unavailable', note: 'no utility meter feed; import is not inferred' },
+      mode: 'recommend', controlEnabled: false,
+      advisory: chargingSiteId && evKwh > 0 && evInSurplus / evKwh < 0.5
+        ? 'Less than half of EV charging used solar surplus. Encourage daytime charging (see the charging-window recommendation); no equipment is controlled automatically.'
+        : null,
+    });
+  });
+
   app.get('/v1/work-orders', async (c) => {
     const p = requireAuth(c);
     if (!hasPerm(p, 'workorders.read')) throw new ApiError('forbidden', 'workorders.read required');

@@ -248,7 +248,7 @@ export function registerCharging(app: Hono<Env>, deps: Deps, svc: ChargingServic
         await q.query('UPDATE wallets SET balance_minor = balance_minor + $2 WHERE user_id=$1', [p.userId, req.amountMinor]);
         const payId = newId('pay');
         const receipt = await allocateReceipt(q, 'ten_public', deps.now());
-        await q.query(`INSERT INTO payments (id,tenant_id,user_id,provider,provider_ref,amount_minor,currency,status,receipt_number) VALUES ($1,'ten_public',$2,$3,$4,$5,'XCD','captured',$6)`, [payId, p.userId, deps.payments.key, r.providerRef, req.amountMinor, receipt]);
+        await q.query(`INSERT INTO payments (id,tenant_id,user_id,provider,provider_ref,amount_minor,currency,status,receipt_number,created_at) VALUES ($1,'ten_public',$2,$3,$4,$5,'XCD','captured',$6,$7)`, [payId, p.userId, deps.payments.key, r.providerRef, req.amountMinor, receipt, deps.now().toISOString()]);
         await q.query(`INSERT INTO ledger_entries (tenant_id,user_id,kind,amount_minor,currency,payment_id) VALUES ('ten_public',$1,'topup',$2,'XCD',$3)`, [p.userId, req.amountMinor, payId]);
         await audit(q, c, { tenantId: 'ten_public', action: 'wallet.topup', category: 'money', targetType: 'wallet', targetId: p.userId, detail: { amountMinor: req.amountMinor, receipt } });
       });

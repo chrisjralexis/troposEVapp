@@ -5,6 +5,8 @@ import { runMonitor } from './monitor';
 import { retentionSweep } from '../modules/privacy';
 import { generateMaintenance, runScheduledReports } from '../modules/maintenance';
 import { deliverPush } from '../modules/driver';
+import { reconcile } from '../modules/payments';
+import { pollConnections } from './energy-connectors';
 
 export function jobHandlers(deps: Deps, extra: Record<string, JobHandler> = {}): Record<string, JobHandler> {
   return {
@@ -12,6 +14,13 @@ export function jobHandlers(deps: Deps, extra: Record<string, JobHandler> = {}):
     'retention.sweep': async () => { await retentionSweep(deps); },
     'maintenance.generate': async () => { await generateMaintenance(deps); },
     'reports.scheduled': async () => { await runScheduledReports(deps); },
+    // Reconcile yesterday (UTC) once the provider's settlement report is final; mismatches alert.
+    'payments.reconcile': async (payload) => {
+      const date = (payload as { date?: string }).date ?? new Date(deps.now().getTime() - 86_400_000).toISOString().slice(0, 10);
+      const r = await reconcile(deps, date);
+      if (!r.balanced) deps.alerts.alert(`payments.reconcile.${date}`, `Payment reconciliation for ${date} is unbalanced`, { missingAtProvider: r.missingAtProvider.length, missingInTropos: r.missingInTropos.length, amountMismatches: r.amountMismatches.length, refundMismatches: r.refundMismatches.length });
+    },
+    'energy.poll': async () => { await pollConnections(deps); },
     'notify.push': async (payload) => { await deliverPush(deps, payload); },
     ...extra,
   };

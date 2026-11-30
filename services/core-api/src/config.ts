@@ -48,6 +48,10 @@ const Env = z.object({
   S3_REGION: z.string().optional(),
   /** Signing secret for payment-provider webhooks (simulator uses a fixed dev value). */
   PAYMENT_WEBHOOK_SECRET: z.string().default('dev-only-webhook-secret-change-me-0000'),
+  /** Read-only energy vendor polling. Off by default everywhere; turn on per environment once a
+   *  connection's credentials are authorised (docs/06-integrations.md). Never sends commands. */
+  ENERGY_CONNECTORS: z.enum(['off', 'on']).default('off'),
+  SOLAREDGE_BASE_URL: z.string().url().default('https://monitoringapi.solaredge.com'),
 });
 
 export type Config = z.infer<typeof Env>;

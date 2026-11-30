@@ -91,8 +91,8 @@ export function createChargingService(deps: Deps) {
       const payId = newId('pay');
       const receipt = status === 'captured' ? await allocateReceipt(q, cur.tenant_id as string, deps.now()) : null;
       await q.query(`UPDATE charging_sessions SET state='completed', gross_minor=$2, net_minor=$3, tax_minor=$4, currency=$5 WHERE id=$1`, [cur.id, p.gross.amountMinor, p.net.amountMinor, p.tax.amountMinor, p.gross.currency]);
-      await q.query(`INSERT INTO payments (id,tenant_id,session_id,user_id,provider,provider_ref,amount_minor,currency,status,receipt_number) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
-        [payId, cur.tenant_id, cur.id, cur.user_id, provider, providerRef, p.gross.amountMinor, p.gross.currency, status, receipt]);
+      await q.query(`INSERT INTO payments (id,tenant_id,session_id,user_id,provider,provider_ref,amount_minor,currency,status,receipt_number,created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+        [payId, cur.tenant_id, cur.id, cur.user_id, provider, providerRef, p.gross.amountMinor, p.gross.currency, status, receipt, deps.now().toISOString()]);
       await q.query(`UPDATE connectors SET status='available', status_observed_at=$3 WHERE charger_id=$1 AND connector_no=$2 AND status='inuse'`, [cur.charger_id, cur.connector_no, deps.now().toISOString()]);
       await audit(q, actor, { tenantId: cur.tenant_id as string, action: `session.completed.payment_${status}`, category: 'money', targetType: 'session', targetId: cur.id as string, detail: { grossMinor: p.gross.amountMinor, tariff: t.id, receipt } });
       box.done = { userId: cur.user_id as string, tenantId: cur.tenant_id as string, id: cur.id as string, kwh: (num(cur.meter_stop_wh) - num(cur.meter_start_wh)) / 1000, grossMinor: p.gross.amountMinor, receipt, status };

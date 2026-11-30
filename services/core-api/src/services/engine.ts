@@ -23,6 +23,8 @@ export function startEngine(deps: Deps, svc: ChargingService, opts: { sessionMs?
     await deps.jobs.enqueue('monitor.check', {}, { dedupeKey: `monitor:${minute}`, maxAttempts: 1 });
     if (handlers['retention.sweep']) await deps.jobs.enqueue('retention.sweep', {}, { dedupeKey: `retention:${day}` });
     if (handlers['maintenance.generate']) await deps.jobs.enqueue('maintenance.generate', {}, { dedupeKey: `maintenance:${day}` });
+    if (handlers['energy.poll'] && deps.cfg.ENERGY_CONNECTORS === 'on') await deps.jobs.enqueue('energy.poll', {}, { dedupeKey: `energy-poll:${minute}`, maxAttempts: 1 });
+    if (handlers['payments.reconcile']) await deps.jobs.enqueue('payments.reconcile', {}, { dedupeKey: `reconcile:${day}` });
     if (handlers['reports.scheduled']) await deps.jobs.enqueue('reports.scheduled', {}, { dedupeKey: `reports:${day}` });
   };
   const timers = [
