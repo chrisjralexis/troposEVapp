@@ -3,6 +3,7 @@ import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors, fonts, radii } from '../theme';
 import { useApp } from '../state/AppState';
+import { LiveDeferred } from '../components/live';
 import { ScreenHeader } from '../components/ui';
 
 export default function AnalyticsScreen() {
@@ -15,6 +16,7 @@ export default function AnalyticsScreen() {
       contentContainerStyle={[styles.content, { paddingTop: insets.top + 22, paddingBottom: insets.bottom + 100 }]}
       showsVerticalScrollIndicator={false}
     >
+      <LiveDeferred what="Driving and charging analytics" />
       <ScreenHeader title="September" onBack={goEv} />
 
       <View style={styles.legend}>

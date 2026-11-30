@@ -3,6 +3,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors, fonts, radii } from '../theme';
 import { useApp } from '../state/AppState';
+import { LiveDeferred } from '../components/live';
 
 export default function DevicesScreen() {
   const { goPrivacy, devices, logOut } = useApp();
@@ -14,6 +15,7 @@ export default function DevicesScreen() {
       contentContainerStyle={[styles.content, { paddingTop: insets.top + 22, paddingBottom: insets.bottom + 100 }]}
       showsVerticalScrollIndicator={false}
     >
+      <LiveDeferred what="The devices and sign-ins list" />
       <View style={styles.headerRow}>
         <Pressable style={styles.backBtn} onPress={goPrivacy} hitSlop={6}>
           <Text style={styles.backChevron}>‹</Text>

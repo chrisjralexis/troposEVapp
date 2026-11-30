@@ -9,18 +9,14 @@ import { createTroposClient, TroposApiError, type SessionView } from '@tropos/ap
 import { fromMinor, isCompatible, type SiteDto } from '@tropos/shared';
 import type { Connector, Site } from './sites';
 
-export const API_URL: string | undefined = process.env.EXPO_PUBLIC_TROPOS_API_URL || undefined;
-export const IS_LIVE = Boolean(API_URL);
-// Synthetic sandbox account. Replaced by managed sign-in (OIDC) before beta.
-const DEV_EMAIL = process.env.EXPO_PUBLIC_TROPOS_DEV_EMAIL || 'driver.demo@example.invalid';
+import { API_URL, IS_LIVE } from './config';
+export { API_URL, IS_LIVE };
 
-let token: string | null = null;
-export const api = createTroposClient({ baseUrl: API_URL ?? 'http://invalid.local', getToken: () => token, timeoutMs: 8_000 });
-
-export async function signInSandbox(): Promise<void> {
-  if (!IS_LIVE || token) return;
-  token = (await api.devLogin(DEV_EMAIL)).token;
-}
+// Tokens live in the session holder (secure storage on device; see auth.ts, which registers itself
+// here so this module stays free of React Native imports and unit-testable).
+const tokens: { access: () => Promise<string | null>; refresh: () => Promise<boolean> } = { access: async () => null, refresh: async () => false };
+export function setTokenProvider(p: typeof tokens) { tokens.access = p.access; tokens.refresh = p.refresh; }
+export const api = createTroposClient({ baseUrl: API_URL ?? 'http://invalid.local', getToken: () => tokens.access(), onUnauthorized: () => tokens.refresh(), timeoutMs: 8_000 });
 
 const PHOTO = (name: string) => name.split('·').pop()!.trim().toUpperCase();
 

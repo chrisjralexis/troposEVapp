@@ -5,27 +5,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { fromMinor, type VehicleDto } from '@tropos/shared';
 import type { LedgerEntry, SessionListItem } from '@tropos/api-client';
-import { api, describeError, fetchSites, IS_LIVE, pickConnector, signInSandbox, TroposApiError, type LiveSession } from '../data/live';
+import { api, describeError, fetchSites, IS_LIVE, pickConnector, TroposApiError, type LiveSession } from '../data/live';
+import { oidcSignIn, signInSandbox, signOut as authSignOut } from '../data/auth';
+import { deliverFile } from '../data/files';
+import { registerForPush } from '../data/device';
 import { replaceSites, siteById, type Site } from '../data/sites';
 
-export interface LiveHistoryItem {
-  id: string; site: string; date: string; vehicle: string; kwh: string; costXcd: number;
-  sessionId: string; siteId: string; receiptNumber: string | null; paymentStatus: string | null; state: string;
-}
-
-const dateLabel = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'America/Grenada' }) + ', ' + new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Grenada' }) : '—');
-
-export function historyItem(s: SessionListItem, vehicles: VehicleDto[]): LiveHistoryItem {
-  const v = vehicles.find((x) => x.id === s.vehicleId);
-  return {
-    id: s.receiptNumber ?? s.id, sessionId: s.id, siteId: s.siteId, site: s.siteName, date: dateLabel(s.endedAt ?? s.startedAt ?? s.requestedAt),
-    vehicle: v ? `${v.model}` : s.vehiclePlate ?? '—', kwh: s.energyKwh == null ? '—' : s.energyKwh.toFixed(1), costXcd: s.gross ? fromMinor(s.gross) : 0,
-    receiptNumber: s.receiptNumber ?? null, paymentStatus: s.paymentStatus ?? null, state: s.state,
-  };
-}
-
-/** Billing reasons in the Issue screen become refund requests; the rest become support cases. */
-export const ISSUE_ROUTING: ('refund' | 'charger_fault' | 'billing' | 'other')[] = ['refund', 'refund', 'refund', 'refund', 'charger_fault', 'other'];
+export { historyItem, ISSUE_ROUTING, type LiveHistoryItem } from './liveMapping';
+import { historyItem, ISSUE_ROUTING, type LiveHistoryItem } from './liveMapping';
 
 export function useLiveDriver() {
   const [ready, setReady] = useState(false);
@@ -38,6 +25,10 @@ export function useLiveDriver() {
   const [cases, setCases] = useState<any[]>([]);
   const [session, setSession] = useState<LiveSession | null>(null);
   const [declined, setDeclined] = useState(false);
+  const [auth, setAuth] = useState<'checking' | 'signed-in' | 'sign-in-required'>(IS_LIVE ? 'checking' : 'signed-in');
+  const [recovered, setRecovered] = useState(false);
+  const [notifications, setNotifications] = useState<{ id: string; kind: string; title: string; body: string; createdAt: string; readAt: string | null; refType: string | null; refId: string | null }[]>([]);
+  const [privacy, setPrivacy] = useState<any>(null);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const vehiclesRef = useRef<VehicleDto[]>([]);
 
@@ -51,25 +42,56 @@ export function useLiveDriver() {
     setLedger(w.ledger);
     setHistory(h.data.filter((s) => s.state === 'completed' || s.state === 'failed').map((s) => historyItem(s, v.data)));
     setCases(c.data);
+    const [n, pv] = await Promise.all([api.request('GET', '/v1/notifications').catch(() => ({ data: [] })), api.request('GET', '/v1/me/privacy').catch(() => null)]);
+    setNotifications(n.data);
+    setPrivacy(pv);
   }, []);
+
+  /** Resume polling a session that is still in progress (app restarted mid-charge, connection lost). */
+  const pollSession = useCallback((id: string) => {
+    if (pollRef.current) clearInterval(pollRef.current);
+    pollRef.current = setInterval(() => {
+      api.session(id).then((x) => {
+        setSession(x);
+        if (x.state === 'failed' || x.state === 'completed') { if (pollRef.current) clearInterval(pollRef.current); pollRef.current = null; void refresh(); }
+      }).catch((e) => setError(describeError(e)));
+    }, 1500);
+  }, [refresh]);
+  const recover = useCallback(async () => {
+    const list = await api.sessions('mine');
+    const active = list.data.find((x) => ['requested', 'authorising', 'handshake', 'charging', 'suspended', 'finishing'].includes(x.state));
+    if (!active) return false;
+    setSession(await api.session(active.id));
+    setRecovered(true);
+    pollSession(active.id);
+    return true;
+  }, [pollSession]);
+
+  const load = useCallback(async () => {
+    const sites = await fetchSites();
+    setSitesV(replaceSites(sites));
+    await refresh();
+    await recover();
+    setReady(true);
+    registerForPush().catch(() => { /* push is optional; notifications remain in-app */ });
+  }, [refresh, recover]);
 
   useEffect(() => {
     if (!IS_LIVE) return;
     let cancelled = false;
     (async () => {
       try {
-        await signInSandbox();
-        const sites = await fetchSites();
+        const state = await signInSandbox();
         if (cancelled) return;
-        setSitesV(replaceSites(sites));
-        await refresh();
-        if (!cancelled) setReady(true);
+        setAuth(state);
+        if (state === 'signed-in') await load();
+        else setSitesV(replaceSites(await fetchSites())); // public registry is visible before sign-in
       } catch (e) {
         if (!cancelled) setError(`Live data unavailable — showing bundled demo registry. ${describeError(e)}`);
       }
     })();
     return () => { cancelled = true; stopPolling(); };
-  }, [refresh, stopPolling]);
+  }, [load, stopPolling]);
 
   /** Re-read the registry so a tariff published in Operations shows up here. */
   const refreshSites = useCallback(async () => {
@@ -87,20 +109,15 @@ export function useLiveDriver() {
       const s = await api.startSession({ siteId: site.id, connectorNo, ...(veh ? { vehicleId: veh.id } : {}) });
       if (s.state === 'failed') { setError(`The charger did not start: ${s.failureReason ?? 'unknown reason'}`); return false; }
       setSession(s);
-      stopPolling();
-      pollRef.current = setInterval(() => {
-        api.session(s.id).then((x) => {
-          setSession(x);
-          if (x.state === 'failed' || x.state === 'completed') stopPolling();
-        }).catch((e) => setError(describeError(e)));
-      }, 1500);
+      setRecovered(false);
+      pollSession(s.id);
       return true;
     } catch (e) {
       if (e instanceof TroposApiError && /payment_declined|insufficient/.test(e.message)) { setDeclined(true); return false; }
       setError(describeError(e));
       return false;
     }
-  }, [stopPolling]);
+  }, [pollSession]);
 
   const stop = useCallback(async (): Promise<boolean> => {
     if (!session) return false;
@@ -144,6 +161,33 @@ export function useLiveDriver() {
     balanceXcd: balanceMinor == null ? null : balanceMinor / 100, ledger, history, vehicles, cases,
     session, setSession, declined, closeDeclined: () => setDeclined(false),
     start, stop, topup, reportIssue, refresh,
+    auth, recovered, dismissRecovered: () => setRecovered(false),
+    signIn: async () => { try { if ((await oidcSignIn()) === 'signed-in') { setAuth('signed-in'); await load(); return true; } return false; } catch (e) { setError(describeError(e)); return false; } },
+    signOut: async () => { stopPolling(); await authSignOut(); setAuth(IS_LIVE ? 'sign-in-required' : 'signed-in'); setSession(null); setHistory([]); setNotifications([]); },
+    notifications, unread: notifications.filter((n) => !n.readAt).length,
+    markAllRead: async () => { try { await api.request('POST', '/v1/notifications/read', {}); await refresh(); } catch (e) { setError(describeError(e)); } },
+    privacy,
+    setNotify: async (k: 'session' | 'receipts' | 'support' | 'fleet', on: boolean) => { try { await api.request('POST', '/v1/me/privacy', { notify: { [k]: on } }); await refresh(); } catch (e) { setError(describeError(e)); } },
+    acknowledgeNotice: async () => { try { await api.request('POST', '/v1/me/privacy', { acknowledgeNotice: privacy?.currentNoticeVersion }); await refresh(); } catch (e) { setError(describeError(e)); } },
+    exportData: async () => { try { const b = await api.request('POST', '/v1/me/export', {}); await deliverFile(`tropos-export-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(b, null, 2), 'application/json'); return true; } catch (e) { setError(describeError(e)); return false; } },
+    requestErasure: async () => { try { await api.request('POST', '/v1/me/erasure', { confirm: 'ERASE MY ACCOUNT' }); await refresh(); return true; } catch (e) { setError(describeError(e)); return false; } },
+    downloadReceipt: async (sessionId: string, name: string) => { try { const html = await api.request<string>('GET', `/v1/sessions/${sessionId}/receipt`); await deliverFile(`${name}.html`, html, 'text/html'); return true; } catch (e) { setError(describeError(e)); return false; } },
+    /** Grant read-only telematics for one vehicle. Remote commands are never requested (no scope exists). */
+    grantTelematics: async (vehicleIx: number, scopes: ('soc' | 'range' | 'charge_state' | 'location' | 'odometer' | 'trips')[]) => {
+      const veh = vehiclesRef.current[vehicleIx] ?? vehiclesRef.current[0];
+      if (!veh) { setError('Add a vehicle before connecting its data.'); return false; }
+      try { await api.grantConsent({ vehicleId: veh.id, provider: veh.telematics.provider ?? 'sim.oem', scopes }); await refresh(); return true; } catch (e) { setError(describeError(e)); return false; }
+    },
+    revokeConsent: async (consentId: string) => { try { await api.revokeConsent(consentId); await refresh(); return true; } catch (e) { setError(describeError(e)); return false; } },
+    resolveCode: async (code: string) => { try { return await api.request<any>('GET', `/v1/chargers/resolve?code=${encodeURIComponent(code)}`); } catch (e) { setError(describeError(e)); return null; } },
+    startScanned: async (r: { siteId: string; chargerId: string; connectorNo: number }, vehicleIx: number) => {
+      try {
+        const veh = vehiclesRef.current[vehicleIx] ?? vehiclesRef.current[0];
+        const s = await api.startSession({ siteId: r.siteId, chargerId: r.chargerId, connectorNo: r.connectorNo, ...(veh ? { vehicleId: veh.id } : {}) } as never);
+        if (s.state === 'failed') { setError(`The charger did not start: ${s.failureReason ?? 'unknown reason'}`); return false; }
+        setSession(s); setRecovered(false); pollSession(s.id); return true;
+      } catch (e) { setError(describeError(e)); return false; }
+    },
   };
 }
 

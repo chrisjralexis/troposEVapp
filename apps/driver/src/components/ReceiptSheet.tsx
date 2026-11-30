@@ -4,7 +4,8 @@ import { colors, fonts, radii } from '../theme';
 import { useApp } from '../state/AppState';
 
 export default function ReceiptSheet() {
-  const { receipt, closeReceipt, goIssue, priceKwh, currencyLabel, formatMoney } = useApp();
+  const { receipt, closeReceipt, goIssue, priceKwh, currencyLabel, formatMoney, live, liveDriver } = useApp();
+  const sessionId = (receipt as { sessionId?: string } | null)?.sessionId;
 
   return (
     <Modal visible={!!receipt} transparent animationType="fade" onRequestClose={closeReceipt}>
@@ -37,9 +38,15 @@ export default function ReceiptSheet() {
               </View>
 
               <View style={styles.actionsRow}>
-                <View style={styles.secondaryBtn}>
-                  <Text style={styles.secondaryBtnText}>Email receipt</Text>
-                </View>
+                {live && sessionId ? (
+                  <Pressable style={styles.secondaryBtn} onPress={() => void liveDriver.downloadReceipt(sessionId, `tropos-receipt-${receipt!.id}`)} accessibilityRole="button">
+                    <Text style={styles.secondaryBtnText}>Download receipt</Text>
+                  </Pressable>
+                ) : (
+                  <View style={styles.secondaryBtn}>
+                    <Text style={styles.secondaryBtnText}>Email receipt</Text>
+                  </View>
+                )}
                 <Pressable style={styles.secondaryBtn} onPress={goIssue}>
                   <Text style={styles.secondaryBtnText}>Report issue</Text>
                 </Pressable>

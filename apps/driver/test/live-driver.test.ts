@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { VehicleDto } from '@tropos/shared';
-import { historyItem, ISSUE_ROUTING } from '../src/state/useLiveDriver';
+import { historyItem, ISSUE_ROUTING } from "../src/state/liveMapping";
 
 const kona = { id: 'veh_kona', model: 'Kona Electric', plate: 'G 4182' } as unknown as VehicleDto;
 

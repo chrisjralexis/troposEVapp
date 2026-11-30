@@ -3,7 +3,7 @@ import { ALL_SITES, DerivedSite, NetworkId, ROAD_FACTOR, siteById } from '../dat
 import { avoidedTransportKg, emissionFactor, freshness, fromMinor, money as sharedMoney, splitInclusiveTax, toMinor } from '@tropos/shared';
 import { siteById as currentSite } from '../data/sites';
 import { IS_LIVE } from '../data/live';
-import { useLiveDriver, type LiveHistoryItem } from './useLiveDriver';
+import { useLiveDriver, type LiveDriver, type LiveHistoryItem } from './useLiveDriver';
 import { useStationFilters } from './useStationFilters';
 import { useDemoCharging } from './useDemoCharging';
 import {
@@ -328,6 +328,10 @@ interface AppContextValue {
   logOut: () => void;
   /** true when connected to the Tropos Core API (sandbox); false = bundled demo data. */
   live: boolean;
+  /** Live-mode domain API (auth, notifications, privacy, receipts, scanning). Screens use it directly
+   *  rather than through more AppState fields. */
+  liveDriver: LiveDriver;
+  activeVehicleIndex: number;
   /** Live session phase: authorising → handshake → charging → completed (null in demo mode). */
   phase: string | null;
   liveError: string | null;
@@ -343,6 +347,8 @@ interface AppContextValue {
 
   // actions
   startSession: () => void;
+  /** Live: start on the exact charger/connector resolved from a scanned or typed code. */
+  startScanned: (r: { siteId: string; chargerId: string; connectorNo: number }) => Promise<void>;
   stopSession: () => void;
   resumeSession: () => void;
   closeDeclined: () => void;
@@ -467,12 +473,22 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
   }, [demo]);
 
   const logOut = useCallback(() => {
+    if (IS_LIVE) void live.signOut();
     demo.reset();
     setScreen('welcome');
     setCharging(false);
     setReceipt(null);
     setDeclined(false);
-  }, [demo]);
+  }, [demo, live]);
+
+  // Live: a session still in progress (app restarted, connection dropped) reopens on the Session screen;
+  // a signed-out driver lands on Sign in rather than an empty account.
+  useEffect(() => {
+    if (IS_LIVE && live.recovered) { setScreen('session'); setCharging(true); }
+  }, [live.recovered]);
+  useEffect(() => {
+    if (IS_LIVE && live.auth === 'sign-in-required') setScreen((cur) => (cur === 'welcome' || cur === 'signin' ? cur : 'signin'));
+  }, [live.auth]);
 
   const copyCode = useCallback(() => {
     setCopied(true);
@@ -630,9 +646,9 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       topupTotal: money(IS_LIVE ? topupPick : topupPick * 1.025, currency),
       topupDone,
 
-      unreadCount: unread,
-      unreadLabel: unread > 0 ? `${unread} new` : 'All read',
-      hasUnread: unread > 0,
+      unreadCount: IS_LIVE ? live.unread : unread,
+      unreadLabel: (IS_LIVE ? live.unread : unread) > 0 ? `${IS_LIVE ? live.unread : unread} new` : 'All read',
+      hasUnread: (IS_LIVE ? live.unread : unread) > 0,
 
       referralCredit: money(75, currency),
       referBonus: money(25, currency),
@@ -766,6 +782,8 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       },
       logOut,
       live: IS_LIVE,
+      liveDriver: live,
+      activeVehicleIndex: activeVehicle,
       sessionSoc: ls ? '—' : String(roundedSoc),
       sessionChargerLine: ls ? `Connector ${ls.connectorNo} · CCS2 · Kona Electric` : 'GND-GA-01 · CCS2 · Kona Electric',
       sessionWindow: ls ? `${lsSite?.name ?? ls.siteId} · connector ${ls.connectorNo}\n${day(ls.startedAt)}, ${hhmm(ls.startedAt)} — ${hhmm(ls.endedAt)}` : '',
@@ -778,6 +796,9 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       dismissLiveError: live.dismissError,
 
       startSession,
+      startScanned: async (r: { siteId: string; chargerId: string; connectorNo: number }) => {
+        if (await live.startScanned(r, activeVehicle)) { setScreen('session'); setCharging(true); }
+      },
       stopSession,
       resumeSession: demo.resume,
       closeDeclined: () => { setDeclined(false); live.closeDeclined(); },
@@ -795,7 +816,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         setDemoBalanceXcd((b) => b + topupPick);
         setTopupDone(true);
       },
-      markAllRead: () => setUnread(0),
+      markAllRead: () => { if (IS_LIVE) void live.markAllRead(); else setUnread(0); },
       resetUnread: () => setUnread(2),
       copyCode,
       selectVehicle: setActiveVehicle,
@@ -807,6 +828,15 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       },
       authoriseVehicle: () => {
         setScenarioState('normal');
+        if (IS_LIVE) {
+          // Map the design's scope toggles onto the read-only consent scopes. "Remote commands" has no
+          // scope: Tropos does not request vehicle control.
+          const scopes: ('soc' | 'range' | 'charge_state' | 'location' | 'odometer')[] = ['soc', 'range', 'charge_state'];
+          if (perms.odo) scopes.push('odometer');
+          if (perms.loc) scopes.push('location');
+          void live.grantTelematics(activeVehicle, scopes).then((ok) => { if (ok) go('ev'); });
+          return;
+        }
         go('ev');
       },
       refreshVehicle: () => setScenarioState('normal'),

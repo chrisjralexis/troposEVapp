@@ -84,3 +84,57 @@ test('live build: wallet top-up goes through the sandbox payment provider', asyn
   await expect(page.getByText(/Top-up successful/)).toBeVisible();
   expect(await balance()).toBe(before + 10_000);
 });
+
+test('live build: typed charger code resolves the exact charger, charging notifies the driver, and the receipt downloads', async ({ page, request }) => {
+  const sites = (await (await request.get('http://127.0.0.1:4000/v1/sites')).json()).data as any[];
+  const site = sites.find((s) => s.lifecycle !== 'planned' && s.access === 'public' && s.chargers?.some((c: any) => c.connectors.some((k: any) => k.status === 'available')));
+  const charger = site.chargers.find((c: any) => c.connectors.some((k: any) => k.status === 'available'));
+  const connectorNo = charger.connectors.find((k: any) => k.status === 'available').connectorNo;
+  await signIn(page, 'http://127.0.0.1:8081/');
+  await page.getByText('Charge', { exact: true }).last().click();
+  // On web the camera is replaced by code entry.
+  await page.getByLabel('Charger code').fill(`tropos:${charger.ocppId}:${connectorNo}`);
+  await page.getByText('Find charger', { exact: true }).click();
+  await expect(page.getByText(`${site.name} · ${charger.ocppId} · connector ${connectorNo}`)).toBeVisible();
+  await page.getByText('Start charging', { exact: true }).click();
+  await expect(page.getByText('CHARGING', { exact: true })).toBeVisible({ timeout: 15_000 });
+  await page.waitForTimeout(1500);
+  await page.getByText('Stop charging').click();
+  await expect(page.getByText(/Sandbox receipt/)).toBeVisible();
+  // The completion notification is in the driver's inbox (written after the session commits).
+  const { token } = await (await request.post('http://127.0.0.1:4000/v1/auth/dev-login', { data: { email: 'driver.demo@example.invalid' } })).json();
+  const inbox = await (await request.get('http://127.0.0.1:4000/v1/notifications', { headers: { authorization: `Bearer ${token}` } })).json();
+  expect(inbox.data.some((n: any) => n.kind === 'session' && /Charging complete/.test(n.title))).toBe(true);
+  await page.goto('http://127.0.0.1:8081/');
+  await page.getByText('Sign in', { exact: true }).click();
+  await page.getByText('Continue', { exact: true }).click();
+  await page.getByText('History', { exact: true }).last().click();
+  await page.getByText(site.name).first().click();
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.getByText('Download receipt', { exact: true }).click()]);
+  expect(dl.suggestedFilename()).toMatch(/^tropos-receipt-.*\.html$/);
+});
+
+test('live build: privacy export and notice acknowledgement go through Core', async ({ page, request }) => {
+  const { token } = await (await request.post('http://127.0.0.1:4000/v1/auth/dev-login', { data: { email: 'driver.demo@example.invalid' } })).json();
+  const auth = { authorization: `Bearer ${token}` };
+  await signIn(page, 'http://127.0.0.1:8081/');
+  await page.getByText('Account', { exact: true }).click();
+  await page.getByText(/Privacy/).first().click();
+  await expect(page.getByText('Your data', { exact: true })).toBeVisible();
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Download my data' }).first().click()]);
+  expect(dl.suggestedFilename()).toMatch(/^tropos-export-\d{4}-\d{2}-\d{2}\.json$/);
+  const ack = page.getByText('I have read the privacy notice', { exact: true });
+  if (await ack.isVisible()) {
+    await ack.click();
+    await expect(page.getByText(/You acknowledged it/)).toBeVisible();
+  }
+  const pv = await (await request.get('http://127.0.0.1:4000/v1/me/privacy', { headers: auth })).json();
+  expect(pv.preferences.noticeVersion).toBe(pv.currentNoticeVersion);
+});
+
+test('live build: deferred features are labelled as not available in the beta', async ({ page }) => {
+  await signIn(page, 'http://127.0.0.1:8081/');
+  await page.getByText('Account', { exact: true }).click();
+  await page.getByText('Refer & earn', { exact: true }).click();
+  await expect(page.getByText('NOT AVAILABLE IN THE BETA')).toBeVisible();
+});

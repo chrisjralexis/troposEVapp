@@ -6,7 +6,8 @@ import { useApp } from '../state/AppState';
 import { Card, Toggle } from '../components/ui';
 
 export default function PermissionsScreen() {
-  const { goEv, goGarage, scopes, toggleScope, sourceLabel, evUpdated } = useApp();
+  const { goEv, goGarage, scopes, toggleScope, sourceLabel, evUpdated, live, liveDriver, activeVehicleIndex } = useApp();
+  const liveVeh = live ? liveDriver.vehicles[activeVehicleIndex] ?? liveDriver.vehicles[0] : undefined;
   const insets = useSafeAreaInsets();
 
   return (
@@ -21,6 +22,15 @@ export default function PermissionsScreen() {
         </Pressable>
         <Text style={styles.title}>Vehicle permissions</Text>
       </View>
+
+      {liveVeh?.telematics.consentId ? (
+        <Card>
+          <Text style={styles.provLabel}>{liveVeh.model} shares {liveVeh.telematics.scopes.join(', ') || '—'} with Tropos (read-only).</Text>
+          <Pressable style={{ marginTop: 10 }} accessibilityRole="button" onPress={() => void liveDriver.revokeConsent(liveVeh.telematics.consentId!)}>
+            <Text style={[styles.provValue, { color: colors.danger }]}>Stop sharing and erase this vehicle's data</Text>
+          </Pressable>
+        </Card>
+      ) : null}
 
       <Card>
         <View style={[styles.provRow, styles.provRowBorder]}>

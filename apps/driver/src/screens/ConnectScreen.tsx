@@ -3,6 +3,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors, fonts, radii } from '../theme';
 import { useApp } from '../state/AppState';
+import { LiveDeferred } from '../components/live';
 import { ScreenHeader } from '../components/ui';
 
 const BRANDS = ['BYD', 'Hyundai', 'Tesla', 'BMW', 'Mercedes-Benz', 'Riddara'];
@@ -17,6 +18,7 @@ export default function ConnectScreen() {
       contentContainerStyle={[styles.content, { paddingTop: insets.top + 22, paddingBottom: insets.bottom + 40 }]}
       showsVerticalScrollIndicator={false}
     >
+      <LiveDeferred what="Choosing a car brand (the beta uses a simulated vehicle-data provider)" />
       <ScreenHeader title="Connect a vehicle" onBack={goGarage} />
 
       <Text style={styles.intro}>
