@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { freshness, STALE_AFTER_S, money } from '@tropos/shared';
 import type { Deps, Env } from './common';
 import { audit, body, iso, num, queryParams, requireAuth } from './common';
-import { ctxFor, hasPerm, tenantsWith } from '../auth/principal';
+import { ctxFor, hasPerm, tenantsWith, type Principal } from '../auth/principal';
 import { ApiError, notFound } from '../http/errors';
 import { ACTIVE_STATES } from '../services/charging';
 
@@ -28,39 +28,45 @@ export function readiness(input: { soc: number | null; fresh: 'live' | 'stale' |
   return achievable >= need ? { status: 'WAITING', reason: `Not plugged in; ${need.toFixed(1)} kWh still achievable before departure.` } : { status: 'ACTION REQUIRED', reason: `Not charging and ${need.toFixed(1)} kWh is needed before departure.` };
 }
 
+/** Fleet vehicles with consented telemetry freshness, assignment and live charging (no audit side effect). */
+export async function loadFleet(deps: Deps, p: Principal) {
+  const now = deps.now();
+  const rows = await deps.db.tx(ctxFor(p, 'vehicles.read'), async (q) => ({
+    v: (await q.query<Row>(`SELECT v.*, d.name AS department FROM vehicles v LEFT JOIN departments d ON d.id=v.department_id WHERE v.owner_user_id IS NULL ORDER BY v.id`)).rows,
+    a: (await q.query<Row>(`SELECT a.*, a.user_id FROM vehicle_assignments a WHERE a.valid_to IS NULL`)).rows,
+    t: (await q.query<Row>(`SELECT DISTINCT ON (t.vehicle_id) t.* FROM vehicle_telemetry t JOIN consents k ON k.id=t.consent_id AND k.revoked_at IS NULL ORDER BY t.vehicle_id, t.observed_at DESC`)).rows,
+    s: (await q.query<Row>(`SELECT s.vehicle_id, s.state, s.site_id, s.connector_no, c.ocpp_id, s.last_power_w FROM charging_sessions s JOIN chargers c ON c.id=s.charger_id WHERE s.state = ANY($1) AND s.vehicle_id IS NOT NULL`, [ACTIVE_STATES])).rows,
+  }));
+  const users = new Map((await deps.db.sys((q) => q.query<Row>('SELECT id, display_name FROM users WHERE id = ANY($1)', [rows.a.map((a) => a.user_id)]))).rows.map((u) => [u.id, u.display_name]));
+  const data = rows.v.map((v) => {
+    const a = rows.a.find((x) => x.vehicle_id === v.id);
+    const t = rows.t.find((x) => x.vehicle_id === v.id);
+    const s = rows.s.find((x) => x.vehicle_id === v.id);
+    const observedAt = iso(t?.observed_at);
+    const fr = t ? freshness(observedAt, STALE_AFTER_S.vehicleSoc, now) : 'unavailable';
+    const soc = t?.soc_pct == null ? null : num(t.soc_pct);
+    const req = a?.required_soc_pct == null ? null : num(a.required_soc_pct);
+    const kwhNeeded = soc != null && req != null ? Math.max(0, ((req - soc) / 100) * num(v.battery_kwh)) : null;
+    const r = readiness({ soc, fresh: fr, requiredSoc: req, departureAt: iso(a?.departure_at), charging: Boolean(s), kwhNeeded, chargeKw: s?.last_power_w ? num(s.last_power_w) / 1000 : 7.2, now });
+    return {
+      id: v.id, make: v.make, model: v.model, plate: v.plate, depot: v.depot, department: v.department ?? null, batteryKwh: num(v.battery_kwh), inlet: v.inlet,
+      soc: { value: soc, unit: '%', source: 'reported', quality: !t ? 'missing' : (t.provider as string).startsWith('sim.') ? 'simulated' : 'good', observedAt, receivedAt: iso(t?.received_at), provider: (t?.provider as string) ?? 'none' },
+      freshness: fr, telematics: v.telematics,
+      assignment: a ? { userId: a.user_id, driver: users.get(a.user_id) ?? 'Unknown', departureAt: iso(a.departure_at), requiredSocPct: req, note: a.note ?? null } : null,
+      charging: s ? { state: s.state, siteId: s.site_id, charger: s.ocpp_id, connectorNo: num(s.connector_no), powerKw: s.last_power_w == null ? null : num(s.last_power_w) / 1000 } : null,
+      readiness: r.status, reason: r.reason, kwhNeeded,
+    };
+  });
+  return data;
+}
+
 export function registerFleet(app: Hono<Env>, deps: Deps) {
   app.get('/v1/fleet/readiness', async (c) => {
     const p = requireAuth(c);
     if (!hasPerm(p, 'vehicles.read')) throw new ApiError('forbidden', 'vehicles.read required');
-    const now = deps.now();
-    const rows = await deps.db.tx(ctxFor(p, 'vehicles.read'), async (q) => ({
-      v: (await q.query<Row>(`SELECT v.*, d.name AS department FROM vehicles v LEFT JOIN departments d ON d.id=v.department_id WHERE v.owner_user_id IS NULL ORDER BY v.id`)).rows,
-      a: (await q.query<Row>(`SELECT a.*, a.user_id FROM vehicle_assignments a WHERE a.valid_to IS NULL`)).rows,
-      t: (await q.query<Row>(`SELECT DISTINCT ON (t.vehicle_id) t.* FROM vehicle_telemetry t JOIN consents k ON k.id=t.consent_id AND k.revoked_at IS NULL ORDER BY t.vehicle_id, t.observed_at DESC`)).rows,
-      s: (await q.query<Row>(`SELECT s.vehicle_id, s.state, s.site_id, s.connector_no, c.ocpp_id, s.last_power_w FROM charging_sessions s JOIN chargers c ON c.id=s.charger_id WHERE s.state = ANY($1) AND s.vehicle_id IS NOT NULL`, [ACTIVE_STATES])).rows,
-    }));
-    const users = new Map((await deps.db.sys((q) => q.query<Row>('SELECT id, display_name FROM users WHERE id = ANY($1)', [rows.a.map((a) => a.user_id)]))).rows.map((u) => [u.id, u.display_name]));
-    const data = rows.v.map((v) => {
-      const a = rows.a.find((x) => x.vehicle_id === v.id);
-      const t = rows.t.find((x) => x.vehicle_id === v.id);
-      const s = rows.s.find((x) => x.vehicle_id === v.id);
-      const observedAt = iso(t?.observed_at);
-      const fr = t ? freshness(observedAt, STALE_AFTER_S.vehicleSoc, now) : 'unavailable';
-      const soc = t?.soc_pct == null ? null : num(t.soc_pct);
-      const req = a?.required_soc_pct == null ? null : num(a.required_soc_pct);
-      const kwhNeeded = soc != null && req != null ? Math.max(0, ((req - soc) / 100) * num(v.battery_kwh)) : null;
-      const r = readiness({ soc, fresh: fr, requiredSoc: req, departureAt: iso(a?.departure_at), charging: Boolean(s), kwhNeeded, chargeKw: s?.last_power_w ? num(s.last_power_w) / 1000 : 7.2, now });
-      return {
-        id: v.id, make: v.make, model: v.model, plate: v.plate, depot: v.depot, department: v.department ?? null, batteryKwh: num(v.battery_kwh), inlet: v.inlet,
-        soc: { value: soc, unit: '%', source: 'reported', quality: !t ? 'missing' : (t.provider as string).startsWith('sim.') ? 'simulated' : 'good', observedAt, receivedAt: iso(t?.received_at), provider: (t?.provider as string) ?? 'none' },
-        freshness: fr, telematics: v.telematics,
-        assignment: a ? { userId: a.user_id, driver: users.get(a.user_id) ?? 'Unknown', departureAt: iso(a.departure_at), requiredSocPct: req, note: a.note ?? null } : null,
-        charging: s ? { state: s.state, siteId: s.site_id, charger: s.ocpp_id, connectorNo: num(s.connector_no), powerKw: s.last_power_w == null ? null : num(s.last_power_w) / 1000 } : null,
-        readiness: r.status, reason: r.reason, kwhNeeded,
-      };
-    });
+    const data = await loadFleet(deps, p);
     await deps.db.sys((q) => audit(q, c, { tenantId: p.memberships.find((m) => m.role === 'fleet_manager' || m.role === 'platform_admin')?.tenantId ?? null, action: 'fleet.telemetry.viewed', category: 'data_access', detail: { vehicles: data.length } }));
-    return c.json({ data, generatedAt: now.toISOString(), methodology: 'readiness = measured SoC vs required SoC; achievable kWh = hours to departure × charging power (7.2 kW default when not charging). Calculated.' });
+    return c.json({ data, generatedAt: deps.now().toISOString(), methodology: 'readiness = measured SoC vs required SoC; achievable kWh = hours to departure × charging power (7.2 kW default when not charging). Calculated.' });
   });
 
   const Assign = z.object({ vehicleId: z.string().regex(/^veh_[a-z0-9_]+$/), userId: z.string().regex(/^usr_[a-z0-9_]+$/), departureAt: z.iso.datetime().optional(), requiredSocPct: z.number().min(10).max(100).optional(), note: z.string().max(200).optional() });

@@ -258,3 +258,17 @@ paths:
     get: { summary: Retention policies by data class (proposals pending counsel), responses: { '200': { description: ok } } }
   /v1/privacy/retention/{dataClass}:
     post: { summary: Change a retention period (not for financial or audit classes; audited), parameters: [{ name: dataClass, in: path, required: true, schema: { type: string } }], responses: { '200': { description: changed }, '422': { description: legal record class } } }
+  /v1/fleet/schedule:
+    get: { summary: Advisory fleet charging schedule (latest start meeting each departure; prefers windows outside the 17-21 h evening peak). Vehicles without battery data are NO DATA, never guessed. controlEnabled is always false, responses: { '200': { description: ok } } }
+  /v1/fleet/schedule/accept:
+    post: { summary: Record advisory plans for vehicles (fleet.schedule; audited). Does not start charging, responses: { '201': { description: recorded }, '422': { description: no plan for these vehicles } } }
+  /v1/fleet/depots:
+    get: { summary: Depots with vehicles, charging now, load and headroom (null when connection capacity is not recorded), responses: { '200': { description: ok } } }
+  /v1/fleet/depots/{id}:
+    post: { summary: Record a depot's connection capacity, bays or linked charging site (vehicles.write; audited), parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: updated } } }
+  /v1/access/matrix:
+    get: { summary: Roles x data-category access matrix derived from the permission model, with monitoring state from consents and recent data-access events (org admins, fleet managers), responses: { '200': { description: ok }, '403': { description: not permitted } } }
+  /v1/reports/emissions:
+    get: { summary: Decarbonisation report with workings (measured energy; estimated avoided CO2, km, litres; unavailable items null; small groups suppressed). format=csv for workings, responses: { '200': { description: ok } } }
+  /v1/reports/grid:
+    get: { summary: Grid impact - measured average charging load by local hour and share in the evening peak. System load and feeder headroom are unavailable (no utility feed), responses: { '200': { description: ok } } }

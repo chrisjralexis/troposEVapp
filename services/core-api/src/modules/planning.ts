@@ -1,0 +1,240 @@
+// Backends for the six Operations screens that were design samples:
+//   fleet charging schedule (advisory), depots & capacity, roles & data-access matrix,
+//   decarbonisation report with workings, grid impact (charging load profile).
+// Nothing here controls equipment: plans are advisory records a person acts on.
+// Utility-side data (system load, feeder headroom) is NOT available to Tropos and is returned as null.
+import type { Hono } from 'hono';
+import { z } from 'zod';
+import { avoidedTransportKg, emissionFactor, MIN_AGGREGATE_GROUP, permissionsFor, ROLES, type Role } from '@tropos/shared';
+import type { Deps, Env } from './common';
+import { audit, body, iso, newId, num, queryParams, requireAuth } from './common';
+import { ctxFor, hasPerm, tenantsWith } from '../auth/principal';
+import { ApiError, notFound } from '../http/errors';
+import { loadFleet } from './fleet';
+
+type Row = Record<string, unknown>;
+const ICE_L_PER_100KM = 8.1; // VERIFY with ministry before publication
+const EV_KM_PER_KWH = 6.1;   // estimated fleet average
+const PEAK = { from: 17, to: 21 }; // local evening peak (AST) — utility to confirm
+const CHARGE_EFF = 0.9;
+const DEFAULT_KW = 7.2; // assumed when the depot charger power is unknown
+
+const localHour = (d: Date) => (d.getUTCHours() + 24 - 4) % 24; // America/Grenada, no DST
+
+/** Advisory plan: charge as late as possible to meet the departure, avoiding the evening peak when that still fits. */
+export function planCharge(input: { now: Date; departureAt: Date; kwhNeeded: number; kw: number }): { start: Date; end: Date; fits: boolean; avoidsPeak: boolean } {
+  const hours = input.kwhNeeded / CHARGE_EFF / input.kw;
+  const ms = hours * 3_600_000;
+  const latestStart = new Date(input.departureAt.getTime() - ms - 30 * 60_000); // 30-min buffer
+  if (latestStart.getTime() < input.now.getTime()) {
+    const end = new Date(input.now.getTime() + ms);
+    return { start: input.now, end, fits: end.getTime() <= input.departureAt.getTime(), avoidsPeak: false };
+  }
+  // Prefer starting after the evening peak if it still finishes before the deadline.
+  let start = new Date(Math.max(input.now.getTime(), latestStart.getTime() - 6 * 3_600_000));
+  for (let t = start.getTime(); t <= latestStart.getTime(); t += 15 * 60_000) {
+    const s = new Date(t), e = new Date(t + ms);
+    let peak = false;
+    for (let x = t; x < e.getTime(); x += 15 * 60_000) { const h = localHour(new Date(x)); if (h >= PEAK.from && h < PEAK.to) { peak = true; break; } }
+    if (!peak) { start = s; return { start, end: e, fits: true, avoidsPeak: true }; }
+  }
+  return { start: latestStart, end: new Date(latestStart.getTime() + ms), fits: true, avoidsPeak: false };
+}
+
+const CATEGORIES: { key: string; label: string; note: string; full: (p: Set<string>) => boolean; partial: (p: Set<string>) => boolean }[] = [
+  { key: 'telemetry', label: 'Battery and charging status', note: 'Consented vehicle telemetry', full: (p) => p.has('telemetry.vehicle.read'), partial: (p) => p.has('vehicles.read_own') },
+  { key: 'schedule', label: 'Vehicle readiness and schedule', note: 'Departure and required charge', full: (p) => p.has('fleet.schedule'), partial: (p) => p.has('vehicles.read') || p.has('vehicles.read_own') },
+  { key: 'cost', label: 'Charging cost and energy', note: 'By vehicle, department and depot', full: (p) => p.has('reports.tenant') && p.has('sessions.read'), partial: (p) => p.has('sessions.read_own') },
+  { key: 'billing', label: 'Invoices and billing', note: 'Organisation level', full: (p) => p.has('reports.tenant') && p.has('users.manage'), partial: (p) => p.has('reports.tenant') },
+  { key: 'location', label: 'Vehicle location', note: 'Only with a separate location consent', full: () => false, partial: (p) => p.has('telemetry.vehicle.read') },
+  { key: 'assignment', label: 'Driver assignment', note: 'Who is driving what', full: (p) => p.has('vehicles.write'), partial: (p) => p.has('vehicles.read') || p.has('vehicles.read_own') },
+  { key: 'users', label: 'Users and roles', note: 'Invitations, memberships', full: (p) => p.has('users.manage'), partial: () => false },
+  { key: 'audit', label: 'Audit log', note: 'Own organisation', full: (p) => p.has('audit.read'), partial: () => false },
+];
+
+export function registerPlanning(app: Hono<Env>, deps: Deps) {
+  const fleetTenant = (p: { memberships: { tenantId: string; role: string }[] }) => p.memberships.find((m) => m.role === 'fleet_manager' || m.role === 'org_admin' || m.role === 'platform_admin')?.tenantId ?? null;
+
+  // ── Fleet charging schedule (advisory) ──
+  app.get('/v1/fleet/schedule', async (c) => {
+    const p = requireAuth(c);
+    if (!hasPerm(p, 'fleet.schedule') && !hasPerm(p, 'vehicles.read')) throw new ApiError('forbidden', 'fleet.schedule required');
+    const now = deps.now();
+    const fleet = await loadFleet(deps, p);
+    const depots = (await deps.db.tx(ctxFor(p, 'vehicles.read'), (q) => q.query<Row>(`SELECT d.*, (SELECT max(k.power_kw) FROM chargers ch JOIN connectors k ON k.charger_id=ch.id WHERE ch.site_id=d.site_id) AS max_kw FROM depots d`))).rows;
+    const accepted = (await deps.db.tx(ctxFor(p, 'vehicles.read'), (q) => q.query<Row>(`SELECT DISTINCT ON (vehicle_id) * FROM charging_plans WHERE window_end > $1 ORDER BY vehicle_id, created_at DESC`, [now.toISOString()]))).rows;
+    const rows = fleet.filter((v) => v.assignment?.departureAt).map((v) => {
+      const dep = depots.find((d) => d.name === v.depot);
+      const kw = dep?.max_kw != null ? Math.min(num(dep.max_kw), v.inlet === 'Type 2' ? 22 : num(dep.max_kw)) : DEFAULT_KW;
+      const base = { vehicleId: v.id, plate: v.plate, model: v.model, depot: v.depot, departureAt: v.assignment!.departureAt, requiredSocPct: v.assignment!.requiredSocPct, socPct: v.soc.value, freshness: v.freshness,
+        chargerKw: kw, kwSource: dep?.max_kw != null ? 'depot charger (reported)' : `assumed ${DEFAULT_KW} kW — depot charger power not recorded`, accepted: accepted.some((a) => a.vehicle_id === v.id) };
+      if (v.soc.value == null || v.assignment!.requiredSocPct == null) return { ...base, status: 'NO DATA', reason: v.soc.value == null ? 'No battery reading — cannot plan without telemetry (never guessed).' : 'No required charge set.', start: null, end: null, kwhNeeded: null };
+      const kwhNeeded = Math.max(0, ((v.assignment!.requiredSocPct - v.soc.value) / 100) * v.batteryKwh);
+      if (kwhNeeded === 0) return { ...base, status: 'READY', reason: 'Already at or above the required charge.', start: null, end: null, kwhNeeded: 0 };
+      const plan = planCharge({ now, departureAt: new Date(v.assignment!.departureAt!), kwhNeeded, kw });
+      return { ...base, kwhNeeded: Math.round(kwhNeeded * 10) / 10, start: plan.start.toISOString(), end: plan.end.toISOString(),
+        status: !plan.fits ? 'WILL MISS' : v.freshness === 'stale' ? 'PLAN ON STALE DATA' : plan.avoidsPeak ? 'OFF-PEAK' : 'PEAK REQUIRED',
+        reason: !plan.fits ? 'Not enough time at this charging power to reach the required charge.' : plan.avoidsPeak ? `Avoids the ${PEAK.from}:00–${PEAK.to}:00 evening peak.` : 'Must overlap the evening peak to meet the departure.' };
+    });
+    return c.json({ mode: 'advisory', controlEnabled: false, generatedAt: now.toISOString(), peakWindowLocal: `${PEAK.from}:00–${PEAK.to}:00`, methodology: `kWh needed = (required − current SoC) × battery; hours = kWh ÷ ${CHARGE_EFF} ÷ charger kW; latest start = departure − hours − 30 min; prefer a window outside the evening peak. Calculated; a person starts charging.`, data: rows });
+  });
+
+  const Accept = z.object({ vehicleIds: z.array(z.string().regex(/^veh_[a-z0-9_]+$/)).min(1).max(200) });
+  app.post('/v1/fleet/schedule/accept', async (c) => {
+    const p = requireAuth(c);
+    if (!hasPerm(p, 'fleet.schedule')) throw new ApiError('forbidden', 'fleet.schedule required');
+    const req = await body(c, Accept);
+    const r = await (async () => {
+      const sched = await app.request('/v1/fleet/schedule', { headers: { authorization: c.req.header('authorization') ?? '', ...(c.req.header('x-tropos-tenant') ? { 'x-tropos-tenant': c.req.header('x-tropos-tenant')! } : {}) } });
+      return ((await sched.json()) as { data: { vehicleId: string; start: string | null; end: string | null; chargerKw: number; kwhNeeded: number | null; status: string; reason: string }[] }).data;
+    })();
+    const plans = r.filter((x) => req.vehicleIds.includes(x.vehicleId) && x.start && x.end);
+    if (!plans.length) throw new ApiError('unprocessable', 'none of these vehicles has a plan to accept');
+    const t = fleetTenant(p);
+    await deps.db.tx(ctxFor(p, 'fleet.schedule'), async (q) => {
+      for (const x of plans) {
+        const v = (await q.query<Row>('SELECT tenant_id FROM vehicles WHERE id=$1', [x.vehicleId])).rows[0];
+        if (!v) throw notFound('vehicle');
+        await q.query(`INSERT INTO charging_plans (id,tenant_id,vehicle_id,window_start,window_end,planned_kw,energy_kwh,basis,created_by,created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+          [newId('plan'), v.tenant_id, x.vehicleId, x.start, x.end, x.chargerKw, x.kwhNeeded ?? 0, `${x.status}: ${x.reason}`, p.userId, deps.now().toISOString()]);
+      }
+      await audit(q, c, { tenantId: t, action: 'fleet.schedule.accepted', category: 'config', detail: { vehicles: plans.map((x) => x.vehicleId) } });
+    });
+    return c.json({ accepted: plans.length, note: 'Advisory plan recorded. Charging is started by drivers or depot staff; Tropos does not control chargers automatically.' }, 201);
+  });
+
+  // ── Depots ──
+  app.get('/v1/fleet/depots', async (c) => {
+    const p = requireAuth(c);
+    if (!hasPerm(p, 'vehicles.read')) throw new ApiError('forbidden', 'vehicles.read required');
+    const fleet = await loadFleet(deps, p);
+    const depots = (await deps.db.tx(ctxFor(p, 'vehicles.read'), (q) => q.query<Row>(`SELECT d.*, s.name AS site_name FROM depots d LEFT JOIN sites s ON s.id=d.site_id ORDER BY d.name`))).rows;
+    return c.json({ data: depots.map((d) => {
+      const vs = fleet.filter((v) => v.depot === d.name);
+      const loadKw = vs.reduce((a, v) => a + (v.charging?.powerKw ?? 0), 0);
+      const cap = d.capacity_kw == null ? null : num(d.capacity_kw);
+      return { id: d.id, name: d.name, siteId: d.site_id ?? null, siteName: d.site_name ?? null, capacityKw: cap, bays: d.bays == null ? null : num(d.bays),
+        vehicles: vs.map((v) => ({ id: v.id, plate: v.plate, model: v.model, socPct: v.soc.value, freshness: v.freshness, charging: v.charging, readiness: v.readiness })),
+        chargingNow: vs.filter((v) => v.charging).length, loadKw: Math.round(loadKw * 10) / 10,
+        headroomKw: cap == null ? null : Math.round((cap - loadKw) * 10) / 10, capacityNote: cap == null ? 'Connection capacity not recorded — ask the site electrician or utility.' : 'Reported by the fleet manager.' };
+    }) });
+  });
+  const DepotIn = z.object({ capacityKw: z.number().positive().max(10_000).nullable().optional(), bays: z.number().int().min(0).max(500).nullable().optional(), siteId: z.string().max(64).nullable().optional() });
+  app.post('/v1/fleet/depots/:id', async (c) => {
+    const p = requireAuth(c);
+    if (!hasPerm(p, 'vehicles.write')) throw new ApiError('forbidden', 'vehicles.write required');
+    const req = await body(c, DepotIn);
+    const r = await deps.db.tx(ctxFor(p, 'vehicles.write'), async (q) => {
+      const d = (await q.query<Row>('SELECT * FROM depots WHERE id=$1', [c.req.param('id')])).rows[0];
+      if (!d) throw notFound('depot');
+      await q.query(`UPDATE depots SET capacity_kw=CASE WHEN $2::boolean THEN $3 ELSE capacity_kw END, bays=CASE WHEN $4::boolean THEN $5 ELSE bays END, site_id=CASE WHEN $6::boolean THEN $7 ELSE site_id END WHERE id=$1`,
+        [d.id, req.capacityKw !== undefined, req.capacityKw ?? null, req.bays !== undefined, req.bays ?? null, req.siteId !== undefined, req.siteId ?? null]);
+      await audit(q, c, { tenantId: d.tenant_id as string, action: 'fleet.depot.updated', category: 'config', targetType: 'depot', targetId: d.id as string, detail: req });
+      return d.id;
+    });
+    return c.json({ id: r, updated: true });
+  });
+
+  // ── Roles & data access (derived from the actual RBAC, not a drawing) ──
+  app.get('/v1/access/matrix', async (c) => {
+    const p = requireAuth(c);
+    const ts = tenantsWith(p, 'users.manage');
+    const allowedTenants = ts === '*' ? null : new Set([...(ts as string[]), ...p.memberships.filter((m) => m.role === 'fleet_manager').map((m) => m.tenantId)]);
+    if (allowedTenants && allowedTenants.size === 0) throw new ApiError('forbidden', 'organisation administrators and fleet managers only');
+    const tenantId = c.req.query('tenantId') ?? [...(allowedTenants ?? new Set(p.memberships.map((m) => m.tenantId)))][0]!;
+    if (allowedTenants && !allowedTenants.has(tenantId)) throw notFound('organisation');
+    const r = await deps.db.sys(async (q) => ({
+      members: (await q.query<Row>(`SELECT role, count(*)::int n FROM memberships WHERE tenant_id=$1 GROUP BY role`, [tenantId])).rows,
+      location: (await q.query<Row>(`SELECT count(*)::int n FROM consents WHERE tenant_id=$1 AND revoked_at IS NULL AND 'location' = ANY(scopes)`, [tenantId])).rows[0]!,
+      telemetry: (await q.query<Row>(`SELECT count(*)::int n FROM consents WHERE tenant_id=$1 AND revoked_at IS NULL`, [tenantId])).rows[0]!,
+      access: (await q.query<Row>(`SELECT occurred_at, actor_role, action, target_type FROM audit_events WHERE tenant_id=$1 AND category='data_access' ORDER BY occurred_at DESC LIMIT 20`, [tenantId])).rows,
+    }));
+    const roles = ROLES.filter((rr) => r.members.some((m) => m.role === rr) || ['fleet_manager', 'org_admin', 'fleet_driver'].includes(rr)) as Role[];
+    return c.json({
+      tenantId, roles: roles.map((role) => ({ role, members: num(r.members.find((m) => m.role === role)?.n) })),
+      rows: CATEGORIES.map((cat) => ({ key: cat.key, label: cat.label, note: cat.note, cells: roles.map((role) => { const perms = permissionsFor([role]) as Set<string>; return cat.full(perms) ? 'full' : cat.partial(perms) ? 'own_or_aggregate' : 'none'; }) })),
+      monitoring: [
+        { key: 'telemetry', label: 'Battery, charging and readiness', state: num(r.telemetry.n) > 0 ? 'ON' : 'OFF', note: `${num(r.telemetry.n)} active vehicle consent(s). Each driver can revoke in Tropos Driver.` },
+        { key: 'location', label: 'Vehicle location', state: num(r.location.n) > 0 ? 'ON' : 'OFF', note: num(r.location.n) > 0 ? `${num(r.location.n)} consent(s) include location.` : 'No consent includes location. It cannot be collected.' },
+        { key: 'behaviour', label: 'Driving-behaviour analytics', state: 'NOT AVAILABLE', note: 'Tropos does not collect driving behaviour.' },
+      ],
+      recentAccess: r.access.map((a) => ({ at: iso(a.occurred_at), role: a.actor_role, action: a.action, object: a.target_type ?? null })),
+      source: 'Derived from the permission model in packages/shared/src/rbac.ts and this organisation’s memberships and consents.',
+    });
+  });
+
+  // ── Decarbonisation report (aggregate) ──
+  const Period = z.object({ from: z.iso.date().optional(), to: z.iso.date().optional(), format: z.enum(['json', 'csv']).default('json') });
+  const emissions = async (from: Date, to: Date) => {
+    const factor = emissionFactor();
+    const r = await deps.db.sys(async (q) => ({
+      ch: (await q.query<Row>(`SELECT count(*)::int n, coalesce(sum(meter_stop_wh - meter_start_wh),0)/1000.0 kwh FROM charging_sessions WHERE state='completed' AND ended_at >= $1 AND ended_at < $2`, [from.toISOString(), to.toISOString()])).rows[0]!,
+      solar: (await q.query<Row>(`SELECT count(DISTINCT energy_site_id)::int n, coalesce(sum(generation_kwh),0) kwh FROM energy_intervals WHERE interval_start >= $1 AND interval_start < $2`, [from.toISOString(), to.toISOString()])).rows[0]!,
+    }));
+    const kwh = num(r.ch.kwh), sessions = num(r.ch.n);
+    const suppressed = sessions < MIN_AGGREGATE_GROUP;
+    const km = kwh * EV_KM_PER_KWH;
+    const litres = (km / 100) * ICE_L_PER_100KM;
+    const avoidedT = avoidedTransportKg(kwh, EV_KM_PER_KWH, ICE_L_PER_100KM, factor) / 1000;
+    const solarSuppressed = num(r.solar.n) < MIN_AGGREGATE_GROUP;
+    const rows = [
+      { key: 'energy', label: 'Energy delivered to electric vehicles', value: suppressed ? null : Math.round(kwh) / 1000, unit: 'MWh', source: 'measured', basis: 'Metered at the charge point (simulated chargers in this build).' },
+      { key: 'avoided', label: 'Greenhouse gas emissions avoided', value: suppressed ? null : Math.round(avoidedT * 10) / 10, unit: 'tonnes CO₂e', source: 'estimated', basis: `Petrol at ${ICE_L_PER_100KM} l/100 km displaced, minus grid emissions at ${factor.gridKgCo2PerKwh} kg/kWh (${factor.id}, status: ${factor.status}).` },
+      { key: 'km', label: 'Electric vehicle-kilometres', value: suppressed ? null : Math.round(km / 100) / 10, unit: 'thousand km', source: 'estimated', basis: `Delivered energy × ${EV_KM_PER_KWH} km/kWh (fleet average; odometer data not yet used).` },
+      { key: 'litres', label: 'Petrol displaced', value: suppressed ? null : Math.round(litres), unit: 'litres', source: 'estimated', basis: `Kilometres × ${ICE_L_PER_100KM} l/100 km.` },
+      { key: 'renewable', label: 'Solar generation on monitored sites', value: solarSuppressed ? null : Math.round(num(r.solar.kwh)) / 1000, unit: 'MWh', source: 'reported', basis: `Monitored REAP client systems (${solarSuppressed ? 'fewer than ' + MIN_AGGREGATE_GROUP + ' sites — suppressed' : num(r.solar.n) + ' sites'}).` },
+      { key: 'renewable_share', label: 'Share of charging from renewable generation', value: null, unit: '%', source: 'unavailable', basis: 'Needs grid renewable share from the utility and per-site solar/charging metering. Not available.' },
+      { key: 'fuel_cost', label: 'Fuel import substitution', value: null, unit: 'EC$', source: 'unavailable', basis: 'Needs the customs-declared landed fuel cost for the period. Not available.' },
+    ];
+    return { period: { from: from.toISOString().slice(0, 10), to: to.toISOString().slice(0, 10) }, sessions: suppressed ? null : sessions, suppressed, rows,
+      methodology: { emissionFactorId: factor.id, factorStatus: factor.status, iceLitresPer100km: ICE_L_PER_100KM, evKmPerKwh: EV_KM_PER_KWH, minimumGroup: MIN_AGGREGATE_GROUP, status: 'Draft methodology — requires ministry sign-off before publication (GOV-01).' } };
+  };
+  app.get('/v1/reports/emissions', async (c) => {
+    const p = requireAuth(c);
+    if (!hasPerm(p, 'reports.aggregate')) throw new ApiError('forbidden', 'reports.aggregate required');
+    const q = queryParams(c, Period);
+    const to = q.to ? new Date(`${q.to}T00:00:00Z`) : new Date(Math.ceil(deps.now().getTime() / 86_400_000) * 86_400_000);
+    const from = q.from ? new Date(`${q.from}T00:00:00Z`) : new Date(Date.UTC(to.getUTCFullYear(), 0, 1));
+    if (!(from < to)) throw new ApiError('bad_request', 'from must be before to');
+    const r = await emissions(from, to);
+    await deps.db.sys((qq) => audit(qq, c, { tenantId: p.memberships[0]?.tenantId ?? null, action: q.format === 'csv' ? 'report.emissions.exported' : 'report.emissions.viewed', category: 'data_access', detail: r.period }));
+    if (q.format === 'csv') {
+      const esc = (v: unknown) => { const s = v == null ? '' : String(v); const t = /^[=+\-@]/.test(s) ? `'${s}` : s; return /[",\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
+      const lines = [['Measure', 'Value', 'Unit', 'Source', 'Method'], ...r.rows.map((x) => [x.label, x.value ?? '—', x.unit, x.source, x.basis]), [], ['Methodology', r.methodology.status], ['Emission factor', `${r.methodology.emissionFactorId} (${r.methodology.factorStatus})`]];
+      c.header('content-type', 'text/csv; charset=utf-8');
+      c.header('content-disposition', `attachment; filename="tropos-decarbonisation-${r.period.from}-${r.period.to}.csv"`);
+      return c.body(lines.map((l) => l.map(esc).join(',')).join('\n'));
+    }
+    return c.json(r);
+  });
+
+  // ── Grid impact: charging load profile (measured); utility data unavailable ──
+  app.get('/v1/reports/grid', async (c) => {
+    const p = requireAuth(c);
+    if (!hasPerm(p, 'reports.aggregate')) throw new ApiError('forbidden', 'reports.aggregate required');
+    const q = queryParams(c, Period);
+    const to = q.to ? new Date(`${q.to}T00:00:00Z`) : new Date(Math.ceil(deps.now().getTime() / 86_400_000) * 86_400_000);
+    const from = q.from ? new Date(`${q.from}T00:00:00Z`) : new Date(to.getTime() - 30 * 86_400_000);
+    const rows = (await deps.db.sys((qq) => qq.query<Row>(`SELECT started_at, ended_at, (meter_stop_wh - meter_start_wh) wh FROM charging_sessions
+      WHERE state='completed' AND started_at IS NOT NULL AND ended_at > started_at AND ended_at >= $1 AND started_at < $2`, [from.toISOString(), to.toISOString()]))).rows;
+    const days = Math.max(1, (to.getTime() - from.getTime()) / 86_400_000);
+    const byHour = new Array(24).fill(0) as number[]; // kWh per local hour over the period
+    for (const s of rows) {
+      const a = new Date(s.started_at as string).getTime(), b = new Date(s.ended_at as string).getTime();
+      const kwPer = num(s.wh) / 1000 / ((b - a) / 3_600_000);
+      for (let t = a; t < b; t += 15 * 60_000) byHour[localHour(new Date(t))]! += kwPer * (Math.min(15 * 60_000, b - t) / 3_600_000);
+    }
+    const avgKw = byHour.map((kwh) => Math.round((kwh / days) * 10) / 10); // average kW in each hour-of-day
+    const total = byHour.reduce((x, y) => x + y, 0);
+    const peakKwh = byHour.slice(PEAK.from, PEAK.to).reduce((x, y) => x + y, 0);
+    const suppressed = rows.length < MIN_AGGREGATE_GROUP;
+    const maxH = avgKw.indexOf(Math.max(...avgKw));
+    return c.json({
+      period: { from: from.toISOString().slice(0, 10), to: to.toISOString().slice(0, 10) }, sessions: suppressed ? null : rows.length, suppressed,
+      chargingProfileKw: suppressed ? null : avgKw.map((kw, h) => ({ hour: h, avgKw: kw })), source: 'measured (simulated chargers in this build)',
+      chargingPeak: suppressed ? null : { hour: maxH, avgKw: avgKw[maxH] }, shareInEveningPeak: suppressed || total === 0 ? null : Math.round((peakKwh / total) * 1000) / 1000,
+      systemLoad: null, feeders: null, utilityData: 'unavailable — no feed from the utility (GRENLEC). System peak, coincidence and feeder headroom cannot be calculated.',
+      recommendation: { mode: 'advisory', text: `Shift fleet charging out of ${PEAK.from}:00–${PEAK.to}:00 where departures allow (see the fleet charging schedule).` },
+    });
+  });
+}
