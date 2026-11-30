@@ -13,16 +13,58 @@ import { z } from 'zod';
 import { computePerformance, emissionFactor, KPI_METHODS, EMISSION_FACTORS } from '@tropos/shared';
 import type { Deps, Env } from './common';
 import { audit, body, iso, newId, num, queryParams, requireAuth } from './common';
-import { ctxFor, siteAllowed, type Principal } from '../auth/principal';
+import { ctxFor, hasPerm, siteAllowed, type Principal } from '../auth/principal';
+import type { Queryable } from '../db/db';
 import { ApiError, notFound } from '../http/errors';
 
 type Row = Record<string, unknown>;
 const Period = z.object({ from: z.iso.date().optional(), to: z.iso.date().optional() });
 const THERMOGRAPHY_MIN_WM2 = 600; // IEC TS 62446-3 minimum irradiance for PV thermography
 
+
+export const PERF_SITE_SQL = `SELECT e.*, t.currency, t.utc_offset_hours, t.emission_factor_id, t.name AS territory_name FROM energy_sites e LEFT JOIN territories t ON t.code=e.territory WHERE e.id=$1`;
+
+export type DataBasis = 'none' | 'synthetic' | 'mixed' | 'measured';
+export const DATA_BASIS_NOTE: Record<DataBasis, string> = {
+  none: 'No telemetry received for this period.',
+  synthetic: 'Synthetic (simulated) telemetry — not actual plant performance.',
+  mixed: 'Mix of simulated and received telemetry — treat as indicative only.',
+  measured: 'Telemetry received from the site integration.',
+};
+
+/** Performance indicators for one site row (joined with its territory) over [from, to). Used by the API and client reports. */
+export async function sitePerformance(q: Queryable, s: Row, from: Date, to: Date) {
+  const days = (to.getTime() - from.getTime()) / 86_400_000;
+  const data = {
+    iv: (await q.query<Row>(`SELECT interval_start, generation_kwh, consumption_kwh, grid_import_kwh, grid_export_kwh, battery_charge_kwh, battery_discharge_kwh, poa_irradiation_kwh_m2, quality
+      FROM energy_intervals WHERE energy_site_id=$1 AND interval_start >= $2 AND interval_start < $3`, [s.id, from.toISOString(), to.toISOString()])).rows,
+    devices: (await q.query<Row>(`SELECT id, kind, capacity_kwh FROM energy_devices WHERE energy_site_id=$1 AND decommissioned_on IS NULL`, [s.id])).rows,
+    alarms: (await q.query<Row>(`SELECT device_id, severity, raised_at, cleared_at FROM alarms WHERE energy_site_id=$1 AND raised_at < $3 AND (cleared_at IS NULL OR cleared_at >= $2)`, [s.id, from.toISOString(), to.toISOString()])).rows,
+  };
+  const inverters = new Set(data.devices.filter((d) => d.kind === 'inverter').map((d) => d.id));
+  const battery = data.devices.filter((d) => d.kind === 'battery').reduce((a, d) => a + num(d.capacity_kwh), 0);
+  const planned = !s.commissioned_on || new Date(s.commissioned_on as string).getTime() > to.getTime();
+  const factor = (() => { try { return emissionFactor((s.emission_factor_id as string) ?? undefined); } catch { return null; } })();
+  const n = (v: unknown) => (v == null ? null : Number(v));
+  const kpis = planned ? [] : computePerformance({
+    dcKwp: num(s.dc_kwp), days, refYieldPerDay: num(s.ref_yield_kwh_per_kwp_day), utcOffsetHours: s.utc_offset_hours == null ? -4 : Number(s.utc_offset_hours),
+    intervals: data.iv.map((r) => ({ t: new Date(r.interval_start as string).getTime(), gen: n(r.generation_kwh), cons: n(r.consumption_kwh), imp: n(r.grid_import_kwh), exp: n(r.grid_export_kwh),
+      bch: n(r.battery_charge_kwh), bdis: n(r.battery_discharge_kwh), poa: n(r.poa_irradiation_kwh_m2), missing: r.quality === 'missing' || r.quality === 'suspect' || r.generation_kwh == null })),
+    inverterCount: inverters.size, batteryUsableKwh: battery || null,
+    inverterFaults: data.alarms.filter((a) => inverters.has(a.device_id as string) && (a.severity === 'major' || a.severity === 'critical'))
+      .map((a) => ({ raisedAt: new Date(a.raised_at as string).getTime(), clearedAt: a.cleared_at ? new Date(a.cleared_at as string).getTime() : null })),
+    alarms: data.alarms.map((a) => ({ severity: a.severity as string, raisedAt: new Date(a.raised_at as string).getTime(), clearedAt: a.cleared_at ? new Date(a.cleared_at as string).getTime() : null })),
+    tariffs: { importMinorPerKwh: n(s.import_tariff_minor_per_kwh), exportMinorPerKwh: n(s.export_credit_minor_per_kwh), confirmed: !!s.tariffs_confirmed },
+    emissionFactorKgPerKwh: factor?.gridKgCo2PerKwh ?? null, periodEnd: to.getTime(),
+  });
+  const sim = data.iv.filter((r) => r.quality === 'simulated').length;
+  const dataBasis: DataBasis = !data.iv.length ? 'none' : sim === data.iv.length ? 'synthetic' : sim ? 'mixed' : 'measured';
+  return { days, planned, factor, kpis, dataBasis };
+}
+
 export function registerEnergyServices(app: Hono<Env>, deps: Deps) {
   const site = async (p: Principal, id: string) => {
-    const s = (await deps.db.tx(ctxFor(p, 'energy.read'), (q) => q.query<Row>(`SELECT e.*, t.currency, t.utc_offset_hours, t.emission_factor_id FROM energy_sites e LEFT JOIN territories t ON t.code=e.territory WHERE e.id=$1`, [id]))).rows[0];
+    const s = (await deps.db.tx(ctxFor(p, 'energy.read'), (q) => q.query<Row>(PERF_SITE_SQL, [id]))).rows[0];
     if (!s || !siteAllowed(p, 'energy.read', s.tenant_id as string, s.id as string)) throw notFound('energy site');
     return s;
   };
@@ -38,36 +80,15 @@ export function registerEnergyServices(app: Hono<Env>, deps: Deps) {
     const to = q0.to ? new Date(`${q0.to}T00:00:00Z`) : new Date(Math.ceil(deps.now().getTime() / 86_400_000) * 86_400_000);
     const from = q0.from ? new Date(`${q0.from}T00:00:00Z`) : new Date(to.getTime() - 30 * 86_400_000);
     if (!(from < to) || to.getTime() - from.getTime() > 400 * 86_400_000) throw new ApiError('bad_request', 'invalid period (max 400 days)');
-    const days = (to.getTime() - from.getTime()) / 86_400_000;
-    const data = await deps.db.tx(ctxFor(p, 'energy.read'), async (q) => ({
-      iv: (await q.query<Row>(`SELECT interval_start, generation_kwh, consumption_kwh, grid_import_kwh, grid_export_kwh, battery_charge_kwh, battery_discharge_kwh, poa_irradiation_kwh_m2, quality
-        FROM energy_intervals WHERE energy_site_id=$1 AND interval_start >= $2 AND interval_start < $3`, [s.id, from.toISOString(), to.toISOString()])).rows,
-      devices: (await q.query<Row>(`SELECT id, kind, capacity_kwh FROM energy_devices WHERE energy_site_id=$1 AND decommissioned_on IS NULL`, [s.id])).rows,
-      alarms: (await q.query<Row>(`SELECT device_id, severity, raised_at, cleared_at FROM alarms WHERE energy_site_id=$1 AND raised_at < $3 AND (cleared_at IS NULL OR cleared_at >= $2)`, [s.id, from.toISOString(), to.toISOString()])).rows,
-    }));
-    const inverters = new Set(data.devices.filter((d) => d.kind === 'inverter').map((d) => d.id));
-    const battery = data.devices.filter((d) => d.kind === 'battery').reduce((a, d) => a + num(d.capacity_kwh), 0);
-    const planned = !s.commissioned_on || new Date(s.commissioned_on as string).getTime() > to.getTime();
-    const factor = (() => { try { return emissionFactor((s.emission_factor_id as string) ?? undefined); } catch { return null; } })();
-    const n = (v: unknown) => (v == null ? null : Number(v));
-    const kpis = planned ? [] : computePerformance({
-      dcKwp: num(s.dc_kwp), days, refYieldPerDay: num(s.ref_yield_kwh_per_kwp_day), utcOffsetHours: s.utc_offset_hours == null ? -4 : Number(s.utc_offset_hours),
-      intervals: data.iv.map((r) => ({ t: new Date(r.interval_start as string).getTime(), gen: n(r.generation_kwh), cons: n(r.consumption_kwh), imp: n(r.grid_import_kwh), exp: n(r.grid_export_kwh),
-        bch: n(r.battery_charge_kwh), bdis: n(r.battery_discharge_kwh), poa: n(r.poa_irradiation_kwh_m2), missing: r.quality === 'missing' || r.quality === 'suspect' || r.generation_kwh == null })),
-      inverterCount: inverters.size, batteryUsableKwh: battery || null,
-      inverterFaults: data.alarms.filter((a) => inverters.has(a.device_id as string) && (a.severity === 'major' || a.severity === 'critical'))
-        .map((a) => ({ raisedAt: new Date(a.raised_at as string).getTime(), clearedAt: a.cleared_at ? new Date(a.cleared_at as string).getTime() : null })),
-      alarms: data.alarms.map((a) => ({ severity: a.severity as string, raisedAt: new Date(a.raised_at as string).getTime(), clearedAt: a.cleared_at ? new Date(a.cleared_at as string).getTime() : null })),
-      tariffs: { importMinorPerKwh: n(s.import_tariff_minor_per_kwh), exportMinorPerKwh: n(s.export_credit_minor_per_kwh), confirmed: !!s.tariffs_confirmed },
-      emissionFactorKgPerKwh: factor?.gridKgCo2PerKwh ?? null, periodEnd: to.getTime(),
-    });
+    const perf = await deps.db.tx(ctxFor(p, 'energy.read'), (q) => sitePerformance(q, s, from, to));
     // Financial indicators only for roles with tenant reporting (technicians see energy, not money).
-    const money = p.permissions.has('reports.tenant');
+    const money = hasPerm(p, 'reports.tenant', s.tenant_id as string);
     return c.json({
-      energySiteId: s.id, period: { from: from.toISOString(), to: to.toISOString(), days }, lifecycle: planned ? 'planned' : 'operating',
-      currency: (s.currency as string) ?? null, timezone: s.timezone, emissionFactor: factor ? { id: factor.id, kgPerKwh: factor.gridKgCo2PerKwh, status: factor.status } : null,
-      kpis: kpis.filter((k) => money || k.id !== 'estimated_savings').map((k) => ({ ...k, method: KPI_METHODS.find((m) => m.id === k.id) })),
-      note: planned ? 'Planned facility: no performance indicators until commissioning and real telemetry.' : 'Simulated telemetry in this environment.',
+      energySiteId: s.id, period: { from: from.toISOString(), to: to.toISOString(), days: perf.days }, lifecycle: perf.planned ? 'planned' : 'operating',
+      currency: (s.currency as string) ?? null, timezone: s.timezone, emissionFactor: perf.factor ? { id: perf.factor.id, kgPerKwh: perf.factor.gridKgCo2PerKwh, status: perf.factor.status } : null,
+      dataBasis: perf.dataBasis,
+      kpis: perf.kpis.filter((k) => money || k.id !== 'estimated_savings').map((k) => ({ ...k, method: KPI_METHODS.find((m) => m.id === k.id) })),
+      note: perf.planned ? 'Planned facility: no performance indicators until commissioning and real telemetry.' : DATA_BASIS_NOTE[perf.dataBasis],
     });
   });
 

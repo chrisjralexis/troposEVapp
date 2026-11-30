@@ -168,3 +168,40 @@ describe('performance indicators with methodology and provenance', () => {
     expect(fault.inverter_availability!.value).toBe(50);
   });
 });
+
+describe('branded client report family', () => {
+  it('inspection report shows findings, validity notes, evidence and advisory recommendations with basis and limits', async () => {
+    const i = await h.req('POST', '/v1/inspections', { as: U.tech, body: { energySiteId: SITE, kind: 'thermal_drone', title: 'Report-test thermography', performedOn: '2026-11-18', standard: 'IEC TS 62446-3', irradianceWm2: 450 } });
+    await h.req('POST', `/v1/inspections/${i.json.id}/findings`, { as: U.tech, body: { equipmentRef: 'String S09', defectClass: 'bypass_diode', severity: 'major', observation: 'Sub-string one-third hot, consistent with a failed bypass diode', deltaTC: 11, recommendation: 'Replace junction box diode on S09-M04' } });
+    const r = await h.req('GET', `/v1/energy/sites/${SITE}/report?kind=inspection&from=2026-11-01&to=2026-11-21`, { as: U.energyMgr });
+    expect(r.status).toBe(200);
+    const html = String(r.json);
+    for (const s of ['Inspection report', 'Harbour Foods', 'Report-test thermography', 'below the 600 W/m² minimum', 'bypass diode', 'ΔT 11 °C', 'Recommendations', 'Limitations', 'Decision support only', 'email delivery disabled', 'SYNTHETIC DATA']) expect(html).toContain(s);
+    expect(html).not.toContain('Performance indicators'); // inspection report is focused
+    expect(html).not.toMatch(/<script/i);
+  });
+  it('annual report adds the monthly trend and KPI provenance; maintenance report shows reliability', async () => {
+    const a = String((await h.req('GET', `/v1/energy/sites/esite_coral_resort/report?kind=annual&from=2026-10-01&to=2026-11-21`, { as: U.energyMgr })).json);
+    for (const s of ['Annual performance review', 'Month-by-month trend', 'Performance indicators', 'Environmental benefits', 'under verification', 'Estimated']) expect(a).toContain(s);
+    const m = String((await h.req('GET', `/v1/energy/sites/${SITE}/report?kind=maintenance`, { as: U.harbour })).json);
+    expect(m).toContain('Reliability and maintenance');
+    expect(m).toContain('Warranty claims');
+    const csv = String((await h.req('GET', `/v1/energy/sites/${SITE}/report?kind=maintenance&format=csv`, { as: U.harbour })).json);
+    expect(csv).toContain('kpi,value,unit,provenance,note');
+    expect(csv).toContain('data basis: synthetic');
+  });
+  it('reports are tenant-isolated and periods are bounded', async () => {
+    expect((await h.req('GET', `/v1/energy/sites/${SITE}/report?kind=inspection`, { as: U.host })).status).toBe(404);
+    expect((await h.req('GET', `/v1/energy/sites/${SITE}/report?kind=annual&from=2024-01-01&to=2026-11-01`, { as: U.energyMgr })).status).toBe(400);
+  });
+  it('an annual inspection schedule prepares a stored document; delivery is download-only', async () => {
+    const s = await h.req('POST', '/v1/reports/schedules', { as: U.energyMgr, body: { energySiteId: SITE, cadence: 'annual', kind: 'maintenance' } });
+    expect(s.status).toBe(201);
+    expect(s.json).toMatchObject({ kind: 'maintenance', delivery: 'download' });
+    const { runScheduledReports } = await import('../src/modules/maintenance');
+    h.advance(12 * 86_400_000);
+    expect(await runScheduledReports(h.deps)).toBeGreaterThan(0);
+    const docs = (await h.deps.db.sys((q) => q.query<any>(`SELECT filename FROM documents WHERE owner_id=$1 AND kind='client_report' ORDER BY created_at DESC`, [SITE]))).rows;
+    expect(docs.some((d: any) => d.filename.startsWith('maintenance-report-'))).toBe(true);
+  });
+});

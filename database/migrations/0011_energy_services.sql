@@ -92,3 +92,10 @@ BEGIN
     EXECUTE format('GRANT SELECT, INSERT, UPDATE ON %I TO tropos_app', t);
   END LOOP;
 END $$;
+
+-- ── Client report family and scheduled preparation (delivery: download only; email disabled) ─
+ALTER TABLE report_schedules DROP CONSTRAINT IF EXISTS report_schedules_cadence_check;
+ALTER TABLE report_schedules ADD CONSTRAINT report_schedules_cadence_check CHECK (cadence IN ('monthly','quarterly','annual'));
+ALTER TABLE report_schedules
+  ADD COLUMN report_kind TEXT NOT NULL DEFAULT 'performance' CHECK (report_kind IN ('performance','annual','maintenance','inspection')),
+  ADD COLUMN delivery    TEXT NOT NULL DEFAULT 'download' CHECK (delivery IN ('download'));  -- email added only after an approved mail provider

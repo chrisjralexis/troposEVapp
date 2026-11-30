@@ -172,12 +172,34 @@ export function HistoryCard({ client, devices }: { client: Client; devices: { id
   );
 }
 
+const REPORT_KINDS = [
+  { kind: 'annual', label: 'Annual review' },
+  { kind: 'maintenance', label: 'Maintenance & reliability' },
+  { kind: 'inspection', label: 'Inspection report' },
+] as const;
+
 export function ScheduleReport({ client, siteId, canWrite, act }: { client: Client; siteId: string; canWrite: boolean; act: Act }) {
-  const [s, reload] = useJson<{ data: { id: string; cadence: string; nextRunOn: string }[] }>(client, `/v1/reports/schedules?energySiteId=${siteId}`, []);
+  const [s, reload] = useJson<{ data: { id: string; cadence: string; kind?: string; nextRunOn: string }[] }>(client, `/v1/reports/schedules?energySiteId=${siteId}`, []);
+  const [busy, setBusy] = useState('');
+  // Other report kinds open as print-ready HTML (Print → Save as PDF). Delivery is download only.
+  const open = async (kind: string) => {
+    setBusy(kind);
+    try {
+      const html = await client.request<string>('GET', `/v1/energy/sites/${siteId}/report?kind=${kind}`);
+      const url = URL.createObjectURL(new Blob([html], { type: 'text/html;charset=utf-8' }));
+      window.open(url, '_blank', 'noopener');
+      setTimeout(() => URL.revokeObjectURL(url), 30_000);
+    } finally { setBusy(''); }
+  };
+  const has = (cadence: string) => (s?.data ?? []).some((x) => x.cadence === cadence);
   return (
     <div style={{ marginTop: '12px' }}>
-      {(s?.data ?? []).map((x) => <div key={x.id} style={meta}>Scheduled {x.cadence} report · next on {x.nextRunOn} (stored under Documents)</div>)}
-      {canWrite && !(s?.data ?? []).length ? <button onClick={() => void act('sched', () => client.request('POST', '/v1/reports/schedules', { energySiteId: siteId, cadence: 'monthly' }), 'Monthly report scheduled.').then(reload)} style={{ ...btn, marginTop: '6px' }}>Schedule monthly report</button> : null}
+      <div role="group" aria-label="Other client reports" style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+        {REPORT_KINDS.map((k) => <button key={k.kind} onClick={() => void open(k.kind)} disabled={busy === k.kind} aria-busy={busy === k.kind} style={btn}>{busy === k.kind ? 'Preparing…' : k.label}</button>)}
+      </div>
+      {(s?.data ?? []).map((x) => <div key={x.id} style={meta}>Scheduled {x.cadence} {x.kind && x.kind !== 'performance' ? `${x.kind} ` : ''}report · next on {x.nextRunOn} (stored under Documents; email delivery disabled)</div>)}
+      {canWrite && !has('monthly') ? <button onClick={() => void act('sched', () => client.request('POST', '/v1/reports/schedules', { energySiteId: siteId, cadence: 'monthly' }), 'Monthly report scheduled.').then(reload)} style={{ ...btn, marginTop: '6px', marginRight: '6px' }}>Schedule monthly report</button> : null}
+      {canWrite && !has('annual') ? <button onClick={() => void act('sched-annual', () => client.request('POST', '/v1/reports/schedules', { energySiteId: siteId, cadence: 'annual', kind: 'annual' }), 'Annual review scheduled.').then(reload)} style={{ ...btn, marginTop: '6px' }}>Schedule annual review</button> : null}
     </div>
   );
 }
