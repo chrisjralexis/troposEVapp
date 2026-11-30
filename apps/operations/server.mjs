@@ -49,7 +49,9 @@ async function file(dir, rel, { b64 = false } = {}) {
   } catch { return null; }
 }
 
-export function createServer() {
+/** demo = development/test; staging and production disable prototypes and dev shortcuts. */
+export function createServer({ env = process.env.TROPOS_ENV || 'development' } = {}) {
+  const demo = env === 'development' || env === 'test';
   return http.createServer(async (req, res) => {
     const reply = (status, type, body, extra = {}) => { res.writeHead(status, { ...base, 'Content-Type': type, ...extra }); res.end(req.method === 'HEAD' ? undefined : body); };
     let pathname;
@@ -57,7 +59,9 @@ export function createServer() {
     if (pathname.startsWith('/api/') && ['GET', 'POST'].includes(req.method)) return proxy(req, res, pathname);
     if (pathname.split('/').some((seg) => seg.startsWith('.'))) return reply(404, 'text/plain', 'Not found');
     if (!['GET', 'HEAD'].includes(req.method)) return reply(405, 'text/plain', 'Method not allowed', { Allow: 'GET, HEAD' });
-    if (pathname === '/healthz') return reply(200, 'application/json', '{"status":"ok","mode":"simulation"}', { 'Cache-Control': 'no-store' });
+    if (pathname === '/healthz') return reply(200, 'application/json', JSON.stringify({ status: 'ok', profile: demo ? 'demo' : env }), { 'Cache-Control': 'no-store' });
+    // Prototypes, the legacy console and the demo landing page exist only in the demo profile.
+    if (!demo && (pathname === '/live' || pathname === '/start.html' || pathname === '/prototype' || pathname.startsWith('/prototype/'))) return reply(404, 'text/plain', 'Not found');
     if (pathname === '/live') return reply(302, 'text/plain', 'Live console', { Location: '/prototype/live.html' });
     if (pathname === '/prototype' || pathname === '/prototype/') return reply(302, 'text/plain', 'Prototype', { Location: '/prototype/operations.dc.html' });
     if (pathname.startsWith('/prototype/')) {

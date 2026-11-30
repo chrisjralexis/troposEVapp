@@ -5,7 +5,10 @@ import { loadConfig } from './config';
 import { openDb } from './db/db';
 import { migrate } from './db/migrate';
 import { seed } from './db/seed';
+import { lockSyntheticAccounts } from './db/bootstrap';
+import { profileOf } from './config';
 import { createAuthProvider } from './auth/principal';
+import { createSessionService } from './auth/sessions';
 import { createApp } from './http/app';
 import { createChargingSimulator } from './integrations/charging/simulator';
 import { createPaymentSandbox } from './integrations/payments/sandbox';
@@ -18,7 +21,7 @@ export async function buildDeps(env: NodeJS.ProcessEnv = process.env, overrides:
   const db = await openDb(cfg);
   if (cfg.SIMULATION === 'off') throw new Error('No production charging/payment adapters are implemented yet — SIMULATION must be on (see docs/integrations).');
   const now = overrides.now ?? (() => new Date());
-  return { cfg, db, auth: createAuthProvider(cfg), charging: createChargingSimulator({ now }), payments: createPaymentSandbox(), now, ...overrides };
+  return { cfg, db, auth: createAuthProvider(cfg), charging: createChargingSimulator({ now }), payments: createPaymentSandbox(), now, sessions: createSessionService(cfg, db, now), ...overrides };
 }
 
 async function main() {
@@ -30,6 +33,8 @@ async function main() {
     const r = await seed(deps.db);
     console.log(`synthetic seed loaded (${r.energyIntervals} energy intervals)`);
   }
+  // Outside the demo profile, synthetic fixture accounts are always locked (no demo sign-in).
+  if (profileOf(deps.cfg) !== 'demo') console.log(`synthetic accounts locked: ${await lockSyntheticAccounts(deps.db)}`);
   const svc = createChargingService(deps);
   const stopEngine = deps.cfg.ENGINE === 'on' ? startEngine(deps, svc) : () => {};
   const app = createApp(deps, svc);

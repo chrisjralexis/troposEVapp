@@ -23,8 +23,8 @@ describe('authentication', () => {
   });
   it('config refuses dev auth and simulation in production', () => {
     expect(() => loadConfig({ TROPOS_ENV: 'production', AUTH_MODE: 'dev', DATABASE_URL: 'postgres://x' } as never)).toThrow(/AUTH_MODE=dev/);
-    expect(() => loadConfig({ TROPOS_ENV: 'production', AUTH_MODE: 'oidc', OIDC_ISSUER: 'x', OIDC_JWKS_URL: 'https://x', SIMULATION: 'on', DATABASE_URL: 'postgres://x' } as never)).toThrow(/SIMULATION/);
-    expect(() => loadConfig({ TROPOS_ENV: 'staging', AUTH_MODE: 'dev' } as never)).toThrow(/DEV_AUTH_SECRET/);
+    expect(() => loadConfig({ TROPOS_ENV: 'production', AUTH_MODE: 'oidc', OIDC_ISSUER: 'x', OIDC_JWKS_URL: 'https://x', SIMULATION: 'on', DATABASE_URL: 'postgres://x', SESSION_SECRET: 'y'.repeat(40), RATE_LIMIT_STORE: 'postgres' } as never)).toThrow(/SIMULATION/);
+    expect(() => loadConfig({ TROPOS_ENV: 'staging', AUTH_MODE: 'dev' } as never)).toThrow(/AUTH_MODE=dev/);
   });
 });
 

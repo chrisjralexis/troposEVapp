@@ -11,7 +11,7 @@
 // portfolio, departments (budgets), users & access; national overview; site
 // performance (host statement); organisations, system health, audit log; fleet
 // driver's vehicle; energy flow. Others remain design samples and say so.
-import { createTroposClient, TroposApiError } from '@tropos/api-client';
+import { beginSignIn, completeSignIn, createSessionHolder, createTroposClient, TroposApiError, type KeyValueStore, type OidcSettings } from '@tropos/api-client';
 
 export type Role = 'fleet' | 'operator' | 'orgrole' | 'ministry' | 'host' | 'admin' | 'driver' | 'energy';
 
@@ -30,11 +30,55 @@ const saveTokens = () => { try { sessionStorage.setItem('tropos.ops.tokens', JSO
 
 export interface Live { role: Role; email: string; me: any; tenantId: string | null; tenants: { id: string; name: string }[]; data: Record<string, any>; loadedAt: string }
 
+// ── Authentication ──────────────────────────────────────────────────────────
+// Demo profile: each design role signs in as a synthetic sandbox account (dev sign-in).
+// Staging/production: one real person signs in with the managed identity provider
+// (authorization code + PKCE); the roles shown are exactly that person's memberships.
+const webStore: KeyValueStore = {
+  get: (k) => { try { return sessionStorage.getItem(k); } catch { return null; } },
+  set: (k, v) => { try { if (v == null) sessionStorage.removeItem(k); else sessionStorage.setItem(k, v); } catch { /* ignore */ } },
+};
+export interface AuthInfo { profile: 'demo' | 'staging' | 'production'; mode: 'dev' | 'oidc'; oidc: OidcSettings | null; notice: string }
+export let AUTH: AuthInfo = { profile: 'demo', mode: 'dev', oidc: null, notice: '' };
+const holder = createSessionHolder(webStore, (rt) => createTroposClient({ baseUrl: API }).refreshSession(rt), 'tropos.ops.session');
+
+/** Read /v1/meta; finish an OIDC redirect if we are on /auth/callback. Returns whether a person must sign in. */
+export async function initAuth(): Promise<{ signInRequired: boolean; error?: string }> {
+  const meta: any = await createTroposClient({ baseUrl: API }).meta();
+  const oidc = meta.authMode === 'oidc' && meta.auth?.issuer && meta.auth?.clientId
+    ? { issuer: meta.auth.issuer, clientId: meta.auth.clientId, audience: meta.auth.audience, redirectUri: `${location.origin}/auth/callback` } : null;
+  AUTH = { profile: meta.profile ?? 'demo', mode: meta.authMode, oidc, notice: meta.notice ?? '' };
+  if (AUTH.mode !== 'oidc') return { signInRequired: false };
+  if (!oidc) return { signInRequired: true, error: 'Sign-in is not configured (OIDC_CLIENT_ID missing on the API).' };
+  if (location.pathname === '/auth/callback') {
+    try {
+      const idToken = await completeSignIn(oidc, location.href, webStore);
+      await holder.set(await createTroposClient({ baseUrl: API }).exchangeSession(idToken));
+    } catch (e) { history.replaceState(null, '', '/'); return { signInRequired: true, error: e instanceof Error ? e.message : 'Sign-in failed' }; }
+    history.replaceState(null, '', '/');
+  }
+  return { signInRequired: !(await holder.accessToken()) };
+}
+export async function signIn() { if (AUTH.oidc) location.assign(await beginSignIn(AUTH.oidc, webStore)); }
+export async function signOut() {
+  try { if (AUTH.mode === 'oidc') await clientFor('', null).logout(); } catch { /* already signed out */ }
+  await holder.clear(); tokens.clear(); saveTokens();
+}
+
+/** Operations roles a membership unlocks (staging shows only these). */
+export const ROLE_OF: Record<string, Role[]> = {
+  charge_operator: ['operator'], fleet_manager: ['fleet'], org_admin: ['orgrole'], gov_analyst: ['ministry'], utility_analyst: ['ministry'],
+  site_host: ['host'], platform_admin: ['admin'], fleet_driver: ['driver'], energy_manager: ['energy'], energy_owner: ['energy'],
+};
+export function rolesFor(me: any): Role[] { return [...new Set((me?.memberships ?? []).flatMap((m: any) => ROLE_OF[m.role] ?? []))] as Role[]; }
+
 export function clientFor(email: string, tenant: string | null) {
+  if (AUTH.mode === 'oidc') return createTroposClient({ baseUrl: API, getToken: () => holder.accessToken(), onUnauthorized: () => holder.refresh(), getTenant: () => tenant, timeoutMs: 15_000 });
   return createTroposClient({ baseUrl: API, getToken: () => tokens.get(email) ?? null, getTenant: () => tenant, timeoutMs: 15_000 });
 }
 
 async function token(email: string) {
+  if (AUTH.mode === 'oidc') return;
   if (tokens.has(email)) return;
   const r = await createTroposClient({ baseUrl: API }).devLogin(email);
   tokens.set(email, r.token);
@@ -44,11 +88,12 @@ async function token(email: string) {
 const settle = async <T>(p: Promise<T>): Promise<T | null> => { try { return await p; } catch { return null; } };
 
 export async function loadLive(role: Role, tenantId: string | null = null): Promise<Live> {
-  const email = ROLE_ACCOUNTS[role];
+  const email = AUTH.mode === 'oidc' ? 'session' : ROLE_ACCOUNTS[role];
   await token(email);
   let c = clientFor(email, tenantId);
   let me: any;
   try { me = await c.me(); } catch (e) {
+    if (e instanceof TroposApiError && e.status === 401 && AUTH.mode === 'oidc') throw e;
     if (e instanceof TroposApiError && e.status === 401) { tokens.delete(email); saveTokens(); await token(email); c = clientFor(email, tenantId); me = await c.me(); } else throw e;
   }
   const allMe = tenantId ? await clientFor(email, null).me() : me;
@@ -120,6 +165,7 @@ const xcd = (m: { amountMinor: number } | null | undefined) => (m ? m.amountMino
 
 /** Values the template binds to in addition to the design's own. */
 export interface LiveExtras {
+  isDemo: boolean; roleVisible: (r: string) => boolean; signOut: () => void;
   bannerTitle: string; bannerText: string; dataNotice: string; dataNoticeBg: string; sampleNotice: string;
   tariffLive: boolean; tariffSiteName: string; tariffDraft: string; setTariffDraft: (e: any) => void; publishTariff: () => void;
 }
@@ -141,7 +187,8 @@ export function applyLive(out: any, live: Live, h: Helpers): any {
   const o: any = { ...out };
   const fail = (e: unknown) => h.toast(h.apiError(e), 'warn');
   o.org = live.tenants.find((t) => t.id === (live.tenantId ?? live.tenants[0]?.id))?.name ?? out.org;
-  o.dataNotice = `Sandbox · Tropos Core · synthetic data · signed in as ${live.me.user.displayName}`;
+  o.dataNotice = AUTH.profile === 'demo' ? `Sandbox · Tropos Core · synthetic data · signed in as ${live.me.user.displayName}`
+    : `${AUTH.profile === 'staging' ? 'Staging (closed beta) · chargers, payments and vendor data are simulated' : 'Tropos Core'} · signed in as ${live.me.user.displayName}`;
 
   // ── Operator ──
   if (live.role === 'operator') {

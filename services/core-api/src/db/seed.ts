@@ -26,7 +26,9 @@ export async function seed(db: Db, opts: SeedOptions = {}) {
       tariff_versions, vehicles, vehicle_assignments, consents, charging_sessions, charger_commands, wallets, ledger_entries, payments,
       refunds, support_cases, portfolios, energy_sites, energy_devices, integration_connections, alarms, work_orders, documents,
       energy_intervals, device_readings, session_meter_values, vehicle_telemetry, invitations, site_agreements, case_events,
-      receipt_sequences, payment_operations, telemetry_raw CASCADE`);
+      receipt_sequences, payment_operations, telemetry_raw, auth_sessions, auth_refresh_history, rate_limit_buckets, jobs,
+      privacy_preferences, data_requests, notifications, push_tokens, maintenance_plans, report_schedules, payment_webhooks,
+      depots, charging_plans CASCADE`);
 
     await insertMany(q, 'tenants', ['id', 'slug', 'name', 'kind', 'territory', 'plan_id', 'products'],
       TENANTS.map((t) => [t.id, t.slug, t.name, t.kind, t.territory, t.plan, t.products]));

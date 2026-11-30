@@ -17,11 +17,15 @@ export class TroposApiError extends Error {
 export interface ClientOptions {
   baseUrl: string;
   getToken?: () => string | null | Promise<string | null>;
+  /** Called once when a request returns 401; return true after refreshing credentials to retry. */
+  onUnauthorized?: () => Promise<boolean>;
   /** Organisation scope sent as x-tropos-tenant (multi-organisation users). */
   getTenant?: () => string | null;
   timeoutMs?: number;
   fetch?: typeof fetch;
 }
+
+export interface SessionTokens { tokenType: 'Bearer'; accessToken: string; refreshToken: string; expiresIn: number; sessionId: string; refreshExpiresAt: string }
 
 export function idempotencyKey(prefix = 'k'): string {
   const rnd = Math.random().toString(36).slice(2, 10) + Math.random().toString(36).slice(2, 10);
@@ -52,7 +56,7 @@ export function createTroposClient(opts: ClientOptions) {
   const f = opts.fetch ?? fetch;
   const base = opts.baseUrl.replace(/\/$/, '');
 
-  async function call<T>(method: 'GET' | 'POST', path: string, body?: unknown): Promise<T> {
+  async function call<T>(method: 'GET' | 'POST', path: string, body?: unknown, retried = false): Promise<T> {
     const headers: Record<string, string> = { accept: 'application/json' };
     const token = opts.getToken ? await opts.getToken() : null;
     if (token) headers.authorization = `Bearer ${token}`;
@@ -73,6 +77,9 @@ export function createTroposClient(opts: ClientOptions) {
     const text = await res.text();
     const isJson = (res.headers.get('content-type') ?? '').includes('json');
     const json = text && isJson ? JSON.parse(text) : text || null;
+    if (res.status === 401 && opts.onUnauthorized && !retried && !path.startsWith('/v1/auth/')) {
+      if (await opts.onUnauthorized()) return call<T>(method, path, body, true);
+    }
     if (!res.ok) {
       const err = (json as ApiError | null)?.error;
       throw new TroposApiError(res.status, err?.code ?? 'internal', err?.message ?? `HTTP ${res.status}`, err?.correlationId, err?.details);
@@ -90,6 +97,10 @@ export function createTroposClient(opts: ClientOptions) {
     request: <T = any>(method: 'GET' | 'POST', path: string, body?: unknown) => call<T>(method, path, body),
     meta: () => call<{ environment: string; simulation: Record<string, boolean>; notice: string; energyControlEnabled: boolean }>('GET', '/v1/meta'),
     devLogin: (email: string) => call<{ token: string; expiresIn: number }>('POST', '/v1/auth/dev-login', { email }),
+    exchangeSession: (idToken: string) => call<SessionTokens>('POST', '/v1/auth/session', { idToken }),
+    refreshSession: (refreshToken: string) => call<SessionTokens>('POST', '/v1/auth/refresh', { refreshToken }),
+    logout: () => call<{ signedOut: boolean }>('POST', '/v1/auth/logout', {}),
+    authSessions: () => call<{ data: { id: string; method: string; mfa: boolean; userAgent: string | null; createdAt: string; lastUsedAt: string; expiresAt: string; current: boolean }[] }>('GET', '/v1/auth/sessions'),
     me: () => call<Me>('GET', '/v1/me'),
     sites: () => call<{ data: SiteDto[]; simulated: boolean }>('GET', '/v1/sites'),
     site: (id: string) => call<SiteDto>('GET', `/v1/sites/${encodeURIComponent(id)}`),
@@ -138,3 +149,4 @@ export function createTroposClient(opts: ClientOptions) {
 }
 
 export type TroposClient = ReturnType<typeof createTroposClient>;
+export * from './auth';

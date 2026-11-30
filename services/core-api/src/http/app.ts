@@ -40,7 +40,8 @@ export function createApp(deps: Deps, svc: ChargingService = createChargingServi
   app.use('/v1/*', bodyLimit({ maxSize: 64 * 1024, onError: () => { throw new ApiError('bad_request', 'request body too large'); } }));
   app.use('/v1/*', async (c, next) => {
     const ip = c.req.header('x-forwarded-for')?.split(',')[0]?.trim() || 'local';
-    const group = c.req.path.startsWith('/v1/auth') ? 'auth' : 'api';
+    // Credential-presenting endpoints get a strict per-IP limit; refresh/logout use the general limit.
+    const group = ['/v1/auth/session', '/v1/auth/dev-login', '/v1/invitations/accept'].includes(c.req.path) ? 'auth' : 'api';
     const r = (group === 'auth' ? authLimiter : limiter)(`${group}:${ip}`);
     c.header('x-ratelimit-remaining', String(r.remaining));
     if (!r.ok) throw new ApiError('rate_limited', 'too many requests');
@@ -48,13 +49,32 @@ export function createApp(deps: Deps, svc: ChargingService = createChargingServi
   });
   app.use('/v1/*', async (c, next) => {
     const h = c.req.header('authorization');
-    if (h?.startsWith('Bearer ')) {
-      let tok: VerifiedToken;
-      try { tok = await deps.auth.verify(h.slice(7)); } catch { throw new ApiError('unauthenticated', 'invalid or expired token'); }
-      let p = await loadPrincipal(deps.db, tok.sub, tok.kind, tok.epoch);
-      if (!p) throw new ApiError('unauthenticated', 'account not found, disabled or signed out');
-      if (tok.kind === 'oidc' && p.memberships.some((m) => PRIVILEGED_ROLES.includes(m.role)) && !hasMfa(tok.amr)) {
-        throw new ApiError('forbidden', 'mfa_required: privileged accounts must sign in with multi-factor authentication');
+    c.set('sessionId', null);
+    // Invitation acceptance verifies the (not yet linked) identity-provider token itself.
+    const unlinkedOk = c.req.path === '/v1/invitations/accept';
+    if (h?.startsWith('Bearer ') && !unlinkedOk) {
+      const raw = h.slice(7);
+      let p;
+      // 1) Tropos session access token (issued by /v1/auth/session or /v1/auth/refresh).
+      const sess = await deps.sessions.verifyAccess(raw);
+      if (sess === 'revoked') throw new ApiError('unauthenticated', 'session revoked or expired');
+      if (sess) {
+        if (sess.method === 'dev' && deps.cfg.AUTH_MODE !== 'dev') throw new ApiError('unauthenticated', 'development sessions are not accepted here');
+        p = await loadPrincipal(deps.db, sess.userId, 'session', sess.epoch);
+        if (!p) throw new ApiError('unauthenticated', 'account not found, disabled or signed out');
+        if (sess.method === 'oidc' && p.memberships.some((m) => PRIVILEGED_ROLES.includes(m.role)) && !sess.mfa) {
+          throw new ApiError('forbidden', 'mfa_required: privileged accounts must sign in with multi-factor authentication');
+        }
+        c.set('sessionId', sess.sessionId);
+      } else {
+        // 2) Identity-provider token (OIDC) or a demo dev token, verified directly.
+        let tok: VerifiedToken;
+        try { tok = await deps.auth.verify(raw); } catch { throw new ApiError('unauthenticated', 'invalid or expired token'); }
+        p = await loadPrincipal(deps.db, tok.sub, tok.kind, tok.epoch);
+        if (!p) throw new ApiError('unauthenticated', 'account not found, disabled or signed out');
+        if (tok.kind === 'oidc' && p.memberships.some((m) => PRIVILEGED_ROLES.includes(m.role)) && !hasMfa(tok.amr)) {
+          throw new ApiError('forbidden', 'mfa_required: privileged accounts must sign in with multi-factor authentication');
+        }
       }
       const tenant = c.req.header('x-tropos-tenant');
       if (tenant) {

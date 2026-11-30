@@ -2,7 +2,7 @@
   "name": "@tropos/core-api",
   "version": "0.2.0",
   "private": true,
-  "description": "Tropos Core — modular-monolith API shared by Driver, Operations and Energy.",
+  "description": "Tropos Core \u2014 modular-monolith API shared by Driver, Operations and Energy.",
   "type": "module",
   "scripts": {
     "dev": "tsx watch src/server.ts",
@@ -11,7 +11,8 @@
     "test": "vitest run",
     "db:migrate": "tsx src/db/cli.ts migrate",
     "db:seed": "tsx src/db/cli.ts seed",
-    "db:reset": "tsx src/db/cli.ts reset"
+    "db:reset": "tsx src/db/cli.ts reset",
+    "db:bootstrap-admin": "tsx src/db/cli.ts bootstrap-admin"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.6.0",

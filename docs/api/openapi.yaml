@@ -226,3 +226,16 @@ paths:
     post: { summary: Generate a vendor-shaped payload for a site-day and ingest it (raw → normalised → intervals). SIMULATION=on only, parameters: [{ name: adapter, in: path, required: true, schema: { type: string } }], responses: { '201': { description: ingested } } }
   /v1/integrations/raw:
     get: { summary: Raw telemetry records with normalisation results (traceability), responses: { '200': { description: ok } } }
+  # ── Phase 3 (closed beta) ────────────────────────────────────────────────
+  /v1/auth/session:
+    post: { summary: Exchange an identity-provider token (OIDC; dev token in demo only) for a Tropos session (15-min access token + rotating refresh token). Privileged roles need MFA (amr), security: [{}], responses: { '201': { description: session issued }, '401': { description: token rejected or identity not linked }, '403': { description: mfa_required } } }
+  /v1/auth/refresh:
+    post: { summary: Rotate a refresh token. Replaying a rotated token revokes the whole session family, security: [{}], responses: { '200': { description: new tokens }, '401': { description: invalid, expired or reused } } }
+  /v1/auth/logout:
+    post: { summary: Revoke the current session, responses: { '200': { description: signed out } } }
+  /v1/auth/sessions:
+    get: { summary: The caller's active sessions (current one flagged), responses: { '200': { description: ok } } }
+  /v1/auth/sessions/{id}/revoke:
+    post: { summary: Revoke one of the caller's own sessions, parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: revoked }, '404': { description: not the caller's session } } }
+  /v1/users/{id}/recover:
+    post: { summary: Account recovery - unlink a lost IdP identity, revoke sessions and issue a single-use re-link invitation (administrator of every organisation the user belongs to), parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '201': { description: re-link invitation issued }, '403': { description: not an administrator of all the user's organisations } } }

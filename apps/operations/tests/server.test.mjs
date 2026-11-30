@@ -7,7 +7,7 @@ before(async () => { server = createServer(); await new Promise((r) => server.li
 after(() => new Promise((r) => server.close(r)));
 const built = existsSync(new URL('../dist/index.html', import.meta.url));
 
-test('health explicitly says simulation', async () => { const r = await fetch(base + '/healthz'); assert.deepEqual(await r.json(), { status: 'ok', mode: 'simulation' }); });
+test('health reports the profile', async () => { const r = await fetch(base + '/healthz'); assert.deepEqual(await r.json(), { status: 'ok', profile: 'demo' }); });
 test('React app served at / with strict CSP (no unsafe-eval)', { skip: !built && 'dist not built' }, async () => {
   const r = await fetch(base + '/'); assert.equal(r.status, 200); assert.match(await r.text(), /<div id="root">/);
   const csp = r.headers.get('content-security-policy'); assert.match(csp, /script-src 'self';/); assert.doesNotMatch(csp, /unsafe-eval/);
@@ -28,4 +28,14 @@ test('api proxy fails closed when the API is unreachable', async () => {
   process.env.TROPOS_API_URL = 'http://127.0.0.1:9';
   const r = await fetch(base + '/api/healthz'); assert.equal(r.status, 502); assert.equal((await r.json()).error.code, 'upstream_unavailable');
   delete process.env.TROPOS_API_URL;
+});
+
+test('staging hides prototypes, the legacy console and the demo landing page', async () => {
+  const s2 = createServer({ env: 'staging' });
+  await new Promise((r) => s2.listen(0, '127.0.0.1', r));
+  const b2 = 'http://127.0.0.1:' + s2.address().port;
+  try {
+    for (const p of ['/prototype/operations.dc.html', '/prototype/', '/live', '/start.html']) assert.equal((await fetch(b2 + p, { redirect: 'manual' })).status, 404, p);
+    assert.deepEqual(await (await fetch(b2 + '/healthz')).json(), { status: 'ok', profile: 'staging' });
+  } finally { s2.close(); }
 });

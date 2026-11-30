@@ -5,10 +5,11 @@ import { createApp } from '../src/http/app';
 import { buildDeps } from '../src/server';
 import { migrate } from '../src/db/migrate';
 import { seed } from '../src/db/seed';
+import { bootstrapAdmin, lockSyntheticAccounts } from '../src/db/bootstrap';
 
 // Local mock identity provider (JWKS endpoint) — stands in for Supabase Auth / Auth0 / Entra.
 let server: http.Server; let jwksUrl = ''; let sign: (claims: Record<string, unknown>, sub: string) => Promise<string>;
-let app: ReturnType<typeof createApp>; let close: () => Promise<void>;
+let app: ReturnType<typeof createApp>; let close: () => Promise<void>; let db: any;
 beforeAll(async () => {
   const { publicKey, privateKey } = await generateKeyPair('RS256');
   const jwk = { ...(await exportJWK(publicKey)), kid: 'k1', alg: 'RS256', use: 'sig' };
@@ -20,6 +21,7 @@ beforeAll(async () => {
   await migrate(deps.db); await seed(deps.db, { energyDays: 2 });
   await deps.db.sys((q) => q.query(`UPDATE users SET auth_subject = 'idp|' || id`));
   app = createApp(deps);
+  db = deps.db;
   close = async () => { await deps.db.close(); server.close(); };
 });
 afterAll(async () => { await close(); });
@@ -42,5 +44,82 @@ describe('managed identity (OIDC) integration', () => {
     expect((await get('/v1/me', await sign({}, 'idp|nobody'))).status).toBe(401);
     const forged = await new SignJWT({}).setProtectedHeader({ alg: 'HS256' }).setSubject('idp|usr_admin').setIssuer('https://idp.example.invalid').setAudience('tropos').setExpirationTime('5m').sign(new TextEncoder().encode('x'.repeat(32)));
     expect((await get('/v1/me', forged)).status).toBe(401);
+  });
+});
+
+const post = async (path: string, body: unknown, token?: string) => app.request(path, { method: 'POST', headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify(body) });
+
+describe('Tropos sessions (access + rotating refresh tokens)', () => {
+  it('exchanges an IdP token for a session; the access token works and carries MFA state', async () => {
+    const r = await post('/v1/auth/session', { idToken: await sign({ amr: ['pwd', 'mfa'] }, 'idp|usr_operator') });
+    expect(r.status).toBe(201);
+    const s = (await r.json()) as any;
+    expect(s.refreshToken).toMatch(/^rt_/);
+    expect(s.expiresIn).toBe(900);
+    expect((await get('/v1/me', s.accessToken)).status).toBe(200);
+    // Without MFA a privileged user gets no session at all.
+    expect((await post('/v1/auth/session', { idToken: await sign({ amr: ['pwd'] }, 'idp|usr_operator') })).status).toBe(403);
+    // Unknown identity (no accepted invitation) gets no session.
+    expect((await post('/v1/auth/session', { idToken: await sign({}, 'idp|stranger') })).status).toBe(401);
+  });
+  it('refresh rotates; replaying a rotated refresh token revokes the whole family', async () => {
+    const s = (await (await post('/v1/auth/session', { idToken: await sign({}, 'idp|usr_driver') })).json()) as any;
+    const r1 = (await (await post('/v1/auth/refresh', { refreshToken: s.refreshToken })).json()) as any;
+    expect(r1.refreshToken).not.toBe(s.refreshToken);
+    expect((await get('/v1/me', r1.accessToken)).status).toBe(200);
+    // Attacker replays the old refresh token → reuse detected, family revoked.
+    expect((await post('/v1/auth/refresh', { refreshToken: s.refreshToken })).status).toBe(401);
+    expect((await get('/v1/me', r1.accessToken)).status).toBe(401);
+    expect((await post('/v1/auth/refresh', { refreshToken: r1.refreshToken })).status).toBe(401);
+  });
+  it('logout revokes the current session; sessions are listable and individually revocable by their owner only', async () => {
+    const a = (await (await post('/v1/auth/session', { idToken: await sign({}, 'idp|usr_driver') })).json()) as any;
+    const b = (await (await post('/v1/auth/session', { idToken: await sign({}, 'idp|usr_driver') })).json()) as any;
+    const list = (await (await get('/v1/auth/sessions', a.accessToken)).json()) as any;
+    expect(list.data.find((x: any) => x.id === a.sessionId).current).toBe(true);
+    const other = (await (await post('/v1/auth/session', { idToken: await sign({}, 'idp|usr_fleetdriver') })).json()) as any;
+    expect((await post(`/v1/auth/sessions/${b.sessionId}/revoke`, {}, other.accessToken)).status).toBe(404);
+    expect((await post(`/v1/auth/sessions/${b.sessionId}/revoke`, {}, a.accessToken)).status).toBe(200);
+    expect((await get('/v1/me', b.accessToken)).status).toBe(401);
+    expect((await post('/v1/auth/logout', {}, a.accessToken)).status).toBe(200);
+    expect((await get('/v1/me', a.accessToken)).status).toBe(401);
+  });
+  it('deactivation revokes sessions and blocks refresh; account recovery unlinks the identity and issues a re-link invitation', async () => {
+    const admin = (await (await post('/v1/auth/session', { idToken: await sign({ amr: ['mfa'] }, 'idp|usr_orgadmin') })).json()) as any;
+    const drv = (await (await post('/v1/auth/session', { idToken: await sign({}, 'idp|usr_fleetdriver') })).json()) as any;
+    // Org admin of GoG cannot recover a user who also belongs to the public tenant (not administered).
+    expect((await post('/v1/users/usr_fleetdriver/recover', {}, admin.accessToken)).status).toBe(403);
+    const pa = (await (await post('/v1/auth/session', { idToken: await sign({ amr: ['mfa'] }, 'idp|usr_admin') })).json()) as any;
+    const rec = await post('/v1/users/usr_fleetdriver/recover', {}, pa.accessToken);
+    expect(rec.status).toBe(201);
+    const recJ = (await rec.json()) as any;
+    expect((await get('/v1/me', drv.accessToken)).status).toBe(401);
+    expect((await post('/v1/auth/session', { idToken: await sign({}, 'idp|usr_fleetdriver') })).status).toBe(401); // old identity unlinked
+    // Re-link with a new IdP identity.
+    const acc = await post('/v1/invitations/accept', { token: recJ.token, displayName: 'Fleet Driver' }, await sign({}, 'idp|new-identity'));
+    expect(acc.status).toBe(201);
+    const s2 = (await (await post('/v1/auth/session', { idToken: await sign({}, 'idp|new-identity') })).json()) as any;
+    const me = (await (await get('/v1/me', s2.accessToken)).json()) as any;
+    expect(me.user.id).toBe('usr_fleetdriver');
+    expect(me.memberships.length).toBeGreaterThanOrEqual(2); // memberships preserved
+    // Deactivation.
+    expect((await post('/v1/users/usr_fleetdriver/deactivate', { reason: 'test' }, pa.accessToken)).status).toBe(200);
+    expect((await get('/v1/me', s2.accessToken)).status).toBe(401);
+    expect((await post('/v1/auth/refresh', { refreshToken: s2.refreshToken })).status).toBe(401);
+  });
+});
+
+describe('staging bootstrap', () => {
+  it('first platform admin: CLI invitation → IdP sign-in → accept → MFA session; synthetic accounts are locked', async () => {
+    const inv = await bootstrapAdmin(db, 'ops.lead@reap.example.invalid');
+    expect((await post('/v1/invitations/accept', { token: inv.token, displayName: 'REAP Ops Lead' }, await sign({}, 'idp|reap-lead'))).status).toBe(201);
+    expect((await post('/v1/auth/session', { idToken: await sign({ amr: ['pwd'] }, 'idp|reap-lead') })).status).toBe(403); // MFA required
+    const s = (await (await post('/v1/auth/session', { idToken: await sign({ amr: ['pwd', 'otp'] }, 'idp|reap-lead') })).json()) as any;
+    const me = (await (await get('/v1/me', s.accessToken)).json()) as any;
+    expect(me.memberships[0].role).toBe('platform_admin');
+    // The invitation is single-use.
+    expect((await post('/v1/invitations/accept', { token: inv.token, displayName: 'x x' }, await sign({}, 'idp|other'))).status).toBe(422);
+    expect(await lockSyntheticAccounts(db)).toBeGreaterThan(5);
+    expect((await get('/v1/me', await sign({}, 'idp|usr_driver'))).status).toBe(401);
   });
 });

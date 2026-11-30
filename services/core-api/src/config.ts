@@ -1,41 +1,76 @@
 import { z } from 'zod';
 
+// Environments (docs/20-environments.md):
+//   development / test → DEMO: synthetic users and data, simulated equipment, dev sign-in allowed.
+//   staging            → invited users via the managed IdP (OIDC), isolated data, simulated equipment
+//                        and payments. No dev sign-in, no prototypes, shared rate limits.
+//   production         → real users and approved live integrations. Refuses simulation and seeding.
+//                        Disabled until REAP formally authorises it.
 const Env = z.object({
   TROPOS_ENV: z.enum(['development', 'test', 'staging', 'production']).default('development'),
   PORT: z.coerce.number().int().default(4000),
   HOST: z.string().default('0.0.0.0'),
-  /** Postgres URL. When absent the API runs on embedded PGlite (dev/demo only). */
+  /** Postgres URL. When absent the API runs on embedded PGlite (demo only). */
   DATABASE_URL: z.string().optional(),
   /** PGlite data directory; omit for in-memory. */
   PGLITE_DIR: z.string().optional(),
   AUTH_MODE: z.enum(['dev', 'oidc']).default('dev'),
-  /** HS256 secret for dev tokens. Must be ≥32 chars outside development/test. */
+  /** HS256 secret for dev tokens (demo only). */
   DEV_AUTH_SECRET: z.string().default('dev-only-insecure-secret-change-me-0000'),
   OIDC_ISSUER: z.string().optional(),
   OIDC_AUDIENCE: z.string().optional(),
   OIDC_JWKS_URL: z.string().optional(),
+  /** Public OAuth client id used by the web apps / Driver for authorization-code + PKCE (not a secret). */
+  OIDC_CLIENT_ID: z.string().optional(),
+  /** HS256 secret for Tropos session (access) tokens. ≥32 random chars outside demo. */
+  SESSION_SECRET: z.string().default('dev-only-session-secret-change-me-000000'),
+  ACCESS_TOKEN_TTL_S: z.coerce.number().int().min(60).max(3600).default(900),
+  REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().min(1).max(90).default(30),
   CORS_ORIGINS: z.string().default('http://localhost:8081,http://localhost:5174,http://localhost:3000,http://localhost:19006,http://127.0.0.1:8081,http://127.0.0.1:19006,http://127.0.0.1:5174'),
   /** Simulated adapters (charging, payments, vehicle). Refused in production. */
   SIMULATION: z.enum(['on', 'off']).default('on'),
   RATE_LIMIT_PER_MIN: z.coerce.number().int().default(300),
+  /** memory = single instance (demo); postgres = shared across instances (staging/production). */
+  RATE_LIMIT_STORE: z.enum(['memory', 'postgres']).default('memory'),
   AUTO_SEED: z.enum(['on', 'off']).default('on'),
-  /** Background engine (session progression, payment outbox, heartbeats). One instance only. */
+  /** Background engine (session progression, payment outbox, heartbeats, jobs). */
   ENGINE: z.enum(['on', 'off']).default('on'),
+  LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error']).default('info'),
+  /** Optional HTTPS endpoint receiving error reports (Sentry-compatible relay or webhook). */
+  ERROR_REPORT_URL: z.string().optional(),
+  /** Optional HTTPS endpoint receiving alerts (health degraded, dead jobs, outbox failures). */
+  ALERT_WEBHOOK_URL: z.string().optional(),
+  /** Object storage for documents and images. */
+  OBJECT_STORAGE: z.enum(['local', 's3']).default('local'),
+  OBJECT_STORAGE_DIR: z.string().default('.data/objects'),
+  S3_ENDPOINT: z.string().optional(),
+  S3_BUCKET: z.string().optional(),
+  S3_REGION: z.string().optional(),
+  /** Signing secret for payment-provider webhooks (simulator uses a fixed dev value). */
+  PAYMENT_WEBHOOK_SECRET: z.string().default('dev-only-webhook-secret-change-me-0000'),
 });
 
 export type Config = z.infer<typeof Env>;
+export type Profile = 'demo' | 'staging' | 'production';
+export const profileOf = (c: Pick<Config, 'TROPOS_ENV'>): Profile => (c.TROPOS_ENV === 'staging' ? 'staging' : c.TROPOS_ENV === 'production' ? 'production' : 'demo');
+
+const weak = (s: string) => s.length < 32 || s.startsWith('dev-only');
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const c = Env.parse(env);
-  if (c.TROPOS_ENV === 'production') {
-    if (c.AUTH_MODE === 'dev') throw new Error('AUTH_MODE=dev is not allowed in production');
-    if (c.SIMULATION === 'on') throw new Error('SIMULATION=on is not allowed in production');
-    if (!c.DATABASE_URL) throw new Error('DATABASE_URL is required in production');
+  const profile = profileOf(c);
+  if (profile !== 'demo') {
+    // Development sign-in, automatic demo accounts and role switching are demo-only.
+    if (c.AUTH_MODE === 'dev') throw new Error(`AUTH_MODE=dev is not allowed in ${c.TROPOS_ENV}: use the managed identity provider (AUTH_MODE=oidc)`);
+    if (!c.DATABASE_URL) throw new Error(`DATABASE_URL is required in ${c.TROPOS_ENV} (managed PostgreSQL)`);
+    if (weak(c.SESSION_SECRET)) throw new Error(`Set a strong SESSION_SECRET (≥32 random characters) in ${c.TROPOS_ENV}`);
+    if (c.RATE_LIMIT_STORE !== 'postgres') throw new Error(`RATE_LIMIT_STORE=postgres is required in ${c.TROPOS_ENV} (shared across instances)`);
+    if (c.OBJECT_STORAGE === 's3' && !c.S3_BUCKET) throw new Error('S3_BUCKET is required when OBJECT_STORAGE=s3');
   }
-  if (!['development', 'test'].includes(c.TROPOS_ENV) && c.AUTH_MODE === 'dev') {
-    if (c.DEV_AUTH_SECRET.length < 32 || c.DEV_AUTH_SECRET.startsWith('dev-only')) {
-      throw new Error('Set a strong DEV_AUTH_SECRET for staging dev-auth (invite-only beta).');
-    }
+  if (profile === 'production') {
+    if (c.SIMULATION === 'on') throw new Error('SIMULATION=on is not allowed in production');
+    if (c.AUTO_SEED === 'on') throw new Error('AUTO_SEED=on is not allowed in production');
+    if (weak(c.PAYMENT_WEBHOOK_SECRET)) throw new Error('Set PAYMENT_WEBHOOK_SECRET in production');
   }
   if (c.AUTH_MODE === 'oidc' && (!c.OIDC_ISSUER || !c.OIDC_JWKS_URL)) throw new Error('OIDC_ISSUER and OIDC_JWKS_URL required for AUTH_MODE=oidc');
   return c;

@@ -45,12 +45,16 @@ export function Template({ v }: { v: V }) {
             {v.bannerText}
           </span>
           <span style={{ "marginLeft": "auto", "display": "flex", "gap": "8px", "flexWrap": "wrap" }}>
+{v.isDemo ? (<>
             <button onClick={v.openTests} style={{ "height": "28px", "padding": "0 11px", "border": "1px solid #174C4F", "background": "#174C4F", "color": "#F1F5F3", "borderRadius": "7px", "font": "600 12px Archivo,sans-serif", "cursor": "pointer" }}>
               {"Test script · "}{v.testsDoneCount}{"/"}{v.testsTotal}
             </button>
             <button onClick={v.resetDemo} style={{ "height": "28px", "padding": "0 11px", "border": "1px solid #174C4F", "background": "transparent", "color": "#174C4F", "borderRadius": "7px", "font": "600 12px Archivo,sans-serif", "cursor": "pointer" }}>
               Reset demo
             </button>
+          </>) : (
+            <button onClick={v.signOut} style={{ "height": "28px", "padding": "0 11px", "border": "1px solid #174C4F", "background": "transparent", "color": "#174C4F", "borderRadius": "7px", "font": "600 12px Archivo,sans-serif", "cursor": "pointer" }}>Sign out</button>
+            )}
           </span>
         </div>
         <div className="ops-chrome" style={{ "display": "flex", "alignItems": "center", "gap": "18px", "padding": "14px 22px", "background": "#174C4F", "flexWrap": "wrap" }}>
@@ -94,30 +98,46 @@ export function Template({ v }: { v: V }) {
           <span style={{ "font": "500 10px 'JetBrains Mono',monospace", "letterSpacing": ".14em", "color": "#6B6E7A", "marginRight": "6px" }}>
             ROLE
           </span>
+          {v.roleVisible("fleet") ? (
           <button onClick={v.setFleet} aria-pressed={v.pFleet} style={{ "height": "32px", "padding": "0 13px", "border": `1px solid ${v.bFleet}`, "background": `${v.gFleet}`, "color": `${v.cFleet}`, "borderRadius": "8px", "font": "600 12.5px Archivo,sans-serif", "cursor": "pointer" }}>
             Fleet manager
           </button>
+          ) : null}
+          {v.roleVisible("operator") ? (
           <button onClick={v.setOperator} aria-pressed={v.pOperator} style={{ "height": "32px", "padding": "0 13px", "border": `1px solid ${v.bOperator}`, "background": `${v.gOperator}`, "color": `${v.cOperator}`, "borderRadius": "8px", "font": "600 12.5px Archivo,sans-serif", "cursor": "pointer" }}>
             Charge operator
           </button>
+          ) : null}
+          {v.roleVisible("orgrole") ? (
           <button onClick={v.setOrgRole} aria-pressed={v.pOrgRole} style={{ "height": "32px", "padding": "0 13px", "border": `1px solid ${v.bOrgRole}`, "background": `${v.gOrgRole}`, "color": `${v.cOrgRole}`, "borderRadius": "8px", "font": "600 12.5px Archivo,sans-serif", "cursor": "pointer" }}>
             Organisation / government
           </button>
+          ) : null}
+          {v.roleVisible("admin") ? (
           <button onClick={v.setAdmin} aria-pressed={v.pAdmin} style={{ "height": "32px", "padding": "0 13px", "border": `1px solid ${v.bAdmin}`, "background": `${v.gAdmin}`, "color": `${v.cAdmin}`, "borderRadius": "8px", "font": "600 12.5px Archivo,sans-serif", "cursor": "pointer" }}>
             Tropos admin
           </button>
+          ) : null}
+          {v.roleVisible("driver") ? (
           <button onClick={v.setDriver} aria-pressed={v.pDriver} style={{ "height": "32px", "padding": "0 13px", "border": `1px solid ${v.bDriver}`, "background": `${v.gDriver}`, "color": `${v.cDriver}`, "borderRadius": "8px", "font": "600 12.5px Archivo,sans-serif", "cursor": "pointer" }}>
             Fleet driver
           </button>
+          ) : null}
+          {v.roleVisible("ministry") ? (
           <button onClick={v.setMinistry} aria-pressed={v.pMinistry} style={{ "height": "32px", "padding": "0 13px", "border": `1px solid ${v.bMinistry}`, "background": `${v.gMinistry}`, "color": `${v.cMinistry}`, "borderRadius": "8px", "font": "600 12.5px Archivo,sans-serif", "cursor": "pointer" }}>
             Ministry / national
           </button>
+          ) : null}
+          {v.roleVisible("host") ? (
           <button onClick={v.setHost} aria-pressed={v.pHost} style={{ "height": "32px", "padding": "0 13px", "border": `1px solid ${v.bHost}`, "background": `${v.gHost}`, "color": `${v.cHost}`, "borderRadius": "8px", "font": "600 12.5px Archivo,sans-serif", "cursor": "pointer" }}>
             Site owner
           </button>
+          ) : null}
+          {v.roleVisible("energy") ? (
           <button onClick={v.setEnergy} aria-pressed={v.pEnergy} style={{ "height": "32px", "padding": "0 13px", "border": `1px solid ${v.bEnergy}`, "background": `${v.gEnergy}`, "color": `${v.cEnergy}`, "borderRadius": "8px", "font": "600 12.5px Archivo,sans-serif", "cursor": "pointer" }}>
             Energy orchestration
           </button>
+          ) : null}
         </div>
         <div className="ops-shell" style={{ "display": "flex", "flex": "1", "alignItems": "stretch", "minHeight": "0" }}>
           <nav className="ops-side ops-chrome" aria-label={`${v.navTitle} sections`} style={{ "width": "210px", "flex": "none", "background": "#fff", "borderRight": "1px solid #D8D5CF", "padding": "16px 12px", "display": "flex", "flexDirection": "column", "gap": "3px" }}>
@@ -391,12 +411,14 @@ export function Template({ v }: { v: V }) {
                   m.joseph@gov.gd · test account
                 </div>
               </div>
+              {v.isDemo ? (<>
               <button role="menuitem" onClick={v.openTests} style={{ "display": "block", "width": "100%", "padding": "12px 15px", "border": "0", "borderBottom": "1px solid #F3F1EC", "background": "#fff", "textAlign": "left", "font": "500 13.5px Archivo,sans-serif", "color": "#14151A", "cursor": "pointer" }}>
                 Test script & known issues
               </button>
               <button role="menuitem" onClick={v.resetDemo} style={{ "display": "block", "width": "100%", "padding": "12px 15px", "border": "0", "borderBottom": "1px solid #F3F1EC", "background": "#fff", "textAlign": "left", "font": "500 13.5px Archivo,sans-serif", "color": "#14151A", "cursor": "pointer" }}>
                 Reset demo data
               </button>
+              </>) : null}
               <button role="menuitem" onClick={v.signOut} style={{ "display": "block", "width": "100%", "padding": "12px 15px", "border": "0", "background": "#fff", "textAlign": "left", "font": "500 13.5px Archivo,sans-serif", "color": "#14151A", "cursor": "pointer" }}>
                 Sign out
               </button>
