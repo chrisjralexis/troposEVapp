@@ -17,7 +17,7 @@ import { validateUpload } from '../storage/objects';
 import { eligibleAssignees } from './maintenance';
 
 type Row = Record<string, unknown>;
-export const DOC_KINDS = ['datasheet', 'warranty', 'commissioning_report', 'inspection_report', 'thermal_image', 'power_quality_report', 'sld', 'statement', 'photo', 'client_report'] as const;
+export const DOC_KINDS = ['datasheet', 'warranty', 'commissioning_report', 'inspection_report', 'thermal_image', 'power_quality_report', 'sld', 'statement', 'photo', 'client_report', 'closure_evidence'] as const;
 const DEVICE_KINDS = ['pv_array', 'inverter', 'battery', 'meter', 'ev_charger', 'gateway', 'irradiance_sensor'] as const;
 
 /** Assemble the client-report input for one site and period (shared by downloads and scheduled reports). */
@@ -157,12 +157,13 @@ export function registerAssets(app: Hono<Env>, deps: Deps) {
   });
 
   // Documents: metadata + checksum. Binary upload goes to object storage (not provisioned in the sandbox).
-  const DocIn = z.object({ ownerType: z.enum(['energy_site', 'device', 'work_order', 'site', 'charger']), ownerId: z.string().max(64), kind: z.enum(DOC_KINDS),
+  const DocIn = z.object({ ownerType: z.enum(['energy_site', 'device', 'work_order', 'site', 'charger', 'inspection', 'finding']), ownerId: z.string().max(64), kind: z.enum(DOC_KINDS),
     filename: z.string().min(1).max(160).regex(/^[\w .()-]+$/), sha256: z.string().regex(/^[a-f0-9]{64}$/), sizeBytes: z.number().int().positive().max(200_000_000) });
   async function ownerTenant(ownerType: string, ownerId: string): Promise<{ tenantId: string; siteId: string } | null> {
     const sql: Record<string, string> = {
       energy_site: 'SELECT tenant_id, id AS site FROM energy_sites WHERE id=$1', device: 'SELECT tenant_id, energy_site_id AS site FROM energy_devices WHERE id=$1',
       work_order: 'SELECT tenant_id, coalesce(energy_site_id, site_id) AS site FROM work_orders WHERE id=$1', site: 'SELECT tenant_id, id AS site FROM sites WHERE id=$1', charger: 'SELECT tenant_id, site_id AS site FROM chargers WHERE id=$1',
+      inspection: 'SELECT tenant_id, energy_site_id AS site FROM inspections WHERE id=$1', finding: 'SELECT tenant_id, energy_site_id AS site FROM inspection_findings WHERE id=$1',
     };
     if (!Object.hasOwn(sql, ownerType) || !/^[A-Za-z0-9_-]{1,64}$/.test(ownerId)) return null; // unknown owner type → not found (was a 500)
     const r = (await deps.db.sys((q) => q.query<Row>(sql[ownerType]!, [ownerId]))).rows[0];
@@ -196,7 +197,7 @@ export function registerAssets(app: Hono<Env>, deps: Deps) {
 
   // Secure upload: raw body (≤15 MB), declared type must match the bytes, server computes SHA-256,
   // object key is generated (tenant/doc id), never from the file name. Audited.
-  const UpQ = z.object({ ownerType: z.enum(['energy_site', 'device', 'work_order', 'site', 'charger']), ownerId: z.string().max(64), kind: z.enum(DOC_KINDS) });
+  const UpQ = z.object({ ownerType: z.enum(['energy_site', 'device', 'work_order', 'site', 'charger', 'inspection', 'finding']), ownerId: z.string().max(64), kind: z.enum(DOC_KINDS) });
   app.post('/v1/documents/upload', async (c) => {
     const p = requireAuth(c);
     const q = queryParams(c, UpQ);

@@ -361,3 +361,29 @@ paths:
     post: { summary: 'Platform admin: seal new audit events into the hash chain (also hourly job)', responses: { '200': { description: sealed } } }
   /v1/platform/audit/verify:
     get: { summary: 'Platform admin: recompute the audit hash chain; alerts on failure', responses: { '200': { description: verification result } } }
+  /v1/energy/kpi-methods:
+    get: { summary: 'Energy KPI methodology registry (unit, formula, period, provenance) and versioned emission factors', responses: { '200': { description: ok } } }
+  /v1/energy/sites/{id}/performance:
+    get: { summary: 'Energy performance indicators with provenance (measured/calculated/estimated/unavailable); territory currency; savings only with reports.tenant', parameters: [{ name: id, in: path, required: true, schema: { type: string } }, { name: from, in: query, schema: { type: string, format: date } }, { name: to, in: query, schema: { type: string, format: date } }], responses: { '200': { description: ok }, '400': { description: invalid period }, '404': { description: not found or not visible } } }
+  /v1/inspections:
+    get: { summary: 'Inspections for an energy site', parameters: [{ name: energySiteId, in: query, required: true, schema: { type: string } }], responses: { '200': { description: ok } } }
+    post: { summary: 'Record a structured inspection (thermal drone, electrical, power quality, commissioning, diagnostic, preventive, warranty assessment); thermography below 600 W/m² carries a validity note', responses: { '201': { description: created } } }
+  /v1/inspections/{id}:
+    get: { summary: 'Inspection with findings', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: ok } } }
+  /v1/inspections/{id}/findings:
+    post: { summary: 'Record a finding: equipment, location, defect class, severity, ΔT, recommendation', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '201': { description: created } } }
+  /v1/inspections/{id}/submit:
+    post: { summary: 'Submit a draft inspection', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: submitted } } }
+  /v1/inspections/{id}/close:
+    post: { summary: 'Close a submitted inspection once every finding is resolved or risk-accepted (energy.write)', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: closed }, '409': { description: findings still open } } }
+  /v1/findings/{id}/work-order:
+    post: { summary: 'Create the follow-up corrective work order (due date by severity)', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '201': { description: created } } }
+  /v1/findings/{id}/resolve:
+    post: { summary: 'Resolve a finding with closure evidence attached to it; follow-up work order must be done', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: resolved } } }
+  /v1/findings/{id}/accept-risk:
+    post: { summary: 'Asset manager accepts the residual risk (not allowed for critical findings)', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: accepted } } }
+  /v1/warranty-claims:
+    get: { summary: 'Warranty claims for an energy site', parameters: [{ name: energySiteId, in: query, required: true, schema: { type: string } }], responses: { '200': { description: ok } } }
+    post: { summary: 'Open a warranty claim for a device (energy.write)', responses: { '201': { description: created } } }
+  /v1/warranty-claims/{id}/status:
+    post: { summary: 'Advance a claim; "replaced" registers the replacement device and decommissions the old one', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: updated }, '409': { description: invalid transition } } }

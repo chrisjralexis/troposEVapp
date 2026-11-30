@@ -14,8 +14,11 @@ export type Percent = number;
 export const DEFAULT_TIMEZONE = 'America/Grenada';
 export const DEFAULT_TERRITORY = 'GD';
 
-export type CurrencyCode = 'XCD' | 'USD';
-export const CURRENCY_MINOR_DIGITS: Record<CurrencyCode, number> = { XCD: 2, USD: 2 };
+/** Caribbean currencies Tropos can hold amounts in (ISO 4217). Territories choose theirs in configuration. */
+export type CurrencyCode = 'XCD' | 'USD' | 'BBD' | 'TTD' | 'JMD' | 'BSD' | 'KYD' | 'BZD' | 'GYD';
+export const CURRENCY_MINOR_DIGITS: Record<CurrencyCode, number> = { XCD: 2, USD: 2, BBD: 2, TTD: 2, JMD: 2, BSD: 2, KYD: 2, BZD: 2, GYD: 2 };
+export const CURRENCY_SYMBOL: Record<CurrencyCode, string> = { XCD: 'EC$', USD: 'US$', BBD: 'Bds$', TTD: 'TT$', JMD: 'J$', BSD: 'B$', KYD: 'CI$', BZD: 'BZ$', GYD: 'G$' };
+export const isCurrency = (c: unknown): c is CurrencyCode => typeof c === 'string' && Object.hasOwn(CURRENCY_MINOR_DIGITS, c);
 
 /** EC$ is pegged at 2.70 per US$ (ECCB). Display conversion only — settlement stays in XCD. */
 export const XCD_PER_USD = 2.7;
@@ -51,11 +54,13 @@ export function addMoney(a: Money, b: Money): Money {
 export function convertForDisplay(m: Money, to: CurrencyCode): Money {
   if (m.currency === to) return m;
   if (m.currency === 'XCD' && to === 'USD') return money(Math.round(m.amountMinor / XCD_PER_USD), 'USD');
-  return money(Math.round(m.amountMinor * XCD_PER_USD), 'XCD');
+  if (m.currency === 'USD' && to === 'XCD') return money(Math.round(m.amountMinor * XCD_PER_USD), 'XCD');
+  // Other pairs need a dated, sourced rate; Tropos does not invent one.
+  throw new Error(`no display rate configured for ${m.currency}→${to}`);
 }
 
 export function formatMoney(m: Money): string {
-  const sym = m.currency === 'XCD' ? 'EC$' : 'US$';
+  const sym = CURRENCY_SYMBOL[m.currency];
   const v = fromMinor(m);
   const sign = v < 0 ? '−' : '';
   const [int, frac] = Math.abs(v).toFixed(CURRENCY_MINOR_DIGITS[m.currency]).split('.');

@@ -28,6 +28,7 @@ import { registerDriverServices } from '../modules/driver';
 import { registerPayments } from '../modules/payments';
 import { registerIntegrations } from '../modules/integrations';
 import { registerPlatform } from '../modules/platform';
+import { registerEnergyServices } from '../modules/energy-services';
 import { clientIp } from './client-ip';
 import { recordSecurityEvent } from '../services/security';
 export { clientIp };
@@ -141,6 +142,7 @@ export function createApp(deps: Deps, svc: ChargingService = createChargingServi
   registerPayments(app, deps);
   registerIntegrations(app, deps);
   registerPlatform(app, deps);
+  registerEnergyServices(app, deps);
 
   app.notFound((c) => c.json({ error: { code: 'not_found', message: 'route not found', correlationId: c.get('cid') } }, 404));
   app.onError((err, c) => {

@@ -1,6 +1,7 @@
 import type { Hono } from 'hono';
 import { z } from 'zod';
 import {
+  isCurrency,
   avoidedSolarKg, emissionFactor, estimatedSavingsMinor, expectedGenerationKwh, money, performanceRatio, selfConsumption, selfSufficiency,
   specificYield, underperformance, vendor, type EnergySiteSummaryDto, type EnergyTotals,
 } from '@tropos/shared';
@@ -41,8 +42,10 @@ export async function summarise(q: Queryable, sites: Row[], from: Date, to: Date
   const latest = (await q.query<Row>(`SELECT energy_site_id, max(interval_start) t, max(received_at) r FROM energy_intervals WHERE energy_site_id = ANY($1) AND quality <> 'missing' GROUP BY 1`, [ids])).rows;
   const alarms = (await q.query<Row>('SELECT energy_site_id, count(*) n FROM alarms WHERE energy_site_id = ANY($1) AND cleared_at IS NULL GROUP BY 1', [ids])).rows;
   const integ = (await q.query<Row>('SELECT adapter, status FROM integration_connections WHERE tenant_id = ANY($1)', [[...new Set(sites.map((s) => s.tenant_id))]])).rows;
-  const factor = emissionFactor();
   return sites.map((s) => {
+    // Territory configuration decides currency and grid factor (A-17); unknown territory → GD defaults are NOT assumed for money.
+    const factor = (() => { try { return emissionFactor((s.territory_factor as string) ?? undefined); } catch { return emissionFactor(); } })();
+    const currency = isCurrency(s.territory_currency) ? s.territory_currency : null;
     const a = agg.find((x) => x.energy_site_id === s.id);
     const expectedIntervals = Math.round(days * 96);
     const t: EnergyTotals = { generationKwh: num(a?.gen), consumptionKwh: num(a?.cons), gridImportKwh: num(a?.imp), gridExportKwh: num(a?.exp),
@@ -63,7 +66,8 @@ export async function summarise(q: Queryable, sites: Row[], from: Date, to: Date
       selfConsumption: selfConsumption(t), selfSufficiency: selfSufficiency(t), specificYield: specificYield(t.generationKwh, kwp), performanceRatio: pr,
       expectedKwh: expected, underperformance: underperformance(t.generationKwh, expected, pr),
       avoidedKgCo2: avoidedSolarKg(t.generationKwh, factor), emissionFactorId: factor.id,
-      estimatedSavings: money(estimatedSavingsMinor(t, num(s.import_tariff_minor_per_kwh), num(s.export_credit_minor_per_kwh)), 'XCD'),
+      estimatedSavings: currency ? money(estimatedSavingsMinor(t, num(s.import_tariff_minor_per_kwh), num(s.export_credit_minor_per_kwh)), currency) : null,
+      tariffsConfirmed: !!s.tariffs_confirmed,
       dataCompleteness: expectedIntervals ? Math.min(1, (t.intervals - t.incompleteIntervals) / expectedIntervals) : 0,
       // Telemetry freshness: latest complete 15-min interval. live ≤ 2 h, stale beyond, unavailable if none.
       ...(() => { const l = latest.find((x) => x.energy_site_id === s.id); const at = l?.t ? new Date(l.t as string) : null;
@@ -79,8 +83,9 @@ export async function summarise(q: Queryable, sites: Row[], from: Date, to: Date
   });
 }
 
-export const SITE_SQL = `SELECT e.*, pf.name AS portfolio, (SELECT s.id FROM sites s WHERE s.energy_site_id=e.id LIMIT 1) AS charging_site_id
-    FROM energy_sites e JOIN portfolios pf ON pf.id=e.portfolio_id`;
+export const SITE_SQL = `SELECT e.*, pf.name AS portfolio, (SELECT s.id FROM sites s WHERE s.energy_site_id=e.id LIMIT 1) AS charging_site_id,
+    t.currency AS territory_currency, t.emission_factor_id AS territory_factor
+    FROM energy_sites e JOIN portfolios pf ON pf.id=e.portfolio_id LEFT JOIN territories t ON t.code=e.territory`;
 
 /** 15-minute intervals a complete bucket must contain. */
 export function expectedIntervalsIn(t: string, bucket: string | undefined): number {
@@ -105,7 +110,11 @@ export function registerEnergy(app: Hono<Env>, deps: Deps) {
     const portfolio = {
       sites: data.length, dcKwp: data.reduce((a, s) => a + s.dcKwp, 0), generationKwh: data.reduce((a, s) => a + s.generationKwh, 0),
       avoidedKgCo2: data.reduce((a, s) => a + s.avoidedKgCo2, 0), openAlarms: data.reduce((a, s) => a + s.openAlarms, 0),
-      estimatedSavings: money0 ? money(data.reduce((a, s) => a + (s.estimatedSavings?.amountMinor ?? 0), 0), 'XCD') : null,
+      // Portfolio total only when every site reports in one currency — never sum across currencies.
+      estimatedSavings: (() => {
+        const cur = [...new Set(data.map((s) => s.estimatedSavings?.currency ?? null))];
+        return money0 && cur.length === 1 && cur[0] ? money(data.reduce((a, s) => a + (s.estimatedSavings?.amountMinor ?? 0), 0), cur[0]) : null;
+      })(),
     };
     return c.json({ data, portfolio, simulated: true });
   });
