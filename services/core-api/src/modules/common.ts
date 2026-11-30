@@ -25,6 +25,7 @@ export interface Deps {
   alerts: AlertSink;
   jobs: JobQueue;
   objects: ObjectStore;
+  scanner: import('../storage/scanner').MalwareScanner;
   /** Engine liveness (updated each tick; read by health checks). */
   heartbeat: { engineAt: Date | null };
 }

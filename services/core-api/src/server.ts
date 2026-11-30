@@ -14,6 +14,7 @@ import { createJobQueue } from './services/jobs';
 import { createObjectStore } from './storage/objects';
 import { createApp } from './http/app';
 import { createChargingSimulator } from './integrations/charging/simulator';
+import { createClamAvScanner, createNoScanner } from './storage/scanner';
 import { createPaymentSandbox } from './integrations/payments/sandbox';
 import { createChargingService } from './services/charging';
 import { startEngine } from './services/engine';
@@ -31,7 +32,7 @@ export async function buildDeps(env: NodeJS.ProcessEnv = process.env, overrides:
     cfg, db, auth: createAuthProvider(cfg), charging: createChargingSimulator({ now }), payments: createPaymentSandbox({ now }), now,
     sessions: createSessionService(cfg, db, now), log, errors: createErrorReporter(cfg, log), alerts,
     jobs: createJobQueue(db, now, (j) => alerts.alert(`job.dead.${j.kind}`, `Background job ${j.kind} #${j.id} failed permanently`, { error: j.error })),
-    objects: createObjectStore(cfg), heartbeat: { engineAt: null }, ...overrides,
+    objects: createObjectStore(cfg), scanner: cfg.UPLOAD_SCANNER === 'clamav' ? createClamAvScanner(cfg.CLAMAV_HOST, cfg.CLAMAV_PORT) : createNoScanner(), heartbeat: { engineAt: null }, ...overrides,
   };
 }
 

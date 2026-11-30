@@ -15,7 +15,7 @@ import { notify } from './driver';
 import { signWebhook } from '../integrations/payments/sandbox';
 import { recordSecurityEvent } from '../services/security';
 import { clientIp } from '../http/client-ip';
-import type { WebhookEvent } from '../integrations/payments/types';
+import { webhookSecrets, type WebhookEvent } from '../integrations/payments/types';
 
 type Row = Record<string, unknown>;
 
@@ -158,7 +158,10 @@ export function registerPayments(app: Hono<Env>, deps: Deps) {
     const provider = c.req.param('provider');
     if (provider !== deps.payments.key) throw new ApiError('not_found', 'unknown payment provider');
     const raw = await c.req.text();
-    const e = deps.payments.verifyWebhook(raw, { 'x-tropos-signature': c.req.header('x-tropos-signature') }, deps.cfg.PAYMENT_WEBHOOK_SECRET, deps.now());
+    // Provider-specific secrets; during rotation both the current and the previous secret verify.
+    const secrets = webhookSecrets(process.env, provider, deps.cfg.PAYMENT_WEBHOOK_SECRET);
+    let e: ReturnType<typeof deps.payments.verifyWebhook> = null;
+    for (const secret of secrets) { e = deps.payments.verifyWebhook(raw, { 'x-tropos-signature': c.req.header('x-tropos-signature') }, secret, deps.now()); if (e) break; }
     if (!e) {
       deps.log.warn('payment webhook rejected', { provider, reason: 'signature_or_payload' });
       await recordSecurityEvent(deps, { kind: 'webhook.signature_invalid', ip: clientIp(c, deps.cfg.TRUSTED_PROXY_HOPS), detail: { provider } });
@@ -178,7 +181,8 @@ export function registerPayments(app: Hono<Env>, deps: Deps) {
     if (!pay || pay.user_id !== p.userId) throw new ApiError('not_found', 'payment not found');
     const ev: WebhookEvent = { id: `evt_${newId('sbx')}`, type: req.outcome === 'captured' ? 'payment.captured' : 'payment.failed', providerRef: pay.provider_ref as string, amountMinor: num(pay.amount_minor), currency: pay.currency as string, occurredAt: deps.now().toISOString() };
     const raw = JSON.stringify(ev);
-    const verified = deps.payments.verifyWebhook(raw, { 'x-tropos-signature': signWebhook(deps.cfg.PAYMENT_WEBHOOK_SECRET, raw, deps.now()) }, deps.cfg.PAYMENT_WEBHOOK_SECRET, deps.now());
+    const secret = webhookSecrets(process.env, deps.payments.key, deps.cfg.PAYMENT_WEBHOOK_SECRET)[0]!;
+    const verified = deps.payments.verifyWebhook(raw, { 'x-tropos-signature': signWebhook(secret, raw, deps.now()) }, secret, deps.now());
     if (!verified) throw new ApiError('unprocessable', 'sandbox signature failed');
     if (req.outcome === 'captured') (deps.payments as { ledger?: { providerRef: string; kind: 'capture'; amountMinor: number; currency: string; settledAt: string }[] }).ledger?.push({ providerRef: ev.providerRef, kind: 'capture', amountMinor: ev.amountMinor, currency: ev.currency, settledAt: deps.now().toISOString() });
     const r = await applyWebhook(deps, deps.payments.key, verified);

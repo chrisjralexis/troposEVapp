@@ -29,3 +29,14 @@ export interface PaymentProvider {
   /** Provider's settled transactions for one UTC day (for reconciliation). */
   settlement(dayUtc: string): Promise<SettlementLine[]>;
 }
+
+/**
+ * Webhook signing secrets for one provider, newest first. Each provider has its own secret:
+ * PAYMENT_WEBHOOK_SECRET_<PROVIDER> (e.g. PAYMENT_WEBHOOK_SECRET_PAY_SANDBOX), as "current" or
+ * "current,previous" while rotating. PAYMENT_WEBHOOK_SECRET is the fallback for the simulator.
+ */
+export function webhookSecrets(env: NodeJS.ProcessEnv, provider: string, fallback: string): string[] {
+  const v = env[`PAYMENT_WEBHOOK_SECRET_${provider.toUpperCase().replace(/[^A-Z0-9]/g, '_')}`];
+  const list = (v ?? '').split(',').map((x) => x.trim()).filter(Boolean);
+  return list.length ? list.slice(0, 2) : [fallback];
+}

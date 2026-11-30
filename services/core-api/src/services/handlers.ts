@@ -8,6 +8,7 @@ import { deliverPush } from '../modules/driver';
 import { reconcile } from '../modules/payments';
 import { pollConnections } from './energy-connectors';
 import { sealAudit } from './security';
+import { scanDocument } from '../modules/assets';
 
 export function jobHandlers(deps: Deps, extra: Record<string, JobHandler> = {}): Record<string, JobHandler> {
   return {
@@ -23,6 +24,7 @@ export function jobHandlers(deps: Deps, extra: Record<string, JobHandler> = {}):
     },
     'energy.poll': async () => { await pollConnections(deps); },
     'audit.seal': async () => { await sealAudit(deps); },
+    'documents.scan': async (payload) => { const r = await scanDocument(deps, String((payload as { id: string }).id)); if (r.state === 'quarantined') throw new Error('scanner still unavailable'); },
     'notify.push': async (payload) => { await deliverPush(deps, payload); },
     ...extra,
   };

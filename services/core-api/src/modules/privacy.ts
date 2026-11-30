@@ -5,6 +5,8 @@
 //     anonymised, while financial records, receipts and the audit trail are PRESERVED
 //     (pseudonymous ids only; legal retention — confirm periods with counsel/accountant)
 //   • configurable retention policies, enforced by the daily `retention.sweep` job.
+import { recordSecurityEvent } from '../services/security';
+import { clientIp } from '../http/client-ip';
 import type { Hono } from 'hono';
 import { z } from 'zod';
 import type { Deps, Env } from './common';
@@ -13,6 +15,7 @@ import { ApiError, notFound } from '../http/errors';
 import type { Queryable } from '../db/db';
 
 type Row = Record<string, unknown>;
+export const EXPORTS_PER_DAY = 5;
 export const PRIVACY_NOTICE_VERSION = 'tropos-privacy-2026-11-draft';
 
 const DEFAULT_PREFS = { noticeVersion: null as string | null, noticeAcknowledgedAt: null as string | null, productUpdates: false, researchContact: false,
@@ -139,6 +142,12 @@ export function registerPrivacy(app: Hono<Env>, deps: Deps) {
 
   app.post('/v1/me/export', async (c) => {
     const p = requireAuth(c);
+    // Exports are complete copies of a person's data: at most EXPORTS_PER_DAY per account per day,
+    // each recorded as a security event (a burst can indicate a stolen session).
+    const since = new Date(deps.now().getTime() - 86_400_000).toISOString();
+    const recent = Number((await deps.db.sys((q) => q.query<Row>(`SELECT count(*) n FROM data_requests WHERE user_id=$1 AND kind='export' AND requested_at > $2`, [p.userId, since]))).rows[0]!.n);
+    if (recent >= EXPORTS_PER_DAY) throw new ApiError('rate_limited', `data exports are limited to ${EXPORTS_PER_DAY} per day`);
+    await recordSecurityEvent(deps, { kind: 'data.export', userId: p.userId, ip: clientIp(c, deps.cfg.TRUSTED_PROXY_HOPS) });
     const id = newId('dsr');
     const bundle = await deps.db.sys(async (q) => {
       const b = await exportBundle(q, p.userId);

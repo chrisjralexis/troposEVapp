@@ -212,17 +212,19 @@ export function registerEnergy(app: Hono<Env>, deps: Deps) {
     }
     const r1 = (x: number) => Math.round(x * 10) / 10;
     const expected = Math.round(per.days * 96);
+    const few = !!chargingSiteId && sessions.length > 0 && sessions.length < deps.cfg.HOST_REPORT_MIN_SESSIONS;
     return c.json({
       energySiteId: out.s.id, chargingSiteId, period: { from: per.from.toISOString(), to: per.to.toISOString() },
       generationKwh: { value: r1(gen), source: out.iv.some((r) => r.quality === 'simulated') ? 'simulated' : 'reported' },
       siteDemandKwh: { value: r1(load), source: out.iv.some((r) => r.quality === 'simulated') ? 'simulated' : 'reported' },
-      evChargingKwh: chargingSiteId ? { value: r1(evKwh), source: 'measured', sessions: sessions.length } : { value: null, source: 'unavailable', note: 'no charging site is linked to this energy site' },
-      evFromSolarSurplusKwh: chargingSiteId ? { value: r1(evInSurplus), source: 'calculated', note: 'per 15-min interval: min(EV energy, PV surplus over site demand); assumes the charger is metered separately from site demand' } : { value: null, source: 'unavailable' },
-      solarShareOfEv: chargingSiteId && evKwh > 0 ? { value: Math.round((evInSurplus / evKwh) * 1000) / 1000, source: 'calculated' } : { value: null, source: 'unavailable' },
+      evChargingKwh: !chargingSiteId ? { value: null, source: 'unavailable', note: 'no charging site is linked to this energy site' }
+        : few ? { value: null, source: 'suppressed', note: `fewer than ${deps.cfg.HOST_REPORT_MIN_SESSIONS} sessions in the period` } : { value: r1(evKwh), source: 'measured', sessions: sessions.length },
+      evFromSolarSurplusKwh: few ? { value: null, source: 'suppressed' } : chargingSiteId ? { value: r1(evInSurplus), source: 'calculated', note: 'per 15-min interval: min(EV energy, PV surplus over site demand); assumes the charger is metered separately from site demand' } : { value: null, source: 'unavailable' },
+      solarShareOfEv: few ? { value: null, source: 'suppressed' } : chargingSiteId && evKwh > 0 ? { value: Math.round((evInSurplus / evKwh) * 1000) / 1000, source: 'calculated' } : { value: null, source: 'unavailable' },
       completeness: { intervals: out.iv.length, expected, missing },
       gridImportKwh: { value: null, source: 'unavailable', note: 'no utility meter feed; import is not inferred' },
       mode: 'recommend', controlEnabled: false,
-      advisory: chargingSiteId && evKwh > 0 && evInSurplus / evKwh < 0.5
+      advisory: !few && chargingSiteId && evKwh > 0 && evInSurplus / evKwh < 0.5
         ? 'Less than half of EV charging used solar surplus. Encourage daytime charging (see the charging-window recommendation); no equipment is controlled automatically.'
         : null,
     });

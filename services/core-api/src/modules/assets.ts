@@ -5,7 +5,8 @@ import { createHash } from 'node:crypto';
 import { GRENADA_PARISHES, VENDORS } from '@tropos/shared';
 import { ENERGY_SITES } from '@tropos/shared/fixtures';
 import type { Deps, Env } from './common';
-import { audit, body, iso, newId, num, queryParams, requireAuth } from './common';
+import { audit, body, iso, newId, num, queryParams, requireAuth, systemActor } from './common';
+import { recordSecurityEvent } from '../services/security';
 import { ctxFor, hasPerm, siteAllowed, type Principal } from '../auth/principal';
 import { ApiError, notFound } from '../http/errors';
 import { canSeeMoney, SITE_SQL, summarise } from './energy';
@@ -182,7 +183,7 @@ export function registerAssets(app: Hono<Env>, deps: Deps) {
   });
   const canWriteOwner = (p: Principal, o: { tenantId: string; siteId: string }) => siteAllowed(p, 'workorders.write', o.tenantId, o.siteId) || siteAllowed(p, 'energy.write', o.tenantId, o.siteId) || siteAllowed(p, 'sites.write', o.tenantId, o.siteId);
   const canReadOwner = (p: Principal, o: { tenantId: string; siteId: string }) => siteAllowed(p, 'workorders.read', o.tenantId, o.siteId) || siteAllowed(p, 'energy.read', o.tenantId, o.siteId) || siteAllowed(p, 'sites.read', o.tenantId, o.siteId);
-  const docDto = (d: Row) => ({ id: d.id, kind: d.kind, filename: d.filename ?? null, contentType: d.content_type ?? null, sizeBytes: d.size_bytes == null ? null : num(d.size_bytes), sha256: d.sha256, state: d.state, uploadedBy: d.uploaded_by ?? null, createdAt: iso(d.created_at) });
+  const docDto = (d: Row) => ({ id: d.id, kind: d.kind, filename: d.filename ?? null, contentType: d.content_type ?? null, sizeBytes: d.size_bytes == null ? null : num(d.size_bytes), sha256: d.sha256, state: d.state, scanStatus: d.scan_status ?? 'not_scanned', uploadedBy: d.uploaded_by ?? null, createdAt: iso(d.created_at) });
 
   app.get('/v1/documents', async (c) => {
     const p = requireAuth(c);
@@ -209,13 +210,16 @@ export function registerAssets(app: Hono<Env>, deps: Deps) {
     const id = newId('doc');
     const key = `${o.tenantId.replace(/[^a-z0-9_]/g, '')}/${id}`;
     const sha = createHash('sha256').update(bytes).digest('hex');
+    // Quarantine first: the object is written, but nobody can download it until the scan decides.
     await deps.objects.put(key, bytes, contentType);
     await deps.db.tx({ tenantIds: [o.tenantId], userId: p.userId }, async (qq) => {
-      await qq.query(`INSERT INTO documents (id,tenant_id,owner_type,owner_id,kind,storage_ref,sha256,filename,content_type,size_bytes,uploaded_by,state,created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'stored',$12)`,
+      await qq.query(`INSERT INTO documents (id,tenant_id,owner_type,owner_id,kind,storage_ref,sha256,filename,content_type,size_bytes,uploaded_by,state,scan_status,created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'quarantined','pending',$12)`,
         [id, o.tenantId, q.ownerType, q.ownerId, q.kind, `${deps.objects.kind}://${key}`, sha, filename, contentType, bytes.length, p.userId, deps.now().toISOString()]);
       await audit(qq, c, { tenantId: o.tenantId, action: 'document.uploaded', category: 'energy', targetType: q.ownerType, targetId: q.ownerId, detail: { documentId: id, kind: q.kind, sizeBytes: bytes.length, contentType } });
     });
-    return c.json(docDto({ id, kind: q.kind, filename, content_type: contentType, size_bytes: bytes.length, sha256: sha, state: 'stored', uploaded_by: p.userId, created_at: deps.now() }), 201);
+    const outcome = await scanDocument(deps, id, bytes);
+    if (outcome.state === 'rejected') throw new ApiError('unprocessable', 'file rejected: malware detected');
+    return c.json(docDto({ id, kind: q.kind, filename, content_type: contentType, size_bytes: bytes.length, sha256: sha, state: outcome.state, scan_status: outcome.scanStatus, uploaded_by: p.userId, created_at: deps.now() }), 201);
   });
 
   async function docFor(p: Principal, id: string, write: boolean) {
@@ -229,6 +233,7 @@ export function registerAssets(app: Hono<Env>, deps: Deps) {
   app.get('/v1/documents/:id/content', async (c) => {
     const p = requireAuth(c);
     const d = await docFor(p, c.req.param('id'), false);
+    if (d.state === 'quarantined') throw new ApiError('conflict', 'document is awaiting a malware scan');
     if (d.state !== 'stored') throw new ApiError('not_found', 'document has no stored content (metadata only)');
     const key = String(d.storage_ref).replace(/^(local|s3):\/\//, '');
     const obj = await deps.objects.get(key);
@@ -316,4 +321,31 @@ export function registerAssets(app: Hono<Env>, deps: Deps) {
     const rows = (await deps.db.tx(ctxFor(p, 'energy.write'), (q) => q.query<Row>(`SELECT id, adapter, source_ref, energy_site_id, observed_from, observed_to, received_at, sha256, normalised_rows, normalise_error FROM telemetry_raw WHERE ($1::text IS NULL OR energy_site_id=$1) ORDER BY id DESC LIMIT 100`, [c.req.query('energySiteId') ?? null]))).rows;
     return c.json({ data: rows.map((r) => ({ id: num(r.id), adapter: r.adapter, sourceRef: r.source_ref, energySiteId: r.energy_site_id, observedFrom: iso(r.observed_from), observedTo: iso(r.observed_to), receivedAt: iso(r.received_at), sha256: r.sha256, normalisedRows: num(r.normalised_rows), error: r.normalise_error ?? null })) });
   });
+}
+
+/**
+ * Scan a quarantined document and settle its state. Clean → stored. Infected → rejected, object
+ * deleted, security event. Scanner unavailable → stays quarantined (the documents.scan job retries).
+ * No scanner configured (demo/staging) → stored and marked not_scanned.
+ */
+export async function scanDocument(deps: Deps, id: string, bytes?: Uint8Array): Promise<{ state: string; scanStatus: string }> {
+  const d = (await deps.db.sys((q) => q.query<Row>('SELECT * FROM documents WHERE id=$1', [id]))).rows[0];
+  if (!d || d.state !== 'quarantined') return { state: (d?.state as string) ?? 'missing', scanStatus: (d?.scan_status as string) ?? 'not_scanned' };
+  const key = String(d.storage_ref).replace(/^(local|s3):\/\//, '');
+  const set = (state: string, scan: string, detail: string | null) => deps.db.sys((q) => q.query('UPDATE documents SET state=$2, scan_status=$3, scan_detail=$4, scanned_at=$5 WHERE id=$1', [id, state, scan, detail, deps.now().toISOString()]));
+  if (deps.scanner.kind === 'none') { await set('stored', 'not_scanned', null); return { state: 'stored', scanStatus: 'not_scanned' }; }
+  const content = bytes ?? (await deps.objects.get(key))?.bytes;
+  if (!content) { await set('quarantined', 'error', 'object missing'); return { state: 'quarantined', scanStatus: 'error' }; }
+  const v = await deps.scanner.scan(content);
+  if (v.verdict === 'clean') { await set('stored', 'clean', null); return { state: 'stored', scanStatus: 'clean' }; }
+  if (v.verdict === 'infected') {
+    await deps.objects.delete(key);
+    await set('rejected', 'infected', v.signature);
+    await deps.db.sys((q) => audit(q, systemActor(`scan-${id}`), { tenantId: d.tenant_id as string, action: 'document.rejected.malware', category: 'data_access', targetType: 'document', targetId: id, detail: { signature: v.signature } }));
+    await recordSecurityEvent(deps, { kind: 'upload.quarantined', userId: (d.uploaded_by as string) ?? null, tenantId: d.tenant_id as string, detail: { document: id, signature: v.signature } });
+    return { state: 'rejected', scanStatus: 'infected' };
+  }
+  await set('quarantined', 'error', v.detail);
+  await deps.jobs.enqueue('documents.scan', { id }, { dedupeKey: `scan:${id}`, maxAttempts: 8 });
+  return { state: 'quarantined', scanStatus: 'error' };
 }

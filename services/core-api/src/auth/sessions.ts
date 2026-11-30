@@ -18,10 +18,14 @@ export const sha256 = (s: string) => createHash('sha256').update(s).digest('hex'
 const opaque = (prefix: string) => `${prefix}_${randomBytes(32).toString('base64url')}`;
 
 export function createSessionService(cfg: Config, db: Db, now: () => Date) {
-  const key = new TextEncoder().encode(cfg.SESSION_SECRET);
+  // Rotation without signing anyone out: new tokens are signed with SESSION_SECRET (key id = hash
+  // prefix); tokens signed with SESSION_SECRET_PREVIOUS stay valid until they expire (≤ access TTL).
+  const keyring = [cfg.SESSION_SECRET, cfg.SESSION_SECRET_PREVIOUS].filter((x): x is string => !!x)
+    .map((secret) => ({ kid: sha256(`tropos-session-key:${secret}`).slice(0, 12), key: new TextEncoder().encode(secret) }));
+  const key = keyring[0]!.key;
 
   async function sign(c: SessionClaims): Promise<string> {
-    return new SignJWT({ sid: c.sessionId, ep: c.epoch, mfa: c.mfa, m: c.method }).setProtectedHeader({ alg: 'HS256', typ: 'JWT' })
+    return new SignJWT({ sid: c.sessionId, ep: c.epoch, mfa: c.mfa, m: c.method }).setProtectedHeader({ alg: 'HS256', typ: 'JWT', kid: keyring[0]!.kid })
       .setSubject(c.userId).setIssuer(ISS).setAudience(AUD).setIssuedAt(Math.floor(now().getTime() / 1000))
       .setExpirationTime(Math.floor(now().getTime() / 1000) + cfg.ACCESS_TOKEN_TTL_S).sign(key);
   }
@@ -71,7 +75,10 @@ export function createSessionService(cfg: Config, db: Db, now: () => Date) {
     /** Verify a Tropos access token. Returns null if it isn't one (so other verifiers can try). */
     async verifyAccess(token: string): Promise<SessionClaims | null | 'revoked'> {
       let payload;
-      try { ({ payload } = await jwtVerify(token, key, { issuer: ISS, audience: AUD, algorithms: ['HS256'] })); } catch { return null; }
+      for (const k of keyring) {
+        try { ({ payload } = await jwtVerify(token, k.key, { issuer: ISS, audience: AUD, algorithms: ['HS256'], currentDate: now() })); break; } catch { /* try the next key */ }
+      }
+      if (!payload) return null;
       const sid = String(payload.sid ?? '');
       const row = (await db.sys((q) => q.query<{ revoked_at: unknown; expires_at: Date | string }>('SELECT revoked_at, expires_at FROM auth_sessions WHERE id=$1', [sid]))).rows[0];
       if (!row || row.revoked_at || new Date(row.expires_at).getTime() <= now().getTime()) return 'revoked';

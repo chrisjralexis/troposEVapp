@@ -37,6 +37,7 @@ export function createApp(deps: Deps, svc: ChargingService = createChargingServi
   const mk = (n: number) => (deps.cfg.RATE_LIMIT_STORE === 'postgres' ? createPgRateLimiter(deps.db, n) : createRateLimiter(n));
   const limiter = mk(deps.cfg.RATE_LIMIT_PER_MIN);
   const authLimiter = mk(deps.cfg.AUTH_RATE_LIMIT_PER_MIN); // credential presentations per IP per minute
+  const userLimiter = mk(deps.cfg.RATE_LIMIT_PER_USER_PER_MIN); // per signed-in account, across all addresses
   const origins = deps.cfg.CORS_ORIGINS.split(',').map((s) => s.trim()).filter(Boolean);
 
   app.use('*', async (c, next) => {
@@ -90,7 +91,10 @@ export function createApp(deps: Deps, svc: ChargingService = createChargingServi
       } else {
         // 2) Identity-provider token (OIDC) or a demo dev token, verified directly.
         let tok: VerifiedToken;
-        try { tok = await deps.auth.verify(raw); } catch { throw new ApiError('unauthenticated', 'invalid or expired token'); }
+        try { tok = await deps.auth.verify(raw); } catch {
+          await recordSecurityEvent(deps, { kind: 'auth.token_rejected', ip: clientIp(c, deps.cfg.TRUSTED_PROXY_HOPS), detail: { path: c.req.path } });
+          throw new ApiError('unauthenticated', 'invalid or expired token');
+        }
         p = await loadPrincipal(deps.db, tok.sub, tok.kind, tok.epoch, deps.now());
         if (!p) throw new ApiError('unauthenticated', 'account not found, disabled or signed out');
         if (tok.kind === 'oidc' && p.memberships.some((m) => PRIVILEGED_ROLES.includes(m.role)) && !hasMfa(tok.amr)) {
@@ -105,8 +109,13 @@ export function createApp(deps: Deps, svc: ChargingService = createChargingServi
         p = narrowed;
       }
       c.set('principal', p);
+      // Per-account limit: stops one account (or a stolen token) from flooding the API from many addresses.
+      const u = await userLimiter(`user:${p.userId}`);
+      if (!u.ok) throw new ApiError('rate_limited', 'too many requests for this account');
     }
     await next();
+    // API responses can contain personal or commercial data: never cache them in shared or browser caches.
+    if (!c.res.headers.has('cache-control')) c.header('cache-control', 'no-store');
   });
 
   registerSystem(app, deps);
