@@ -12,6 +12,9 @@ export default function IssueScreen() {
     pickIssueReason,
     issueReasonLabel,
     issueSent,
+    issueRef,
+    issueAbout,
+    live,
     sendIssue,
     finalKwh,
     finalCost,
@@ -33,11 +36,12 @@ export default function IssueScreen() {
           <View style={styles.casePanel}>
             <View style={styles.caseLabelRow}>
               <View style={styles.caseDot} />
-              <Text style={styles.caseLabel}>CASE CS-4416 OPENED</Text>
+              <Text style={styles.caseLabel}>{issueRef ? `CASE ${issueRef.replace(/^sup_/, 'CS-').toUpperCase()} OPENED` : 'CASE CS-4416 OPENED'}</Text>
             </View>
             <Text style={styles.caseBody}>
-              We have the meter readings for this session already, so you do not need to prove anything. A decision
-              comes within 24 hours and any refund reaches your card within three working days.
+              {live
+                ? `${issueAbout ? issueAbout + '. ' : ''}The operator sees the meter readings for this session beside your report. Their decision, and any refund to your Tropos wallet, appears here and in your history (sandbox).`
+                : 'We have the meter readings for this session already, so you do not need to prove anything. A decision comes within 24 hours and any refund reaches your card within three working days.'}
             </Text>
           </View>
 
@@ -115,7 +119,7 @@ export default function IssueScreen() {
             </Text>
           </View>
 
-          <Pressable style={styles.sendBtn} onPress={sendIssue}>
+          <Pressable style={styles.sendBtn} onPress={() => sendIssue(note)}>
             <Text style={styles.sendBtnText}>Send to REAP operations</Text>
           </Pressable>
         </View>

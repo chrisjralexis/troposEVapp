@@ -28,7 +28,12 @@ export function idempotencyKey(prefix = 'k'): string {
   return `${prefix}-${Date.now().toString(36)}-${rnd}`;
 }
 
-export type SessionListItem = { id: string; siteId: string; siteName: string; state: string; vehicleId: string | null; requestedAt: string; endedAt: string | null; energyKwh: number | null; gross: Money | null; simulated: boolean };
+export type SessionListItem = {
+  id: string; siteId: string; siteName: string; chargerOcppId?: string; connectorNo?: number; state: string; vehicleId: string | null; vehiclePlate?: string | null;
+  requestedAt: string; startedAt?: string | null; endedAt: string | null; energyKwh: number | null; gross: Money | null; net?: Money | null; tax?: Money | null;
+  paymentMethod?: string; paymentId?: string | null; paymentStatus?: string | null; receiptNumber?: string | null; tariffVersionId?: string | null; failureReason?: string | null; simulated: boolean;
+};
+export type LedgerEntry = { kind: string; amountMinor: number; currency: string; sessionId: string | null; paymentId: string | null; siteId: string | null; receiptNumber: string | null; createdAt: string };
 export type SessionView = SessionDto & { failureReason: string | null };
 export interface EnergySiteDetail extends EnergySiteSummaryDto {
   bucket: 'day' | 'hour'; timezone: string;
@@ -93,8 +98,8 @@ export function createTroposClient(opts: ClientOptions) {
     session: (id: string) => call<SessionView>('GET', `/v1/sessions/${encodeURIComponent(id)}`),
     stopSession: (id: string) => call<SessionView>('POST', `/v1/sessions/${encodeURIComponent(id)}/stop`),
     sessions: (scope: 'mine' | 'tenant' = 'mine') => call<{ data: SessionListItem[] }>('GET', `/v1/sessions${qs({ scope })}`),
-    wallet: () => call<{ balance: Money; ledger: unknown[]; simulated: boolean }>('GET', '/v1/wallet'),
-    topup: (amountMinor: number, key = idempotencyKey('top')) => call<{ balance: Money }>('POST', '/v1/wallet/topups', { amountMinor, idempotencyKey: key }),
+    wallet: () => call<{ balance: Money; ledger: LedgerEntry[]; simulated: boolean }>('GET', '/v1/wallet'),
+    topup: (amountMinor: number, key = idempotencyKey('top'), method?: 'card_sandbox' | 'card_sandbox_decline') => call<{ balance: Money; receiptNumber?: string }>('POST', '/v1/wallet/topups', { amountMinor, idempotencyKey: key, ...(method ? { method } : {}) }),
     vehicles: (scope: 'mine' | 'tenant' = 'mine') => call<{ data: VehicleDto[] }>('GET', `/v1/vehicles${qs({ scope })}`),
     grantConsent: (req: ConsentGrantRequest) => call<{ id: string }>('POST', '/v1/consents', req),
     revokeConsent: (id: string) => call<{ id: string; revokedAt: string; telemetryRowsErased: number }>('POST', `/v1/consents/${encodeURIComponent(id)}/revoke`),
