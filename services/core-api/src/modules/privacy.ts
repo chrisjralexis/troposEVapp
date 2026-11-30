@@ -78,6 +78,7 @@ const SWEEPS: Record<string, (days: number) => [string, (cut: string) => unknown
   rate_limit_buckets: () => ['DELETE FROM rate_limit_buckets WHERE window_start < $1', (c) => [c]],
   notifications: () => ['DELETE FROM notifications WHERE created_at < $1', (c) => [c]],
   jobs: () => [`DELETE FROM jobs WHERE state='done' AND updated_at < $1`, (c) => [c]],
+  csms_messages: () => ['DELETE FROM csms_messages WHERE received_at < $1', (c) => [c]],
   data_exports: () => [`UPDATE data_requests SET result=NULL WHERE kind='export' AND completed_at < $1 AND result IS NOT NULL`, (c) => [c]],
 };
 

@@ -18,8 +18,23 @@ import { createClamAvScanner, createNoScanner } from './storage/scanner';
 import { createPaymentSandbox } from './integrations/payments/sandbox';
 import { createChargingService } from './services/charging';
 import { startEngine } from './services/engine';
+import { createCitrineOsAdapter } from './integrations/charging/citrineos';
+import { sessionIdTag } from './integrations/charging/ocpp';
+import { csmsTokens } from './modules/csms';
 import { jobHandlers } from './services/handlers';
 import type { Deps } from './modules/common';
+
+function chargingAdapter(cfg: ReturnType<typeof loadConfig>, db: Deps['db'], now: () => Date): Deps['charging'] {
+  if (cfg.CHARGING_ADAPTER !== 'citrineos') return createChargingSimulator({ now });
+  const one = async (sql: string, args: unknown[]) => (await db.sys((q) => q.query<Record<string, unknown>>(sql, args))).rows[0];
+  return createCitrineOsAdapter({
+    baseUrl: cfg.CITRINEOS_BASE_URL, tenantId: cfg.CITRINEOS_TENANT_ID, callbackBase: cfg.CSMS_CALLBACK_BASE_URL ?? null,
+    callbackToken: csmsTokens(process.env, 'citrineos')[0] ?? null,
+    version: async (ref) => ((await one('SELECT protocol FROM chargers WHERE id=$1', [ref.chargerId]))?.protocol === 'ocpp2.0.1' ? '2.0.1' : '1.6'),
+    csmsTransactionId: async (sid) => ((await one(`SELECT csms_tx_id FROM csms_transactions WHERE session_id=$1 AND csms_tx_id IS NOT NULL ORDER BY created_at DESC LIMIT 1`, [sid]))?.csms_tx_id as string) ?? null,
+    idTag: sessionIdTag,
+  });
+}
 
 export async function buildDeps(env: NodeJS.ProcessEnv = process.env, overrides: Partial<Deps> = {}): Promise<Deps> {
   const cfg = loadConfig(env);
@@ -29,7 +44,7 @@ export async function buildDeps(env: NodeJS.ProcessEnv = process.env, overrides:
   const log = overrides.log ?? createLogger(cfg.TROPOS_ENV === 'test' ? 'error' : cfg.LOG_LEVEL);
   const alerts = overrides.alerts ?? createAlertSink(cfg, log, now);
   return {
-    cfg, db, auth: createAuthProvider(cfg), charging: createChargingSimulator({ now }), payments: createPaymentSandbox({ now }), now,
+    cfg, db, auth: createAuthProvider(cfg), charging: chargingAdapter(cfg, db, now), payments: createPaymentSandbox({ now }), now,
     sessions: createSessionService(cfg, db, now), log, errors: createErrorReporter(cfg, log), alerts,
     jobs: createJobQueue(db, now, (j) => alerts.alert(`job.dead.${j.kind}`, `Background job ${j.kind} #${j.id} failed permanently`, { error: j.error })),
     objects: createObjectStore(cfg), scanner: cfg.UPLOAD_SCANNER === 'clamav' ? createClamAvScanner(cfg.CLAMAV_HOST, cfg.CLAMAV_PORT) : createNoScanner(), heartbeat: { engineAt: null }, ...overrides,

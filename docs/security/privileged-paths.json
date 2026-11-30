@@ -37,6 +37,10 @@
       "count": 13,
       "pattern": "charger/tariff lookups for the caller's own session; wallet of the caller; refund after payments.refund check on the payment's tenant"
     },
+    "src/modules/csms.ts": {
+      "count": 2,
+      "pattern": "command callback settles one submitted charger_command by id (token-gated); operator resolve writes after hasPerm(payments.refund, tenant) on the RLS-read row"
+    },
     "src/modules/driver.ts": {
       "count": 7,
       "pattern": "notifications after commit (recipient = target user); public charger code resolution; receipt after payer/operator check; push tokens of the caller"
@@ -101,9 +105,17 @@
       "count": 2,
       "pattern": "consent grant/revoke for the caller's own vehicle"
     },
+    "src/server.ts": {
+      "count": 1,
+      "pattern": "CitrineOS adapter lookups (charger protocol, CSMS transaction id) by internal ids; no user input"
+    },
     "src/services/charging.ts": {
       "count": 3,
       "pattern": "engine (system actor): session finalisation, pricing, payments"
+    },
+    "src/services/csms.ts": {
+      "count": 22,
+      "pattern": "CSMS ingestion (no user session; secret URL token + private network): reads/writes only rows of the tenant that owns the station resolved from chargers.ocpp_id; csms_messages/csms_transactions have no app-role write grant"
     },
     "src/services/energy-connectors.ts": {
       "count": 5,

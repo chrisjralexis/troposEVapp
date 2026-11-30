@@ -2,6 +2,8 @@
 
 **Status:** no physical charger is connected. The charging simulator (`sim.ocpp16`) implements the
 `ChargingAdapter` contract and is used by all tests until physical charger testing is approved.
+**Phase 4:** the CSMS-independent integration layer and a CitrineOS adapter built to its source are in
+place — see `docs/48-csms-integration.md` (offline reconciliation: built; HIL protocol: written).
 
 ## Recommendation
 
@@ -27,7 +29,7 @@ identifies charger makes, models and firmware.
 | Start / stop | RemoteStart/StopTransaction | RequestStart/StopTransaction | adapter `remoteStart/remoteStop`, idempotent session API |
 | Meter values | MeterValues (Energy.Active.Import.Register) | TransactionEvent meterValue | `session_meter_values`, integer Wh, stop ≥ start |
 | Remote commands | Reset, UnlockConnector, ChangeAvailability | equivalents | `charger_commands` lifecycle (requested → accepted/rejected/timeout), audited, operator-only |
-| Session recovery | StopTransaction with stored transaction data after reconnect | TransactionEvent offline flag / seqNo | sessions left `interrupted`; **reconciliation job not yet built** |
+| Session recovery | StopTransaction with stored transaction data after reconnect | TransactionEvent offline flag / seqNo | late/offline end completes `interrupted` sessions at CSMS meter values; unmatched and energy-mismatch transactions held for review (docs/48) |
 | Security | Security profiles 1–3 (TLS, client certs) | same | Required: profile 2+ (TLS + basic auth) minimum; profile 3 preferred |
 
 ## Plan

@@ -71,6 +71,13 @@ const Env = z.object({
   HUAWEI_BASE_URL: z.string().url().default('https://huawei-northbound.invalid'),
   /** Allow enabling connectors built to unconfirmed vendor specifications (testing only; refused in production). */
   ALLOW_UNVERIFIED_CONNECTORS: z.enum(['off', 'on']).default('off'),
+  /** Charger path: the simulator, or a CSMS (CitrineOS) adapter built to its source but not yet verified live. */
+  CHARGING_ADAPTER: z.enum(['sim', 'citrineos']).default('sim'),
+  CITRINEOS_BASE_URL: z.string().url().default('http://citrineos.invalid'),
+  CITRINEOS_TENANT_ID: z.coerce.number().int().positive().default(1),
+  /** Base URL CitrineOS uses to reach Tropos for command callbacks (private network). */
+  CSMS_CALLBACK_BASE_URL: z.string().url().optional(),
+  ALLOW_UNVERIFIED_CSMS: z.enum(['off', 'on']).default('off'),
 });
 
 export type Config = z.infer<typeof Env>;
@@ -92,9 +99,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     if (c.RATE_LIMIT_STORE !== 'postgres') throw new Error(`RATE_LIMIT_STORE=postgres is required in ${c.TROPOS_ENV} (shared across instances)`);
     if (c.OBJECT_STORAGE === 's3' && !c.S3_BUCKET) throw new Error('S3_BUCKET is required when OBJECT_STORAGE=s3');
   }
+  if (c.CHARGING_ADAPTER === 'citrineos' && c.ALLOW_UNVERIFIED_CSMS !== 'on') throw new Error('CHARGING_ADAPTER=citrineos is not verified against a live CSMS yet: set ALLOW_UNVERIFIED_CSMS=on (staging/test only)');
   if (profile === 'production') {
     if (c.SIMULATION === 'on') throw new Error('SIMULATION=on is not allowed in production');
     if (c.ALLOW_UNVERIFIED_CONNECTORS === 'on') throw new Error('ALLOW_UNVERIFIED_CONNECTORS is not allowed in production');
+    if (c.ALLOW_UNVERIFIED_CSMS === 'on') throw new Error('ALLOW_UNVERIFIED_CSMS is not allowed in production');
     if (c.UPLOAD_SCANNER === 'none') throw new Error('UPLOAD_SCANNER=clamav is required in production (uploads must be malware-scanned)');
     if (c.AUTO_SEED === 'on') throw new Error('AUTO_SEED=on is not allowed in production');
     if (weak(c.PAYMENT_WEBHOOK_SECRET)) throw new Error('Set PAYMENT_WEBHOOK_SECRET in production');

@@ -365,6 +365,16 @@ paths:
     post: { summary: 'Platform admin: create (planned) or update a territory configuration; every change is an immutable version with a reason; currency of an active territory is frozen; activation via approval kind territory_activate', responses: { '201': { description: 'saved, with readiness blockers' }, '409': { description: change not allowed on an active territory }, '422': { description: unsupported currency, invalid time zone or unknown emission factor } } }
   /v1/platform/territories/{code}/history:
     get: { summary: 'Platform admin: territory configuration, readiness blockers and version history', parameters: [{ name: code, in: path, required: true, schema: { type: string } }], responses: { '200': { description: ok } } }
+  /v1/csms/{source}/frames/{token}:
+    post: { summary: 'CSMS → Tropos: one raw OCPP-J frame or connection event as mirrored by the CSMS (CitrineOS subscription format). Secret URL token + private network; dedupe, out-of-order and replay protection; every frame audited', security: [], parameters: [{ name: source, in: path, required: true, schema: { type: string, enum: [citrineos, generic] } }, { name: token, in: path, required: true, schema: { type: string } }], responses: { '200': { description: 'received, with outcome (applied/duplicate/stale/unknown_station/unparsed/ignored/error)' }, '404': { description: source not enabled or token invalid } } }
+  /v1/csms/{source}/callback/{token}:
+    post: { summary: 'CSMS → Tropos: station response to a command Tropos dispatched (CitrineOS callbackUrl); settles the charger command once', security: [], parameters: [{ name: source, in: path, required: true, schema: { type: string } }, { name: token, in: path, required: true, schema: { type: string } }, { name: command, in: query, required: true, schema: { type: string } }], responses: { '200': { description: received } } }
+  /v1/csms/transactions:
+    get: { summary: 'CSMS transactions needing review (unmatched, energy mismatch, stale) or all; tenant-scoped', parameters: [{ name: status, in: query, schema: { type: string, enum: [review, all] } }, { name: chargerId, in: query, schema: { type: string } }], responses: { '200': { description: ok } } }
+  /v1/csms/transactions/{id}/resolve:
+    post: { summary: 'Resolve a CSMS transaction discrepancy with a note (payments.refund); audited', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: resolved }, '409': { description: nothing to resolve } } }
+  /v1/chargers/{id}/messages:
+    get: { summary: 'OCPP message log for a charger (received frames, normalised events, outcome)', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: ok } } }
   /v1/energy/kpi-methods:
     get: { summary: 'Energy KPI methodology registry (unit, formula, period, provenance) and versioned emission factors', responses: { '200': { description: ok } } }
   /v1/energy/sites/{id}/performance:

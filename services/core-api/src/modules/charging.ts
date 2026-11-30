@@ -62,8 +62,8 @@ export function registerCharging(app: Hono<Env>, deps: Deps, svc: ChargingServic
       const tariff = (await deps.db.sys((q) => q.query<Row>(`SELECT id FROM tariff_versions WHERE site_id=$1 AND effective_from <= $2 AND (effective_to IS NULL OR effective_to > $2) ORDER BY effective_from DESC LIMIT 1`, [req.siteId, now]))).rows[0];
       if (!tariff) throw new ApiError('unprocessable', 'no active tariff for site');
 
-      const result = await deps.charging.remoteStart(ref, 'pending');
-      const id = newId('ses');
+      const id = newId('ses'); // before dispatch: a CSMS adapter derives the session's OCPP id token from it
+      const result = await deps.charging.remoteStart(ref, id);
       const state: SessionState = result.state === 'accepted' ? 'authorising' : 'failed';
       await deps.db.tx(ctxFor(p), (q) => q.query(
         `INSERT INTO charging_sessions (id,tenant_id,driver_tenant_id,user_id,vehicle_id,site_id,charger_id,connector_no,state,tariff_version_id,payment_method,requested_at,failure_reason,simulated)
@@ -187,10 +187,11 @@ export function registerCharging(app: Hono<Env>, deps: Deps, svc: ChargingServic
       await deps.db.tx(ctx, (q) => q.query(`INSERT INTO charger_commands (id,tenant_id,charger_id,connector_no,command,state,requested_by,reason) VALUES ($1,$2,$3,$4,$5,'submitted',$6,$7)`,
         [id, ch.tenant_id, ch.id, req.connectorNo ?? null, req.command, p.userId, req.reason ?? null]));
       const ref = await deps.db.sys((q) => chargerRef(q, ch.id as string, req.connectorNo ?? 1));
-      const r = await deps.charging.command(ref, req.command);
-      let final: CommandDto['state'] = r.state;
+      const r = await deps.charging.command(ref, req.command, { commandId: id });
+      // A CSMS adapter only confirms dispatch; the station's answer arrives on the callback and settles the command.
+      let final: CommandDto['state'] = r.awaitingStation ? 'submitted' : r.state;
       await deps.db.tx(ctx, async (q) => {
-        await q.query(`UPDATE charger_commands SET state=$2, detail=$3, updated_at=now() WHERE id=$1`, [id, r.state, r.detail]);
+        await q.query(`UPDATE charger_commands SET state=$2, detail=$3, updated_at=now() WHERE id=$1`, [id, final, r.detail]);
         if (r.state === 'accepted' && deps.charging.simulated) {
           // Simulated effect, then confirmation. A real adapter completes on StatusNotification.
           if (req.command === 'hard_reset') await q.query(`UPDATE connectors SET status='available', note=NULL, status_observed_at=now() WHERE charger_id=$1 AND status='faulted'`, [ch.id]);

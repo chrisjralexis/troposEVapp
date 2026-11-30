@@ -34,7 +34,7 @@ blocks safe operation) · **Low** (hygiene, maintainability, performance headroo
 | A-16 | Deployment | Medium | Docker image never built in CI; production runs TypeScript through `tsx` | Phase 4 P2 (deployment engineering) |
 | A-17 | Regionalisation | Medium | `XCD` and `America/Grenada` hard-coded in charging, wallet, reports and energy modules | Phase 4 P3/P17 (regional configuration) |
 | A-20 | Product | Medium | Operations lacks UIs for payment reconciliation, vendor connections and platform administration (APIs exist) | **Fixed (P4):** Approvals & access, Incidents & security, Integrations & jobs, Territories (admin); Payment reconciliation (operator). e2e + axe on the new screens |
-| A-22 | Charging | Medium | No offline-transaction reconciliation for chargers that reconnect | Phase 4 P5 (CSMS integration layer) |
+| A-22 | Charging | Medium | No offline-transaction reconciliation for chargers that reconnect | **Fixed (P5):** CSMS-independent ingestion (`csms.ts`) recovers interrupted sessions from late/offline ends, holds unmatched transactions, flags energy mismatches and silent transactions; tested on PGlite and PostgreSQL. Not yet run against real CitrineOS/hardware (docs/48) |
 | A-21 | Performance | Low | Hot lookups (sessions by site/end time, payments by session/provider ref, documents by owner) rely on partial indexes or scans | Phase 4 P7 (measured with `EXPLAIN`) |
 | A-18 | API design | Low | Lists use fixed limits (100–500) without cursor pagination | Accepted for beta; backlog |
 | A-19 | Maintainability | Low | `OpsApp.tsx` (1,472 lines) and `live.ts` (753) carry most Operations logic | Accepted (design preservation); split when screens change |
