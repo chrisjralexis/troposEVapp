@@ -51,6 +51,9 @@ Interface for OEM aggregators (e.g. Smartcar, Enode) and fleet telematics (e.g. 
 
 ## Payments
 
+See **docs/21-payments.md** (hosted checkout, signed webhooks, reconciliation — simulator only). OCPP/CSMS: **docs/24-ocpp-csms.md**. Vendor connectors: **docs/22-vendor-integrations.md**. Telematics and eligibility: **docs/23-telematics.md**.
+
+
 `PaymentProvider` interface + `pay.sandbox` (capture/decline/refund). Candidate providers, **all to verify for Grenada merchant onboarding, XCD settlement, tokenisation and refund APIs**: WiPay (Caribbean; Grenada listed by third parties), First Atlantic Commerce / PowerTranz (needs an acquiring bank), local bank merchant services, Stripe (third-party sources conflict on Grenada availability; check Stripe's official country list). Requirements: hosted fields only, signed webhooks, idempotent capture and refund, daily reconciliation against the ledger.
 
 ## Controlled integration-testing plan (required before any live connection)

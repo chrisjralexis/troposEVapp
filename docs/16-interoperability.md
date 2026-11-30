@@ -1,4 +1,26 @@
-# 16 · Interoperability scenarios A–E
+# 16 · Interoperability scenarios A–E and workflows 1–10
+
+## Workflow map (Phase 3)
+
+| # | Workflow | Automated test |
+|---|---|---|
+| 1 | Driver charging, payment, receipt, operator reconciliation | `test/workflows.test.ts` › Workflow 1; `tests/e2e/driver.spec.ts` (scan → charge → receipt download) |
+| 2 | Operator tariff publication reflected in Driver | `test/interop.test.ts` › A; `tests/e2e/operations.spec.ts` |
+| 3 | Driver support requests and refunds across both apps | `test/interop.test.ts` › A; `tests/e2e/driver.spec.ts` |
+| 4 | Fleet charging schedules and departure readiness | `test/planning.test.ts`; `test/interop.test.ts` › B |
+| 5 | Enterprise expenditure and departmental reporting | `test/interop.test.ts` › B (fleet costs, department spend) |
+| 6 | Solar-powered charging facility energy analysis | `test/interop.test.ts` › C |
+| 7 | EV charger consumption vs site generation and demand | `test/workflows.test.ts` › Workflow 7 (`GET /v1/energy/sites/:id/ev-balance`) |
+| 8 | Energy alarms leading to maintenance work orders | `test/workflows.test.ts` › Workflow 8; `test/interop.test.ts` › D |
+| 9 | Site-host revenue statements | `test/workflows.test.ts` › Workflow 9; `test/interop.test.ts` › C |
+| 10 | Government reporting across charging and renewables | `test/interop.test.ts` › E; `test/planning.test.ts` (emissions, grid) |
+
+Advisory energy management where solar, storage and EV charging are linked: solar-surplus charging
+window (`/recommendations`), EV solar share (`/ev-balance`), fleet off-peak schedule. All return
+`controlEnabled: false`; nothing controls equipment. Data classes are labelled throughout: measured,
+calculated, reported, estimated, unavailable (and simulated in this build).
+
+## Scenarios A–E
 
 Each scenario runs through the public API, across the roles of at least two applications, on the
 same persisted records. Each one also includes a negative check: another tenant or the wrong role
