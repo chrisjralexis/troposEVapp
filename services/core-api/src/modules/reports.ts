@@ -106,8 +106,9 @@ export function registerHostReports(app: Hono<Env>, deps: Deps) {
     const rq = queryParams(c, Q2);
     const to = rq.to ? new Date(`${rq.to}T00:00:00Z`) : deps.now();
     const from = rq.from ? new Date(`${rq.from}T00:00:00Z`) : new Date(Date.UTC(to.getUTCFullYear(), to.getUTCMonth(), 1));
-    const hostTenants = p.memberships.filter((m) => m.role === 'site_owner').map((m) => m.tenantId);
-    if (!hostTenants.length && !p.memberships.some((m) => m.role === 'platform_admin')) throw new ApiError('forbidden', 'site owners only');
+    // Site owners see their own hosted sites; platform staff only with an approved support grant (reports.tenant).
+    const hostTenants = [...new Set([...p.memberships.filter((m) => m.role === 'site_owner').map((m) => m.tenantId), ...(p.grants ?? []).filter((g) => g.permissions.includes('reports.tenant')).map((g) => g.tenantId)])];
+    if (!hostTenants.length) throw new ApiError('forbidden', 'site owners only');
     const rows = (await deps.db.sys((q) => q.query<Row>(
       `SELECT s.id, s.name, a.host_share_bps, a.agreement_ref, count(cs.id) n, coalesce(sum(cs.meter_stop_wh - cs.meter_start_wh),0) wh,
          coalesce(sum(cs.gross_minor),0) gross, coalesce(sum(cs.net_minor),0) net, coalesce(sum(cs.tax_minor),0) tax,
@@ -115,22 +116,27 @@ export function registerHostReports(app: Hono<Env>, deps: Deps) {
          (SELECT count(*) FROM chargers c JOIN connectors k ON k.charger_id=c.id WHERE c.site_id=s.id) conns
        FROM sites s JOIN site_agreements a ON a.site_id=s.id
        LEFT JOIN charging_sessions cs ON cs.site_id=s.id AND cs.state='completed' AND cs.ended_at >= $1 AND cs.ended_at < $2
-       WHERE a.host_tenant_id = ANY($3) OR $4 GROUP BY s.id, s.name, a.host_share_bps, a.agreement_ref ORDER BY s.id`,
-      [from.toISOString(), to.toISOString(), hostTenants, hostTenants.length === 0]))).rows;
+       WHERE a.host_tenant_id = ANY($3) AND $4 GROUP BY s.id, s.name, a.host_share_bps, a.agreement_ref ORDER BY s.id`,
+      [from.toISOString(), to.toISOString(), hostTenants, true]))).rows;
     const hours = (to.getTime() - from.getTime()) / 3_600_000;
     const sites = rows.map((r) => {
       const net = num(r.net);
       const share = Math.round((net * num(r.host_share_bps)) / 10_000); // share of NET (ex-VAT) revenue
-      return { siteId: r.id, name: r.name, agreementRef: r.agreement_ref, hostSharePct: num(r.host_share_bps) / 100, sessions: num(r.n), energyKwh: Math.round(num(r.wh) / 100) / 10,
+      // Small counts could reveal one driver's charging pattern: suppress operational detail below the threshold.
+      // Amounts owed to the host stay visible — they are the host's contractual entitlement.
+      const k = deps.cfg.HOST_REPORT_MIN_SESSIONS;
+      const suppressed = num(r.n) > 0 && num(r.n) < k;
+      return { siteId: r.id, name: r.name, agreementRef: r.agreement_ref, hostSharePct: num(r.host_share_bps) / 100,
+        sessions: suppressed ? null : num(r.n), energyKwh: suppressed ? null : Math.round(num(r.wh) / 100) / 10, suppressed, suppressionThreshold: k,
         gross: money(num(r.gross), 'XCD'), net: money(net, 'XCD'), tax: money(num(r.tax), 'XCD'), hostShare: money(share, 'XCD'),
-        utilisation: num(r.conns) ? Math.round((num(r.secs) / 3600 / (num(r.conns) * hours)) * 1000) / 1000 : null };
+        utilisation: suppressed ? null : num(r.conns) ? Math.round((num(r.secs) / 3600 / (num(r.conns) * hours)) * 1000) / 1000 : null };
     });
     await deps.db.sys((q) => audit(q, c, { tenantId: hostTenants[0] ?? null, action: `report.host_statement.${rq.format}`, category: 'data_access' }));
     const body0 = { period: { from: from.toISOString(), to: to.toISOString() }, sites,
       methodology: 'Host share = agreed percentage × net (ex-VAT) charging revenue at the hosted site. Net + VAT = gross per row. Statement, not a tax invoice.' };
     if (rq.format === 'csv') {
       const head = ['site_id', 'site', 'agreement', 'sessions', 'energy_kwh', 'gross_xcd', 'net_xcd', 'vat_xcd', 'host_share_pct', 'host_share_xcd'];
-      const csv = [head, ...sites.map((s) => [s.siteId, s.name, s.agreementRef, s.sessions, s.energyKwh, (s.gross.amountMinor / 100).toFixed(2), (s.net.amountMinor / 100).toFixed(2), (s.tax.amountMinor / 100).toFixed(2), s.hostSharePct, (s.hostShare.amountMinor / 100).toFixed(2)])]
+      const csv = [head, ...sites.map((s) => [s.siteId, s.name, s.agreementRef, s.sessions ?? `<${s.suppressionThreshold}`, s.energyKwh ?? 'suppressed', (s.gross.amountMinor / 100).toFixed(2), (s.net.amountMinor / 100).toFixed(2), (s.tax.amountMinor / 100).toFixed(2), s.hostSharePct, (s.hostShare.amountMinor / 100).toFixed(2)])]
         .map((l) => l.map((v) => { const t = String(v); return /[",\n]/.test(t) || /^[=+\-@]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; }).join(',')).join('\r\n');
       return c.body('\ufeff' + csv + '\r\n', 200, { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': `attachment; filename="host-statement-${from.toISOString().slice(0, 10)}.csv"` });
     }

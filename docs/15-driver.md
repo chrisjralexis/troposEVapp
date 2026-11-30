@@ -103,3 +103,44 @@ nothing was submitted to any store.
 
 **Versioning:** `version` in `app.json` is the user-facing version; EAS remote app versioning
 (`appVersionSource: remote`, `autoIncrement`) manages build numbers/version codes.
+
+## Phase 4 — navigation and native configuration
+
+**Back navigation (fixed).** Before Phase 4 there was no Android hardware-back handling, so the system
+back button left the app from any screen. `src/state/navigation.ts` now keeps a history, and back
+returns to the previous screen:
+
+| Rule | Behaviour |
+|---|---|
+| Roots | Home and Welcome are roots. Going to them clears the history, and back from them uses the OS default (leave the app). |
+| Session and receipt | Back from **Session** or **Complete** returns Home. Charging continues: stopping is always an explicit action. |
+| Transient screens | **Scan**, **Top-up** and **Sign-in** are never returned to. |
+| Revisits | Revisiting a screen pops back to it instead of growing a loop. |
+
+The rules are unit-tested (`test/navigation.test.ts`). Screens' own back buttons keep their explicit
+targets.
+
+**Native configuration gate (new, in CI).** `npm run verify:native` runs `expo prebuild` for Android
+and fails on any prebuild warning or any permission outside the allow-list. The allow-list is CAMERA
+(QR scan), INTERNET, POST_NOTIFICATIONS and VIBRATE.
+
+Phase 4 added these to `blockedPermissions`:
+- `SYSTEM_ALERT_WINDOW`
+- `READ_EXTERNAL_STORAGE` / `WRITE_EXTERNAL_STORAGE` (receipts use app-scoped storage)
+
+Background location and microphone were already blocked. `expo-system-ui` (SDK-matched `~57.0.4`) was
+added so `userInterfaceStyle` applies on Android.
+
+**What is verified:**
+- Native project generation
+- The final permission set
+- The application id
+- Web exports exercised by e2e
+
+**Not verified:**
+- **No APK, AAB or IPA has been compiled.** The environment has no Android SDK or Xcode.
+- EAS cloud builds need an Expo account, which REAP has not yet approved.
+
+**Next step:** with REAP's Expo account, run `npx eas-cli build -p android --profile beta-internal`.
+Then install the APK on two physical Android devices and run the checklist in
+`docs/27-beta-handbook.md`. About 4–8 h, including signing-key custody.

@@ -82,3 +82,34 @@ Categories:
 | Provider-neutral payments: hosted checkout, signed webhooks, idempotency, refunds, reconciliation, failed payments | IT (simulator) | Real provider **EXT/OWN**; live payments disabled |
 | Telematics contract, consent scopes, eligibility triage | IT | Real provider **EXT**; VIN tests needed |
 | Utility (GRENLEC) data | EXT | |
+
+## Phase 4 additions (30 Nov 2026)
+
+| Feature | Status | Note |
+|---|---|---|
+| Platform least privilege, two-person approvals, time-boxed support access | IT | API tests and e2e |
+| Security events, audit hash-chain sealing and verification | IT | |
+| BFF cookie sessions, session-secret rotation, per-account rate limits | IT | |
+| Upload quarantine and ClamAV scanning | IT | Real clamd is not run in CI; protocol-tested against a fake clamd |
+| Host small-count suppression (`HOST_REPORT_MIN_SESSIONS`) | IT / OWN | Default 5; REAP to approve the value |
+| Docker image and container smoke test in CI | IT | |
+| Staging/production on REAP accounts | OWN | Not provisioned |
+| KPI methodology and performance API with provenance | IT | |
+| Inspections, findings, work orders, closure evidence, risk acceptance | IT | API and e2e |
+| Warranty claims and equipment replacement | IT | |
+| Branded report family (performance, annual, maintenance, inspection), scheduled, download only | IT | Email delivery disabled |
+| Advisory recommendations (why, data, assumptions, limitations, implications) | IT | No control |
+| Versioned territory configuration with two-person activation | IT | Only Grenada configured; other islands OWN |
+| Huawei FusionSolar northbound client | IU / EXT | Spec unconfirmed; needs northbound account (docs/45) |
+| Operations platform console (approvals, incidents, integrations, territories) and payment reconciliation | IT | e2e and axe on the new screens |
+| Energy inspections and warranty UI | IT | e2e |
+| Driver Android back navigation | IT | Unit-tested; device check pending |
+| Driver native configuration (prebuild, permission allow-list) | IT | **No binary built** (EXT: Expo account) |
+| CSMS-independent OCPP ingestion and offline reconciliation | IT | Synthetic frames |
+| CitrineOS adapter | IU / EXT | Built to source; not run against CitrineOS or a charger |
+| Chargebacks, accounting journal export | IT | Account codes OWN (accountant mapping) |
+| Tax invoices | OUT / OWN | Framework documented; needs accountant rules |
+| WiPay / PowerTranz adapters | EXT | Documentation not accessible from this environment / bank-gated |
+| SaaS subscriptions, bundles, trials, licensed quantities, usage | IT | No prices and no billing (OWN) |
+| Performance indexes from scale tests | IT | Synthetic tiers; no capacity claims |
+| Design-shell colour contrast (A-25) | OWN | Needs designer sign-off |

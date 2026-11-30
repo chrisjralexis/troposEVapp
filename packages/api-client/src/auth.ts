@@ -87,3 +87,47 @@ export function createSessionHolder(store: KeyValueStore, refresh: (refreshToken
     },
   };
 }
+
+/**
+ * Browser session through the web server's /bff endpoints (staging/production web apps).
+ * The refresh token stays in an HttpOnly cookie the page cannot read; the access token is kept in
+ * memory only and restored after a reload by calling /bff/refresh. Same interface as
+ * createSessionHolder, plus start(idToken) after the OIDC redirect.
+ */
+export function createBffSessionHolder(base = '', f: typeof fetch = (input, init) => fetch(input, init)) {
+  let access: string | null = null;
+  let inflight: Promise<boolean> | null = null;
+  let restored = false;
+  const post = (path: string, body?: unknown, auth?: string | null) => f(`${base}/bff/${path}`, {
+    method: 'POST', credentials: 'same-origin',
+    headers: { 'content-type': 'application/json', 'x-tropos-csrf': '1', ...(auth ? { authorization: `Bearer ${auth}` } : {}) },
+    body: JSON.stringify(body ?? {}),
+  });
+  const holder = {
+    /** Exchange the identity-provider token; the server sets the refresh cookie. */
+    async start(idToken: string) {
+      const r = await post('session', { idToken });
+      const j = (await r.json()) as { accessToken?: string; error?: { message?: string } };
+      if (!r.ok || !j.accessToken) throw new Error(j.error?.message ?? `sign-in failed (${r.status})`);
+      access = j.accessToken; restored = true;
+    },
+    async accessToken() {
+      if (!access && !restored) { restored = true; await holder.refresh(); }
+      return access;
+    },
+    async set(_: unknown) { /* tokens are never handed to the page in cookie mode */ },
+    async clear() { const a = access; access = null; restored = true; try { await post('logout', {}, a); } catch { /* offline */ } },
+    refresh(): Promise<boolean> {
+      inflight ??= (async () => {
+        try {
+          const r = await post('refresh');
+          if (!r.ok) { access = null; return false; }
+          access = ((await r.json()) as { accessToken: string }).accessToken;
+          return true;
+        } catch { return false; } finally { inflight = null; }
+      })();
+      return inflight;
+    },
+  };
+  return holder;
+}

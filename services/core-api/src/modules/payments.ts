@@ -13,7 +13,9 @@ import { ApiError } from '../http/errors';
 import { allocateReceipt } from '../services/payments';
 import { notify } from './driver';
 import { signWebhook } from '../integrations/payments/sandbox';
-import type { WebhookEvent } from '../integrations/payments/types';
+import { recordSecurityEvent } from '../services/security';
+import { clientIp } from '../http/client-ip';
+import { webhookSecrets, type WebhookEvent } from '../integrations/payments/types';
 
 type Row = Record<string, unknown>;
 
@@ -63,6 +65,28 @@ export async function applyWebhook(deps: Deps, provider: string, e: WebhookEvent
         notifyUser = { userId: pay.user_id as string, ok: true, amountMinor: e.amountMinor };
       }
       await audit(q, actor, { tenantId: pay.tenant_id as string, action: 'payment.captured', category: 'money', targetType: 'payment', targetId: pay.id as string, detail: { provider, receipt } });
+      return done('applied', pay.id as string);
+    }
+
+    // Chargebacks: recorded and alerted; never an automatic debit of the customer. A lost case is booked as a loss.
+    if (e.type === 'chargeback.opened' || e.type === 'chargeback.won' || e.type === 'chargeback.lost') {
+      const pay = (await q.query<Row>('SELECT * FROM payments WHERE provider=$1 AND provider_ref=$2', [provider, e.providerRef])).rows[0];
+      if (!pay) return done('unknown_payment', null);
+      if (e.currency !== pay.currency || e.amountMinor <= 0 || e.amountMinor > num(pay.amount_minor)) {
+        deps.alerts.alert(`payments.chargeback_amount.${pay.id}`, `Chargeback amount ${e.currency} ${e.amountMinor} is invalid for payment ${pay.id}`);
+        return done('amount_mismatch', pay.id as string);
+      }
+      const open = (await q.query<Row>(`SELECT * FROM payment_disputes WHERE payment_id=$1 AND state='open' FOR UPDATE`, [pay.id])).rows[0];
+      if (e.type === 'chargeback.opened') {
+        if (open) return done('already_applied', pay.id as string);
+        await q.query(`INSERT INTO payment_disputes (id,tenant_id,payment_id,provider,provider_case_ref,amount_minor,currency,reason,opened_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+          [newId('dsp'), pay.tenant_id, pay.id, provider, e.id, e.amountMinor, e.currency, e.detail ?? null, e.occurredAt]);
+        deps.alerts.alert(`payments.chargeback.${pay.id}`, `Chargeback opened on payment ${pay.id} (${e.currency} ${(e.amountMinor / 100).toFixed(2)}); respond with evidence before the provider deadline`);
+      } else {
+        if (!open) return done('needs_review', pay.id as string);
+        await q.query(`UPDATE payment_disputes SET state=$2, closed_at=$3 WHERE id=$1`, [open.id, e.type === 'chargeback.won' ? 'won' : 'lost', e.occurredAt]);
+      }
+      await audit(q, actor, { tenantId: pay.tenant_id as string, action: `payment.${e.type}`, category: 'money', targetType: 'payment', targetId: pay.id as string, detail: { provider, amountMinor: e.amountMinor } });
       return done('applied', pay.id as string);
     }
 
@@ -156,9 +180,13 @@ export function registerPayments(app: Hono<Env>, deps: Deps) {
     const provider = c.req.param('provider');
     if (provider !== deps.payments.key) throw new ApiError('not_found', 'unknown payment provider');
     const raw = await c.req.text();
-    const e = deps.payments.verifyWebhook(raw, { 'x-tropos-signature': c.req.header('x-tropos-signature') }, deps.cfg.PAYMENT_WEBHOOK_SECRET, deps.now());
+    // Provider-specific secrets; during rotation both the current and the previous secret verify.
+    const secrets = webhookSecrets(process.env, provider, deps.cfg.PAYMENT_WEBHOOK_SECRET);
+    let e: ReturnType<typeof deps.payments.verifyWebhook> = null;
+    for (const secret of secrets) { e = deps.payments.verifyWebhook(raw, { 'x-tropos-signature': c.req.header('x-tropos-signature') }, secret, deps.now()); if (e) break; }
     if (!e) {
       deps.log.warn('payment webhook rejected', { provider, reason: 'signature_or_payload' });
+      await recordSecurityEvent(deps, { kind: 'webhook.signature_invalid', ip: clientIp(c, deps.cfg.TRUSTED_PROXY_HOPS), detail: { provider } });
       throw new ApiError('unauthenticated', 'invalid webhook signature');
     }
     const r = await applyWebhook(deps, provider, e);
@@ -175,7 +203,8 @@ export function registerPayments(app: Hono<Env>, deps: Deps) {
     if (!pay || pay.user_id !== p.userId) throw new ApiError('not_found', 'payment not found');
     const ev: WebhookEvent = { id: `evt_${newId('sbx')}`, type: req.outcome === 'captured' ? 'payment.captured' : 'payment.failed', providerRef: pay.provider_ref as string, amountMinor: num(pay.amount_minor), currency: pay.currency as string, occurredAt: deps.now().toISOString() };
     const raw = JSON.stringify(ev);
-    const verified = deps.payments.verifyWebhook(raw, { 'x-tropos-signature': signWebhook(deps.cfg.PAYMENT_WEBHOOK_SECRET, raw, deps.now()) }, deps.cfg.PAYMENT_WEBHOOK_SECRET, deps.now());
+    const secret = webhookSecrets(process.env, deps.payments.key, deps.cfg.PAYMENT_WEBHOOK_SECRET)[0]!;
+    const verified = deps.payments.verifyWebhook(raw, { 'x-tropos-signature': signWebhook(secret, raw, deps.now()) }, secret, deps.now());
     if (!verified) throw new ApiError('unprocessable', 'sandbox signature failed');
     if (req.outcome === 'captured') (deps.payments as { ledger?: { providerRef: string; kind: 'capture'; amountMinor: number; currency: string; settledAt: string }[] }).ledger?.push({ providerRef: ev.providerRef, kind: 'capture', amountMinor: ev.amountMinor, currency: ev.currency, settledAt: deps.now().toISOString() });
     const r = await applyWebhook(deps, deps.payments.key, verified);

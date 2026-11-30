@@ -8,4 +8,5 @@ export * from './api-types';
 export * from './domain/charging';
 export * from './domain/energy';
 export * from './domain/emissions';
+export * from './domain/kpis';
 export * from './integrations/vendors';

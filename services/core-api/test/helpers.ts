@@ -14,7 +14,7 @@ export async function harness(env: Record<string, string> = {}) {
   let now = new Date(T0);
   // TEST_DATABASE_URL runs the suite against real PostgreSQL (CI); otherwise embedded PGlite.
   const pgUrl = process.env.TEST_DATABASE_URL;
-  const deps: Deps = await buildDeps({ TROPOS_ENV: 'test', AUTH_MODE: 'dev', SIMULATION: 'on', RATE_LIMIT_PER_MIN: '10000', OBJECT_STORAGE_DIR: mkdtempSync(path.join(tmpdir(), 'tropos-objects-')), ...(pgUrl ? { DATABASE_URL: pgUrl } : {}), ...env } as NodeJS.ProcessEnv, { now: () => new Date(now) });
+  const deps: Deps = await buildDeps({ TROPOS_ENV: 'test', AUTH_MODE: 'dev', SIMULATION: 'on', RATE_LIMIT_PER_MIN: '10000', RATE_LIMIT_PER_USER_PER_MIN: '100000', OBJECT_STORAGE_DIR: mkdtempSync(path.join(tmpdir(), 'tropos-objects-')), ...(pgUrl ? { DATABASE_URL: pgUrl } : {}), ...env } as NodeJS.ProcessEnv, { now: () => new Date(now) });
   if (pgUrl) await deps.db.exec('DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public;');
   await migrate(deps.db);
   await seed(deps.db, { now: T0, energyDays: 35 });
@@ -62,6 +62,7 @@ export const U = {
   harbour: 'facilities@example.invalid',
   tech: 'technician@example.invalid',
   admin: 'admin@example.invalid',
+  admin2: 'admin2@example.invalid',
   orgAdmin: 'org.admin@example.invalid',
   shuttle: 'shuttle.driver@example.invalid',
   synth1: 'driver1@example.invalid',

@@ -40,7 +40,7 @@ describe('read-only vendor connections', () => {
     expect((await create('7654321', 'L4QLVQ1LOKCQX2193VSEICXW61NP6B1O')).status).toBe(400); // a key pasted in place of a name
     expect((await create('7654322', 'env://X', U.energyMgr, 'esite_reap_200kwac')).status).toBe(400);
     expect((await create('7654323', 'env://SOLAREDGE_KEY_PLANNED', U.energyMgr, 'esite_reap_200kwac')).status).toBe(422);
-    expect((await h.req('POST', '/v1/energy/connections', { as: U.energyMgr, body: { energySiteId: 'esite_harbour_cold', adapter: 'huawei.fusionsolar', sourceRef: '1', secretRef: 'env://HUAWEI_KEY' } })).status).toBe(400);
+    expect((await h.req('POST', '/v1/energy/connections', { as: U.energyMgr, body: { energySiteId: 'esite_harbour_cold', adapter: 'sma.ennexos', sourceRef: '1', secretRef: 'env://SMA_KEY' } })).status).toBe(400);
   });
 
   it('is tenant-isolated: other organisations cannot see, create, enable or poll (cross-tenant negative)', async () => {

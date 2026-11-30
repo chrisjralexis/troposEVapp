@@ -146,3 +146,35 @@ test('ministry analyst sees suppressed small counts and no personal data in the 
   const r = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).include('main').analyze();
   expect(r.violations.filter((v) => v.impact === 'critical').map((v) => v.id)).toEqual([]);
 });
+
+test('platform console: support access needs a second admin; territories and incidents are live; accessible', async ({ page }) => {
+  await page.goto(`${OPS}/?role=admin`);
+  await signedIn(page);
+  await page.getByRole('button', { name: /^Approvals & access/ }).first().click();
+  await page.getByLabel(/Reason \(support case/).fill('E2E support case: check charger session history');
+  await page.getByRole('button', { name: 'Raise request' }).click();
+  await expect(page.getByText(/Request raised/)).toBeVisible();
+  await expect(page.getByRole('table', { name: 'Approval requests' })).toContainText('Awaiting a second admin');
+  const r = await new AxeBuilder({ page }).include('[data-testid="console"]').withTags(['wcag2a', 'wcag2aa']).analyze();
+  expect(r.violations.filter((v) => v.impact === 'critical' || v.impact === 'serious').map((v) => v.id)).toEqual([]);
+  await page.getByRole('button', { name: /^Territories/ }).first().click();
+  await expect(page.getByRole('table', { name: 'Territories' })).toContainText('GD');
+  await page.getByRole('button', { name: 'History' }).first().click();
+  await expect(page.getByRole('table', { name: 'GD versions' })).toContainText('baseline at migration 0011');
+  await page.getByRole('button', { name: /^Incidents & security/ }).first().click();
+  await page.getByLabel('Title').fill('E2E test incident (fictional)');
+  await page.getByLabel('Severity').selectOption('S4');
+  await page.getByLabel(/What is happening/).fill('Fictional incident raised by the end-to-end test');
+  await page.getByRole('button', { name: 'Open incident' }).click();
+  await expect(page.getByRole('table', { name: 'Incidents' })).toContainText('E2E test incident');
+  await page.getByRole('button', { name: 'Verify audit chain' }).click();
+  await expect(page.getByText(/Audit chain verified/)).toBeVisible();
+});
+
+test('operator reconciles a settlement day; exceptions are listed, nothing is auto-corrected', async ({ page }) => {
+  await page.goto(`${OPS}/?role=operator`);
+  await signedIn(page);
+  await page.getByRole('button', { name: /^Payment reconciliation/ }).first().click();
+  await expect(page.getByText(/matched ·/)).toBeVisible();
+  await expect(page.getByRole('table', { name: 'Reconciliation exceptions' })).toBeVisible();
+});

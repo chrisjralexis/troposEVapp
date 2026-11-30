@@ -57,7 +57,7 @@ export function createPaymentSandbox(opts: { now?: () => Date } = {}): PaymentSa
       if (!verifySignedBody(rawBody, headers['x-tropos-signature'], secret, now)) return null;
       let e: WebhookEvent;
       try { e = JSON.parse(rawBody) as WebhookEvent; } catch { return null; }
-      const types = ['payment.captured', 'payment.failed', 'refund.processed', 'refund.failed'];
+      const types = ['payment.captured', 'payment.failed', 'refund.processed', 'refund.failed', 'chargeback.opened', 'chargeback.won', 'chargeback.lost'];
       if (typeof e?.id !== 'string' || !types.includes(e.type) || typeof e.providerRef !== 'string' || !Number.isInteger(e.amountMinor) || typeof e.currency !== 'string') return null;
       return e;
     },

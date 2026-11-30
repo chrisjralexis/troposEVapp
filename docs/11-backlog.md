@@ -115,3 +115,30 @@ P0 = needed for a controlled external beta (Phase 2) · P1 = Phase 3 integration
 4. Cross-tenant negative tests exist for every new endpoint.
 5. Testers use synthetic or consenting test accounts only; a privacy notice has been approved by counsel.
 6. Rollback plan and on-call owner named.
+
+## Phase 4 backlog status (30 Nov 2026)
+
+**Done in Phase 4:**
+- Audit items A-01 to A-26 except those listed as open below (docs/41).
+- Deployment pipeline.
+- Energy technical services and reports.
+- Platform console.
+- CSMS layer.
+- Chargebacks and journal.
+- SaaS structure.
+- Performance indexes.
+- Beta package.
+
+**Open, in priority order:**
+1. Staging on REAP accounts (OWN).
+2. Expo account and first EAS internal build (EXT).
+3. Design sign-off for the contrast fix (A-25).
+4. CitrineOS staging and HIL charger test (docs/48).
+5. Huawei northbound account and spec verification (docs/45).
+6. WiPay sandbox and adapter (docs/21).
+7. Accountant: VAT treatment, account-code mapping, tax-invoice rules.
+8. Wallet and statement regionalisation before a second territory (A-17).
+9. Subscriptions admin UI and CSMS review UI.
+10. Pen test, legal and accessibility audit.
+
+Estimates are in docs/12 ("Revised work breakdown after Phase 4").

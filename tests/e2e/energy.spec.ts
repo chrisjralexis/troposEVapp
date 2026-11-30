@@ -115,3 +115,27 @@ test('the planned facility can hold documents but shows no telemetry', async ({ 
   await expect(page.getByText(/telemetry not available/)).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Documents' })).toBeVisible();
 });
+
+test('asset manager records an inspection with a finding and accepts a minor risk; low irradiance is flagged', async ({ page }) => {
+  await signIn(page, 'REAP asset manager');
+  await page.getByRole('button', { name: /Harbour Foods/ }).click();
+  await page.getByRole('button', { name: 'Record inspection' }).click();
+  const ins = page.locator('form', { has: page.getByRole('button', { name: 'Save inspection' }) });
+  await ins.getByLabel('Type').selectOption('thermal_drone');
+  await ins.getByLabel('Title').fill('E2E thermography (fictional)');
+  await ins.getByLabel('Irradiance (W/m²)').fill('520');
+  await page.getByRole('button', { name: 'Save inspection' }).click();
+  await expect(page.getByText(/below the 600 W\/m² minimum/).first()).toBeVisible();
+  await page.getByRole('button', { name: 'Findings' }).first().click();
+  await page.getByRole('button', { name: 'Add finding' }).click();
+  const fnd = page.locator('form', { has: page.getByRole('button', { name: 'Save finding' }) });
+  await fnd.getByLabel('Severity').selectOption('minor');
+  await fnd.getByLabel('Defect class').selectOption('soiling');
+  await fnd.getByRole('textbox', { name: 'Observation' }).fill('Bird soiling on the lower module edge');
+  await page.getByRole('button', { name: 'Save finding' }).click();
+  await expect(page.getByText('Bird soiling on the lower module edge')).toBeVisible();
+  page.once('dialog', (d) => d.accept('Included in the quarterly wash schedule'));
+  await page.getByRole('button', { name: 'Accept risk' }).first().click();
+  await expect(page.getByText('RISK ACCEPTED', { exact: true })).toBeVisible();
+  await expect(page.getByText(/Risk accepted: Included in the quarterly wash/)).toBeVisible();
+});

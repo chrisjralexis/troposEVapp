@@ -11,14 +11,14 @@ export type ChargingEvent =
   | { type: 'meter'; energyWh: number; powerW: number; socPct: number | null; at: string }
   | { type: 'transaction_stopped'; meterStopWh: number; at: string; reason: 'remote' | 'ev' | 'fault' | 'comms_lost' };
 
-export interface CommandResult { state: 'accepted' | 'rejected' | 'timeout'; detail: string }
+export interface CommandResult { state: 'accepted' | 'rejected' | 'timeout'; detail: string; /** Dispatched to the CSMS; the station's response arrives later (callback). */ awaitingStation?: boolean }
 
 export interface ChargingAdapter {
   key: string;
   simulated: boolean;
   remoteStart(ref: ChargerRef, sessionId: string): Promise<CommandResult>;
   remoteStop(ref: ChargerRef, sessionId: string): Promise<CommandResult>;
-  command(ref: ChargerRef, command: CommandType): Promise<CommandResult>;
+  command(ref: ChargerRef, command: CommandType, opts?: { commandId?: string }): Promise<CommandResult>;
   /** Simulator only: synthesise events that would have arrived by `now`. */
   pollEvents?(s: { id: string; startedAt: string | null; requestedAt: string; meterStartWh: number | null; lastMeterWh: number | null; state: string; stopRequestedAt?: string | null }, ref: ChargerRef, now: Date): ChargingEvent[];
 }

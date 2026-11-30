@@ -69,7 +69,7 @@ async function pollOne(deps: Deps, c: Row, env: NodeJS.ProcessEnv, fetchImpl: ty
     c.cursor_at ? new Date(c.cursor_at as string).getTime() - 3_600_000 : now.getTime() - 86_400_000,
     now.getTime() - conn.maxWindowDays * 86_400_000));
   let requests = 0;
-  const attempt = async (credential: string) => { requests++; return conn.fetchWindow({ sourceRef: c.scope_ref as string, from, to: now, credential, tzOffsetH: TZ, baseUrl: deps.cfg.SOLAREDGE_BASE_URL }, fetchImpl); };
+  const attempt = async (credential: string) => { requests++; return conn.fetchWindow({ sourceRef: c.scope_ref as string, from, to: now, credential, tzOffsetH: TZ, baseUrl: conn.key === 'huawei.fusionsolar' ? deps.cfg.HUAWEI_BASE_URL : deps.cfg.SOLAREDGE_BASE_URL }, fetchImpl); };
 
   let payload: unknown;
   let rotated = false;
@@ -94,7 +94,8 @@ async function pollOne(deps: Deps, c: Row, env: NodeJS.ProcessEnv, fetchImpl: ty
 
   let rows: ReturnType<typeof conn.normalise> = [];
   let normaliseError: string | null = null;
-  try { rows = conn.normalise(payload, TZ); } catch (e) { normaliseError = (e as Error).message; }
+  const capacityKwp = Number((await deps.db.sys((q) => q.query<Row>('SELECT dc_kwp FROM energy_sites WHERE id=$1', [c.energy_site_id]))).rows[0]?.dc_kwp ?? NaN);
+  try { rows = conn.normalise(payload, TZ, { capacityKwp: Number.isFinite(capacityKwp) ? capacityKwp : null }); } catch (e) { normaliseError = (e as Error).message; }
   const raw = JSON.stringify(payload);
   const sha = createHash('sha256').update(raw).digest('hex');
   const res = await deps.db.sys(async (q) => {

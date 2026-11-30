@@ -52,6 +52,15 @@ export type Permission = (typeof PERMISSIONS)[number];
 
 const P = (...p: Permission[]) => p;
 
+/**
+ * Permissions a platform administrator holds across ALL organisations. Everything else (sessions,
+ * payments, vehicles, energy data, documents…) is customer data: platform administrators reach it
+ * only through a time-limited support-access grant approved by a second person.
+ */
+export const PLATFORM_SCOPE_PERMISSIONS: readonly Permission[] = ['tenants.manage', 'users.manage', 'audit.read', 'reports.aggregate', 'sites.read_public'];
+/** Customer-data permissions a support-access grant may include (never control). */
+export const GRANTABLE_PERMISSIONS: readonly Permission[] = ['sites.read', 'chargers.read', 'sessions.read', 'vehicles.read', 'energy.read', 'workorders.read', 'reports.tenant', 'support.manage', 'payments.refund'];
+
 export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
   driver: P('sites.read_public', 'sessions.read_own', 'sessions.start', 'vehicles.read_own', 'consents.manage_own'),
   fleet_driver: P('sites.read_public', 'sessions.read_own', 'sessions.start', 'vehicles.read_own', 'consents.manage_own'),

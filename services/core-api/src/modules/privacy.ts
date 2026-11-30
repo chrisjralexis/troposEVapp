@@ -5,6 +5,8 @@
 //     anonymised, while financial records, receipts and the audit trail are PRESERVED
 //     (pseudonymous ids only; legal retention — confirm periods with counsel/accountant)
 //   • configurable retention policies, enforced by the daily `retention.sweep` job.
+import { recordSecurityEvent } from '../services/security';
+import { clientIp } from '../http/client-ip';
 import type { Hono } from 'hono';
 import { z } from 'zod';
 import type { Deps, Env } from './common';
@@ -13,6 +15,7 @@ import { ApiError, notFound } from '../http/errors';
 import type { Queryable } from '../db/db';
 
 type Row = Record<string, unknown>;
+export const EXPORTS_PER_DAY = 5;
 export const PRIVACY_NOTICE_VERSION = 'tropos-privacy-2026-11-draft';
 
 const DEFAULT_PREFS = { noticeVersion: null as string | null, noticeAcknowledgedAt: null as string | null, productUpdates: false, researchContact: false,
@@ -75,6 +78,7 @@ const SWEEPS: Record<string, (days: number) => [string, (cut: string) => unknown
   rate_limit_buckets: () => ['DELETE FROM rate_limit_buckets WHERE window_start < $1', (c) => [c]],
   notifications: () => ['DELETE FROM notifications WHERE created_at < $1', (c) => [c]],
   jobs: () => [`DELETE FROM jobs WHERE state='done' AND updated_at < $1`, (c) => [c]],
+  csms_messages: () => ['DELETE FROM csms_messages WHERE received_at < $1', (c) => [c]],
   data_exports: () => [`UPDATE data_requests SET result=NULL WHERE kind='export' AND completed_at < $1 AND result IS NOT NULL`, (c) => [c]],
 };
 
@@ -139,6 +143,12 @@ export function registerPrivacy(app: Hono<Env>, deps: Deps) {
 
   app.post('/v1/me/export', async (c) => {
     const p = requireAuth(c);
+    // Exports are complete copies of a person's data: at most EXPORTS_PER_DAY per account per day,
+    // each recorded as a security event (a burst can indicate a stolen session).
+    const since = new Date(deps.now().getTime() - 86_400_000).toISOString();
+    const recent = Number((await deps.db.sys((q) => q.query<Row>(`SELECT count(*) n FROM data_requests WHERE user_id=$1 AND kind='export' AND requested_at > $2`, [p.userId, since]))).rows[0]!.n);
+    if (recent >= EXPORTS_PER_DAY) throw new ApiError('rate_limited', `data exports are limited to ${EXPORTS_PER_DAY} per day`);
+    await recordSecurityEvent(deps, { kind: 'data.export', userId: p.userId, ip: clientIp(c, deps.cfg.TRUSTED_PROXY_HOPS) });
     const id = newId('dsr');
     const bundle = await deps.db.sys(async (q) => {
       const b = await exportBundle(q, p.userId);
@@ -227,6 +237,8 @@ export function registerPrivacy(app: Hono<Env>, deps: Deps) {
       const cur = (await q.query<Row>('SELECT * FROM retention_policies WHERE data_class=$1', [c.req.param('dataClass')])).rows[0];
       if (!cur) throw notFound('retention policy');
       if (cur.action === 'keep') throw new ApiError('unprocessable', 'financial and audit records are kept; their retention is a legal decision, not a setting');
+      // Shortening deletes data sooner: it needs a second administrator (POST /v1/platform/approvals, kind retention_shorten).
+      if (cur.retain_days != null && req.retainDays < Number(cur.retain_days)) throw new ApiError('conflict', 'shortening a retention period needs a second administrator\'s approval (kind retention_shorten)');
       await q.query('UPDATE retention_policies SET retain_days=$2, updated_at=$3 WHERE data_class=$1', [cur.data_class, req.retainDays, deps.now().toISOString()]);
       await audit(q, c, { tenantId: null, action: 'privacy.retention.changed', category: 'config', targetType: 'retention_policy', targetId: cur.data_class as string, detail: { from: cur.retain_days, to: req.retainDays, reason: req.reason } });
       return { dataClass: cur.data_class, retainDays: req.retainDays };

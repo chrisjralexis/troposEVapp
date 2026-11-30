@@ -11,7 +11,7 @@
 // portfolio, departments (budgets), users & access; national overview; site
 // performance (host statement); organisations, system health, audit log; fleet
 // driver's vehicle; energy flow. Others remain design samples and say so.
-import { beginSignIn, completeSignIn, createSessionHolder, createTroposClient, TroposApiError, type KeyValueStore, type OidcSettings } from '@tropos/api-client';
+import { beginSignIn, completeSignIn, createBffSessionHolder, createTroposClient, TroposApiError, type KeyValueStore, type OidcSettings } from '@tropos/api-client';
 
 export type Role = 'fleet' | 'operator' | 'orgrole' | 'ministry' | 'host' | 'admin' | 'driver' | 'energy';
 
@@ -22,7 +22,7 @@ export const ROLE_ACCOUNTS: Record<Role, string> = {
 };
 export const CONNECTED_VIEWS = new Set(['op-overview', 'chargers', 'sessions', 'disputes', 'support', 'tariffs', 'revenue', 'fleet-overview', 'vehicles', 'readiness', 'costs',
   'portfolio', 'departments', 'access', 'national', 'host-site', 'admin', 'health', 'audit', 'driver', 'energy',
-  'schedule', 'depot', 'fleet-access', 'notice', 'emissions', 'grid']);
+  'schedule', 'depot', 'fleet-access', 'notice', 'emissions', 'grid', 'approvals', 'incidents', 'integrations', 'territories', 'reconciliation']);
 
 const API = (import.meta.env.VITE_TROPOS_API_URL as string | undefined) ?? '/api';
 const tokens = new Map<string, string>();
@@ -41,7 +41,8 @@ const webStore: KeyValueStore = {
 };
 export interface AuthInfo { profile: 'demo' | 'staging' | 'production'; mode: 'dev' | 'oidc'; oidc: OidcSettings | null; notice: string }
 export let AUTH: AuthInfo = { profile: 'demo', mode: 'dev', oidc: null, notice: '' };
-const holder = createSessionHolder(webStore, (rt) => createTroposClient({ baseUrl: API }).refreshSession(rt), 'tropos.ops.session');
+// Staging/production: refresh token in an HttpOnly cookie (server.mjs /bff), access token in memory only.
+const holder = createBffSessionHolder('');
 
 /** Read /v1/meta; finish an OIDC redirect if we are on /auth/callback. Returns whether a person must sign in. */
 export async function initAuth(): Promise<{ signInRequired: boolean; error?: string }> {
@@ -54,7 +55,7 @@ export async function initAuth(): Promise<{ signInRequired: boolean; error?: str
   if (location.pathname === '/auth/callback') {
     try {
       const idToken = await completeSignIn(oidc, location.href, webStore);
-      await holder.set(await createTroposClient({ baseUrl: API }).exchangeSession(idToken));
+      await holder.start(idToken);
     } catch (e) { history.replaceState(null, '', '/'); return { signInRequired: true, error: e instanceof Error ? e.message : 'Sign-in failed' }; }
     history.replaceState(null, '', '/');
   }
@@ -62,8 +63,8 @@ export async function initAuth(): Promise<{ signInRequired: boolean; error?: str
 }
 export async function signIn() { if (AUTH.oidc) location.assign(await beginSignIn(AUTH.oidc, webStore)); }
 export async function signOut() {
-  try { if (AUTH.mode === 'oidc') await clientFor('', null).logout(); } catch { /* already signed out */ }
-  await holder.clear(); tokens.clear(); saveTokens();
+  if (AUTH.mode === 'oidc') await holder.clear(); // revokes at Core and clears the cookie
+  tokens.clear(); saveTokens();
 }
 
 /** Operations roles a membership unlocks (staging shows only these). */
@@ -727,6 +728,9 @@ export function applyLive(out: any, live: Live, h: Helpers): any {
       deactivate: async (userId: string) => { try { await h.client.request('POST', `/v1/users/${userId}/deactivate`, { reason: 'Deactivated from Users & access' }); h.toast('Access removed. Their sessions were revoked.'); h.reload(); } catch (e) { fail(e); } },
     };
   }
+  // Self-loading screens (platform console, reconciliation): they fetch through the same session-bound client.
+  o.console = { client: h.client, toast: h.toast, userId: live.me.user.id,
+    tenants: live.role === 'admin' ? (d.tenants as any[]).map((t) => ({ id: t.id, name: t.name })) : live.tenants };
   if (live.role === 'admin') o.onboard = {
     plans: (d.plans as any[]).map((p) => ({ id: p.id, name: p.name })),
     onboard: async (f: any) => { try { const r: any = await h.client.request('POST', '/v1/tenants', f); h.toast(`${f.name} onboarded.`); h.reload(); return r.adminInvitation?.token ?? null; } catch (e) { fail(e); return null; } },

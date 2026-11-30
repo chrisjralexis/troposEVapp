@@ -58,3 +58,54 @@ Recommended sequence: Driver + Operations (operator and fleet) in Stage A/B firs
 4. **Q4+** — Additional brands, Eastern Caribbean territories (per-territory privacy, tax and currency configuration), roaming (OCPI), supervised energy optimisation.
 
 Critical path: **identity → staging → CSMS + first charger → payment provider → pilot**. Energy has its own shorter path: **design → first vendor adapter → client report**.
+
+### Revised work breakdown after Phase 4 (30 Nov 2026)
+
+Same assumptions as above: 1 pw = 40 h; US$45–75/h for full-stack/mobile and US$90–140/h for
+integration specialists; ±40 %. **Estimated engineering value is not expenditure and not an audited
+saving.** It is the external effort the completed work would have required, and REAP's actual cost may
+differ entirely.
+
+**A · Engineering completed in Phase 4** (estimated equivalent effort; see docs/40 for evidence)
+
+| Package | Equivalent effort |
+|---|---|
+| Security hardening: platform least privilege, two-person approvals, support grants, BFF sessions, secret rotation, upload scanning, audit sealing, rate limits, privacy suppression | 3–4 pw |
+| Deployment: bundled build, Docker image, compose topology, CI container smoke, migrations drift guard | 2–3 pw |
+| Energy: KPI methodology, inspections, findings, warranty, report family, regional configuration, Huawei client, Energy UI | 5–7 pw |
+| Operations platform console and reconciliation UI; Driver back navigation and native gate | 2.5–4 pw |
+| CSMS-independent layer and CitrineOS adapter (specialist) | 3–5 pw |
+| Payments (chargebacks, journal), SaaS structure, performance, beta package, docs | 4–6 pw |
+| **Total** | **19.5–29 pw (≈ 780–1,160 h) ≈ US$40k–100k equivalent** |
+
+**B · Remaining work**
+
+| Category | Work package | Effort | Indicative cost (US$) |
+|---|---|---|---|
+| General engineering | Staging bring-up on REAP accounts (IdP, Postgres, storage, secrets, alerts, CI deploy, restore drill). Container and deploy work is done. | 2–4 pw | 4k–12k |
+| General engineering | Driver native: EAS builds, device QA, store internal tracks. Navigation and native configuration are done. | 3–5 pw | 5k–15k |
+| General engineering | Subscriptions admin UI, CSMS review UI, contrast fix after design sign-off (A-25), wallet/statement regionalisation (A-17) | 1.5–3 pw | 3k–9k |
+| General engineering | Closed-beta support and fixes (8–12 weeks) | 6–10 pw | 11k–30k |
+| Specialist | CitrineOS staging, first physical charger (HIL protocol, docs/48). The layer is built (was 8–14 pw). | 4–8 pw | 14k–45k |
+| Specialist | First payment provider: WiPay adapter to its documentation, sandbox, certification | 2–4 pw | 4k–12k |
+| Specialist | Huawei verification and parallel run; SolarEdge verification; 1–2 more vendors or the Modbus gateway | 3–6 pw | 6k–25k |
+| Specialist | Telematics VIN study and first provider | 3–5 pw | 5k–15k |
+| **Engineering subtotal** | | **24.5–45 pw (≈ 980–1,800 h)** | **≈ 52k–163k** |
+| Hardware (to quote) | Test charger on a test circuit, or use of REAP's own; EV or load simulator access; edge gateway for a SunSpec/Modbus pilot | — | 3k–15k |
+| External security | Penetration test of staging (API, web, mobile); scope in docs/25 | — | 8k–20k |
+| Legal and privacy | DPA, terms, privacy notice, tax-invoice rules per territory, payment-provider agreements | — | 8k–20k |
+| Other external | Accessibility audit; QSA (PCI SAQ-A) consultation | — | 5k–13k |
+| Cloud (monthly, docs/43) | Closed beta: US$60–185. Small production: US$180–460. Medium: US$435–1,080. | — | per month |
+| Maintenance after launch | Dependency and security updates, monitoring, small fixes | 0.5–1 pw / month | 1k–3k / month |
+
+**Compared with the Phase 3 estimate** (33–58 pw; US$73k–210k), remaining engineering falls to 24.5–45 pw
+(US$52k–163k):
+- **CSMS and offline reconciliation:** the layer is built, so only the hardware-in-the-loop work remains.
+- **Operations UIs:** delivered in Phase 4.
+- **Deployment work:** delivered in Phase 4.
+
+The largest remaining risks are external dependencies:
+- charger and CSMS access;
+- payment-provider onboarding;
+- vendor API access;
+- legal review.

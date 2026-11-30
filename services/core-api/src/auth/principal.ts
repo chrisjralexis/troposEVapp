@@ -1,5 +1,5 @@
 import { SignJWT, jwtVerify, createRemoteJWKSet, type JWTPayload } from 'jose';
-import { permissionsFor, type Permission, type Role } from '@tropos/shared';
+import { permissionsFor, PLATFORM_SCOPE_PERMISSIONS, type Permission, type Role } from '@tropos/shared';
 import type { Config } from '../config';
 import type { Db, DbContext } from '../db/db';
 
@@ -11,6 +11,8 @@ export interface Principal {
   displayName: string;
   memberships: Membership[];
   permissions: Set<Permission>;
+  /** Active support-access grants (platform staff only): customer-data permissions in one organisation. */
+  grants?: { id: string; tenantId: string; permissions: Permission[]; expiresAt: string }[];
 }
 
 export interface VerifiedToken { sub: string; kind: 'dev' | 'oidc'; /** authentication methods (OIDC amr claim) */ amr?: string[]; /** dev tokens: session epoch at issue */ epoch?: number }
@@ -53,7 +55,7 @@ export function createAuthProvider(cfg: Config): AuthProvider {
   };
 }
 
-export async function loadPrincipal(db: Db, sub: string, kind: 'dev' | 'oidc' | 'session', epoch?: number): Promise<Principal | null> {
+export async function loadPrincipal(db: Db, sub: string, kind: 'dev' | 'oidc' | 'session', epoch?: number, now: Date = new Date()): Promise<Principal | null> {
   return db.sys(async (q) => {
     const u = (await q.query<{ id: string; email: string; display_name: string; disabled_at: string | null; session_epoch: number }>(
       kind === 'oidc' ? 'SELECT id,email,display_name,disabled_at,session_epoch FROM users WHERE auth_subject=$1' : 'SELECT id,email,display_name,disabled_at,session_epoch FROM users WHERE id=$1', [sub])).rows[0];
@@ -61,17 +63,30 @@ export async function loadPrincipal(db: Db, sub: string, kind: 'dev' | 'oidc' | 
     // Dev tokens issued before "sign out everywhere"/deactivation are rejected.
     if (kind !== 'oidc' && (epoch ?? 0) !== Number(u.session_epoch)) return null;
     const ms = (await q.query<{ tenant_id: string; name: string; role: Role; site_ids: string[] | null }>(
-      'SELECT m.tenant_id, t.name, m.role, m.site_ids FROM memberships m JOIN tenants t ON t.id=m.tenant_id WHERE m.user_id=$1 ORDER BY m.tenant_id, m.role', [u.id])).rows;
+      "SELECT m.tenant_id, t.name, m.role, m.site_ids FROM memberships m JOIN tenants t ON t.id=m.tenant_id WHERE m.user_id=$1 AND t.status='active' ORDER BY m.tenant_id, m.role", [u.id])).rows;
     const memberships = ms.map((m) => ({ tenantId: m.tenant_id, tenantName: m.name, role: m.role, siteIds: m.site_ids }));
-    return { userId: u.id, email: u.email, displayName: u.display_name, memberships, permissions: permissionsFor(memberships.map((m) => m.role)) };
+    const grants = memberships.some((m) => m.role === 'platform_admin')
+      ? (await q.query<{ id: string; tenant_id: string; permissions: string[]; expires_at: Date | string }>(
+          'SELECT id, tenant_id, permissions, expires_at FROM support_access_grants WHERE grantee_user_id=$1 AND revoked_at IS NULL AND starts_at <= $2 AND expires_at > $2', [u.id, now.toISOString()])).rows
+          .map((g) => ({ id: g.id, tenantId: g.tenant_id, permissions: g.permissions as Permission[], expiresAt: new Date(g.expires_at).toISOString() }))
+      : [];
+    return { userId: u.id, email: u.email, displayName: u.display_name, memberships, permissions: permissionsFor(memberships.map((m) => m.role)), grants };
   });
 }
 
-/** Tenants in which the principal holds a role granting `perm`. '*' for platform admins. */
+const isPlatformAdmin = (p: Principal) => p.memberships.some((m) => m.role === 'platform_admin');
+
+/**
+ * Tenants in which the principal may use `perm`.
+ * Platform administrators: '*' only for platform-scope permissions; customer-data permissions come
+ * from their own memberships plus active, approved support-access grants — never from the role itself.
+ */
 export function tenantsWith(p: Principal | null, perm: Permission): string[] | '*' {
   if (!p) return [];
-  if (p.memberships.some((m) => m.role === 'platform_admin') && p.permissions.has(perm)) return '*';
-  return [...new Set(p.memberships.filter((m) => permissionsFor([m.role]).has(perm)).map((m) => m.tenantId))];
+  if (isPlatformAdmin(p) && PLATFORM_SCOPE_PERMISSIONS.includes(perm)) return '*';
+  const own = p.memberships.filter((m) => m.role !== 'platform_admin' && permissionsFor([m.role]).has(perm)).map((m) => m.tenantId);
+  const granted = (p.grants ?? []).filter((g) => g.permissions.includes(perm)).map((g) => g.tenantId);
+  return [...new Set([...own, ...granted])];
 }
 
 export function hasPerm(p: Principal | null, perm: Permission, tenantId?: string): boolean {
@@ -84,6 +99,7 @@ export function hasPerm(p: Principal | null, perm: Permission, tenantId?: string
 /** Site-level narrowing: a membership with site_ids only covers those sites. */
 export function siteAllowed(p: Principal, perm: Permission, tenantId: string, siteId: string): boolean {
   if (tenantsWith(p, perm) === '*') return true;
+  if ((p.grants ?? []).some((g) => g.tenantId === tenantId && g.permissions.includes(perm))) return true;
   return p.memberships.some((m) => m.tenantId === tenantId && permissionsFor([m.role]).has(perm) && (m.siteIds == null || m.siteIds.includes(siteId)));
 }
 
@@ -92,11 +108,12 @@ export function ctxFor(p: Principal | null, perm?: Permission): DbContext {
   return { tenantIds: perm ? tenantsWith(p, perm) : [...new Set(p.memberships.map((m) => m.tenantId))], userId: p.userId };
 }
 
-/** Narrow a principal to one organisation (x-tropos-tenant). Platform admins may select any tenant. */
+/** Narrow a principal to one organisation (x-tropos-tenant). Platform admins keep platform scope and
+ *  any grant they hold for that organisation; they do not gain its data by selecting it. */
 export function narrowToTenant(p: Principal, tenantId: string): Principal | null {
   const own = p.memberships.filter((m) => m.tenantId === tenantId);
   const admin = p.memberships.filter((m) => m.role === 'platform_admin');
   if (!own.length && !admin.length) return null;
   const memberships = own.length ? own : admin;
-  return { ...p, memberships, permissions: permissionsFor(memberships.map((m) => m.role)) };
+  return { ...p, memberships, permissions: permissionsFor(memberships.map((m) => m.role)), grants: (p.grants ?? []).filter((g) => g.tenantId === tenantId) };
 }

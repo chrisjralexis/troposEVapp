@@ -285,7 +285,7 @@ export class OpsApp extends Component<OpsProps, any> {
     if (role === 'operator') return [
       ['op-overview', 'Overview', M], ['chargers', 'Chargers', M], ['sessions', 'Sessions', M],
       ['disputes', 'Refunds & disputes', M], ['support', 'Support inbox', M],
-      ['tariffs', 'Tariffs', M], ['revenue', 'Revenue', M],
+      ['tariffs', 'Tariffs', M], ['revenue', 'Revenue', M], ['reconciliation', 'Payment reconciliation', M],
     ];
     if (role === 'orgrole') return [
       ['portfolio', 'Portfolio', M], ['departments', 'Departments & budget', P], ['access', 'Users & access', M],
@@ -294,7 +294,7 @@ export class OpsApp extends Component<OpsProps, any> {
       ['national', 'National overview', M], ['emissions', 'Decarbonisation report', M], ['grid', 'Grid impact', P],
     ];
     if (role === 'host') return [['host-site', 'Site performance', M]];
-    if (role === 'admin') return [['admin', 'Organisations', M], ['health', 'System health', M], ['audit', 'Audit log', M]];
+    if (role === 'admin') return [['admin', 'Organisations', M], ['approvals', 'Approvals & access', M], ['incidents', 'Incidents & security', M], ['integrations', 'Integrations & jobs', M], ['territories', 'Territories', M], ['health', 'System health', M], ['audit', 'Audit log', M]];
     if (role === 'driver') return [['driver', 'My vehicle', M], ['notice', 'Privacy notice', M]];
     return [['energy', 'Energy flow', F]];
   }
@@ -474,6 +474,11 @@ export class OpsApp extends Component<OpsProps, any> {
       'readiness': ['Vehicle readiness', 'What the vehicles say about themselves, next to what the chargers are doing. Every reading carries its source and its age.', 'POST-MVP'],
       'fleet-access': ['Roles & data access', 'Who in the organisation sees which category of data. Operational need, not general availability.', 'MVP'],
       'notice': ['Privacy notice', 'What the driver is told when they are assigned a connected vehicle.', 'MVP'],
+      'approvals': ['Approvals & access', 'Two-person decisions and time-boxed support access. No standing access to customer data.', 'MVP'],
+      'incidents': ['Incidents & security', 'Incident timelines, security events and audit-chain verification.', 'MVP'],
+      'integrations': ['Integrations & jobs', 'Vendor connections across organisations and background jobs that need a person.', 'MVP'],
+      'territories': ['Territories', 'Versioned regional configuration: currency, time zone, tax and emission factor.', 'MVP'],
+      'reconciliation': ['Payment reconciliation', 'Daily comparison of Tropos payments and refunds with provider settlement.', 'MVP'],
       'audit': ['Audit log', 'Who looked at what, who changed what, and when. Telemetry access is logged like any other action.', 'MVP'],
       'depot': ['Depot', 'Physical view of a charging site: bays, connector state, vehicles plugged in and the site load limit.', 'POST-MVP'],
       'costs': ['Cost analytics', 'Energy and cost by vehicle and depot, with cost per kilometre. Export to CSV or PDF.', 'POST-MVP'],
@@ -598,6 +603,7 @@ export class OpsApp extends Component<OpsProps, any> {
       vDisputes: s.view === 'disputes', vSupport: s.view === 'support',
       vReadiness: s.view === 'readiness', vFleetAccess: s.view === 'fleet-access',
       vNotice: s.view === 'notice', vAudit: s.view === 'audit',
+      vApprovals: s.view === 'approvals', vIncidents: s.view === 'incidents', vIntegrations: s.view === 'integrations', vTerritories: s.view === 'territories', vReconciliation: s.view === 'reconciliation',
       fleetVehicles, fv,
       readyKpis: [
         { label: 'IN THIS WINDOW', value: String(rawFleet.length) + ' / 28', note: 'departures before 09:00', color: '#14151A' },
@@ -764,7 +770,7 @@ export class OpsApp extends Component<OpsProps, any> {
       nav,
       navTitle: { fleet: 'FLEET', operator: 'OPERATOR', orgrole: 'ORGANISATION', admin: 'TROPOS ADMIN', driver: 'FLEET DRIVER', energy: 'ENERGY', ministry: 'MINISTRY' }[s.role],
       navFooter: s.role === 'admin'
-        ? 'Read-only across tenants. Support elevation is logged.'
+        ? 'No standing access to customer data. Support access needs a second approver and is logged.'
         : (s.role === 'orgrole' ? 'One contract, many departments. Each sees only its own scope.'
           : (s.role === 'ministry' ? 'National, across every licensed operator. Aggregate only — no personal or commercial data.'
             : (s.role === 'host' ? 'One site, the one you own. Revenue share and uptime, no driver data.' : 'Future modules attach here without moving anything above.'))),

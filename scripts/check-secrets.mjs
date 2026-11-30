@@ -10,7 +10,7 @@ const PATTERNS = [
   [/\bgh[pousr]_[A-Za-z0-9]{36,}/, 'GitHub token'],
   [/\bxox[abpr]-[A-Za-z0-9-]{10,}/, 'Slack token'],
   [/eyJhbGciOi[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}/, 'JWT'],
-  [/postgres(ql)?:\/\/[^:\s'"]+:(?!devpass|password|postgres|tropos)[^@\s'"]{6,}@(?!localhost|127\.0\.0\.1)/, 'database URL with credentials'],
+  [/postgres(ql)?:\/\/[^:\s'"]+:(?!devpass|password|postgres|tropos|\$\{)[^@\s'"]{6,}@(?!localhost|127\.0\.0\.1)/, 'database URL with credentials'],
 ];
 const SKIP = /(^|\/)(package-lock\.json|.*\.b64|.*\.png|.*\.woff2|.*\.min\.js)$|^design\/|design-reference\//;
 const files = execSync('git ls-files', { encoding: 'utf8' }).split('\n').filter((f) => f && !SKIP.test(f));

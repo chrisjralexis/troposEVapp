@@ -30,7 +30,7 @@ const SESSION_TRANSITIONS: Record<SessionState, readonly SessionState[]> = {
   finishing: ['completed', 'interrupted'],
   completed: [],
   failed: [],
-  interrupted: ['completed'], // operator reconciles meter values after recovery
+  interrupted: ['finishing', 'completed'], // late StopTransaction / offline TransactionEvent Ended, or operator reconciliation
 };
 
 export function canTransition(from: SessionState, to: SessionState): boolean {

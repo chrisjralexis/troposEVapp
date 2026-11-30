@@ -27,6 +27,7 @@ export function registerIdentity(app: Hono<Env>, deps: Deps) {
     const p = requireAuth(c);
     const req = await body(c, Invite);
     if (!canAdminister(p, req.tenantId, req.role)) throw new ApiError('forbidden', 'cannot invite to this organisation with this role');
+    if (req.email.toLowerCase() === p.email.toLowerCase()) throw new ApiError('forbidden', 'you cannot invite yourself');
     if (deps.cfg.AUTH_MODE === 'dev' && !req.email.endsWith('@example.invalid')) throw new ApiError('unprocessable', 'sandbox invitations are limited to @example.invalid addresses');
     const token = randomBytes(24).toString('base64url');
     const id = newId('inv');
@@ -75,6 +76,9 @@ export function registerIdentity(app: Hono<Env>, deps: Deps) {
     }
     const result = await deps.db.sys(async (q) => {
       const existing = (await q.query<Row>('SELECT id, session_epoch FROM users WHERE lower(email)=lower($1)', [inv.email])).rows[0];
+      // Platform staff never become members of customer organisations: their access is by approved grant only.
+      if (existing && inv.tenant_id !== 'ten_platform' && (await q.query<Row>(`SELECT 1 FROM memberships WHERE user_id=$1 AND role='platform_admin'`, [existing.id])).rows[0])
+        throw new ApiError('forbidden', 'platform administrators cannot join customer organisations; request support access instead');
       const userId = (existing?.id as string) ?? newId('usr').toLowerCase();
       if (!existing) await q.query('INSERT INTO users (id, auth_subject, email, display_name) VALUES ($1,$2,$3,$4)', [userId, authSubject, inv.email, req.displayName]);
       else if (authSubject) await q.query('UPDATE users SET auth_subject=coalesce(auth_subject,$2) WHERE id=$1', [userId, authSubject]);

@@ -48,6 +48,7 @@ export const USERS: readonly UserFixture[] = [
   { id: 'usr_harbour', email: 'facilities@example.invalid', displayName: 'Harbour Foods Facilities', memberships: [{ tenantId: 'ten_harbour', role: 'energy_owner' }] },
   { id: 'usr_tech', email: 'technician@example.invalid', displayName: 'REAP O&M Technician', memberships: [{ tenantId: 'ten_harbour', role: 'om_technician', siteIds: ['esite_harbour_cold'] }] },
   { id: 'usr_admin', email: 'admin@example.invalid', displayName: 'Tropos Platform Admin', memberships: [{ tenantId: 'ten_platform', role: 'platform_admin' }] },
+  { id: 'usr_admin2', email: 'admin2@example.invalid', displayName: 'Tropos Platform Admin (second approver)', memberships: [{ tenantId: 'ten_platform', role: 'platform_admin' }] },
 ];
 
 /** Which tenant operates each Driver network. */

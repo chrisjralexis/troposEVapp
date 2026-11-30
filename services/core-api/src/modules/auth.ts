@@ -1,3 +1,5 @@
+import { recordSecurityEvent } from '../services/security';
+import { clientIp } from '../http/client-ip';
 import type { Hono } from 'hono';
 import { z } from 'zod';
 import { DevLoginRequest, type Me } from '@tropos/shared';
@@ -32,7 +34,7 @@ export function registerAuth(app: Hono<Env>, deps: Deps) {
     const { idToken } = await body(c, SessionReq);
     let tok;
     try { tok = await deps.auth.verify(idToken); } catch { throw new ApiError('unauthenticated', 'identity token rejected'); }
-    const p = await loadPrincipal(deps.db, tok.sub, tok.kind, tok.epoch);
+    const p = await loadPrincipal(deps.db, tok.sub, tok.kind, tok.epoch, deps.now());
     if (!p) {
       await deps.db.sys((q) => audit(q, c, { tenantId: null, action: 'auth.session.denied', category: 'auth', detail: { reason: 'no_linked_account' } }));
       throw new ApiError('unauthenticated', 'no Tropos account is linked to this identity — accept your invitation first');
@@ -54,7 +56,10 @@ export function registerAuth(app: Hono<Env>, deps: Deps) {
     const { refreshToken } = await body(c, RefreshReq);
     const r = await deps.sessions.refresh(refreshToken);
     if ('error' in r) {
-      if (r.error === 'reused') await deps.db.sys((q) => audit(q, c, { tenantId: null, action: 'auth.refresh.reuse_detected', category: 'auth' }));
+      if (r.error === 'reused') {
+        await deps.db.sys((q) => audit(q, c, { tenantId: null, action: 'auth.refresh.reuse_detected', category: 'auth' }));
+        await recordSecurityEvent(deps, { kind: 'auth.refresh_reuse', ip: clientIp(c, deps.cfg.TRUSTED_PROXY_HOPS) });
+      }
       throw new ApiError('unauthenticated', r.error === 'reused' ? 'refresh token reuse detected — all sessions from that sign-in were revoked' : 'refresh token invalid or expired');
     }
     return c.json({ tokenType: 'Bearer', ...r });

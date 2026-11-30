@@ -27,6 +27,8 @@ jobs:
       - run: npm test
       - name: Web builds (Operations, Energy)
         run: npm run build -w tropos-operations -w @tropos/energy
+      - name: Driver native configuration (expo prebuild; permission allow-list; no binary built)
+        run: node scripts/verify-native-config.mjs
       - name: Dependency audit (high and critical)
         run: npm audit --omit=dev --audit-level=high
 
@@ -66,6 +68,33 @@ jobs:
           PGPASSWORD=postgres psql -h localhost -U postgres -c "CREATE DATABASE tropos_smoke OWNER tropos_owner;"
           npm run build -w tropos-operations
           STAGING_SMOKE_DATABASE_URL=postgres://tropos_owner:devpass@localhost:5432/tropos_smoke node scripts/staging-smoke.mjs
+
+  container:
+    name: Docker image build + container smoke test (staging profile, mock IdP)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      COMPOSE: docker compose --env-file deploy/smoke.env -f deploy/compose.staging.yml -f deploy/compose.smoke.yml
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the production image
+        run: docker build -f deploy/Dockerfile --build-arg GIT_SHA=${GITHUB_SHA::12} -t tropos:ci . && docker image ls tropos:ci
+      - name: Start database, migrations, API, worker, Operations, Energy and the mock IdP
+        run: $COMPOSE up -d db idp migrate api worker operations energy
+      - name: Containers run as a non-root user
+        run: test "$($COMPOSE exec -T api id -u)" = "10001"
+      - name: Bootstrap the first admin and run the container smoke test
+        run: |
+          for i in $(seq 1 60); do curl -sf http://127.0.0.1:4000/readyz >/dev/null && break; sleep 2; done
+          INVITE_TOKEN=$($COMPOSE exec -T api node services/core-api/dist/cli.mjs bootstrap-admin container.admin@example.invalid | sed -n 's/.*: \([A-Za-z0-9_-]\{20,\}\)$/\1/p' | tail -1)
+          test -n "$INVITE_TOKEN"
+          INVITE_TOKEN=$INVITE_TOKEN EXPECT_BUILD=${GITHUB_SHA::12} node scripts/container-smoke.mjs
+      - name: Container logs on failure
+        if: failure()
+        run: $COMPOSE logs --no-color --tail=200
+      - name: Tear down
+        if: always()
+        run: $COMPOSE down -v
 
   e2e:
     name: Browser end-to-end (Driver web, Energy, Operations)

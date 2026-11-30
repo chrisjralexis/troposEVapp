@@ -43,7 +43,7 @@ export function registerIntegrations(app: Hono<Env>, deps: Deps) {
   const Create = z.object({
     energySiteId: z.string().min(3).max(64),
     adapter: z.string().refine((k) => !!connector(k), 'no read-only connector for this adapter'),
-    sourceRef: z.string().min(1).max(64).regex(/^[A-Za-z0-9_.-]+$/),
+    sourceRef: z.string().min(1).max(64).regex(/^[A-Za-z0-9_.=-]+$/),
     secretRef: z.string().regex(/^env:\/\/[A-Z][A-Z0-9_]{2,63}$/, 'secretRef must name a secret, e.g. env://SOLAREDGE_KEY_HARBOUR — never the key itself'),
     pollIntervalS: z.number().int().min(300).max(86_400).default(900),
   });
@@ -76,6 +76,8 @@ export function registerIntegrations(app: Hono<Env>, deps: Deps) {
     const r = await conn(c.req.param('id'));
     if (!r || !siteAllowed(p, 'energy.read', r.tenant_id as string, r.energy_site_id as string)) throw notFound('connection');
     if (!siteAllowed(p, 'energy.write', r.tenant_id as string, r.energy_site_id as string)) throw new ApiError('forbidden', 'energy.write required');
+    if (req.enabled && connector(r.adapter as string)?.verification === 'pending_official_spec' && deps.cfg.ALLOW_UNVERIFIED_CONNECTORS !== 'on')
+      throw new ApiError('conflict', 'this connector is built to an unconfirmed vendor specification and cannot be enabled until the specification is confirmed (docs/45-huawei-fusionsolar.md)');
     await deps.db.sys(async (q) => {
       await q.query(`UPDATE integration_connections SET enabled=$2, poll_state=$3, status=$4, next_attempt_at=$5, consecutive_failures=0 WHERE id=$1`,
         [r.id, req.enabled, req.enabled ? 'pending' : 'disabled', req.enabled ? 'active' : 'pending_authorisation', deps.now().toISOString()]);

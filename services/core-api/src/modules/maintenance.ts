@@ -12,7 +12,7 @@ import type { Deps, Env } from './common';
 import { audit, body, iso, newId, num, requireAuth, systemActor } from './common';
 import { ctxFor, hasPerm, siteAllowed, type Principal } from '../auth/principal';
 import { ApiError, notFound } from '../http/errors';
-import { reportHtml } from '../services/energy-report';
+import { reportHtml, type ReportKind } from '../services/energy-report';
 import { buildReportInput } from './assets';
 
 type Row = Record<string, unknown>;
@@ -56,21 +56,23 @@ export async function runScheduledReports(deps: Deps): Promise<number> {
   const due = (await deps.db.sys((q) => q.query<Row>(`SELECT * FROM report_schedules WHERE active AND next_run_on <= $1`, [today]))).rows;
   let made = 0;
   for (const r of due) {
+    const months = r.cadence === 'annual' ? 12 : r.cadence === 'quarterly' ? 3 : 1;
     const to = new Date(`${today.slice(0, 8)}01T00:00:00Z`);
-    const from = new Date(Date.UTC(to.getUTCFullYear(), to.getUTCMonth() - (r.cadence === 'quarterly' ? 3 : 1), 1));
-    const built = await buildReportInput(deps, null, r.energy_site_id as string, from, to, true);
+    const from = new Date(Date.UTC(to.getUTCFullYear(), to.getUTCMonth() - months, 1));
+    const kind = (r.report_kind as ReportKind) ?? 'performance';
+    const built = await buildReportInput(deps, null, r.energy_site_id as string, from, to, true, kind);
     const html = built ? reportHtml(built.input) : null;
     if (!html) continue;
     const bytes = new TextEncoder().encode(html);
     const id = newId('doc');
     const key = `${String(r.tenant_id).replace(/[^a-z0-9_]/g, '')}/${id}`;
     await deps.objects.put(key, bytes, 'text/html');
-    const next = new Date(Date.UTC(to.getUTCFullYear(), to.getUTCMonth() + (r.cadence === 'quarterly' ? 3 : 1), 1)).toISOString().slice(0, 10);
+    const next = new Date(Date.UTC(to.getUTCFullYear(), to.getUTCMonth() + months, 1)).toISOString().slice(0, 10);
     await deps.db.sys(async (q) => {
       await q.query(`INSERT INTO documents (id,tenant_id,owner_type,owner_id,kind,storage_ref,sha256,filename,content_type,size_bytes,uploaded_by,state,created_at) VALUES ($1,$2,'energy_site',$3,'client_report',$4,$5,$6,'text/html',$7,NULL,'stored',$8)`,
-        [id, r.tenant_id, r.energy_site_id, `${deps.objects.kind}://${key}`, createHash('sha256').update(bytes).digest('hex'), `report-${r.energy_site_id}-${day(from)}.html`, bytes.length, deps.now().toISOString()]);
+        [id, r.tenant_id, r.energy_site_id, `${deps.objects.kind}://${key}`, createHash('sha256').update(bytes).digest('hex'), `${kind}-report-${r.energy_site_id}-${day(from)}.html`, bytes.length, deps.now().toISOString()]);
       await q.query(`UPDATE report_schedules SET next_run_on=$2, last_document_id=$3 WHERE id=$1`, [r.id, next, id]);
-      await audit(q, systemActor(`reports-${today}`), { tenantId: r.tenant_id as string, action: 'report.scheduled.generated', category: 'energy', targetType: 'document', targetId: id });
+      await audit(q, systemActor(`reports-${today}`), { tenantId: r.tenant_id as string, action: 'report.scheduled.generated', category: 'energy', targetType: 'document', targetId: id, detail: { kind, cadence: r.cadence, delivery: 'download' } });
     });
     made++;
   }
@@ -177,7 +179,7 @@ export function registerMaintenance(app: Hono<Env>, deps: Deps) {
   });
 
   // ── Scheduled client reports ──
-  const SchedIn = z.object({ energySiteId: z.string().regex(/^esite_[a-z0-9_]+$/), cadence: z.enum(['monthly', 'quarterly']) });
+  const SchedIn = z.object({ energySiteId: z.string().regex(/^esite_[a-z0-9_]+$/), cadence: z.enum(['monthly', 'quarterly', 'annual']), kind: z.enum(['performance', 'annual', 'maintenance', 'inspection']).default('performance') });
   app.post('/v1/reports/schedules', async (c) => {
     const p = requireAuth(c);
     const req = await body(c, SchedIn);
@@ -186,16 +188,16 @@ export function registerMaintenance(app: Hono<Env>, deps: Deps) {
     const n = deps.now();
     const next = new Date(Date.UTC(n.getUTCFullYear(), n.getUTCMonth() + 1, 1)).toISOString().slice(0, 10);
     await deps.db.tx({ tenantIds: [s.tenantId], userId: p.userId }, async (q) => {
-      await q.query(`INSERT INTO report_schedules (id,tenant_id,energy_site_id,cadence,next_run_on,created_by) VALUES ($1,$2,$3,$4,$5,$6)`, [id, s.tenantId, s.id, req.cadence, next, p.userId]);
+      await q.query(`INSERT INTO report_schedules (id,tenant_id,energy_site_id,cadence,report_kind,next_run_on,created_by) VALUES ($1,$2,$3,$4,$5,$6,$7)`, [id, s.tenantId, s.id, req.cadence, req.kind, next, p.userId]);
       await audit(q, c, { tenantId: s.tenantId, action: 'report.schedule.created', category: 'energy', targetType: 'report_schedule', targetId: id });
     });
-    return c.json({ id, cadence: req.cadence, nextRunOn: next }, 201);
+    return c.json({ id, cadence: req.cadence, kind: req.kind, delivery: 'download', nextRunOn: next, note: 'Reports are prepared and stored for download; email delivery is disabled until a mail provider is approved.' }, 201);
   });
   app.get('/v1/reports/schedules', async (c) => {
     const p = requireAuth(c);
     if (!hasPerm(p, 'energy.read')) throw new ApiError('forbidden', 'energy.read required');
     const s = await energySiteFor(p, c.req.query('energySiteId') ?? '', 'workorders.read').catch(async () => energySiteFor(p, c.req.query('energySiteId') ?? '', 'energy.write'));
     const rows = (await deps.db.tx(ctxFor(p, 'energy.read'), (q) => q.query<Row>('SELECT * FROM report_schedules WHERE energy_site_id=$1 AND active ORDER BY id', [s.id]))).rows;
-    return c.json({ data: rows.map((r) => ({ id: r.id, cadence: r.cadence, nextRunOn: day(r.next_run_on as string), lastDocumentId: r.last_document_id ?? null })) });
+    return c.json({ data: rows.map((r) => ({ id: r.id, cadence: r.cadence, kind: r.report_kind, delivery: r.delivery, nextRunOn: day(r.next_run_on as string), lastDocumentId: r.last_document_id ?? null })) });
   });
 }
