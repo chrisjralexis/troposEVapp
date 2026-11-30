@@ -37,7 +37,7 @@ test('demo charging receipt reconciles net + VAT = total', async ({ page }) => {
 
 test('live build charges through the Core API: authorising → charging → priced receipt', async ({ page }) => {
   await signIn(page, 'http://127.0.0.1:8081/');
-  await expect(page.getByText('SANDBOX')).toBeVisible();
+  await expect(page.getByText('SANDBOX', { exact: true })).toBeVisible();
   await page.getByText('Charge', { exact: true }).last().click();
   await page.getByText('Start charging').click();
   await expect(page.getByText(/AUTHORISING|CONNECTING TO VEHICLE|CHARGING/).first()).toBeVisible();
@@ -121,6 +121,10 @@ test('live build: privacy export and notice acknowledgement go through Core', as
   await page.getByText('Account', { exact: true }).click();
   await page.getByText(/Privacy/).first().click();
   await expect(page.getByText('Your data', { exact: true })).toBeVisible();
+  // Live mode shows the person's real connections and the configured retention, never design samples.
+  await expect(page.getByText('Hyundai Bluelink')).toHaveCount(0);
+  await expect(page.getByText('Payments (beta sandbox)')).toBeVisible();
+  await expect(page.getByText('395 DAYS')).toBeVisible();
   const [dl] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Download my data' }).first().click()]);
   expect(dl.suggestedFilename()).toMatch(/^tropos-export-\d{4}-\d{2}-\d{2}\.json$/);
   const ack = page.getByText('I have read the privacy notice', { exact: true });
@@ -130,6 +134,19 @@ test('live build: privacy export and notice acknowledgement go through Core', as
   }
   const pv = await (await request.get('http://127.0.0.1:4000/v1/me/privacy', { headers: auth })).json();
   expect(pv.preferences.noticeVersion).toBe(pv.currentNoticeVersion);
+});
+
+test('live build: home, account and wallet show the signed-in person and no design persona or sample card', async ({ page }) => {
+  await signIn(page, 'http://127.0.0.1:8081/');
+  await expect(page.getByText('Demo', { exact: true })).toBeVisible();
+  await expect(page.getByText('Anderson')).toHaveCount(0);
+  await expect(page.getByText('SEPTEMBER')).toHaveCount(0);
+  await page.getByText('Account', { exact: true }).click();
+  await expect(page.getByText('driver.demo@example.invalid')).toBeVisible();
+  await expect(page.getByText('a.charles@example.gd')).toHaveCount(0);
+  await page.getByText('Wallet & payment').click();
+  await expect(page.getByText('Beta sandbox payments')).toBeVisible();
+  await expect(page.getByText('···· 4417')).toHaveCount(0);
 });
 
 test('live build: deferred features are labelled as not available in the beta', async ({ page }) => {

@@ -29,6 +29,7 @@ export function useLiveDriver() {
   const [recovered, setRecovered] = useState(false);
   const [notifications, setNotifications] = useState<{ id: string; kind: string; title: string; body: string; createdAt: string; readAt: string | null; refType: string | null; refId: string | null }[]>([]);
   const [privacy, setPrivacy] = useState<any>(null);
+  const [me, setMe] = useState<{ displayName: string; email: string } | null>(null);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const vehiclesRef = useRef<VehicleDto[]>([]);
 
@@ -42,7 +43,8 @@ export function useLiveDriver() {
     setLedger(w.ledger);
     setHistory(h.data.filter((s) => s.state === 'completed' || s.state === 'failed').map((s) => historyItem(s, v.data)));
     setCases(c.data);
-    const [n, pv] = await Promise.all([api.request('GET', '/v1/notifications').catch(() => ({ data: [] })), api.request('GET', '/v1/me/privacy').catch(() => null)]);
+    const [n, pv, m] = await Promise.all([api.request('GET', '/v1/notifications').catch(() => ({ data: [] })), api.request('GET', '/v1/me/privacy').catch(() => null), api.me().catch(() => null)]);
+    if (m) setMe({ displayName: m.user.displayName, email: m.user.email });
     setNotifications(n.data);
     setPrivacy(pv);
   }, []);
@@ -163,10 +165,10 @@ export function useLiveDriver() {
     start, stop, topup, reportIssue, refresh,
     auth, recovered, dismissRecovered: () => setRecovered(false),
     signIn: async () => { try { if ((await oidcSignIn()) === 'signed-in') { setAuth('signed-in'); await load(); return true; } return false; } catch (e) { setError(describeError(e)); return false; } },
-    signOut: async () => { stopPolling(); await authSignOut(); setAuth(IS_LIVE ? 'sign-in-required' : 'signed-in'); setSession(null); setHistory([]); setNotifications([]); },
+    signOut: async () => { stopPolling(); await authSignOut(); setAuth(IS_LIVE ? 'sign-in-required' : 'signed-in'); setSession(null); setHistory([]); setNotifications([]); setMe(null); },
     notifications, unread: notifications.filter((n) => !n.readAt).length,
     markAllRead: async () => { try { await api.request('POST', '/v1/notifications/read', {}); await refresh(); } catch (e) { setError(describeError(e)); } },
-    privacy,
+    privacy, me,
     setNotify: async (k: 'session' | 'receipts' | 'support' | 'fleet', on: boolean) => { try { await api.request('POST', '/v1/me/privacy', { notify: { [k]: on } }); await refresh(); } catch (e) { setError(describeError(e)); } },
     acknowledgeNotice: async () => { try { await api.request('POST', '/v1/me/privacy', { acknowledgeNotice: privacy?.currentNoticeVersion }); await refresh(); } catch (e) { setError(describeError(e)); } },
     exportData: async () => { try { const b = await api.request('POST', '/v1/me/export', {}); await deliverFile(`tropos-export-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(b, null, 2), 'application/json'); return true; } catch (e) { setError(describeError(e)); return false; } },

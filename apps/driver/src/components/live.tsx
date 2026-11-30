@@ -49,9 +49,9 @@ export function LiveNotifications({ items, onMarkAll, prefs, onPref }: { items: 
         <Text style={s.label}>{items.filter((n) => !n.readAt).length} UNREAD</Text>
         <Pressable onPress={onMarkAll} accessibilityRole="button"><Text style={s.link}>Mark all read</Text></Pressable>
       </View>
-      {items.length === 0 ? <Card><Text style={s.muted}>No notifications yet. You'll see charging, receipt, support and fleet updates here.</Text></Card> : null}
+      {items.length === 0 ? <Card style={{ padding: 16 }}><Text style={s.muted}>No notifications yet. You'll see charging, receipt, support and fleet updates here.</Text></Card> : null}
       {items.map((n) => (
-        <Card key={n.id} style={n.readAt ? undefined : { borderColor: colors.teal }}>
+        <Card key={n.id} style={n.readAt ? { padding: 16 } : { padding: 16, borderColor: colors.teal }}>
           <View style={s.rowBetween}>
             <Text style={s.title}>{n.title}</Text>
             <Text style={s.tag}>{n.kind.toUpperCase()}</Text>
@@ -61,7 +61,7 @@ export function LiveNotifications({ items, onMarkAll, prefs, onPref }: { items: 
         </Card>
       ))}
       {prefs ? (
-        <Card>
+        <Card style={{ padding: 16 }}>
           <Text style={s.title}>Notification preferences</Text>
           {([['session', 'Charging sessions'], ['receipts', 'Receipts'], ['support', 'Support and refunds'], ['fleet', 'Fleet assignments']] as const).map(([k, label]) => (
             <View key={k} style={[s.rowBetween, { marginTop: 10 }]}>
@@ -82,7 +82,7 @@ export function YourDataPanel({ privacy, onExport, onErase, onAcknowledge }: { p
   const acked = privacy?.preferences?.noticeVersion === privacy?.currentNoticeVersion;
   const pending = (privacy?.requests ?? []).find((r: any) => r.kind === 'erasure' && r.state === 'pending');
   return (
-    <Card style={{ gap: 10 }}>
+    <Card style={{ gap: 10, padding: 16, marginBottom: 8 }}>
       <Text style={s.title}>Your data</Text>
       <Text style={s.body}>Privacy notice {privacy?.currentNoticeVersion ?? '—'} ({privacy?.noticeStatus ?? 'draft'}). {acked ? 'You acknowledged it.' : 'Not yet acknowledged.'}</Text>
       {!acked ? <Pressable style={s.btn} onPress={onAcknowledge} accessibilityRole="button"><Text style={s.btnText}>I have read the privacy notice</Text></Pressable> : null}

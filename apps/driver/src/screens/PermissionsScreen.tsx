@@ -24,7 +24,7 @@ export default function PermissionsScreen() {
       </View>
 
       {liveVeh?.telematics.consentId ? (
-        <Card>
+        <Card style={{ padding: 16 }}>
           <Text style={styles.provLabel}>{liveVeh.model} shares {liveVeh.telematics.scopes.join(', ') || '—'} with Tropos (read-only).</Text>
           <Pressable style={{ marginTop: 10 }} accessibilityRole="button" onPress={() => void liveDriver.revokeConsent(liveVeh.telematics.consentId!)}>
             <Text style={[styles.provValue, { color: colors.danger }]}>Stop sharing and erase this vehicle's data</Text>

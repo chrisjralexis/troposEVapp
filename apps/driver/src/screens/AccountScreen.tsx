@@ -20,20 +20,23 @@ export default function AccountScreen() {
     goNotifications,
     goIssue,
     goPrivacy,
+    profile,
+    services,
+    live,
   } = useApp();
   const insets = useSafeAreaInsets();
 
   const supportRows = [
     { label: 'Help & contact', value: '›', onPress: undefined },
     { label: 'Report a charger problem', value: '›', onPress: goIssue },
-    { label: 'Privacy & data', value: '5 services ›', onPress: goPrivacy },
+    { label: 'Privacy & data', value: `${services.length} services ›`, onPress: goPrivacy },
   ];
 
   const accountRows = [
     { label: 'Wallet & payment', value: `${balance} ${currencyLabel} ›`, onPress: goWallet },
     { label: 'Garage', value: '2 vehicles ›', onPress: goGarage },
-    { label: 'Home charging', value: 'REAP Home 7.4 kW ›', onPress: goHomeCharge },
-    { label: 'Refer & earn', value: `${referralCredit} earned ›`, onPress: goRewards },
+    { label: 'Home charging', value: live ? 'Not in the beta ›' : 'REAP Home 7.4 kW ›', onPress: goHomeCharge },
+    { label: 'Refer & earn', value: live ? 'Not in the beta ›' : `${referralCredit} earned ›`, onPress: goRewards },
     { label: 'Receipts', value: '›', onPress: goHistory },
     { label: 'Notifications', value: `${unreadLabel} ›`, onPress: goNotifications },
   ];
@@ -46,11 +49,11 @@ export default function AccountScreen() {
     >
       <View style={styles.profileRow}>
         <View style={styles.avatar}>
-          <Text style={styles.avatarText}>AC</Text>
+          <Text style={styles.avatarText}>{profile.initials}</Text>
         </View>
         <View>
-          <Text style={styles.name}>Anderson Charles</Text>
-          <Text style={styles.email}>a.charles@example.gd</Text>
+          <Text style={styles.name}>{profile.name}</Text>
+          <Text style={styles.email}>{profile.email}</Text>
         </View>
       </View>
 

@@ -4,6 +4,7 @@ import { avoidedTransportKg, emissionFactor, freshness, fromMinor, money as shar
 import { siteById as currentSite } from '../data/sites';
 import { IS_LIVE } from '../data/live';
 import { useLiveDriver, type LiveDriver, type LiveHistoryItem } from './useLiveDriver';
+import { initialsOf, lastChargedLine, liveRetention, liveServices, monthSummary } from './liveMapping';
 import { useStationFilters } from './useStationFilters';
 import { useDemoCharging } from './useDemoCharging';
 import {
@@ -209,6 +210,14 @@ interface AppContextValue {
   idleFee: string;
   hold: string;
   monthSpend: string;
+  /** Month section heading, totals (live: from the driver's completed sessions this month). */
+  monthLabel: string;
+  monthKwhTotal: string;
+  monthSessions: string;
+  /** Signed-in person (live: from Core; demo: the design persona). */
+  profile: { name: string; firstName: string; initials: string; email: string };
+  /** Home vehicle card. soc null = not reported (shown as "—", never a guess). */
+  homeVehicle: { name: string; meta: string; soc: number | null; rangeLabel: string; lastCharged: string };
 
   // scenario flags
   isOffline: boolean;
@@ -558,6 +567,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       },
     ];
 
+    const liveMonth = monthSummary(live.history, new Date());
     // Live: the driver's own and assigned fleet vehicles from Tropos Core. Battery level is shown only
     // when the vehicle reports it; otherwise "—" (never a guess).
     const vehicles: Vehicle[] = IS_LIVE && live.vehicles.length
@@ -624,7 +634,23 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       priceKwh: money(tariffXcd, currency),
       idleFee: money(IS_LIVE ? priceSite?.idle ?? 0 : 0.5, currency),
       hold: money(150, currency),
-      monthSpend: money(263, currency),
+      monthSpend: money(IS_LIVE ? liveMonth.spendXcd : 263, currency),
+      monthLabel: IS_LIVE ? liveMonth.label : 'SEPTEMBER',
+      monthKwhTotal: IS_LIVE ? liveMonth.kwh : '142',
+      monthSessions: IS_LIVE ? liveMonth.sessions : '6',
+      profile: IS_LIVE && live.me
+        ? { name: live.me.displayName, firstName: live.me.displayName.split(' ')[0] ?? live.me.displayName, initials: initialsOf(live.me.displayName), email: live.me.email }
+        : IS_LIVE ? { name: '—', firstName: '', initials: '—', email: '—' } : { name: 'Anderson Charles', firstName: 'Anderson', initials: 'AC', email: 'a.charles@example.gd' },
+      homeVehicle: IS_LIVE
+        ? (() => {
+            const v = live.vehicles[activeVehicle] ?? live.vehicles[0];
+            const shown = vehicles[activeVehicle] ?? vehicles[0];
+            if (!v) return { name: 'No vehicle yet', meta: 'Add one in Garage', soc: null, rangeLabel: '—', lastCharged: lastChargedLine(live.history, new Date()) };
+            return { name: v.model, meta: `${v.plate} · ${v.batteryKwh} kWh`, soc: shown?.soc ?? null,
+              rangeLabel: shown?.soc == null || v.range.value == null ? 'BATTERY LEVEL NOT REPORTED' : `${Math.round(v.range.value)} km range`,
+              lastCharged: lastChargedLine(live.history, new Date()) };
+          })()
+        : { name: 'Kona Electric', meta: 'G 4182 · 64 kWh', soc: roundedSoc, rangeLabel: `${Math.round(roundedSoc * 3.9)} km range`, lastCharged: 'Last charged 2 days ago · REAP Charge Grand Anse' },
 
       isOffline: scenario === 'offline',
       faultActive: scenario === 'fault',
@@ -722,8 +748,9 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       })),
       splitRows: SPLIT_ROWS,
 
-      services: SERVICES,
-      retention: RETENTION,
+      // Live: from the person's actual consents and the retention the platform applies (never design copy).
+      services: IS_LIVE ? liveServices(live.privacy, live.vehicles) : SERVICES,
+      retention: IS_LIVE && live.privacy?.retention ? liveRetention(live.privacy) : RETENTION,
       devices: DEVICES,
 
       issueReasons: ISSUE_REASONS.map((label, i) => ({ label, selected: issueIx === i })),

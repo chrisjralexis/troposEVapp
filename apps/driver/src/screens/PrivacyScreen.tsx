@@ -89,19 +89,19 @@ export default function PrivacyScreen() {
           </Pressable>
           <View style={[styles.controlRow, styles.controlRowBorder]}>
             <Text style={styles.controlLabel}>Phone location</Text>
-            <Text style={styles.controlValue}>While using the app ›</Text>
+            <Text style={styles.controlValue}>{live ? '›' : 'While using the app ›'}</Text>
           </View>
           <View style={[styles.controlRow, styles.controlRowBorder]}>
             <Text style={styles.controlLabel}>Consent history</Text>
-            <Text style={styles.controlValue}>7 entries ›</Text>
+            <Text style={styles.controlValue}>{live ? `${liveDriver.privacy?.consents?.length ?? '—'} entries ›` : '7 entries ›'}</Text>
           </View>
           <View style={[styles.controlRow, styles.controlRowBorder]}>
             <Text style={styles.controlLabel}>Marketing messages</Text>
-            <Text style={styles.controlValue}>Off ›</Text>
+            <Text style={styles.controlValue}>{live ? (liveDriver.privacy?.preferences?.productUpdates ? 'On ›' : 'Off ›') : 'Off ›'}</Text>
           </View>
           <Pressable style={[styles.controlRow, styles.controlRowBorder]} onPress={goSessions}>
             <Text style={styles.controlLabel}>Devices &amp; sign-ins</Text>
-            <Text style={styles.controlValue}>3 active ›</Text>
+            <Text style={styles.controlValue}>{live ? '›' : '3 active ›'}</Text>
           </Pressable>
           <Pressable style={[styles.controlRow, styles.controlRowBorder]} onPress={live ? () => void liveDriver.exportData() : undefined} disabled={!live}>
             <Text style={styles.controlLabel}>Download my data</Text>

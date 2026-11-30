@@ -105,6 +105,9 @@ export function registerPrivacy(app: Hono<Env>, deps: Deps) {
         .map((x) => ({ id: x.id, vehicleId: x.vehicle_id, purpose: x.purpose, provider: x.provider, scopes: x.scopes, noticeVersion: x.notice_version, grantedAt: iso(x.granted_at), revokedAt: iso(x.revoked_at) })),
       requests: (await q.query<Row>('SELECT id, kind, state, requested_at, completed_at, note FROM data_requests WHERE user_id=$1 ORDER BY requested_at DESC', [p.userId])).rows
         .map((x) => ({ id: x.id, kind: x.kind, state: x.state, requestedAt: iso(x.requested_at), completedAt: iso(x.completed_at), note: x.note ?? null })),
+      // What the platform is configured to keep (shown to the person so the app never states a period it doesn't apply).
+      retention: (await q.query<Row>('SELECT data_class, retain_days, action, basis FROM retention_policies ORDER BY data_class')).rows
+        .map((x) => ({ dataClass: x.data_class, retainDays: x.retain_days == null ? null : Number(x.retain_days), action: x.action, basis: x.basis })),
     }));
     return c.json({ currentNoticeVersion: PRIVACY_NOTICE_VERSION, noticeStatus: 'draft — pending review by counsel', ...r });
   });
