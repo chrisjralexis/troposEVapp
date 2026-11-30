@@ -5,7 +5,7 @@ No branch is merged without REAP's explicit approval. `main` is never pushed to 
 | Order | Branch | PR | Contents | Base |
 |---|---|---|---|---|
 | 1 | `feature/tropos-ecosystem-foundation` | #1 (draft) | Phase 1: monorepo, Core API, shared model, Energy foundation, Driver live mode, Ops live console, CI | `main` |
-| 2 | `feature/tropos-ecosystem-beta-readiness` | draft, opened after this document | Phase 2: Operations React port wired to Core, Energy design and asset management, Driver journeys and state hooks, Core beta-readiness API, interop scenarios A–E, security pack, staging templates | `feature/tropos-ecosystem-foundation` |
+| 2 | `feature/tropos-ecosystem-beta-readiness` | #2 (draft) | Phase 2: Operations React port wired to Core, Energy design and asset management, Driver journeys and state hooks, Core beta-readiness API, interop scenarios A–E, security pack, staging templates | `feature/tropos-ecosystem-foundation` |
 
 The Phase 2 branch is stacked on the Phase 1 branch, so PR 2 shows only Phase 2 changes.
 
