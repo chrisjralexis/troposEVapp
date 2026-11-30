@@ -17,6 +17,8 @@ export class TroposApiError extends Error {
 export interface ClientOptions {
   baseUrl: string;
   getToken?: () => string | null | Promise<string | null>;
+  /** Organisation scope sent as x-tropos-tenant (multi-organisation users). */
+  getTenant?: () => string | null;
   timeoutMs?: number;
   fetch?: typeof fetch;
 }
@@ -49,6 +51,8 @@ export function createTroposClient(opts: ClientOptions) {
     const headers: Record<string, string> = { accept: 'application/json' };
     const token = opts.getToken ? await opts.getToken() : null;
     if (token) headers.authorization = `Bearer ${token}`;
+    const tenant = opts.getTenant?.();
+    if (tenant) headers['x-tropos-tenant'] = tenant;
     if (body !== undefined) headers['content-type'] = 'application/json';
     const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
     const timer = setTimeout(() => ctrl?.abort(), opts.timeoutMs ?? 10_000);
@@ -62,7 +66,8 @@ export function createTroposClient(opts: ClientOptions) {
       clearTimeout(timer);
     }
     const text = await res.text();
-    const json = text ? JSON.parse(text) : null;
+    const isJson = (res.headers.get('content-type') ?? '').includes('json');
+    const json = text && isJson ? JSON.parse(text) : text || null;
     if (!res.ok) {
       const err = (json as ApiError | null)?.error;
       throw new TroposApiError(res.status, err?.code ?? 'internal', err?.message ?? `HTTP ${res.status}`, err?.correlationId, err?.details);
@@ -76,6 +81,8 @@ export function createTroposClient(opts: ClientOptions) {
   };
 
   return {
+    /** Escape hatch for endpoints without a typed helper yet. */
+    request: <T = any>(method: 'GET' | 'POST', path: string, body?: unknown) => call<T>(method, path, body),
     meta: () => call<{ environment: string; simulation: Record<string, boolean>; notice: string; energyControlEnabled: boolean }>('GET', '/v1/meta'),
     devLogin: (email: string) => call<{ token: string; expiresIn: number }>('POST', '/v1/auth/dev-login', { email }),
     me: () => call<Me>('GET', '/v1/me'),
@@ -99,10 +106,29 @@ export function createTroposClient(opts: ClientOptions) {
     energySites: (q: { from?: string; to?: string } = {}) => call<{ data: EnergySiteSummaryDto[]; portfolio: { sites: number; dcKwp: number; generationKwh: number; avoidedKgCo2: number; openAlarms: number; estimatedSavings: Money }; simulated: boolean }>('GET', `/v1/energy/sites${qs(q)}`),
     energySite: (id: string, q: { from?: string; to?: string; bucket?: 'day' | 'hour' } = {}) => call<EnergySiteDetail>('GET', `/v1/energy/sites/${encodeURIComponent(id)}${qs(q)}`),
     recommendations: (id: string) => call<Recommendations>('GET', `/v1/energy/sites/${encodeURIComponent(id)}/recommendations`),
-    workOrders: () => call<{ data: { id: string; energySiteId: string | null; kind: string; title: string; state: string; dueOn: string | null }[] }>('GET', '/v1/work-orders'),
     nationalReport: (q: { from?: string; to?: string } = {}) => call<Record<string, unknown>>('GET', `/v1/reports/national${qs(q)}`),
     operatorReport: (q: { from?: string; to?: string } = {}) => call<Record<string, unknown>>('GET', `/v1/reports/operator${qs(q)}`),
     vendors: () => call<{ data: unknown[] }>('GET', '/v1/integrations/vendors'),
+    // Phase 2
+    tariffs: (siteId?: string) => call<{ data: any[] }>('GET', `/v1/tariffs${qs({ siteId })}`),
+    publishTariff: (siteId: string, body: { energyPriceMinorPerKwh: number; idleFeeMinorPerMin?: number; idleGraceMin?: number; sessionFeeMinor?: number; effectiveFrom?: string; reason: string }) =>
+      call<{ id: string; effectiveFrom: string }>('POST', `/v1/sites/${encodeURIComponent(siteId)}/tariffs`, body),
+    supportCases: (kind?: 'disputes') => call<{ data: any[] }>('GET', `/v1/support/cases${qs({ kind })}`),
+    myCases: () => call<{ data: any[] }>('GET', '/v1/support/cases/mine'),
+    replyCase: (id: string, body: { body: string; state?: string }) => call<{ state: string }>('POST', `/v1/support/cases/${encodeURIComponent(id)}/reply`, body),
+    decideCase: (id: string, body: { decision: 'refund' | 'decline'; amountMinor?: number; reason: string }) => call<{ refundId: string | null }>('POST', `/v1/support/cases/${encodeURIComponent(id)}/decision`, body),
+    refundRequest: (sessionId: string, body: { amountMinor: number; reason: string }) => call<{ id: string }>('POST', `/v1/sessions/${encodeURIComponent(sessionId)}/refund-request`, body),
+    fleetReadiness: () => call<{ data: any[] }>('GET', '/v1/fleet/readiness'),
+    assign: (body: { vehicleId: string; userId: string; departureAt?: string; requiredSocPct?: number; note?: string }) => call<unknown>('POST', '/v1/fleet/assignments', body),
+    fleetCosts: (q: { from?: string; to?: string } = {}) => call<{ data: any[]; totals: any }>('GET', `/v1/fleet/costs${qs(q)}`),
+    departments: (q: { from?: string; to?: string } = {}) => call<{ data: any[] }>('GET', `/v1/departments${qs(q)}`),
+    hostStatement: (q: { from?: string; to?: string } = {}) => call<{ sites: any[]; methodology: string }>('GET', `/v1/reports/host-statement${qs(q)}`),
+    users: () => call<{ data: any[] }>('GET', '/v1/users'),
+    tenants: () => call<{ data: any[] }>('GET', '/v1/tenants'),
+    health: () => call<any>('GET', '/v1/system/health'),
+    audit: (category?: string) => call<{ data: any[] }>('GET', `/v1/audit-events${qs({ category })}`),
+    payments: (sessionId?: string) => call<{ data: any[] }>('GET', `/v1/payments${qs({ sessionId })}`),
+    workOrders: (q: { energySiteId?: string; chargerId?: string } = {}) => call<{ data: any[] }>('GET', `/v1/work-orders${qs(q)}`),
   };
 }
 

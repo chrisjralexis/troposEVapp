@@ -39,10 +39,10 @@ export function Template({ v }: { v: V }) {
       <div className="ops-root" style={{ "minHeight": "100vh", "display": "flex", "flexDirection": "column", "background": "#EDEBE6" }}>
         <div className="ops-chrome" style={{ "display": "flex", "alignItems": "center", "gap": "10px 14px", "flexWrap": "wrap", "padding": "7px 22px", "background": "#E3E52C", "color": "#174C4F" }}>
           <span style={{ "font": "600 10px 'JetBrains Mono',monospace", "letterSpacing": ".14em" }}>
-            TEST BUILD · 29 NOV 2026
+            {v.bannerTitle}
           </span>
           <span style={{ "font": "500 12.5px Archivo,sans-serif" }}>
-            Sample data only. No real drivers, payments or chargers are connected.
+            {v.bannerText}
           </span>
           <span style={{ "marginLeft": "auto", "display": "flex", "gap": "8px", "flexWrap": "wrap" }}>
             <button onClick={v.openTests} style={{ "height": "28px", "padding": "0 11px", "border": "1px solid #174C4F", "background": "#174C4F", "color": "#F1F5F3", "borderRadius": "7px", "font": "600 12px Archivo,sans-serif", "cursor": "pointer" }}>
@@ -162,6 +162,12 @@ export function Template({ v }: { v: V }) {
                 </Fragment>
               ))}
             </div>
+            {v.dataNotice || v.sampleNotice ? (
+              <div className="ops-chrome" role="status" data-testid="data-notice" style={{ "margin": "0 0 16px", "display": "flex", "flexWrap": "wrap", "gap": "6px 14px", "padding": "9px 13px", "borderRadius": "9px", "background": `${v.sampleNotice ? '#FDF6E7' : v.dataNoticeBg}`, "font": "500 12px/1.4 Archivo,sans-serif", "color": `${v.sampleNotice ? '#7A4E06' : '#0E3336'}` }}>
+                {v.dataNotice ? <span>{v.dataNotice}</span> : null}
+                {v.sampleNotice ? <span style={{ "fontWeight": 600 }}>{v.sampleNotice}</span> : null}
+              </div>
+            ) : null}
             <div style={{ "display": "flex", "alignItems": "flex-start", "justifyContent": "space-between", "gap": "18px", "flexWrap": "wrap", "marginBottom": "20px" }}>
               <div>
                 <div style={{ "display": "flex", "alignItems": "center", "gap": "10px" }}>

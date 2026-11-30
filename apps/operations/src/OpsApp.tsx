@@ -5,9 +5,13 @@
 // via `this.props.data` (see data.ts and docs/13-operations-parity.md).
 import { Component } from 'react';
 import { Template } from './Template';
+import { TroposApiError } from '@tropos/api-client';
+import { applyLive, clientFor, loadLive, CONNECTED_VIEWS, ROLE_ACCOUNTS, type Live, type LiveExtras, type Role } from './live';
 
 export interface OpsProps {
   startRole?: string;
+  /** 'live' (default): connected screens read and write Tropos Core. 'demo': design samples only. */
+  mode?: 'live' | 'demo';
 }
 
 export class OpsApp extends Component<OpsProps, any> {
@@ -29,7 +33,9 @@ export class OpsApp extends Component<OpsProps, any> {
     caseState: {}, refundedExtra: 0, declineReason: '',
     supportPick: 'SP-2288', supportState: {}, framework: 'caricom', genReports: [],
     chgOver: {}, cmdFail: '', statementAt: '', testsDone: {}, cmd: null,
+    live: {}, liveStatus: {}, liveErr: {}, liveTenant: {},
   };
+  _poll: any;
 
   orgs = ['REAP Charge (Grenada)', 'Government of Grenada', 'Spice Isle Logistics', 'Blue Horizon Hotels'];
 
@@ -75,6 +81,11 @@ export class OpsApp extends Component<OpsProps, any> {
     const r = (this.props || {}).startRole;
     if (r && r !== 'fleet') { next.role = r; next.view = this.navFor(r)[0][0]; }
     if (Object.keys(next).length) this.setState(next);
+    if (this.liveMode()) {
+      this.loadRole(next.role || this.state.role);
+      // Keep connected screens fresh (sessions advance, heartbeats age) without hammering the API.
+      this._poll = setInterval(() => { if (document.visibilityState === 'visible' && !this.state.modal) this.loadRole(this.state.role, true); }, 20_000);
+    }
     this._onKey = (e) => {
       if (e.key !== 'Escape') return;
       if (this.state.modal) this.setState({ modal: null, confirm: null, sent: false, cmdFail: '' });
@@ -85,6 +96,7 @@ export class OpsApp extends Component<OpsProps, any> {
   override componentWillUnmount() {
     try { window.removeEventListener('keydown', this._onKey); } catch (e) {}
     clearTimeout(this._busyT);
+    clearInterval(this._poll);
     (this._cmdT || []).forEach(clearTimeout);
   }
 
@@ -218,7 +230,25 @@ export class OpsApp extends Component<OpsProps, any> {
     return v.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
   }
 
-  setRole(role, view) { this.setState({ role, view, modal: null, confirm: null, sent: false, panel: null, fvEdit: null, refundKind: null, cmdFail: '' }); }
+  setRole(role, view) {
+    this.setState({ role, view, modal: null, confirm: null, sent: false, panel: null, fvEdit: null, refundKind: null, cmdFail: '' });
+    if (this.liveMode() && !this.state.live[role]) this.loadRole(role);
+  }
+
+  // ── Tropos Core connection ──
+  liveMode() { return (this.props.mode ?? 'live') === 'live'; }
+  loadRole(role: string, quiet = false) {
+    const r = role as Role;
+    if (!quiet) this.setState((st) => ({ liveStatus: { ...st.liveStatus, [r]: st.live[r] ? 'live' : 'loading' } }));
+    loadLive(r, this.state.liveTenant[r] ?? null)
+      .then((l) => this.setState((st) => ({ live: { ...st.live, [r]: l }, liveStatus: { ...st.liveStatus, [r]: 'live' }, liveErr: { ...st.liveErr, [r]: '' } })))
+      .catch((e) => this.setState((st) => ({ liveStatus: { ...st.liveStatus, [r]: st.live[r] ? 'live' : 'offline' }, liveErr: { ...st.liveErr, [r]: this.apiError(e) } })));
+  }
+  apiError(e: unknown) {
+    if (e instanceof TroposApiError) return `${e.message}${e.correlationId ? ' (ref ' + String(e.correlationId).slice(0, 8) + ')' : ''}`;
+    return 'Tropos Core could not be reached. Check the API is running (npm run dev:api).';
+  }
+
 
   navFor(role) {
     const M = 'MVP', P = 'POST-MVP', F = 'FUTURE';
@@ -244,7 +274,7 @@ export class OpsApp extends Component<OpsProps, any> {
     return [['energy', 'Energy flow', F]];
   }
 
-  renderVals() {
+  designVals() {
     const s = this.state;
     const cur = s.currency === 'USD' ? 'USD' : 'EC$';
     const orgs = this.orgs;
@@ -1341,6 +1371,68 @@ export class OpsApp extends Component<OpsProps, any> {
         });
       },
     };
+  }
+
+  /** Design values, with connected screens replaced by Tropos Core data when signed in. */
+  renderVals(): ReturnType<OpsApp['designVals']> & LiveExtras {
+    const s = this.state;
+    const base: any = this.designVals();
+    const role = s.role as Role;
+    const status = s.liveStatus[role];
+    const defaults: LiveExtras = {
+      bannerTitle: 'TEST BUILD · 29 NOV 2026', bannerText: 'Sample data only. No real drivers, payments or chargers are connected.',
+      dataNotice: '', dataNoticeBg: 'transparent', sampleNotice: '', tariffLive: false, tariffSiteName: '', tariffDraft: '', setTariffDraft: () => {}, publishTariff: () => {},
+    };
+    if (!this.liveMode()) return { ...base, ...defaults, dataNotice: 'Demo mode · design sample data only (add ?mode=live to connect to Tropos Core).', dataNoticeBg: '#F3F1EC' };
+    const live: Live | undefined = s.live[role];
+    if (!live) {
+      return { ...base, ...defaults,
+        dataNotice: status === 'offline' ? `Tropos Core unavailable — showing design samples. ${s.liveErr[role] ?? ''}` : `Connecting to Tropos Core as ${ROLE_ACCOUNTS[role]}…`,
+        dataNoticeBg: status === 'offline' ? '#FDF6E7' : '#F3F1EC' };
+    }
+    const client = clientFor(live.email, live.tenantId);
+    const out = applyLive({ ...base, ...defaults, bannerTitle: 'DEVELOPMENT SANDBOX', bannerText: 'Synthetic data from Tropos Core. Chargers and payments are simulated; equipment control is disabled.' }, live, {
+      s, cur: base.currency, money: (x, dp) => this.money(x, dp), setState: (p) => this.setState(p), toast: (m, t) => this.toast(m, t),
+      reload: () => this.loadRole(role, true), client, apiError: (e) => this.apiError(e),
+    });
+    out.dataNoticeBg = '#E6F4F0';
+    // Organisation switcher: real memberships; changes the tenant the API scopes to.
+    if (live.tenants.length > 0) {
+      out.cycleOrg = () => {
+        if (live.tenants.length < 2) { this.toast(`${live.me.user.displayName} belongs to one organisation only.`, 'info'); return; }
+        const ix = live.tenants.findIndex((t) => t.id === (live.tenantId ?? live.tenants[0]!.id));
+        const next = live.tenants[(ix + 1) % live.tenants.length]!;
+        this.setState((st) => ({ liveTenant: { ...st.liveTenant, [role]: next.id } }), () => this.loadRole(role));
+        this.toast(`Switched to ${next.name}. Data is re-scoped by Tropos Core.`, 'info');
+      };
+    }
+    // CSV export of what is on screen for connected views.
+    const csv: Record<string, [string, string[], any[][]]> = {
+      chargers: ['chargers', ['Charger', 'Site', 'Hardware', 'Power', 'Status', 'Heartbeat', 'Last seen', 'Utilisation 30d', 'Connectors'], out.chargers.map((c) => [c.id, c.site, c.hw, c.power, c.status, c.hbState, c.lastSeen, c.util, c.connectors])],
+      sessions: ['sessions', ['Session', 'Driver', 'Charger', 'Start', 'Duration', 'kWh', 'Cost', 'Payment'], out.opSessions.map((r) => [r.id, r.driver, r.charger, r.start, r.dur, r.kwh, r.cost, r.payment])],
+      disputes: ['disputes', ['Case', 'Driver', 'Site', 'Receipt', 'Reason', 'Amount', 'State', 'Open for'], out.cases.map((c) => [c.id, c.driver, c.site, c.tx, c.reason, c.amountLabel, c.sla, c.age])],
+      support: ['support-inbox', ['Case', 'Channel', 'From', 'Subject', 'Receipt', 'Owner', 'Waiting', 'State'], out.supportRows.map((r) => [r.id, r.channel, r.who, r.subject, r.session, r.owner, r.age, r.state])],
+      tariffs: ['tariffs', ['Component', 'Note', 'Value'], out.tariffRows.map((t) => [t.label, t.note, t.value])],
+      revenue: ['settlement-waterfall', ['Line', 'Note', 'Value'], out.waterfall.map((w) => [w.label, w.note, w.value])],
+      vehicles: ['vehicles', ['Vehicle', 'Registration', 'Driver', 'SoC', 'Status', 'Depot', 'Departs', 'Priority'], out.vehicles.map((v) => [v.name, v.reg, v.driver, v.socPct, v.status, v.depot, v.departs, v.priority])],
+      readiness: ['vehicle-readiness', ['Vehicle', 'Model', 'SoC', 'Status', 'Source', 'Reading age', 'Departs', 'Needs', 'Charger', 'Ready'], out.fleetVehicles.map((v) => [v.id, v.model, v.soc, v.status, v.source, v.age, v.departs, v.needs, v.charger, v.readyBy])],
+      costs: ['cost-by-vehicle', ['Vehicle', 'Cost', 'Cost per km'], out.costRows.map((r) => [r.name, r.value, r.perKm])],
+      departments: ['departments', ['Department', 'Spend', 'Budget', 'kWh', 'Vehicles'], out.departments.map((d) => [d.name, d.spend, d.budget, d.kwh, d.vehicles])],
+      access: ['users-and-access', ['Name', 'Role', 'Scope', 'MFA'], out.orgUsers.map((u) => [u.name, u.role, u.scope, u.last])],
+      portfolio: ['portfolio', ['Site', 'Parish', 'Access', 'Chargers', 'Status'], out.portfolio.map((r) => [r.site, r.parish, r.dept, r.chargers, r.status])],
+      national: ['parish-coverage', ['Parish', 'Sites', 'Connectors', 'Sessions', 'Energy'], out.parishes.map((r) => [r.name, r.sites, r.connectors, r.sessionsLabel, r.energyLabel])],
+      'host-site': ['host-revenue', ['Site', 'Agreement', 'Utilisation', 'Net', 'VAT', 'Gross'], out.hostSites.map((h) => [h.name, h.meta, h.util, h.net, h.vat, h.gross])],
+      audit: ['audit-log', ['Time', 'Actor', 'Action', 'Object', 'Tenant', 'Category', 'Correlation id'], out.auditRows.map((a) => [a.time, a.actor, a.action, a.object, a.orgName, a.catKey, a.corr])],
+      health: ['system-health', ['Service', 'State', 'Note'], out.services.map((v) => [v.name, v.state, v.note])],
+      admin: ['organisations', ['Organisation', 'Type', 'Market', 'Access'], out.orgs.map((o) => [o.name, o.type, o.market, o.access])],
+    };
+    const designCsv = out.exportCsv;
+    out.exportCsv = () => {
+      const c = CONNECTED_VIEWS.has(s.view) ? csv[s.view] : undefined;
+      if (!c) return designCsv();
+      if (this.download(`tropos-${c[0]}-${new Date().toISOString().slice(0, 10)}.csv`, c[1], c[2])) this.toast('Exported from Tropos Core data on screen.');
+    };
+    return this.provenance(out);
   }
 
   override render() {
