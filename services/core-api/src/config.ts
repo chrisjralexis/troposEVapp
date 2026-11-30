@@ -19,6 +19,8 @@ const Env = z.object({
   SIMULATION: z.enum(['on', 'off']).default('on'),
   RATE_LIMIT_PER_MIN: z.coerce.number().int().default(300),
   AUTO_SEED: z.enum(['on', 'off']).default('on'),
+  /** Background engine (session progression, payment outbox, heartbeats). One instance only. */
+  ENGINE: z.enum(['on', 'off']).default('on'),
 });
 
 export type Config = z.infer<typeof Env>;

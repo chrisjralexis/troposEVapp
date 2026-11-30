@@ -43,6 +43,7 @@ export function registerReports(app: Hono<Env>, deps: Deps) {
         sum(k.power_kw) FILTER (WHERE s.lifecycle='live') installed_kw
         FROM sites s LEFT JOIN chargers c ON c.site_id=s.id LEFT JOIN connectors k ON k.charger_id=c.id`)).rows[0]!,
       vehicles: (await q.query<Row>(`SELECT count(*) n FROM vehicles`)).rows[0]!,
+      solarGen: (await q.query<Row>(`SELECT coalesce(sum(generation_kwh),0) kwh, count(DISTINCT energy_site_id) n FROM energy_intervals WHERE interval_start >= $1 AND interval_start < $2`, args)).rows[0]!,
     }));
     await deps.db.sys((q) => audit(q, c, { tenantId: p.memberships[0]?.tenantId ?? null, action: 'report.national.generated', category: 'data_access', detail: { from: from.toISOString(), to: to.toISOString() } }));
     const factor = emissionFactor();
@@ -67,6 +68,10 @@ export function registerReports(app: Hono<Env>, deps: Deps) {
         assumptions: { kmPerKwh: FLEET_KM_PER_KWH, iceLitresPer100km: ICE_L_PER_100KM, gridKgCo2PerKwh: factor.gridKgCo2PerKwh },
       },
       adoption: { tropoRegisteredEvs: num(r.vehicles.n), source: 'reported', note: 'Vehicles registered on Tropos — not the national vehicle registry' },
+      renewables: num(r.solarGen.n) < MIN_AGGREGATE_GROUP && num(r.solarGen.n) > 0
+        ? { suppressed: true, note: `Fewer than ${MIN_AGGREGATE_GROUP} monitored sites — figures withheld to protect individual clients` }
+        : { suppressed: false, monitoredSites: num(r.solarGen.n), generationKwh: Math.round(num(r.solarGen.kwh)), avoidedKgCo2: Math.round(num(r.solarGen.kwh) * factor.gridKgCo2PerKwh), source: 'measured', emissionSource: 'estimated',
+            note: 'Tropos-monitored installations only (synthetic in this sandbox)' },
     });
   });
 
@@ -89,5 +94,46 @@ export function registerReports(app: Hono<Env>, deps: Deps) {
         utilisation: num(x.connectors) ? Math.round((num(x.hours) / (num(x.connectors) * hours)) * 1000) / 1000 : null })),
       methodology: 'Revenue from priced, completed sessions (tropos.pricing.v1); utilisation = charging hours / (connectors × period hours).',
     });
+  });
+}
+
+/** Host statement: revenue at hosted sites and the host's share under the site agreement. */
+export function registerHostReports(app: Hono<Env>, deps: Deps) {
+  const Q2 = z.object({ from: z.iso.date().optional(), to: z.iso.date().optional(), format: z.enum(['json', 'csv']).default('json') });
+  app.get('/v1/reports/host-statement', async (c) => {
+    const p = requireAuth(c);
+    if (!hasPerm(p, 'reports.tenant')) throw new ApiError('forbidden', 'reports.tenant required');
+    const rq = queryParams(c, Q2);
+    const to = rq.to ? new Date(`${rq.to}T00:00:00Z`) : deps.now();
+    const from = rq.from ? new Date(`${rq.from}T00:00:00Z`) : new Date(Date.UTC(to.getUTCFullYear(), to.getUTCMonth(), 1));
+    const hostTenants = p.memberships.filter((m) => m.role === 'site_owner').map((m) => m.tenantId);
+    if (!hostTenants.length && !p.memberships.some((m) => m.role === 'platform_admin')) throw new ApiError('forbidden', 'site owners only');
+    const rows = (await deps.db.sys((q) => q.query<Row>(
+      `SELECT s.id, s.name, a.host_share_bps, a.agreement_ref, count(cs.id) n, coalesce(sum(cs.meter_stop_wh - cs.meter_start_wh),0) wh,
+         coalesce(sum(cs.gross_minor),0) gross, coalesce(sum(cs.net_minor),0) net, coalesce(sum(cs.tax_minor),0) tax,
+         coalesce(sum(extract(epoch FROM cs.ended_at - cs.started_at)),0) secs,
+         (SELECT count(*) FROM chargers c JOIN connectors k ON k.charger_id=c.id WHERE c.site_id=s.id) conns
+       FROM sites s JOIN site_agreements a ON a.site_id=s.id
+       LEFT JOIN charging_sessions cs ON cs.site_id=s.id AND cs.state='completed' AND cs.ended_at >= $1 AND cs.ended_at < $2
+       WHERE a.host_tenant_id = ANY($3) OR $4 GROUP BY s.id, s.name, a.host_share_bps, a.agreement_ref ORDER BY s.id`,
+      [from.toISOString(), to.toISOString(), hostTenants, hostTenants.length === 0]))).rows;
+    const hours = (to.getTime() - from.getTime()) / 3_600_000;
+    const sites = rows.map((r) => {
+      const net = num(r.net);
+      const share = Math.round((net * num(r.host_share_bps)) / 10_000); // share of NET (ex-VAT) revenue
+      return { siteId: r.id, name: r.name, agreementRef: r.agreement_ref, hostSharePct: num(r.host_share_bps) / 100, sessions: num(r.n), energyKwh: Math.round(num(r.wh) / 100) / 10,
+        gross: money(num(r.gross), 'XCD'), net: money(net, 'XCD'), tax: money(num(r.tax), 'XCD'), hostShare: money(share, 'XCD'),
+        utilisation: num(r.conns) ? Math.round((num(r.secs) / 3600 / (num(r.conns) * hours)) * 1000) / 1000 : null };
+    });
+    await deps.db.sys((q) => audit(q, c, { tenantId: hostTenants[0] ?? null, action: `report.host_statement.${rq.format}`, category: 'data_access' }));
+    const body0 = { period: { from: from.toISOString(), to: to.toISOString() }, sites,
+      methodology: 'Host share = agreed percentage × net (ex-VAT) charging revenue at the hosted site. Net + VAT = gross per row. Statement, not a tax invoice.' };
+    if (rq.format === 'csv') {
+      const head = ['site_id', 'site', 'agreement', 'sessions', 'energy_kwh', 'gross_xcd', 'net_xcd', 'vat_xcd', 'host_share_pct', 'host_share_xcd'];
+      const csv = [head, ...sites.map((s) => [s.siteId, s.name, s.agreementRef, s.sessions, s.energyKwh, (s.gross.amountMinor / 100).toFixed(2), (s.net.amountMinor / 100).toFixed(2), (s.tax.amountMinor / 100).toFixed(2), s.hostSharePct, (s.hostShare.amountMinor / 100).toFixed(2)])]
+        .map((l) => l.map((v) => { const t = String(v); return /[",\n]/.test(t) || /^[=+\-@]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; }).join(',')).join('\r\n');
+      return c.body('\ufeff' + csv + '\r\n', 200, { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': `attachment; filename="host-statement-${from.toISOString().slice(0, 10)}.csv"` });
+    }
+    return c.json(body0);
   });
 }

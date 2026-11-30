@@ -39,7 +39,10 @@ export const USERS: readonly UserFixture[] = [
   { id: 'usr_fleetmgr', email: 'fleet.manager@example.invalid', displayName: 'Fleet Manager (GoG sample)', memberships: [{ tenantId: 'ten_gog', role: 'fleet_manager' }] },
   { id: 'usr_operator', email: 'operator@example.invalid', displayName: 'REAP Charge Operator', memberships: [{ tenantId: 'ten_reap', role: 'charge_operator' }] },
   { id: 'usr_green_op', email: 'operator.green@example.invalid', displayName: 'Green Power Operator', memberships: [{ tenantId: 'ten_green', role: 'charge_operator' }] },
-  { id: 'usr_siteowner', email: 'host@example.invalid', displayName: 'Coral Cove Site Owner', memberships: [{ tenantId: 'ten_coral', role: 'site_owner' }, { tenantId: 'ten_coral', role: 'energy_owner' }] },
+  { id: 'usr_siteowner', email: 'host@example.invalid', displayName: 'Coral Cove Site Owner', memberships: [{ tenantId: 'ten_coral', role: 'site_owner' }, { tenantId: 'ten_coral', role: 'energy_owner' }, { tenantId: 'ten_coral', role: 'fleet_manager' }] },
+  { id: 'usr_orgadmin', email: 'org.admin@example.invalid', displayName: 'GoG Fleet Administrator', memberships: [{ tenantId: 'ten_gog', role: 'org_admin' }] },
+  { id: 'usr_shuttle', email: 'shuttle.driver@example.invalid', displayName: 'Coral Cove Shuttle Driver', memberships: [{ tenantId: 'ten_public', role: 'driver' }, { tenantId: 'ten_coral', role: 'fleet_driver' }] },
+  ...['A. Charles', 'R. Baptiste', 'T. Andall', 'K. Bain', 'S. Noel'].map((n, i): UserFixture => ({ id: `usr_drv_0${i + 1}`, email: `driver${i + 1}@example.invalid`, displayName: `${n} (synthetic)`, memberships: [{ tenantId: 'ten_public', role: 'driver' }] })),
   { id: 'usr_ministry', email: 'ministry@example.invalid', displayName: 'Ministry Analyst', memberships: [{ tenantId: 'ten_mot', role: 'gov_analyst' }] },
   { id: 'usr_energymgr', email: 'energy.manager@example.invalid', displayName: 'REAP Asset Manager', memberships: [{ tenantId: 'ten_reap', role: 'energy_manager' }, { tenantId: 'ten_coral', role: 'energy_manager' }, { tenantId: 'ten_harbour', role: 'energy_manager' }] },
   { id: 'usr_harbour', email: 'facilities@example.invalid', displayName: 'Harbour Foods Facilities', memberships: [{ tenantId: 'ten_harbour', role: 'energy_owner' }] },
@@ -63,6 +66,7 @@ export interface VehicleFixture {
   /** 'none' = no telematics integration; SoC is never shown as measured. */
   telematics: 'none' | 'sim.oem';
   depot?: string;
+  departmentId?: string;
 }
 
 export const VEHICLES: readonly VehicleFixture[] = [
@@ -80,10 +84,20 @@ export const VEHICLES: readonly VehicleFixture[] = [
     kmPerKwh: i % 3 === 1 ? 5.4 : 6.0,
     telematics: i < 8 ? 'sim.oem' : 'none',
     depot: i < 6 ? 'Tanteen Depot' : 'Botanical Gardens Yard',
+    departmentId: i % 3 === 0 ? 'dep_gog_health' : i % 3 === 1 ? 'dep_gog_infra' : 'dep_gog_police',
   })),
+  // Coral Cove resort shuttles — charge at the solar-powered Grand Anse site (Scenario C)
+  { id: 'veh_coral_s1', tenantId: 'ten_coral', ownerUserId: null, make: 'BYD', model: 'T3 shuttle van', plate: 'H 2201', batteryKwh: 50, inlet: 'CCS2', kmPerKwh: 5.2, telematics: 'sim.oem', depot: 'Coral Cove' },
+  { id: 'veh_coral_s2', tenantId: 'ten_coral', ownerUserId: null, make: 'BYD', model: 'T3 shuttle van', plate: 'H 2202', batteryKwh: 50, inlet: 'CCS2', kmPerKwh: 5.2, telematics: 'sim.oem', depot: 'Coral Cove' },
 ];
 
-export const FLEET_ASSIGNMENTS = [{ vehicleId: 'veh_gog_001', userId: 'usr_fleetdriver' }];
+export const FLEET_ASSIGNMENTS: { vehicleId: string; userId: string; tenantId: string; departureLocal: string; requiredSocPct: number; note?: string }[] = [
+  { vehicleId: 'veh_gog_001', userId: 'usr_fleetdriver', tenantId: 'ten_gog', departureLocal: '06:30', requiredSocPct: 80, note: 'Health outreach — St. David' },
+  { vehicleId: 'veh_coral_s1', userId: 'usr_shuttle', tenantId: 'ten_coral', departureLocal: '09:00', requiredSocPct: 70, note: 'Airport shuttle loop' },
+];
+
+/** Host agreements (fictional): share of NET charging revenue due to the site host. */
+export const SITE_AGREEMENTS = [{ siteId: 'reap-grand-anse', operator: 'ten_reap', host: 'ten_coral', shareBps: 1840, ref: 'HA-2026-014 (fictional)', from: '2026-01-01' }];
 
 // ─── Tropos Energy — synthetic renewable installations ────────────────────
 export interface EnergyDeviceFixture {
@@ -97,6 +111,7 @@ export interface EnergyDeviceFixture {
   /** Adapter key from integrations/vendors.ts */
   adapter: string;
   serial: string;
+  warrantyUntil?: string;
 }
 
 export interface EnergySiteFixture {
@@ -114,6 +129,8 @@ export interface EnergySiteFixture {
   refYieldPerDay: number;
   /** Charging site id when the facility also hosts EV charging (cross-product link). */
   chargingSiteId?: string;
+  /** Planned assets have no telemetry yet. */
+  lifecycle?: 'planned' | 'operating';
   devices: EnergyDeviceFixture[];
 }
 
@@ -124,11 +141,12 @@ export const ENERGY_SITES: readonly EnergySiteFixture[] = [
     chargingSiteId: 'reap-grand-anse',
     devices: [
       { id: 'edev_coral_pv', kind: 'pv_array', manufacturer: 'Generic', model: 'Mono PERC 550 W ×328', dcKwp: 180, adapter: 'none', serial: 'SIM-PV-0001' },
-      { id: 'edev_coral_inv1', kind: 'inverter', manufacturer: 'SMA', model: 'Sunny Tripower CORE2 110', ratedKw: 110, adapter: 'sma.ennexos', serial: 'SIM-SMA-1101' },
+      { id: 'edev_coral_inv1', kind: 'inverter', manufacturer: 'SMA', model: 'Sunny Tripower CORE2 110', ratedKw: 110, adapter: 'sma.ennexos', serial: 'SIM-SMA-1101', warrantyUntil: '2034-03-14' },
       { id: 'edev_coral_inv2', kind: 'inverter', manufacturer: 'SMA', model: 'Sunny Tripower 50', ratedKw: 50, adapter: 'sma.ennexos', serial: 'SIM-SMA-0502' },
       { id: 'edev_coral_bess', kind: 'battery', manufacturer: 'Victron', model: 'Quattro + Li 200 kWh', capacityKwh: 200, ratedKw: 90, adapter: 'victron.vrm', serial: 'SIM-VIC-2001' },
       { id: 'edev_coral_meter', kind: 'meter', manufacturer: 'Generic', model: 'Revenue-grade CT meter', adapter: 'modbus.sunspec', serial: 'SIM-MTR-0007' },
       { id: 'edev_coral_irr', kind: 'irradiance_sensor', manufacturer: 'Generic', model: 'POA pyranometer', adapter: 'modbus.sunspec', serial: 'SIM-IRR-0003' },
+      { id: 'edev_coral_evse', kind: 'ev_charger', manufacturer: 'Simulated', model: 'REAP Charge Grand Anse (4 connectors)', adapter: 'none', serial: 'SIM-EVSE-GA01' },
     ],
   },
   {
@@ -138,7 +156,7 @@ export const ENERGY_SITES: readonly EnergySiteFixture[] = [
       { id: 'edev_harbour_pv', kind: 'pv_array', manufacturer: 'Generic', model: 'Bifacial 580 W ×431', dcKwp: 250, adapter: 'none', serial: 'SIM-PV-0002' },
       { id: 'edev_harbour_inv1', kind: 'inverter', manufacturer: 'Huawei', model: 'SUN2000-100KTL', ratedKw: 100, adapter: 'huawei.fusionsolar', serial: 'SIM-HW-1001' },
       { id: 'edev_harbour_inv2', kind: 'inverter', manufacturer: 'Huawei', model: 'SUN2000-100KTL', ratedKw: 100, adapter: 'huawei.fusionsolar', serial: 'SIM-HW-1002' },
-      { id: 'edev_harbour_inv3', kind: 'inverter', manufacturer: 'Sungrow', model: 'SG50CX', ratedKw: 50, adapter: 'sungrow.isolarcloud', serial: 'SIM-SG-0503' },
+      { id: 'edev_harbour_inv3', kind: 'inverter', manufacturer: 'Sungrow', model: 'SG50CX', ratedKw: 50, adapter: 'sungrow.isolarcloud', serial: 'SIM-SG-0503', warrantyUntil: '2027-01-15' },
       { id: 'edev_harbour_meter', kind: 'meter', manufacturer: 'Generic', model: 'Utility interface meter', adapter: 'modbus.sunspec', serial: 'SIM-MTR-0011' },
     ],
   },
@@ -156,6 +174,14 @@ export const ENERGY_SITES: readonly EnergySiteFixture[] = [
     devices: [
       { id: 'edev_res_inv', kind: 'inverter', manufacturer: 'Deye', model: 'SUN-8K-SG04LP3 hybrid', ratedKw: 8, adapter: 'deye.cloud', serial: 'SIM-DY-0801' },
       { id: 'edev_res_bess', kind: 'battery', manufacturer: 'Deye', model: 'SE-G5.1 Pro ×2', capacityKwh: 10.2, ratedKw: 5, adapter: 'deye.cloud', serial: 'SIM-DY-B102' },
+    ],
+  },
+  {
+    id: 'esite_reap_200kwac', tenantId: 'ten_reap', portfolio: 'REAP own assets', name: 'REAP 200 kWac solar facility (planned · synthetic)',
+    segment: 'utility', parish: 'St. David', lat: 12.0385, lng: -61.6905, dcKwp: 260, commissionedOn: '2027-06-30', refYieldPerDay: 4.5, lifecycle: 'planned',
+    devices: [
+      { id: 'edev_200_inv', kind: 'inverter', manufacturer: 'To be selected', model: '200 kWac string inverters (design stage)', ratedKw: 200, adapter: 'none', serial: 'PLAN-200-INV' },
+      { id: 'edev_200_meter', kind: 'meter', manufacturer: 'To be selected', model: 'Utility revenue meter (design stage)', adapter: 'none', serial: 'PLAN-200-MTR' },
     ],
   },
 ];

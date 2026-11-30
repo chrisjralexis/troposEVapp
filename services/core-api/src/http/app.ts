@@ -5,7 +5,7 @@ import { bodyLimit } from 'hono/body-limit';
 import { randomUUID } from 'node:crypto';
 import { ApiError } from './errors';
 import { createRateLimiter } from './rate-limit';
-import { loadPrincipal } from '../auth/principal';
+import { hasMfa, loadPrincipal, narrowToTenant, PRIVILEGED_ROLES, type VerifiedToken } from '../auth/principal';
 import type { Deps, Env } from '../modules/common';
 import { registerSystem } from '../modules/system';
 import { registerAuth } from '../modules/auth';
@@ -13,10 +13,16 @@ import { registerSites } from '../modules/sites';
 import { registerCharging } from '../modules/charging';
 import { registerVehicles } from '../modules/vehicles';
 import { registerEnergy } from '../modules/energy';
-import { registerReports } from '../modules/reports';
+import { registerHostReports, registerReports } from '../modules/reports';
+import { registerSupport } from '../modules/support';
+import { registerNetwork } from '../modules/network';
+import { registerFleet } from '../modules/fleet';
+import { registerIdentity } from '../modules/identity';
+import { registerAssets } from '../modules/assets';
+import { createChargingService, type ChargingService } from '../services/charging';
 import { registerAdmin } from '../modules/admin';
 
-export function createApp(deps: Deps) {
+export function createApp(deps: Deps, svc: ChargingService = createChargingService(deps)) {
   const app = new Hono<Env>();
   const limiter = createRateLimiter(deps.cfg.RATE_LIMIT_PER_MIN);
   const authLimiter = createRateLimiter(20); // sign-in attempts per IP per minute
@@ -30,7 +36,7 @@ export function createApp(deps: Deps) {
     c.header('x-correlation-id', c.get('cid'));
   });
   app.use('*', secureHeaders({ crossOriginResourcePolicy: 'same-site' }));
-  app.use('*', cors({ origin: (o) => (origins.includes(o) ? o : null), allowHeaders: ['authorization', 'content-type', 'x-correlation-id'], allowMethods: ['GET', 'POST', 'OPTIONS'], maxAge: 600 }));
+  app.use('*', cors({ origin: (o) => (origins.includes(o) ? o : null), allowHeaders: ['authorization', 'content-type', 'x-correlation-id', 'x-tropos-tenant'], allowMethods: ['GET', 'POST', 'OPTIONS'], maxAge: 600 }));
   app.use('/v1/*', bodyLimit({ maxSize: 64 * 1024, onError: () => { throw new ApiError('bad_request', 'request body too large'); } }));
   app.use('/v1/*', async (c, next) => {
     const ip = c.req.header('x-forwarded-for')?.split(',')[0]?.trim() || 'local';
@@ -43,10 +49,20 @@ export function createApp(deps: Deps) {
   app.use('/v1/*', async (c, next) => {
     const h = c.req.header('authorization');
     if (h?.startsWith('Bearer ')) {
-      let sub: { sub: string; kind: 'dev' | 'oidc' };
-      try { sub = await deps.auth.verify(h.slice(7)); } catch { throw new ApiError('unauthenticated', 'invalid or expired token'); }
-      const p = await loadPrincipal(deps.db, sub.sub, sub.kind);
-      if (!p) throw new ApiError('unauthenticated', 'account not found or disabled');
+      let tok: VerifiedToken;
+      try { tok = await deps.auth.verify(h.slice(7)); } catch { throw new ApiError('unauthenticated', 'invalid or expired token'); }
+      let p = await loadPrincipal(deps.db, tok.sub, tok.kind, tok.epoch);
+      if (!p) throw new ApiError('unauthenticated', 'account not found, disabled or signed out');
+      if (tok.kind === 'oidc' && p.memberships.some((m) => PRIVILEGED_ROLES.includes(m.role)) && !hasMfa(tok.amr)) {
+        throw new ApiError('forbidden', 'mfa_required: privileged accounts must sign in with multi-factor authentication');
+      }
+      const tenant = c.req.header('x-tropos-tenant');
+      if (tenant) {
+        if (!/^ten_[a-z0-9_]+$/.test(tenant)) throw new ApiError('bad_request', 'invalid x-tropos-tenant');
+        const narrowed = narrowToTenant(p, tenant);
+        if (!narrowed) throw new ApiError('forbidden', 'not a member of the selected organisation');
+        p = narrowed;
+      }
       c.set('principal', p);
     }
     await next();
@@ -55,7 +71,13 @@ export function createApp(deps: Deps) {
   registerSystem(app, deps);
   registerAuth(app, deps);
   registerSites(app, deps);
-  registerCharging(app, deps);
+  registerCharging(app, deps, svc);
+  registerSupport(app, deps);
+  registerNetwork(app, deps);
+  registerFleet(app, deps);
+  registerIdentity(app, deps);
+  registerAssets(app, deps);
+  registerHostReports(app, deps);
   registerVehicles(app, deps);
   registerEnergy(app, deps);
   registerReports(app, deps);

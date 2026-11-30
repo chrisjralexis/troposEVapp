@@ -21,7 +21,10 @@ function period(deps: Deps, q: { from?: string; to?: string }) {
   return { from, to, days: (to.getTime() - from.getTime()) / 86_400_000 };
 }
 
-function visibleSite(p: Principal, s: Row) {
+/** Financial figures are limited to roles with tenant reporting (not O&M technicians). */
+export function canSeeMoney(p: Principal) { return p.permissions.has('reports.tenant'); }
+
+export function visibleSite(p: Principal, s: Row) {
   return siteAllowed(p, 'energy.read', s.tenant_id as string, s.id as string);
 }
 
@@ -68,10 +71,11 @@ export async function summarise(q: Queryable, sites: Row[], from: Date, to: Date
   });
 }
 
+export const SITE_SQL = `SELECT e.*, pf.name AS portfolio, (SELECT s.id FROM sites s WHERE s.energy_site_id=e.id LIMIT 1) AS charging_site_id
+    FROM energy_sites e JOIN portfolios pf ON pf.id=e.portfolio_id`;
+
 export function registerEnergy(app: Hono<Env>, deps: Deps) {
   const guard = (p: Principal) => { if (!hasPerm(p, 'energy.read')) throw new ApiError('forbidden', 'energy.read required'); };
-  const SITE_SQL = `SELECT e.*, pf.name AS portfolio, (SELECT s.id FROM sites s WHERE s.energy_site_id=e.id LIMIT 1) AS charging_site_id
-    FROM energy_sites e JOIN portfolios pf ON pf.id=e.portfolio_id`;
 
   app.get('/v1/energy/sites', async (c) => {
     const p = requireAuth(c); guard(p);
@@ -80,10 +84,12 @@ export function registerEnergy(app: Hono<Env>, deps: Deps) {
       const sites = (await q.query<Row>(`${SITE_SQL} ORDER BY e.id`)).rows.filter((s) => visibleSite(p, s));
       return summarise(q, sites, per.from, per.to, per.days);
     });
+    const money0 = canSeeMoney(p);
+    if (!money0) for (const d of data) d.estimatedSavings = null;
     const portfolio = {
       sites: data.length, dcKwp: data.reduce((a, s) => a + s.dcKwp, 0), generationKwh: data.reduce((a, s) => a + s.generationKwh, 0),
       avoidedKgCo2: data.reduce((a, s) => a + s.avoidedKgCo2, 0), openAlarms: data.reduce((a, s) => a + s.openAlarms, 0),
-      estimatedSavings: money(data.reduce((a, s) => a + s.estimatedSavings.amountMinor, 0), 'XCD'),
+      estimatedSavings: money0 ? money(data.reduce((a, s) => a + (s.estimatedSavings?.amountMinor ?? 0), 0), 'XCD') : null,
     };
     return c.json({ data, portfolio, simulated: true });
   });
@@ -105,6 +111,7 @@ export function registerEnergy(app: Hono<Env>, deps: Deps) {
       return { summary, series, alarms, workOrders };
     });
     if (!out) throw notFound('energy site');
+    if (!canSeeMoney(p)) out.summary!.estimatedSavings = null;
     return c.json({
       ...out.summary,
       bucket: c.req.query('bucket') === 'hour' ? 'hour' : 'day',
@@ -151,23 +158,41 @@ export function registerEnergy(app: Hono<Env>, deps: Deps) {
   app.get('/v1/work-orders', async (c) => {
     const p = requireAuth(c);
     if (!hasPerm(p, 'workorders.read')) throw new ApiError('forbidden', 'workorders.read required');
-    const rows = (await deps.db.tx(ctxFor(p, 'workorders.read'), (q) => q.query<Row>('SELECT * FROM work_orders ORDER BY created_at DESC LIMIT 200'))).rows
-      .filter((w) => !w.energy_site_id || siteAllowed(p, 'workorders.read', w.tenant_id as string, w.energy_site_id as string));
-    return c.json({ data: rows.map((w) => ({ id: w.id, tenantId: w.tenant_id, energySiteId: w.energy_site_id, kind: w.kind, title: w.title, state: w.state, assigneeUserId: w.assignee_user_id, dueOn: w.due_on instanceof Date ? w.due_on.toISOString().slice(0, 10) : w.due_on })) });
+    const rows = (await deps.db.tx(ctxFor(p, 'workorders.read'), (q) => q.query<Row>(`SELECT w.*, d.manufacturer, d.model AS device_model, c.ocpp_id FROM work_orders w LEFT JOIN energy_devices d ON d.id=w.device_id LEFT JOIN chargers c ON c.id=w.charger_id
+      WHERE ($1::text IS NULL OR w.energy_site_id=$1) AND ($2::text IS NULL OR w.charger_id=$2) ORDER BY w.created_at DESC LIMIT 200`, [c.req.query('energySiteId') ?? null, c.req.query('chargerId') ?? null]))).rows
+      .filter((w) => siteAllowed(p, 'workorders.read', w.tenant_id as string, (w.energy_site_id ?? w.site_id) as string));
+    return c.json({ data: rows.map((w) => ({ id: w.id, tenantId: w.tenant_id, energySiteId: w.energy_site_id, siteId: w.site_id, chargerId: w.charger_id, chargerOcppId: w.ocpp_id ?? null,
+      deviceId: w.device_id, device: w.device_id ? `${w.manufacturer} ${w.device_model}` : null, alarmId: w.alarm_id, kind: w.kind, title: w.title, state: w.state, findings: w.findings ?? null,
+      assigneeUserId: w.assignee_user_id, dueOn: w.due_on instanceof Date ? w.due_on.toISOString().slice(0, 10) : w.due_on, completedAt: iso(w.completed_at), createdAt: iso(w.created_at) })) });
   });
 
-  const WorkOrder = z.object({ energySiteId: z.string().regex(/^esite_[a-z0-9_]+$/), kind: z.enum(['corrective', 'preventive', 'inspection', 'thermal_drone', 'power_quality', 'commissioning']), title: z.string().min(3).max(200), dueOn: z.iso.date().optional(), alarmId: z.string().max(64).optional() });
+  const WorkOrder = z.object({ energySiteId: z.string().regex(/^esite_[a-z0-9_]+$/).optional(), chargerId: z.string().max(64).optional(), deviceId: z.string().max(64).optional(), kind: z.enum(['corrective', 'preventive', 'inspection', 'thermal_drone', 'power_quality', 'commissioning']), title: z.string().min(3).max(200), dueOn: z.iso.date().optional(), alarmId: z.string().max(64).optional() });
   app.post('/v1/work-orders', async (c) => {
     const p = requireAuth(c);
     const req = await body(c, WorkOrder);
-    const s = (await deps.db.tx(ctxFor(p, 'workorders.write'), (q) => q.query<Row>('SELECT id, tenant_id FROM energy_sites WHERE id=$1', [req.energySiteId]))).rows[0];
-    if (!s || !siteAllowed(p, 'workorders.write', s.tenant_id as string, s.id as string)) throw notFound('energy site');
+    if (!req.energySiteId && !req.chargerId) throw new ApiError('bad_request', 'energySiteId or chargerId required');
+    // Resolve the owning tenant and site from the asset — never trust a client-supplied tenant.
+    let tenantId: string, energySiteId: string | null = null, siteId: string | null = null;
+    if (req.chargerId) {
+      const ch = (await deps.db.sys((q) => q.query<Row>('SELECT id, tenant_id, site_id FROM chargers WHERE id=$1', [req.chargerId]))).rows[0];
+      if (!ch || !siteAllowed(p, 'workorders.write', ch.tenant_id as string, ch.site_id as string)) throw notFound('charger');
+      tenantId = ch.tenant_id as string; siteId = ch.site_id as string;
+    } else {
+      const s = (await deps.db.tx(ctxFor(p, 'workorders.write'), (q) => q.query<Row>('SELECT id, tenant_id FROM energy_sites WHERE id=$1', [req.energySiteId]))).rows[0];
+      if (!s || !siteAllowed(p, 'workorders.write', s.tenant_id as string, s.id as string)) throw notFound('energy site');
+      tenantId = s.tenant_id as string; energySiteId = s.id as string;
+      if (req.deviceId) {
+        const d = (await deps.db.sys((q) => q.query<Row>('SELECT 1 FROM energy_devices WHERE id=$1 AND energy_site_id=$2', [req.deviceId, energySiteId]))).rows[0];
+        if (!d) throw notFound('device');
+      }
+    }
     const id = newId('wo');
-    await deps.db.tx({ tenantIds: [s.tenant_id as string], userId: p.userId }, async (q) => {
-      await q.query(`INSERT INTO work_orders (id,tenant_id,energy_site_id,alarm_id,kind,title,due_on,created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`, [id, s.tenant_id, s.id, req.alarmId ?? null, req.kind, req.title, req.dueOn ?? null, p.userId]);
-      await audit(q, c, { tenantId: s.tenant_id as string, action: 'workorder.created', category: 'energy', targetType: 'work_order', targetId: id });
+    await deps.db.tx({ tenantIds: [tenantId], userId: p.userId }, async (q) => {
+      await q.query(`INSERT INTO work_orders (id,tenant_id,energy_site_id,site_id,charger_id,device_id,alarm_id,kind,title,due_on,created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+        [id, tenantId, energySiteId, siteId, req.chargerId ?? null, req.deviceId ?? null, req.alarmId ?? null, req.kind, req.title, req.dueOn ?? null, p.userId]);
+      await audit(q, c, { tenantId, action: 'workorder.created', category: req.chargerId ? 'charger' : 'energy', targetType: 'work_order', targetId: id, detail: { chargerId: req.chargerId ?? null, deviceId: req.deviceId ?? null } });
     });
-    return c.json({ id, state: 'open' }, 201);
+    return c.json({ id, state: 'open', tenantId }, 201);
   });
 
   // Explicit refusal so clients can't assume control exists.

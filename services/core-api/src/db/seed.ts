@@ -1,6 +1,6 @@
 // Synthetic development seed. Idempotent: wipes and reloads fixture tenants.
 // Single source: @tropos/shared/fixtures (the same data the Driver app ships).
-import { CHARGING_SITES, ENERGY_SITES, FLEET_ASSIGNMENTS, NETWORK_TENANT, TENANTS, USERS, VEHICLES } from '@tropos/shared/fixtures';
+import { CHARGING_SITES, ENERGY_SITES, FLEET_ASSIGNMENTS, NETWORK_TENANT, SITE_AGREEMENTS, TENANTS, USERS, VEHICLES } from '@tropos/shared/fixtures';
 import { priceSession, tariffFromDecimal } from '@tropos/shared';
 import type { Db, Queryable } from './db';
 import { generateIntervals, SYNTHETIC_SCENARIOS } from '../integrations/energy/synthetic';
@@ -25,7 +25,8 @@ export async function seed(db: Db, opts: SeedOptions = {}) {
     await q.query(`TRUNCATE tenants, users, memberships, departments, audit_events, idempotency_keys, sites, chargers, connectors,
       tariff_versions, vehicles, vehicle_assignments, consents, charging_sessions, charger_commands, wallets, ledger_entries, payments,
       refunds, support_cases, portfolios, energy_sites, energy_devices, integration_connections, alarms, work_orders, documents,
-      energy_intervals, device_readings, session_meter_values, vehicle_telemetry CASCADE`);
+      energy_intervals, device_readings, session_meter_values, vehicle_telemetry, invitations, site_agreements, case_events,
+      receipt_sequences, payment_operations, telemetry_raw CASCADE`);
 
     await insertMany(q, 'tenants', ['id', 'slug', 'name', 'kind', 'territory', 'plan_id', 'products'],
       TENANTS.map((t) => [t.id, t.slug, t.name, t.kind, t.territory, t.plan, t.products]));
@@ -45,13 +46,13 @@ export async function seed(db: Db, opts: SeedOptions = {}) {
     const pfId = (s: (typeof ENERGY_SITES)[number]) => `pf_${portfolios.findIndex((p) => p.tenantId === s.tenantId && p.portfolio === s.portfolio) + 1}`;
     await insertMany(q, 'energy_sites', ['id', 'tenant_id', 'portfolio_id', 'name', 'segment', 'parish', 'lat', 'lng', 'dc_kwp', 'commissioned_on', 'ref_yield_kwh_per_kwp_day'],
       ENERGY_SITES.map((s) => [s.id, s.tenantId, pfId(s), s.name, s.segment, s.parish, s.lat, s.lng, s.dcKwp, s.commissionedOn, s.refYieldPerDay]));
-    await insertMany(q, 'energy_devices', ['id', 'tenant_id', 'energy_site_id', 'kind', 'manufacturer', 'model', 'serial', 'rated_kw', 'capacity_kwh', 'dc_kwp', 'adapter'],
-      ENERGY_SITES.flatMap((s) => s.devices.map((d) => [d.id, s.tenantId, s.id, d.kind, d.manufacturer, d.model, d.serial, d.ratedKw ?? null, d.capacityKwh ?? null, d.dcKwp ?? null, d.adapter])));
+    await insertMany(q, 'energy_devices', ['id', 'tenant_id', 'energy_site_id', 'kind', 'manufacturer', 'model', 'serial', 'rated_kw', 'capacity_kwh', 'dc_kwp', 'adapter', 'warranty_until', 'status'],
+      ENERGY_SITES.flatMap((s) => s.devices.map((d) => [d.id, s.tenantId, s.id, d.kind, d.manufacturer, d.model, d.serial, d.ratedKw ?? null, d.capacityKwh ?? null, d.dcKwp ?? null, d.adapter, d.warrantyUntil ?? null, s.lifecycle === 'planned' ? 'maintenance' : 'in_service'])));
     const adapters = ENERGY_SITES.flatMap((s) => [...new Set(s.devices.map((d) => d.adapter).filter((a) => a !== 'none'))].map((a) => [s, a] as const));
     await insertMany(q, 'integration_connections', ['id', 'tenant_id', 'adapter', 'scope_ref', 'status'],
       adapters.map(([s, a], i) => [`int_${i + 1}`, s.tenantId, a, `SIM-${s.id}`, 'simulated']));
 
-    const intervals = ENERGY_SITES.flatMap((s) => generateIntervals(s, { days: energyDays, end: now }));
+    const intervals = ENERGY_SITES.filter((s) => s.lifecycle !== 'planned').flatMap((s) => generateIntervals(s, { days: energyDays, end: now }));
     await insertMany(q, 'energy_intervals',
       ['tenant_id', 'energy_site_id', 'interval_start', 'generation_kwh', 'consumption_kwh', 'grid_import_kwh', 'grid_export_kwh', 'battery_charge_kwh', 'battery_discharge_kwh', 'battery_soc_pct', 'poa_irradiation_kwh_m2', 'source', 'quality', 'provider'],
       intervals.map((r) => [r.tenant_id, r.energy_site_id, r.interval_start, r.generation_kwh, r.consumption_kwh, r.grid_import_kwh, r.grid_export_kwh, r.battery_charge_kwh, r.battery_discharge_kwh, r.battery_soc_pct, r.poa_irradiation_kwh_m2, 'measured', r.quality, r.provider]), 300);
@@ -91,17 +92,29 @@ export async function seed(db: Db, opts: SeedOptions = {}) {
       tariffs.map((t, i) => [t.id, NETWORK_TENANT[CHARGING_SITES[i]!.network], CHARGING_SITES[i]!.id, t.currency, t.energyPriceMinorPerKwh, t.idleFeeMinorPerMin, t.idleGraceMin, t.sessionFeeMinor, t.taxRate, t.effectiveFrom]));
 
     // ── Vehicles, consent, wallet ───────────────────────────────────────
-    await insertMany(q, 'vehicles', ['id', 'tenant_id', 'owner_user_id', 'make', 'model', 'plate', 'battery_kwh', 'inlet', 'km_per_kwh', 'depot', 'telematics'],
-      VEHICLES.map((v) => [v.id, v.tenantId, v.ownerUserId, v.make, v.model, v.plate, v.batteryKwh, v.inlet, v.kmPerKwh, v.depot ?? null, v.telematics]));
-    await insertMany(q, 'vehicle_assignments', ['vehicle_id', 'user_id', 'tenant_id'], FLEET_ASSIGNMENTS.map((a) => [a.vehicleId, a.userId, 'ten_gog']));
+    await insertMany(q, 'vehicles', ['id', 'tenant_id', 'owner_user_id', 'make', 'model', 'plate', 'battery_kwh', 'inlet', 'km_per_kwh', 'depot', 'telematics', 'department_id'],
+      VEHICLES.map((v) => [v.id, v.tenantId, v.ownerUserId, v.make, v.model, v.plate, v.batteryKwh, v.inlet, v.kmPerKwh, v.depot ?? null, v.telematics, v.departmentId ?? null]));
+    // Next departure at the given local (AST, UTC−4) time.
+    const nextLocal = (hhmm: string) => { const [h, m] = hhmm.split(':').map(Number); let t = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), h! + 4, m!); while (t <= now.getTime()) t += 86_400_000; return new Date(t).toISOString(); };
+    await insertMany(q, 'vehicle_assignments', ['vehicle_id', 'user_id', 'tenant_id', 'valid_from', 'departure_at', 'required_soc_pct', 'note', 'assigned_by'],
+      FLEET_ASSIGNMENTS.map((a) => [a.vehicleId, a.userId, a.tenantId, ago(30), nextLocal(a.departureLocal), a.requiredSocPct, a.note ?? null, a.tenantId === 'ten_gog' ? 'usr_fleetmgr' : 'usr_siteowner']));
     await insertMany(q, 'consents', ['id', 'tenant_id', 'subject_user_id', 'vehicle_id', 'purpose', 'provider', 'scopes', 'notice_version', 'granted_at'], [
       ['cns_kona', 'ten_public', 'usr_driver', 'veh_kona', 'vehicle_telemetry', 'sim.oem', ['soc', 'range', 'charge_state'], 'privacy-notice-2026-11', ago(20)],
     ]);
     await insertMany(q, 'vehicle_telemetry', ['tenant_id', 'vehicle_id', 'consent_id', 'observed_at', 'soc_pct', 'range_km', 'charging', 'provider'], [
       ['ten_public', 'veh_kona', 'cns_kona', new Date(now.getTime() - 2 * 60_000).toISOString(), 42, 158, false, 'sim.oem'],
     ]);
-    await insertMany(q, 'wallets', ['user_id', 'tenant_id', 'currency', 'balance_minor'], [['usr_driver', 'ten_public', 'XCD', 18_640], ['usr_fleetdriver', 'ten_public', 'XCD', 0]]);
-    await insertMany(q, 'ledger_entries', ['tenant_id', 'user_id', 'kind', 'amount_minor', 'currency'], [['ten_public', 'usr_driver', 'topup', 18_640, 'XCD']]);
+    // Organisation-level telematics authorisation for fleet vehicles (no location scope).
+    const fleetConnected = VEHICLES.filter((v) => v.ownerUserId == null && v.telematics === 'sim.oem');
+    const mgr = (t: string) => (t === 'ten_gog' ? 'usr_fleetmgr' : 'usr_siteowner');
+    await insertMany(q, 'consents', ['id', 'tenant_id', 'subject_user_id', 'vehicle_id', 'purpose', 'provider', 'scopes', 'notice_version', 'granted_at'],
+      fleetConnected.map((v) => [`cns_${v.id.slice(4)}`, v.tenantId, mgr(v.tenantId), v.id, 'fleet_telematics', 'sim.oem', ['soc', 'range', 'charge_state'], 'fleet-notice-2026-11', ago(60)]));
+    const staleMin: Record<string, number> = { veh_gog_002: 75, veh_gog_005: 200 };
+    await insertMany(q, 'vehicle_telemetry', ['tenant_id', 'vehicle_id', 'consent_id', 'observed_at', 'soc_pct', 'range_km', 'charging', 'provider'],
+      fleetConnected.map((v, i) => { const soc = [91, 42, 19, 78, 64, 33, 57, 12, 55, 38][i % 10]!; return [v.tenantId, v.id, `cns_${v.id.slice(4)}`, new Date(now.getTime() - (staleMin[v.id] ?? 1 + (i % 4)) * 60_000).toISOString(), soc, Math.round((soc / 100) * v.batteryKwh * v.kmPerKwh), false, 'sim.oem']; }));
+    const synth = USERS.filter((u) => u.id.startsWith('usr_drv_')).map((u) => u.id);
+    await insertMany(q, 'wallets', ['user_id', 'tenant_id', 'currency', 'balance_minor'], [['usr_driver', 'ten_public', 'XCD', 18_640], ['usr_fleetdriver', 'ten_public', 'XCD', 0], ['usr_shuttle', 'ten_public', 'XCD', 0], ...synth.map((u) => [u, 'ten_public', 'XCD', 50_000])]);
+    await insertMany(q, 'ledger_entries', ['tenant_id', 'user_id', 'kind', 'amount_minor', 'currency'], [['ten_public', 'usr_driver', 'topup', 18_640, 'XCD'], ...synth.map((u) => ['ten_public', u, 'topup', 50_000, 'XCD'])]);
 
     // ── Historical sessions (priced from tariffs — never hard-coded totals) ─
     const live = CHARGING_SITES.filter((s) => s.status === 'live' && s.price != null);
@@ -112,26 +125,44 @@ export async function seed(db: Db, opts: SeedOptions = {}) {
     for (let i = 0; i < 420; i++) {
       const site = live[Math.floor(rnd() * live.length)]!;
       const t = tariffs[CHARGING_SITES.indexOf(site)]!;
-      const isFleet = rnd() < 0.35;
-      const veh = isFleet ? fleet[Math.floor(rnd() * fleet.length)]! : rnd() < 0.08 ? VEHICLES[0]! : null;
+      const coral = site.id === 'reap-grand-anse' && rnd() < 0.3;
+      const isFleet = coral || rnd() < 0.35;
+      const fleetPool = coral ? VEHICLES.filter((v) => v.tenantId === 'ten_coral') : fleet;
+      const veh = isFleet ? fleetPool[Math.floor(rnd() * fleetPool.length)]! : rnd() < 0.08 ? VEHICLES[0]! : null;
       const wh = Math.round((8 + rnd() * 38) * 1000);
       const start = Math.round(rnd() * 5_000_000_000);
       const startedAt = new Date(now.getTime() - (1 + rnd() * 58) * 86_400_000);
       const endedAt = new Date(startedAt.getTime() + (20 + rnd() * 70) * 60_000);
       const p = priceSession(t, start, start + wh, Math.floor(rnd() * 14));
       const id = `ses_h${String(i).padStart(4, '0')}`;
-      const userId = veh?.id === 'veh_kona' ? 'usr_driver' : null;
-      sessions.push([id, NETWORK_TENANT[site.network], isFleet ? 'ten_gog' : 'ten_public', userId, veh?.id ?? null, site.id, `chg_${site.id.replace(/-/g, '_')}`, 1, 'completed', t.id,
+      const userId = veh?.id === 'veh_kona' ? 'usr_driver' : !isFleet && i % 7 === 0 ? synth[(i / 7) % synth.length]! : null;
+      sessions.push([id, NETWORK_TENANT[site.network], isFleet ? veh!.tenantId : 'ten_public', userId, veh?.id ?? null, site.id, `chg_${site.id.replace(/-/g, '_')}`, 1, 'completed', t.id,
         isFleet ? 'fleet_account' : 'wallet', start, start + wh, startedAt.toISOString(), startedAt.toISOString(), endedAt.toISOString(), p.gross.amountMinor, p.net.amountMinor, p.tax.amountMinor, 'XCD', true]);
-      payments.push([`pay_h${String(i).padStart(4, '0')}`, NETWORK_TENANT[site.network], id, userId, 'pay.sandbox', `SBX-${i}`, p.gross.amountMinor, 'XCD', 'captured', endedAt.toISOString()]);
+      payments.push([`pay_h${String(i).padStart(4, '0')}`, NETWORK_TENANT[site.network], id, userId, isFleet ? 'fleet_invoice' : userId ? 'wallet' : 'pay.sandbox', isFleet || userId ? null : `SBX-${i}`, p.gross.amountMinor, 'XCD', 'captured', endedAt.toISOString()]);
     }
     await insertMany(q, 'charging_sessions', ['id', 'tenant_id', 'driver_tenant_id', 'user_id', 'vehicle_id', 'site_id', 'charger_id', 'connector_no', 'state', 'tariff_version_id', 'payment_method',
       'meter_start_wh', 'meter_stop_wh', 'requested_at', 'started_at', 'ended_at', 'gross_minor', 'net_minor', 'tax_minor', 'currency', 'simulated'], sessions, 200);
     await insertMany(q, 'payments', ['id', 'tenant_id', 'session_id', 'user_id', 'provider', 'provider_ref', 'amount_minor', 'currency', 'status', 'created_at'], payments, 300);
 
-    await insertMany(q, 'support_cases', ['id', 'tenant_id', 'reporter_user_id', 'category', 'site_id', 'description', 'state'], [
-      ['sup_1', 'ten_reap', 'usr_driver', 'charger_fault', 'reap-grand-anse', 'CHAdeMO connector locked after session (synthetic case).', 'in_progress'],
+    // Gap-free receipt numbers for historical captured payments, then continue the sequences.
+    await q.query(`WITH n AS (SELECT id, tenant_id, extract(year FROM created_at)::int y, row_number() OVER (PARTITION BY tenant_id, extract(year FROM created_at) ORDER BY created_at, id) rn FROM payments WHERE status='captured')
+      UPDATE payments p SET receipt_number = 'R-' || upper(substr(n.tenant_id, 5, 8)) || '-' || n.y || '-' || lpad(n.rn::text, 6, '0') FROM n WHERE n.id=p.id`);
+    await q.query(`INSERT INTO receipt_sequences (tenant_id, year, next_no) SELECT tenant_id, extract(year FROM created_at)::int, count(*) + 1 FROM payments WHERE receipt_number IS NOT NULL GROUP BY 1,2`);
+    await insertMany(q, 'site_agreements', ['site_id', 'tenant_id', 'host_tenant_id', 'host_share_bps', 'agreement_ref', 'effective_from'], SITE_AGREEMENTS.map((a) => [a.siteId, a.operator, a.host, a.shareBps, a.ref, a.from]));
+
+    // Support inbox and disputes (synthetic drivers, real session/payment links).
+    const drvSessions = (await q.query<{ id: string; tenant_id: string; site_id: string; user_id: string; gross_minor: string; pay: string }>(
+      `SELECT s.id, s.tenant_id, s.site_id, s.user_id, s.gross_minor, p.id AS pay FROM charging_sessions s JOIN payments p ON p.session_id=s.id WHERE s.user_id LIKE 'usr_drv_%' AND s.tenant_id='ten_reap' ORDER BY s.ended_at DESC LIMIT 5`)).rows;
+    const reasons = ['Charging stopped at 41% but I was billed for the full time', 'Session never started, but the payment went through', 'Idle fee disputed — the car was unplugged on time', 'Charged twice for one session', 'Billed energy looks higher than my car reported'];
+    const channels = ['in_app', 'whatsapp', 'in_app', 'phone', 'in_app'];
+    const cases = drvSessions.map((r, i) => [`sup_d${i + 1}`, r.tenant_id, r.user_id, 'billing', r.site_id, r.id, r.pay, reasons[i]!, Math.max(100, Math.round(Number(r.gross_minor) * (i === 2 ? 0.25 : i === 4 ? 0.3 : 1))), channels[i]!, i === 2 ? 'waiting' : 'open', ago(i === 0 ? 1.3 : 0.2 + i * 0.3)]);
+    await insertMany(q, 'support_cases', ['id', 'tenant_id', 'reporter_user_id', 'category', 'site_id', 'session_id', 'payment_id', 'description', 'requested_amount_minor', 'channel', 'state', 'created_at'], cases);
+    await insertMany(q, 'support_cases', ['id', 'tenant_id', 'reporter_user_id', 'category', 'site_id', 'description', 'state', 'channel', 'created_at'], [
+      ['sup_1', 'ten_reap', 'usr_driver', 'charger_fault', 'reap-grand-anse', 'CHAdeMO connector locked after session (synthetic case).', 'in_progress', 'in_app', ago(0.4)],
+      ['sup_2', 'ten_reap', 'usr_drv_02', 'access', 'reap-airport', 'Cannot start with my RFID tag (synthetic case).', 'open', 'whatsapp', ago(0.05)],
+      ['sup_3', 'ten_green', 'usr_drv_04', 'app', 'gp-spiceland', 'Receipt not received by email (synthetic case).', 'waiting', 'in_app', ago(0.2)],
     ]);
+    await q.query(`INSERT INTO case_events (case_id, tenant_id, actor_user_id, kind, body, created_at) SELECT id, tenant_id, reporter_user_id, 'created', description, created_at FROM support_cases`);
   });
   return { energyIntervals: (await db.query<{ n: number }>('SELECT count(*)::int AS n FROM energy_intervals')).rows[0]!.n };
 }

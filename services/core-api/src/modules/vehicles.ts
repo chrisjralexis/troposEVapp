@@ -29,7 +29,8 @@ export function registerVehicles(app: Hono<Env>, deps: Deps) {
       const consents = (await q.query<Row>(`SELECT * FROM consents WHERE vehicle_id = ANY($1) AND revoked_at IS NULL`, [ids])).rows;
       const tele = (await q.query<Row>(`SELECT DISTINCT ON (t.vehicle_id) t.* FROM vehicle_telemetry t JOIN consents k ON k.id=t.consent_id AND k.revoked_at IS NULL
         WHERE t.vehicle_id = ANY($1) ORDER BY t.vehicle_id, t.observed_at DESC`, [ids])).rows;
-      return { vs, consents, tele };
+      const assignments = (await q.query<Row>(`SELECT * FROM vehicle_assignments WHERE vehicle_id = ANY($1) AND valid_to IS NULL`, [ids])).rows;
+      return { vs, consents, tele, assignments };
     });
     const data: VehicleDto[] = rows.vs.map((v) => {
       const k = rows.consents.find((x) => x.vehicle_id === v.id);
@@ -40,6 +41,8 @@ export function registerVehicles(app: Hono<Env>, deps: Deps) {
         soc: point(scopes.includes('soc') && t ? num(t.soc_pct) : null, '%', iso(t?.observed_at), (t?.provider as string) ?? null, now),
         range: point(scopes.includes('range') && t ? num(t.range_km) : null, 'km', iso(t?.observed_at), (t?.provider as string) ?? null, now),
         telematics: { linked: Boolean(k), provider: (k?.provider as string) ?? null, consentId: (k?.id as string) ?? null, scopes },
+        ownership: v.owner_user_id ? 'personal' : 'fleet',
+        assignment: (() => { const a = rows.assignments.find((x) => x.vehicle_id === v.id); return a ? { userId: a.user_id as string, departureAt: iso(a.departure_at), requiredSocPct: a.required_soc_pct == null ? null : num(a.required_soc_pct), note: (a.note as string) ?? null } : null; })(),
       };
     });
     return c.json({ data });
