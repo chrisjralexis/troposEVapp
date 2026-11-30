@@ -67,6 +67,10 @@ const Env = z.object({
    *  connection's credentials are authorised (docs/06-integrations.md). Never sends commands. */
   ENERGY_CONNECTORS: z.enum(['off', 'on']).default('off'),
   SOLAREDGE_BASE_URL: z.string().url().default('https://monitoringapi.solaredge.com'),
+  /** Huawei northbound base URL is region-specific (given with the northbound account); no default host is assumed. */
+  HUAWEI_BASE_URL: z.string().url().default('https://huawei-northbound.invalid'),
+  /** Allow enabling connectors built to unconfirmed vendor specifications (testing only; refused in production). */
+  ALLOW_UNVERIFIED_CONNECTORS: z.enum(['off', 'on']).default('off'),
 });
 
 export type Config = z.infer<typeof Env>;
@@ -90,6 +94,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   }
   if (profile === 'production') {
     if (c.SIMULATION === 'on') throw new Error('SIMULATION=on is not allowed in production');
+    if (c.ALLOW_UNVERIFIED_CONNECTORS === 'on') throw new Error('ALLOW_UNVERIFIED_CONNECTORS is not allowed in production');
     if (c.UPLOAD_SCANNER === 'none') throw new Error('UPLOAD_SCANNER=clamav is required in production (uploads must be malware-scanned)');
     if (c.AUTO_SEED === 'on') throw new Error('AUTO_SEED=on is not allowed in production');
     if (weak(c.PAYMENT_WEBHOOK_SECRET)) throw new Error('Set PAYMENT_WEBHOOK_SECRET in production');

@@ -102,8 +102,8 @@
       "pattern": "engine (system actor): session finalisation, pricing, payments"
     },
     "src/services/energy-connectors.ts": {
-      "count": 4,
-      "pattern": "engine (system actor): vendor polling for enabled connections"
+      "count": 5,
+      "pattern": "engine (system actor): vendor polling for enabled connections; site capacity for plausibility checks"
     },
     "src/services/jobs.ts": {
       "count": 7,
