@@ -15,6 +15,7 @@ describe('environment profiles', () => {
     expect(() => loadConfig({ TROPOS_ENV: 'staging', ...oidc } as never)).toThrow(/DATABASE_URL/);
     expect(() => loadConfig({ TROPOS_ENV: 'staging', ...oidc, DATABASE_URL: 'postgres://db' } as never)).toThrow(/SESSION_SECRET/);
     expect(() => loadConfig({ TROPOS_ENV: 'staging', ...oidc, DATABASE_URL: 'postgres://db', SESSION_SECRET: strong } as never)).toThrow(/RATE_LIMIT_STORE/);
+    expect(() => loadConfig({ TROPOS_ENV: 'staging', ...oidc, DATABASE_URL: 'postgres://db', SESSION_SECRET: strong, RATE_LIMIT_STORE: 'postgres', AUTH_RATE_LIMIT_PER_MIN: '1000' } as never)).toThrow(/AUTH_RATE_LIMIT_PER_MIN/);
     const ok = loadConfig({ TROPOS_ENV: 'staging', ...oidc, DATABASE_URL: 'postgres://db', SESSION_SECRET: strong, RATE_LIMIT_STORE: 'postgres' } as never);
     expect(profileOf(ok)).toBe('staging');
     expect(ok.SIMULATION).toBe('on'); // staging stays simulated

@@ -32,7 +32,7 @@ export function createApp(deps: Deps, svc: ChargingService = createChargingServi
   const app = new Hono<Env>();
   const mk = (n: number) => (deps.cfg.RATE_LIMIT_STORE === 'postgres' ? createPgRateLimiter(deps.db, n) : createRateLimiter(n));
   const limiter = mk(deps.cfg.RATE_LIMIT_PER_MIN);
-  const authLimiter = mk(20); // credential presentations per IP per minute
+  const authLimiter = mk(deps.cfg.AUTH_RATE_LIMIT_PER_MIN); // credential presentations per IP per minute
   const origins = deps.cfg.CORS_ORIGINS.split(',').map((s) => s.trim()).filter(Boolean);
 
   app.use('*', async (c, next) => {

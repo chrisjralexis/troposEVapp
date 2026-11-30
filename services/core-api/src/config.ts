@@ -30,6 +30,8 @@ const Env = z.object({
   /** Simulated adapters (charging, payments, vehicle). Refused in production. */
   SIMULATION: z.enum(['on', 'off']).default('on'),
   RATE_LIMIT_PER_MIN: z.coerce.number().int().default(300),
+  /** Credential presentations (sign-in, token exchange, invitation accept) per IP per minute. */
+  AUTH_RATE_LIMIT_PER_MIN: z.coerce.number().int().min(1).default(20),
   /** memory = single instance (demo); postgres = shared across instances (staging/production). */
   RATE_LIMIT_STORE: z.enum(['memory', 'postgres']).default('memory'),
   AUTO_SEED: z.enum(['on', 'off']).default('on'),
@@ -68,6 +70,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     if (c.AUTH_MODE === 'dev') throw new Error(`AUTH_MODE=dev is not allowed in ${c.TROPOS_ENV}: use the managed identity provider (AUTH_MODE=oidc)`);
     if (!c.DATABASE_URL) throw new Error(`DATABASE_URL is required in ${c.TROPOS_ENV} (managed PostgreSQL)`);
     if (weak(c.SESSION_SECRET)) throw new Error(`Set a strong SESSION_SECRET (≥32 random characters) in ${c.TROPOS_ENV}`);
+    if (c.AUTH_RATE_LIMIT_PER_MIN > 60) throw new Error(`AUTH_RATE_LIMIT_PER_MIN above 60 is only allowed in demo/test (credential stuffing protection)`);
     if (c.RATE_LIMIT_STORE !== 'postgres') throw new Error(`RATE_LIMIT_STORE=postgres is required in ${c.TROPOS_ENV} (shared across instances)`);
     if (c.OBJECT_STORAGE === 's3' && !c.S3_BUCKET) throw new Error('S3_BUCKET is required when OBJECT_STORAGE=s3');
   }
