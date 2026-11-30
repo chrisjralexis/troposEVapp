@@ -141,6 +141,8 @@ describe('performance indicators with methodology and provenance', () => {
     expect(k.avoided_emissions.provenance).toBe('estimated');
     expect(k.generation.method.unit).toBe('kWh');
     for (const x of r.json.kpis) expect(['measured', 'calculated', 'estimated', 'unavailable']).toContain(x.provenance);
+    expect(Array.isArray(r.json.recommendations)).toBe(true);
+    for (const x of r.json.recommendations) expect(x).toMatchObject({ control: false, why: expect.any(String), data: expect.any(String), assumptions: expect.any(String), limitations: expect.any(String), implications: expect.any(String) });
     const t = await h.req('GET', '/v1/energy/sites/esite_harbour_cold/performance', { as: U.tech });
     expect(t.status).toBe(200);
     expect(t.json.kpis.find((x: any) => x.id === 'estimated_savings')).toBeUndefined();
@@ -176,7 +178,7 @@ describe('branded client report family', () => {
     const r = await h.req('GET', `/v1/energy/sites/${SITE}/report?kind=inspection&from=2026-11-01&to=2026-11-21`, { as: U.energyMgr });
     expect(r.status).toBe(200);
     const html = String(r.json);
-    for (const s of ['Inspection report', 'Harbour Foods', 'Report-test thermography', 'below the 600 W/m² minimum', 'bypass diode', 'ΔT 11 °C', 'Recommendations', 'Limitations', 'Decision support only', 'email delivery disabled', 'SYNTHETIC DATA']) expect(html).toContain(s);
+    for (const s of ['Inspection report', 'Harbour Foods', 'Report-test thermography', 'below the 600 W/m² minimum', 'bypass diode', 'ΔT 11 °C', 'Recommendations', 'Limitations', 'Implications', 'Decision support only', 'email delivery disabled', 'SYNTHETIC DATA']) expect(html).toContain(s);
     expect(html).not.toContain('Performance indicators'); // inspection report is focused
     expect(html).not.toMatch(/<script/i);
   });

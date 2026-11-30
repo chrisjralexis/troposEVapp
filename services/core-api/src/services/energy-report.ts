@@ -9,7 +9,7 @@ export type DataBasis = 'none' | 'synthetic' | 'mixed' | 'measured';
 
 export interface ReportFinding { defectClass: string; severity: string; equipmentRef: string | null; location: string | null; observation: string; deltaTC: number | null; recommendation: string | null; status: string; workOrderId: string | null; evidence: boolean }
 export interface ReportInspection { id: string; kind: string; title: string; performedOn: string; standard: string | null; status: string; validityNote: string | null; irradianceWm2: number | null; findings: ReportFinding[] }
-export interface Recommendation { title: string; why: string; data: string; assumptions: string; limitations: string; priority: 'high' | 'medium' | 'low' }
+export interface Recommendation { title: string; why: string; data: string; assumptions: string; limitations: string; implications: string; priority: 'high' | 'medium' | 'low'; control: false }
 
 export interface ReportInput {
   kind?: ReportKind;
@@ -88,23 +88,28 @@ export function deriveRecommendations(r: Pick<ReportInput, 'kpis' | 'inspections
   const dev = k('performance_deviation');
   if (dev?.value != null && dev.value < -10) out.push({ priority: 'high', title: 'Investigate generation shortfall',
     why: `Generation was ${Math.abs(dev.value).toFixed(1)}% below the expected-yield model.`, data: 'Interval generation versus DC capacity × reference yield for days with data.',
-    assumptions: 'The reference yield represents typical irradiance for the period.', limitations: 'Expected generation is a model estimate; a cloudy month can explain part of the gap. Confirm with irradiance data or an on-site check.' });
+    assumptions: 'The reference yield represents typical irradiance for the period.', limitations: 'Expected generation is a model estimate; a cloudy month can explain part of the gap. Confirm with irradiance data or an on-site check.',
+    implications: 'If confirmed, lost energy is billed by the utility instead of supplied by the plant; a site visit or thermal inspection is the next step.', control: false });
   const comp = k('data_completeness');
   if (comp?.value != null && comp.value < 95) out.push({ priority: 'medium', title: 'Restore data completeness',
     why: `Only ${comp.value.toFixed(1)}% of expected 15-minute intervals were received.`, data: 'Count of received versus expected intervals (96 per day).',
-    assumptions: 'Missing intervals are communication gaps, not plant downtime.', limitations: 'Totals in this report exclude gaps; they are not filled or estimated.' });
+    assumptions: 'Missing intervals are communication gaps, not plant downtime.', limitations: 'Totals in this report exclude gaps; they are not filled or estimated.',
+    implications: 'Performance, savings and emissions figures understate the period until the data path is fixed.', control: false });
   const inv = k('inverter_availability');
   if (inv?.value != null && inv.value < 98) out.push({ priority: 'high', title: 'Review inverter faults',
     why: `Inverter availability was ${inv.value.toFixed(1)}%, from major or critical inverter alarms during daylight.`, data: 'Inverter alarm raise and clear times.',
-    assumptions: 'An inverter with an open major/critical alarm is treated as unavailable.', limitations: 'Alarm-based; partial derating is not captured.' });
+    assumptions: 'An inverter with an open major/critical alarm is treated as unavailable.', limitations: 'Alarm-based; partial derating is not captured.',
+    implications: 'Unavailable inverter capacity is lost generation; check warranty cover before replacing parts.', control: false });
   for (const i of r.inspections ?? []) for (const f of i.findings) {
     if ((f.status === 'open' || f.status === 'work_ordered') && f.recommendation && (f.severity === 'critical' || f.severity === 'major')) {
       out.push({ priority: f.severity === 'critical' ? 'high' : 'medium', title: `${f.defectClass.replace(/_/g, ' ')} at ${f.equipmentRef ?? f.location ?? 'site'}`,
-        why: f.observation, data: `${i.title} (${i.performedOn})${f.deltaTC != null ? `, ΔT ${f.deltaTC} °C` : ''}.`, assumptions: 'Finding as recorded by the inspector.', limitations: i.validityNote ?? 'Single inspection; re-check after remediation.' });
+        why: f.observation, data: `${i.title} (${i.performedOn})${f.deltaTC != null ? `, ΔT ${f.deltaTC} °C` : ''}.`, assumptions: 'Finding as recorded by the inspector.', limitations: i.validityNote ?? 'Single inspection; re-check after remediation.',
+        implications: f.severity === 'critical' ? 'Safety or asset risk: resolve before routine work.' : 'Unresolved defects tend to grow and reduce yield.', control: false });
     }
   }
   if (r.recommendation) out.push({ priority: 'low', title: 'Align EV charging with solar surplus', why: r.recommendation, data: 'Hourly generation and site load profile.',
-    assumptions: 'Charging demand is flexible within the working day.', limitations: 'Advisory only; Tropos does not control chargers, inverters or batteries.' });
+    assumptions: 'Charging demand is flexible within the working day.', limitations: 'Advisory only; Tropos does not control chargers, inverters or batteries.',
+    implications: 'More EV energy from on-site solar lowers grid import and charging cost; vehicles must still meet departure needs.', control: false });
   return out;
 }
 
@@ -178,7 +183,7 @@ ${i.findings.map((f) => `<tr><td>${esc(f.severity)}</td><td>${esc(f.defectClass.
 ${(r.warranty ?? []).length ? section('Warranty claims', `<table><thead><tr><th>Device</th><th>Fault</th><th>Manufacturer ref.</th><th>Status</th></tr></thead><tbody>
 ${(r.warranty ?? []).map((w) => `<tr><td>${esc(w.deviceId)}</td><td>${esc(w.faultDescription)}</td><td>${esc(w.manufacturerRef)}</td><td>${esc(w.status)}</td></tr>`).join('')}</tbody></table>`) : ''}
 ${recs.length ? section('Recommendations', `${recs.map((x) => `<div class="rec ${x.priority}"><strong>${esc(x.title)}</strong> <span class="sub">(${x.priority} priority)</span><dl>
-<dt>Why</dt><dd>${esc(x.why)}</dd><dt>Data</dt><dd>${esc(x.data)}</dd><dt>Assumptions</dt><dd>${esc(x.assumptions)}</dd><dt>Limitations</dt><dd>${esc(x.limitations)}</dd></dl></div>`).join('')}
+<dt>Why</dt><dd>${esc(x.why)}</dd><dt>Data</dt><dd>${esc(x.data)}</dd><dt>Assumptions</dt><dd>${esc(x.assumptions)}</dd><dt>Limitations</dt><dd>${esc(x.limitations)}</dd><dt>Implications</dt><dd>${esc(x.implications)}</dd></dl></div>`).join('')}
 <p class="sub">Decision support only. Tropos does not control inverters, batteries or chargers.</p>`) : ''}
 ${section('Data quality and methodology', `<p>${incomplete ? `${incomplete} of ${r.daily.length} days were incomplete (gaps in 15-minute data or a partial period). Totals include only data received; gaps are not filled.` : r.daily.length ? 'All days in the period were complete.' : 'No interval data was received in this period.'}
 Figures marked <strong>measured</strong> come from interval data; <strong>calculated</strong> figures are derived deterministically (methodology tropos.energy.v1); <strong>estimated</strong> figures rely on models or assumptions; <strong>not available</strong> means the inputs do not exist and nothing was substituted.

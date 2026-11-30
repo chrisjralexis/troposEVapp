@@ -15,6 +15,7 @@ import type { Deps, Env } from './common';
 import { audit, body, iso, newId, num, queryParams, requireAuth } from './common';
 import { ctxFor, hasPerm, siteAllowed, type Principal } from '../auth/principal';
 import type { Queryable } from '../db/db';
+import { deriveRecommendations } from '../services/energy-report';
 import { ApiError, notFound } from '../http/errors';
 
 type Row = Record<string, unknown>;
@@ -89,6 +90,8 @@ export function registerEnergyServices(app: Hono<Env>, deps: Deps) {
       dataBasis: perf.dataBasis,
       kpis: perf.kpis.filter((k) => money || k.id !== 'estimated_savings').map((k) => ({ ...k, method: KPI_METHODS.find((m) => m.id === k.id) })),
       note: perf.planned ? 'Planned facility: no performance indicators until commissioning and real telemetry.' : DATA_BASIS_NOTE[perf.dataBasis],
+      // Advisory only: each states why, data, assumptions, limitations and implications; none is a control action.
+      recommendations: perf.planned ? [] : deriveRecommendations({ kpis: perf.kpis, site: {} as never, recommendation: null, inspections: [] }),
     });
   });
 
