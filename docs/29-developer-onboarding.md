@@ -63,3 +63,24 @@ STAGING_SMOKE_DATABASE_URL=postgres://… node scripts/staging-smoke.mjs        
 Pick a backlog item from `docs/11-backlog.md` (Phase 3 status) or `docs/26-feature-status.md` (OUT
 items). Good first tasks: Operations UI for payment reconciliation (API ready), vendor-connection
 management UI (API ready).
+
+## 8 · Phase 4 orientation
+
+| Area | Where |
+|---|---|
+| Platform administration (least privilege, approvals, grants, incidents, audit seals) | `services/core-api/src/modules/platform.ts`, `src/services/security.ts` |
+| Regional configuration (versioned territories) | `src/modules/regional.ts`, docs/47 |
+| Energy technical services, KPIs, reports | `src/modules/energy-services.ts`, `packages/shared/src/domain/kpis.ts`, `src/services/energy-report.ts` |
+| Huawei northbound client | `src/integrations/energy/huawei.ts`, docs/45 |
+| CSMS layer (OCPP-J ingestion, reconciliation, CitrineOS adapter) | `src/integrations/charging/ocpp.ts`, `src/services/csms.ts`, `src/integrations/charging/citrineos.ts`, docs/48 |
+| Accounting journal, chargebacks | `src/modules/accounting.ts`, `src/modules/payments.ts` |
+| SaaS subscriptions and usage | `src/modules/saas.ts`, docs/49 |
+| Operations console screens | `apps/operations/src/PlatformConsole.tsx` |
+| Energy inspections and warranty UI | `apps/energy/src/Inspections.tsx` |
+| Driver navigation rules | `apps/driver/src/state/navigation.ts` |
+| Deployment | `deploy/`, `build.mjs`, docs/42 |
+| Scripts | `scripts/ocpp-sim.mjs`, `scripts/perf-scale.mjs`, `scripts/verify-native-config.mjs`, `scripts/container-smoke.mjs` |
+
+**Two guards to know:**
+- **Privileged database calls:** every new `db.sys(` must be reviewed and recorded in `docs/security/privileged-paths.json`. A test enforces this.
+- **Migrations:** must never be edited after they have run. The runner records checksums and fails on drift outside development and test.

@@ -37,6 +37,18 @@ Read in order. Each document states what is **implemented**, **simulated**,
 | Phase 3 | Production launch checklist | [28-launch-checklist.md](28-launch-checklist.md) |
 | Phase 3 | **Final report (14 sections)** | [30-phase3-report.md](30-phase3-report.md) |
 | Phase 3 | Gate reassessment · effort re-estimate · backlog status | [17-release-gates.md](17-release-gates.md), [12-plan.md](12-plan.md), [11-backlog.md](11-backlog.md) |
+| **Phase 4** | **Final report (22 sections)** | [40-phase4-report.md](40-phase4-report.md) |
+| Phase 4 | Independent engineering audit (A-01–A-26) | [41-engineering-audit.md](41-engineering-audit.md) |
+| Phase 4 | Deployment: container, compose, CI smoke, rollback | [42-deployment.md](42-deployment.md) |
+| Phase 4 | Infrastructure options and monthly cost model | [43-infrastructure-costs.md](43-infrastructure-costs.md) |
+| Phase 4 | Huawei FusionSolar integration (REAP facility) | [45-huawei-fusionsolar.md](45-huawei-fusionsolar.md) |
+| Phase 4 | Energy vendor roadmap | [46-energy-vendor-roadmap.md](46-energy-vendor-roadmap.md) |
+| Phase 4 | Caribbean expansion and regional configuration | [47-caribbean-expansion.md](47-caribbean-expansion.md) |
+| Phase 4 | CSMS integration layer and HIL protocol | [48-csms-integration.md](48-csms-integration.md) |
+| Phase 4 | SaaS commercial structure (no prices, no billing) | [49-saas-commercial.md](49-saas-commercial.md) |
+| Phase 4 | Performance scale tests and indexes | [50-performance.md](50-performance.md) |
+| Phase 4 | Closed-beta package (test cases, severity, escalation) | [51-beta-package.md](51-beta-package.md) |
+| Phase 4 | Payments additions, provider assessment · revised work breakdown · feature matrix · backlog | [21-payments.md](21-payments.md), [12-plan.md](12-plan.md), [26-feature-status.md](26-feature-status.md), [11-backlog.md](11-backlog.md) |
 
 Operations-specific prototype documentation from the original handoff remains in
 [`apps/operations/docs/`](../apps/operations/docs/).

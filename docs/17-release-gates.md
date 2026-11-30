@@ -112,3 +112,11 @@ ownership remain outstanding.
 4. Every visible figure has a source and freshness, or is labelled demo, sandbox or design sample.
 5. The migration has been reviewed and has a rollback note. A backup was taken before applying it.
 6. REAP has approved the release, and merges follow the order in `docs/18-merge-sequence.md`.
+
+### Phase 4 reassessment (30 Nov 2026)
+
+See `docs/40-phase4-report.md` §22.
+- **A and B:** met. Gate B now includes the container image and smoke test in CI, the privileged-path and migration drift guards, and scale evidence.
+- **C:** not met. Blocked by hosted staging, a real IdP, privacy review, a pen test and an on-call owner.
+- **D:** ready to provision, not provisioned.
+- **E:** not started by policy. The integration layers (CSMS, Huawei, chargebacks/journal) are ready for authorised tests.
