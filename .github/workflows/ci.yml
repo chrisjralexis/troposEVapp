@@ -27,6 +27,8 @@ jobs:
       - run: npm test
       - name: Web builds (Operations, Energy)
         run: npm run build -w tropos-operations -w @tropos/energy
+      - name: Driver native configuration (expo prebuild; permission allow-list; no binary built)
+        run: node scripts/verify-native-config.mjs
       - name: Dependency audit (high and critical)
         run: npm audit --omit=dev --audit-level=high
 

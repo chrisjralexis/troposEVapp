@@ -2,6 +2,8 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import { ALL_SITES, DerivedSite, NetworkId, ROAD_FACTOR, siteById } from '../data/sites';
 import { avoidedTransportKg, emissionFactor, freshness, fromMinor, money as sharedMoney, splitInclusiveTax, toMinor } from '@tropos/shared';
 import { siteById as currentSite } from '../data/sites';
+import { BackHandler, Platform } from 'react-native';
+import { backTarget, nextStack } from './navigation';
 import { IS_LIVE } from '../data/live';
 import { useLiveDriver, type LiveDriver, type LiveHistoryItem } from './useLiveDriver';
 import { initialsOf, lastChargedLine, liveRetention, liveServices, monthSummary } from './liveMapping';
@@ -505,7 +507,22 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     copyTimerRef.current = setTimeout(() => setCopied(false), 1600);
   }, []);
 
-  const go = useCallback((s: Screen) => setScreen(s), []);
+  // Navigation history: forward navigation pushes, "back" pops (see navigation.ts for the rules).
+  const navStack = useRef<Screen[]>([]);
+  const go = useCallback((s: Screen) => setScreen((cur) => { navStack.current = nextStack(navStack.current, cur, s); return s; }), []);
+  const goBack = useCallback((): boolean => {
+    const t = backTarget(navStack.current, screen);
+    if (!t) return false;
+    navStack.current = t.stack;
+    setScreen(t.screen);
+    return true;
+  }, [screen]);
+  // Android system back: previous screen; at Home or Welcome the OS default (leave the app) applies.
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', goBack);
+    return () => sub.remove();
+  }, [goBack]);
   const formatMoney = useCallback((xcd: number) => money(xcd, currency), [currency]);
 
   const value = useMemo<AppContextValue>(() => {
@@ -765,6 +782,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       ...stations.state,
       nearestSite: stations.nearestSite,
 
+      goBack,
       goWelcome: () => go('welcome'),
       goSignIn: () => go('signin'),
       goVehicle: () => go('vehicle'),
