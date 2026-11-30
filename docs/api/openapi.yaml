@@ -239,3 +239,5 @@ paths:
     post: { summary: Revoke one of the caller's own sessions, parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: revoked }, '404': { description: not the caller's session } } }
   /v1/users/{id}/recover:
     post: { summary: Account recovery - unlink a lost IdP identity, revoke sessions and issue a single-use re-link invitation (administrator of every organisation the user belongs to), parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '201': { description: re-link invitation issued }, '403': { description: not an administrator of all the user's organisations } } }
+  /v1/system/jobs/{id}/retry:
+    post: { summary: Re-queue a dead background job after its cause is fixed (platform admin; audited), parameters: [{ name: id, in: path, required: true, schema: { type: integer } }], responses: { '200': { description: requeued }, '404': { description: no dead job with that id } } }

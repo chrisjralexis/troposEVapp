@@ -1,6 +1,8 @@
 import type { Hono } from 'hono';
+import { healthChecks } from '../services/monitor';
+import { profileOf } from '../config';
 import type { Deps, Env } from './common';
-import { iso, num, requireAuth } from './common';
+import { audit, iso, num, requireAuth } from './common';
 import { ctxFor, hasPerm } from '../auth/principal';
 import { ApiError } from '../http/errors';
 
@@ -43,11 +45,24 @@ export function registerAdmin(app: Hono<Env>, deps: Deps) {
       chargers: (await q.query<Row>(`SELECT count(*) n, count(*) FILTER (WHERE last_seen_at > now() - interval '15 minutes') online FROM chargers`)).rows[0]!,
       lastEnergy: (await q.query<Row>(`SELECT max(interval_start) t FROM energy_intervals`)).rows[0]!,
     }));
+    const checks = await healthChecks(deps);
     return c.json({
+      status: checks.every((x) => x.ok) ? 'ok' : 'degraded', checks, jobs: await deps.jobs.stats(),
+      rateLimitStore: deps.cfg.RATE_LIMIT_STORE, profile: profileOf(deps.cfg),
       database: deps.db.kind, simulation: deps.charging.simulated,
       chargers: { total: num(r.chargers.n), online: num(r.chargers.online) },
       energyLatestInterval: iso(r.lastEnergy.t),
       integrations: r.integrations.map((i) => ({ adapter: i.adapter, status: i.status, count: num(i.n) })),
     });
+  });
+}
+
+export function registerJobsAdmin(app: Hono<Env>, deps: Deps) {
+  app.post('/v1/system/jobs/:id/retry', async (c) => {
+    const p = requireAuth(c);
+    if (!p.memberships.some((m) => m.role === 'platform_admin')) throw new ApiError('forbidden', 'platform admin only');
+    if (!(await deps.jobs.retry(Number(c.req.param('id'))))) throw new ApiError('not_found', 'dead job not found');
+    await deps.db.sys((q) => audit(q, c, { tenantId: null, action: 'system.job.retried', category: 'config', targetType: 'job', targetId: c.req.param('id') }));
+    return c.json({ requeued: true });
   });
 }

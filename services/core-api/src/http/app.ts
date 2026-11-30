@@ -4,7 +4,7 @@ import { secureHeaders } from 'hono/secure-headers';
 import { bodyLimit } from 'hono/body-limit';
 import { randomUUID } from 'node:crypto';
 import { ApiError } from './errors';
-import { createRateLimiter } from './rate-limit';
+import { createPgRateLimiter, createRateLimiter } from './rate-limit';
 import { hasMfa, loadPrincipal, narrowToTenant, PRIVILEGED_ROLES, type VerifiedToken } from '../auth/principal';
 import type { Deps, Env } from '../modules/common';
 import { registerSystem } from '../modules/system';
@@ -20,20 +20,25 @@ import { registerFleet } from '../modules/fleet';
 import { registerIdentity } from '../modules/identity';
 import { registerAssets } from '../modules/assets';
 import { createChargingService, type ChargingService } from '../services/charging';
-import { registerAdmin } from '../modules/admin';
+import { registerAdmin, registerJobsAdmin } from '../modules/admin';
 
 export function createApp(deps: Deps, svc: ChargingService = createChargingService(deps)) {
   const app = new Hono<Env>();
-  const limiter = createRateLimiter(deps.cfg.RATE_LIMIT_PER_MIN);
-  const authLimiter = createRateLimiter(20); // sign-in attempts per IP per minute
+  const mk = (n: number) => (deps.cfg.RATE_LIMIT_STORE === 'postgres' ? createPgRateLimiter(deps.db, n) : createRateLimiter(n));
+  const limiter = mk(deps.cfg.RATE_LIMIT_PER_MIN);
+  const authLimiter = mk(20); // credential presentations per IP per minute
   const origins = deps.cfg.CORS_ORIGINS.split(',').map((s) => s.trim()).filter(Boolean);
 
   app.use('*', async (c, next) => {
     const inbound = c.req.header('x-correlation-id');
     c.set('cid', inbound && /^[A-Za-z0-9-]{8,64}$/.test(inbound) ? inbound : randomUUID());
     c.set('principal', null);
+    const t0 = Date.now();
     await next();
     c.header('x-correlation-id', c.get('cid'));
+    c.header('x-tropos-api-version', '1');
+    // Access log: method, route path, status, duration, correlation id, pseudonymous user id. No bodies, no query strings.
+    if (c.req.path !== '/healthz') deps.log.info('request', { cid: c.get('cid'), method: c.req.method, path: c.req.path.replace(/\/[A-Za-z0-9_-]{16,}/g, '/:id'), status: c.res.status, ms: Date.now() - t0, user: c.get('principal')?.userId ?? null });
   });
   app.use('*', secureHeaders({ crossOriginResourcePolicy: 'same-site' }));
   app.use('*', cors({ origin: (o) => (origins.includes(o) ? o : null), allowHeaders: ['authorization', 'content-type', 'x-correlation-id', 'x-tropos-tenant'], allowMethods: ['GET', 'POST', 'OPTIONS'], maxAge: 600 }));
@@ -42,7 +47,7 @@ export function createApp(deps: Deps, svc: ChargingService = createChargingServi
     const ip = c.req.header('x-forwarded-for')?.split(',')[0]?.trim() || 'local';
     // Credential-presenting endpoints get a strict per-IP limit; refresh/logout use the general limit.
     const group = ['/v1/auth/session', '/v1/auth/dev-login', '/v1/invitations/accept'].includes(c.req.path) ? 'auth' : 'api';
-    const r = (group === 'auth' ? authLimiter : limiter)(`${group}:${ip}`);
+    const r = await (group === 'auth' ? authLimiter : limiter)(`${group}:${ip}`);
     c.header('x-ratelimit-remaining', String(r.remaining));
     if (!r.ok) throw new ApiError('rate_limited', 'too many requests');
     await next();
@@ -102,6 +107,7 @@ export function createApp(deps: Deps, svc: ChargingService = createChargingServi
   registerEnergy(app, deps);
   registerReports(app, deps);
   registerAdmin(app, deps);
+  registerJobsAdmin(app, deps);
 
   app.notFound((c) => c.json({ error: { code: 'not_found', message: 'route not found', correlationId: c.get('cid') } }, 404));
   app.onError((err, c) => {
@@ -109,7 +115,7 @@ export function createApp(deps: Deps, svc: ChargingService = createChargingServi
     if (err instanceof ApiError) return c.json({ error: { code: err.code, message: err.message, correlationId: cid, details: err.details } }, err.status as 400);
     // Unique-violation on active connector → conflict, not 500.
     if ((err as { code?: string }).code === '23505') return c.json({ error: { code: 'conflict', message: 'conflicting state (already in use)', correlationId: cid } }, 409);
-    console.error(JSON.stringify({ level: 'error', cid, msg: (err as Error).message }));
+    deps.errors.capture(err, { cid, path: c.req.path, method: c.req.method });
     return c.json({ error: { code: 'internal', message: 'internal error', correlationId: cid } }, 500);
   });
   return app;

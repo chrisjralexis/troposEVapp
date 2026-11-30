@@ -1,0 +1,11 @@
+// Job handlers run by the engine. Each is idempotent: a retry after a partial failure is safe.
+import type { Deps } from '../modules/common';
+import type { JobHandler } from './jobs';
+import { runMonitor } from './monitor';
+
+export function jobHandlers(deps: Deps, extra: Record<string, JobHandler> = {}): Record<string, JobHandler> {
+  return {
+    'monitor.check': async () => { await runMonitor(deps); },
+    ...extra,
+  };
+}
