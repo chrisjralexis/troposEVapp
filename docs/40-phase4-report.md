@@ -152,7 +152,7 @@ only for operator actions and are disabled for real CSMSs by default.
 
 Plus the commit adding this report and its documentation updates.
 
-A **draft pull request** targets `feature/tropos-closed-beta-readiness`. Nothing was merged, and `main` was not modified.
+**Draft pull request #4** (https://github.com/chrisjralexis/troposEVapp/pull/4) targets `feature/tropos-closed-beta-readiness`. Nothing was merged, and `main` was not modified.
 
 ## 6 · Security findings and remediation
 
