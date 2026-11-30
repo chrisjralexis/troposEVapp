@@ -1,0 +1,123 @@
+// View: Schedule
+// Ported from the Claude Design source (design/claude-design-2026-11-30/Tropos Operations.dc.html)
+// with tools/dc-to-react, then maintained by hand. Visual structure and inline styles are
+// deliberately kept 1:1 with the design; see docs/13-operations-parity.md.
+/* eslint-disable */
+import { Fragment } from 'react';
+import type { V } from '../types';
+
+export function Schedule({ v }: { v: V }) {
+  return (
+    <>
+      <div style={{ "background": "#fff", "border": "1px solid #D8D5CF", "borderRadius": "12px", "padding": "18px" }}>
+        <div style={{ "display": "flex", "alignItems": "center", "justifyContent": "space-between", "gap": "14px", "flexWrap": "wrap" }}>
+          <div>
+            <div style={{ "font": "600 15px Archivo,sans-serif" }}>
+              Overnight plan · Grand Anse depot
+            </div>
+            <div style={{ "marginTop": "4px", "font": "400 12.5px Archivo,sans-serif", "color": "#6B6E7A" }}>
+              6 chargers · 18:00 to 06:00 · all vehicles meet minimum SOC before departure
+            </div>
+          </div>
+          <div style={{ "display": "flex", "gap": "8px", "alignItems": "center" }}>
+            <button onClick={v.toggleOptimise} style={{ "height": "34px", "padding": "0 13px", "border": `1px solid ${v.optBorder}`, "background": `${v.optBg}`, "color": `${v.optFg}`, "borderRadius": "9px", "font": "600 12.5px Archivo,sans-serif", "cursor": "pointer" }}>
+              {v.optLabel}
+            </button>
+            <button onClick={v.toggleManual} aria-pressed={v.manualPressed} style={{ "height": "34px", "padding": "0 13px", "border": `1px solid ${v.manBorder}`, "background": `${v.manBg}`, "color": `${v.manFg}`, "borderRadius": "9px", "font": "600 12.5px Archivo,sans-serif", "cursor": "pointer" }}>
+              {v.manLabel}
+            </button>
+          </div>
+        </div>
+        {v.manual ? (
+          <>
+            <div style={{ "marginTop": "14px", "padding": "13px 15px", "background": "#FDF6E7", "border": "1px solid #E8D9B0", "borderRadius": "10px", "display": "flex", "alignItems": "flex-start", "gap": "10px" }}>
+              <span style={{ "width": "8px", "height": "8px", "borderRadius": "4px", "background": "#B4700A", "marginTop": "5px", "flex": "none" }}></span>
+              <div style={{ "font": "400 13px/1.5 Archivo,sans-serif", "color": "#7A4E06", "textWrap": "pretty" }}>
+                <strong>
+                  Manual override is on.
+                </strong>
+                {" The automatic plan is paused for Grand Anse and nothing reschedules itself until you hand control back. Your change is in the audit log. Editing bars by dragging is not in this build."}
+              </div>
+            </div>
+          </>
+        ) : null}
+        <div style={{ "marginTop": "18px", "overflowX": "auto" }}>
+          <div style={{ "minWidth": "760px" }}>
+            <div style={{ "display": "flex", "gap": "0", "paddingLeft": "150px", "borderBottom": "1px solid #EFEDE8", "paddingBottom": "7px" }}>
+              {(v.hours ?? []).map((h: any, h$i: number) => (
+                <Fragment key={h$i}>
+                  <div style={{ "flex": "1", "font": "500 10px 'JetBrains Mono',monospace", "color": "#6B6E7A", "textAlign": "left" }}>
+                    {h}
+                  </div>
+                </Fragment>
+              ))}
+            </div>
+            {(v.schedule ?? []).map((r: any, r$i: number) => (
+              <Fragment key={r$i}>
+                <div style={{ "display": "flex", "alignItems": "center", "height": "44px", "borderBottom": "1px solid #F6F5F2" }}>
+                  <div style={{ "width": "150px", "flex": "none", "paddingRight": "12px" }}>
+                    <div style={{ "font": "600 12.5px Archivo,sans-serif", "whiteSpace": "nowrap", "overflow": "hidden", "textOverflow": "ellipsis" }}>
+                      {r.vehicle}
+                    </div>
+                    <div style={{ "marginTop": "2px", "font": "500 10px 'JetBrains Mono',monospace", "color": "#6B6E7A" }}>
+                      {r.charger}
+                    </div>
+                  </div>
+                  <div style={{ "flex": "1", "position": "relative", "height": "26px", "background": "#F6F5F2", "borderRadius": "5px" }}>
+                    <div style={{ "position": "absolute", "top": "0", "bottom": "0", "left": `${r.left}`, "width": `${r.width}`, "background": `${r.color}`, "borderRadius": "5px", "display": "flex", "alignItems": "center", "padding": "0 8px" }}>
+                      <span style={{ "font": "600 10px 'JetBrains Mono',monospace", "color": `${r.textColor}`, "whiteSpace": "nowrap" }}>
+                        {r.label}
+                      </span>
+                    </div>
+                    <div style={{ "position": "absolute", "top": "-5px", "bottom": "-5px", "left": `${r.deadline}`, "width": "2px", "background": "#C13B2E" }}></div>
+                  </div>
+                </div>
+              </Fragment>
+            ))}
+          </div>
+        </div>
+        <div style={{ "marginTop": "14px", "display": "flex", "gap": "16px", "flexWrap": "wrap", "font": "400 11.5px Archivo,sans-serif", "color": "#6B6E7A" }}>
+          <span style={{ "display": "flex", "alignItems": "center", "gap": "6px" }}>
+            <span style={{ "width": "12px", "height": "8px", "borderRadius": "2px", "background": "#2B54D8" }}></span>
+            Scheduled charge
+          </span>
+          <span style={{ "display": "flex", "alignItems": "center", "gap": "6px" }}>
+            <span style={{ "width": "12px", "height": "8px", "borderRadius": "2px", "background": "#174C4F" }}></span>
+            Priority charge
+          </span>
+          <span style={{ "display": "flex", "alignItems": "center", "gap": "6px" }}>
+            <span style={{ "width": "2px", "height": "12px", "background": "#C13B2E" }}></span>
+            Departure deadline
+          </span>
+        </div>
+      </div>
+      <div style={{ "marginTop": "14px", "padding": "16px 18px", "background": "#fff", "border": "1px dashed #B9B6AE", "borderRadius": "12px" }}>
+        <div style={{ "display": "flex", "alignItems": "center", "gap": "9px" }}>
+          <span style={{ "padding": "3px 7px", "borderRadius": "5px", "background": "#E3E52C", "color": "#174C4F", "font": "600 9px 'JetBrains Mono',monospace", "letterSpacing": ".1em" }}>
+            FUTURE
+          </span>
+          <span style={{ "font": "600 14px Archivo,sans-serif" }}>
+            Energy-aware optimisation
+          </span>
+        </div>
+        <div style={{ "marginTop": "8px", "font": "400 13px/1.55 Archivo,sans-serif", "color": "#6B6E7A", "maxWidth": "680px", "textWrap": "pretty" }}>
+          The same scheduler will accept solar forecast, site load limit, battery state of charge and time-of-use tariff as constraints. The inputs are stubbed in the interface now so the layout does not change when the solver ships.
+        </div>
+        <div style={{ "marginTop": "13px", "display": "flex", "gap": "8px", "flexWrap": "wrap" }}>
+          <div style={{ "padding": "9px 12px", "background": "#F6F5F2", "border": "1px solid #E4E2DD", "borderRadius": "9px", "font": "500 12px Archivo,sans-serif", "color": "#9A9DA8" }}>
+            Solar forecast — off
+          </div>
+          <div style={{ "padding": "9px 12px", "background": "#F6F5F2", "border": "1px solid #E4E2DD", "borderRadius": "9px", "font": "500 12px Archivo,sans-serif", "color": "#9A9DA8" }}>
+            Site load limit — off
+          </div>
+          <div style={{ "padding": "9px 12px", "background": "#F6F5F2", "border": "1px solid #E4E2DD", "borderRadius": "9px", "font": "500 12px Archivo,sans-serif", "color": "#9A9DA8" }}>
+            Tariff windows — off
+          </div>
+          <div style={{ "padding": "9px 12px", "background": "#F6F5F2", "border": "1px solid #E4E2DD", "borderRadius": "9px", "font": "500 12px Archivo,sans-serif", "color": "#9A9DA8" }}>
+            Battery storage — off
+          </div>
+        </div>
+      </div>
+    </>
+  );
+}
