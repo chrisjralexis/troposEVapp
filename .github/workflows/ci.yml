@@ -54,8 +54,8 @@ jobs:
         env:
           TEST_DATABASE_URL: postgres://tropos_owner:devpass@localhost:5432/tropos_test
       - name: Backup → restore → verify (scripts/db-*.sh)
+        env: { PG_DOCKER_IMAGE: 'postgres:16' }
         run: |
-          pg_dump --version
           PGPASSWORD=postgres psql -h localhost -U postgres -c "CREATE DATABASE tropos_restore OWNER tropos_owner;"
           (cd services/core-api && DATABASE_URL=postgres://tropos_owner:devpass@localhost:5432/tropos_test npx tsx src/db/cli.ts seed)
           DATABASE_URL=postgres://tropos_owner:devpass@localhost:5432/tropos_test scripts/db-backup.sh /tmp/backups
