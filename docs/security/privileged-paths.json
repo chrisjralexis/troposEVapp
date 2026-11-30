@@ -21,6 +21,10 @@
       "count": 1,
       "pattern": "rate-limit buckets (revoked from app role)"
     },
+    "src/modules/accounting.ts": {
+      "count": 1,
+      "pattern": "audit write for a journal export after hasPerm(payments.refund, tenant); data read through RLS (db.tx)"
+    },
     "src/modules/admin.ts": {
       "count": 3,
       "pattern": "platform health/jobs/onboarding behind platform-admin or users.manage checks"

@@ -38,3 +38,60 @@ duplicate, failure, mismatch, reconciliation drift, cross-tenant).
 
 Adapter work per provider: implement the five methods, map its signature scheme in `verifyWebhook`,
 and add a contract test using its official sandbox.
+
+
+## Phase 4 additions
+
+**Chargebacks / reversals (implemented, provider-neutral).**
+- The `chargeback.opened`, `chargeback.won` and `chargeback.lost` events are signed and deduplicated like all webhooks.
+- Opening a chargeback records a `payment_disputes` case, raises an alert, writes an audit entry, and checks the amount against the payment.
+- A won or lost decision closes the case. A lost case is booked as a loss in the journal.
+- **The customer's wallet is never debited automatically.**
+- A "failed" event for an already-captured payment is still treated as a reversal and held for review.
+
+**Accounting export (implemented).** `GET /v1/accounting/journal?tenantId=&from=&to=&format=json|csv`
+returns a balanced double-entry journal per currency. Each line carries the date, reference, account,
+debit, credit and memo.
+
+| Movement | Debit | Credit |
+|---|---|---|
+| Top-ups | 1100 Payment provider clearing | 2100 Customer wallet balances (liability) |
+| Sessions | the source of funds (1100, 2100 or 1200 Fleet account receivables) | 4000 Charging revenue (net of VAT) and 2200 VAT payable |
+| Refunds | reverse in the original VAT proportion | |
+| Lost chargebacks | 6100 Chargeback losses | 1100 |
+
+- **Account codes are placeholders** for REAP's accountant to map.
+- Provider fees are excluded until a real settlement report exists.
+- An unbalanced journal raises an alert.
+
+**Tax-invoice framework (design; not issued).** Receipts remain **not a tax invoice**. Before Tropos may
+issue tax invoices, REAP's accountant must confirm for each territory:
+- the VAT registration of the seller (operator or host) and its TIN on the invoice;
+- the supply type and rate (charging as electricity vs service);
+- whether simplified invoices are allowed below a threshold;
+- gapless numbering per seller (the existing `receipt_sequences` per tenant and year is the basis);
+- credit notes for refunds;
+- record retention.
+
+Implementation after confirmation: about 16–24 h, covering invoice entity and credit note, PDF, numbering and tests.
+
+**Provider assessment (Phase 4 research).**
+
+**WiPay.** Public developer documentation exists at `docs.wipayfinancial.com`. According to the search
+results, it describes:
+- a hosted payment page (`POST /payments/request` returning a page URL);
+- signed webhooks with HMAC-SHA256 of the raw body, a stable event id across retries, and timestamp and signature-version headers;
+- events covering authorisation, refunds, **chargebacks** and fraud outcomes.
+
+That host is **blocked by this development environment's network policy**, so the specification was not
+read directly. **No WiPay adapter was built.** Next step: open the documentation from an unrestricted
+machine, obtain a sandbox account, then implement `wipay.ts` against `PaymentProvider`. The webhook
+model maps directly onto the existing contract. Estimate: 16–24 h plus a sandbox test pass.
+
+**PowerTranz / First Atlantic Commerce.** No public developer documentation was found. Access goes
+through an acquiring bank, so REAP must request the integration guide (3-D Secure, tokenisation,
+refunds, reporting) from its bank.
+
+**Local bank gateways.** API availability is still to be confirmed with each bank.
+
+Live payments stay **disabled** (`SIMULATION=on`).

@@ -68,6 +68,28 @@ export async function applyWebhook(deps: Deps, provider: string, e: WebhookEvent
       return done('applied', pay.id as string);
     }
 
+    // Chargebacks: recorded and alerted; never an automatic debit of the customer. A lost case is booked as a loss.
+    if (e.type === 'chargeback.opened' || e.type === 'chargeback.won' || e.type === 'chargeback.lost') {
+      const pay = (await q.query<Row>('SELECT * FROM payments WHERE provider=$1 AND provider_ref=$2', [provider, e.providerRef])).rows[0];
+      if (!pay) return done('unknown_payment', null);
+      if (e.currency !== pay.currency || e.amountMinor <= 0 || e.amountMinor > num(pay.amount_minor)) {
+        deps.alerts.alert(`payments.chargeback_amount.${pay.id}`, `Chargeback amount ${e.currency} ${e.amountMinor} is invalid for payment ${pay.id}`);
+        return done('amount_mismatch', pay.id as string);
+      }
+      const open = (await q.query<Row>(`SELECT * FROM payment_disputes WHERE payment_id=$1 AND state='open' FOR UPDATE`, [pay.id])).rows[0];
+      if (e.type === 'chargeback.opened') {
+        if (open) return done('already_applied', pay.id as string);
+        await q.query(`INSERT INTO payment_disputes (id,tenant_id,payment_id,provider,provider_case_ref,amount_minor,currency,reason,opened_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+          [newId('dsp'), pay.tenant_id, pay.id, provider, e.id, e.amountMinor, e.currency, e.detail ?? null, e.occurredAt]);
+        deps.alerts.alert(`payments.chargeback.${pay.id}`, `Chargeback opened on payment ${pay.id} (${e.currency} ${(e.amountMinor / 100).toFixed(2)}); respond with evidence before the provider deadline`);
+      } else {
+        if (!open) return done('needs_review', pay.id as string);
+        await q.query(`UPDATE payment_disputes SET state=$2, closed_at=$3 WHERE id=$1`, [open.id, e.type === 'chargeback.won' ? 'won' : 'lost', e.occurredAt]);
+      }
+      await audit(q, actor, { tenantId: pay.tenant_id as string, action: `payment.${e.type}`, category: 'money', targetType: 'payment', targetId: pay.id as string, detail: { provider, amountMinor: e.amountMinor } });
+      return done('applied', pay.id as string);
+    }
+
     // Refund events reconcile the outbox (providers that complete refunds asynchronously).
     const op = (await q.query<Row>(`SELECT o.* FROM payment_operations o JOIN payments p ON p.id=o.payment_id WHERE p.provider=$1 AND (o.provider_ref=$2 OR p.provider_ref=$2) AND o.kind='refund' AND o.amount_minor=$3 ORDER BY o.created_at DESC LIMIT 1`,
       [provider, e.providerRef, e.amountMinor])).rows[0];

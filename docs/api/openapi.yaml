@@ -375,6 +375,8 @@ paths:
     post: { summary: 'Resolve a CSMS transaction discrepancy with a note (payments.refund); audited', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: resolved }, '409': { description: nothing to resolve } } }
   /v1/chargers/{id}/messages:
     get: { summary: 'OCPP message log for a charger (received frames, normalised events, outcome)', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: ok } } }
+  /v1/accounting/journal:
+    get: { summary: 'Balanced double-entry journal (payments, refunds with VAT split, lost chargebacks) for one organisation; json or csv; placeholder account codes for mapping to REAP chart of accounts; payments.refund required', parameters: [{ name: tenantId, in: query, required: true, schema: { type: string } }, { name: from, in: query, required: true, schema: { type: string, format: date } }, { name: to, in: query, required: true, schema: { type: string, format: date } }, { name: format, in: query, schema: { type: string, enum: [json, csv] } }], responses: { '200': { description: journal }, '403': { description: not a finance role of this organisation } } }
   /v1/energy/kpi-methods:
     get: { summary: 'Energy KPI methodology registry (unit, formula, period, provenance) and versioned emission factors', responses: { '200': { description: ok } } }
   /v1/energy/sites/{id}/performance:

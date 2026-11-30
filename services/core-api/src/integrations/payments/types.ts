@@ -12,7 +12,7 @@ export interface PaymentResult { status: 'authorised' | 'captured' | 'declined' 
 
 export interface CheckoutSession { providerRef: string; checkoutUrl: string; expiresAt: string }
 
-export type WebhookEventType = 'payment.captured' | 'payment.failed' | 'refund.processed' | 'refund.failed';
+export type WebhookEventType = 'payment.captured' | 'payment.failed' | 'refund.processed' | 'refund.failed' | 'chargeback.opened' | 'chargeback.won' | 'chargeback.lost';
 export interface WebhookEvent { id: string; type: WebhookEventType; providerRef: string; amountMinor: number; currency: string; occurredAt: string; detail?: string }
 
 export interface SettlementLine { providerRef: string; kind: 'capture' | 'refund'; amountMinor: number; currency: string; settledAt: string }
