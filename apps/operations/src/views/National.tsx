@@ -35,7 +35,7 @@ export function National({ v }: { v: V }) {
         <div style={{ "background": "#174C4F", "borderRadius": "12px", "padding": "20px" }}>
           <div style={{ "display": "flex", "alignItems": "baseline", "justifyContent": "space-between", "gap": "12px", "flexWrap": "wrap" }}>
             <div style={{ "font": "600 16px Archivo,sans-serif", "color": "#F1F5F3" }}>
-              National target · 20% EV share of new registrations by 2030
+              {v.natTargetTitle ?? "National target · 20% EV share of new registrations by 2030"}
             </div>
             <span style={{ "font": "500 10px 'JetBrains Mono',monospace", "letterSpacing": ".12em", "color": "#8FB3B2" }}>
               NDC TRANSPORT
@@ -43,7 +43,7 @@ export function National({ v }: { v: V }) {
           </div>
           <div style={{ "marginTop": "20px", "display": "flex", "alignItems": "flex-end", "gap": "10px" }}>
             <div style={{ "font": "600 42px/1 'JetBrains Mono',monospace", "color": "#E3E52C" }}>
-              4.1
+              {v.natShare ?? "4.1"}
               <span style={{ "fontSize": "19px", "color": "#8FB3B2" }}>
                 %
               </span>
@@ -57,16 +57,16 @@ export function National({ v }: { v: V }) {
           </div>
           <div style={{ "marginTop": "9px", "display": "flex", "justifyContent": "space-between", "font": "400 11.5px Archivo,sans-serif", "color": "#8FB3B2" }}>
             <span>
-              2026 · 4.1%
+              {v.natShareLabel ?? "2026 · 4.1%"}
             </span>
             <span>
-              2030 target · 20%
+              {v.natTargetLabel ?? "2030 target · 20%"}
             </span>
           </div>
           <div style={{ "marginTop": "18px", "paddingTop": "16px", "borderTop": "1px solid #2A6467", "display": "grid", "gridTemplateColumns": "repeat(auto-fit,minmax(120px,1fr))", "gap": "14px" }}>
             <div>
               <div style={{ "font": "600 18px/1 'JetBrains Mono',monospace", "color": "#F1F5F3" }}>
-                386
+                {v.natEvs ?? "386"}
               </div>
               <div style={{ "marginTop": "5px", "font": "400 11px Archivo,sans-serif", "color": "#8FB3B2" }}>
                 EVs registered
@@ -74,7 +74,7 @@ export function National({ v }: { v: V }) {
             </div>
             <div>
               <div style={{ "font": "600 18px/1 'JetBrains Mono',monospace", "color": "#F1F5F3" }}>
-                +64
+                {v.natEvsDelta ?? "+64"}
               </div>
               <div style={{ "marginTop": "5px", "font": "400 11px Archivo,sans-serif", "color": "#8FB3B2" }}>
                 This quarter
@@ -82,7 +82,7 @@ export function National({ v }: { v: V }) {
             </div>
             <div>
               <div style={{ "font": "600 18px/1 'JetBrains Mono',monospace", "color": "#F1F5F3" }}>
-                1 : 6.7
+                {v.natRatio ?? "1 : 6.7"}
               </div>
               <div style={{ "marginTop": "5px", "font": "400 11px Archivo,sans-serif", "color": "#8FB3B2" }}>
                 Public connector per EV
@@ -204,7 +204,7 @@ export function National({ v }: { v: V }) {
             Activity by network
           </div>
           <div style={{ "font": "400 12.5px Archivo,sans-serif", "color": "#6B6E7A" }}>
-            September · groups under 5 sessions are suppressed
+            {v.natPeriodNote ?? "September · groups under 5 sessions are suppressed"}
           </div>
         </div>
         <div style={{ "overflowX": "auto" }}>

@@ -1,8 +1,11 @@
 import type { Hono } from 'hono';
+import { z } from 'zod';
+import { createHash, randomBytes } from 'node:crypto';
+import { planById } from '@tropos/shared';
 import { healthChecks } from '../services/monitor';
 import { profileOf } from '../config';
 import type { Deps, Env } from './common';
-import { audit, iso, num, requireAuth } from './common';
+import { audit, body, iso, newId, num, requireAuth } from './common';
 import { ctxFor, hasPerm } from '../auth/principal';
 import { ApiError } from '../http/errors';
 
@@ -64,5 +67,46 @@ export function registerJobsAdmin(app: Hono<Env>, deps: Deps) {
     if (!(await deps.jobs.retry(Number(c.req.param('id'))))) throw new ApiError('not_found', 'dead job not found');
     await deps.db.sys((q) => audit(q, c, { tenantId: null, action: 'system.job.retried', category: 'config', targetType: 'job', targetId: c.req.param('id') }));
     return c.json({ requeued: true });
+  });
+}
+
+/** Organisation onboarding (platform admin) and department management (organisation admin). */
+export function registerOnboarding(app: Hono<Env>, deps: Deps) {
+  const TenantIn = z.object({
+    id: z.string().regex(/^ten_[a-z0-9_]{3,40}$/), name: z.string().min(3).max(120), kind: z.enum(['cpo', 'fleet', 'government', 'site_host', 'energy_client', 'consumer']),
+    territory: z.string().regex(/^[A-Z]{2}$/).default('GD'), planId: z.string().max(40), products: z.array(z.enum(['driver', 'operations', 'energy'])).min(1),
+    adminEmail: z.email().max(254),
+  });
+  app.post('/v1/tenants', async (c) => {
+    const p = requireAuth(c);
+    if (!p.memberships.some((m) => m.role === 'platform_admin')) throw new ApiError('forbidden', 'platform admin only');
+    const req = await body(c, TenantIn);
+    if (!planById(req.planId)) throw new ApiError('bad_request', 'unknown plan');
+    if (deps.cfg.AUTH_MODE === 'dev' && !req.adminEmail.endsWith('@example.invalid')) throw new ApiError('unprocessable', 'sandbox organisations use @example.invalid administrators');
+    const token = randomBytes(24).toString('base64url');
+    const invId = newId('inv');
+    const expires = new Date(deps.now().getTime() + 7 * 86_400_000).toISOString();
+    await deps.db.sys(async (q) => {
+      if ((await q.query('SELECT 1 FROM tenants WHERE id=$1', [req.id])).rows[0]) throw new ApiError('conflict', 'organisation id already exists');
+      await q.query(`INSERT INTO tenants (id, slug, name, kind, territory, plan_id, products) VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+        [req.id, req.id.replace(/^ten_/, '').replace(/_/g, '-'), req.name, req.kind, req.territory, req.planId, req.products]);
+      await q.query(`INSERT INTO invitations (id,tenant_id,email,role,token_hash,invited_by,expires_at) VALUES ($1,$2,lower($3),'org_admin',$4,$5,$6)`,
+        [invId, req.id, req.adminEmail, createHash('sha256').update(token).digest('hex'), p.userId, expires]);
+      await audit(q, c, { tenantId: req.id, action: 'tenant.onboarded', category: 'config', targetType: 'tenant', targetId: req.id, detail: { kind: req.kind, plan: req.planId } });
+    });
+    return c.json({ id: req.id, adminInvitation: { id: invId, expiresAt: expires, ...(deps.cfg.TROPOS_ENV === 'production' ? {} : { token }) } }, 201);
+  });
+
+  const DeptIn = z.object({ tenantId: z.string().regex(/^ten_[a-z0-9_]+$/), name: z.string().min(2).max(80), budgetMinor: z.number().int().min(0).max(1_000_000_000).default(0) });
+  app.post('/v1/departments', async (c) => {
+    const p = requireAuth(c);
+    const req = await body(c, DeptIn);
+    if (!hasPerm(p, 'users.manage', req.tenantId)) throw new ApiError('forbidden', 'organisation administrators only');
+    const id = newId('dep');
+    await deps.db.tx({ tenantIds: [req.tenantId], userId: p.userId }, async (q) => {
+      await q.query('INSERT INTO departments (id, tenant_id, name, budget_minor) VALUES ($1,$2,$3,$4)', [id, req.tenantId, req.name, req.budgetMinor]);
+      await audit(q, c, { tenantId: req.tenantId, action: 'department.created', category: 'config', targetType: 'department', targetId: id });
+    });
+    return c.json({ id, tenantId: req.tenantId, name: req.name, budgetMinor: req.budgetMinor }, 201);
   });
 }

@@ -5,6 +5,7 @@
 /* eslint-disable */
 import { Fragment } from 'react';
 import type { V } from '../types';
+import { OnboardOrg } from '../AdminForms';
 
 export function Admin({ v }: { v: V }) {
   return (
@@ -88,6 +89,7 @@ export function Admin({ v }: { v: V }) {
           </table>
         </div>
       </div>
+      {v.onboard ? <OnboardOrg {...v.onboard} /> : null}
     </>
   );
 }

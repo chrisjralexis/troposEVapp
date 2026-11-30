@@ -13,10 +13,10 @@ export function Schedule({ v }: { v: V }) {
         <div style={{ "display": "flex", "alignItems": "center", "justifyContent": "space-between", "gap": "14px", "flexWrap": "wrap" }}>
           <div>
             <div style={{ "font": "600 15px Archivo,sans-serif" }}>
-              Overnight plan · Grand Anse depot
+              {v.schedTitle ?? 'Overnight plan · Grand Anse depot'}
             </div>
             <div style={{ "marginTop": "4px", "font": "400 12.5px Archivo,sans-serif", "color": "#6B6E7A" }}>
-              6 chargers · 18:00 to 06:00 · all vehicles meet minimum SOC before departure
+              {v.schedSub ?? '6 chargers · 18:00 to 06:00 · all vehicles meet minimum SOC before departure'}
             </div>
           </div>
           <div style={{ "display": "flex", "gap": "8px", "alignItems": "center" }}>

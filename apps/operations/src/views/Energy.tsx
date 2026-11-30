@@ -20,7 +20,7 @@ export function Energy({ v }: { v: V }) {
             </div>
           </div>
           <div style={{ "font": "500 10px 'JetBrains Mono',monospace", "letterSpacing": ".13em", "color": "#8FB3B2" }}>
-            LIVE · 13:42
+            {v.energyLive ?? "LIVE · 13:42"}
           </div>
         </div>
         <div style={{ "marginTop": "22px", "display": "grid", "gridTemplateColumns": "repeat(auto-fit,minmax(160px,1fr))", "gap": "11px" }}>

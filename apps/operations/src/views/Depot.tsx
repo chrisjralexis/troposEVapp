@@ -12,7 +12,7 @@ export function Depot({ v }: { v: V }) {
       <div style={{ "display": "grid", "gridTemplateColumns": "repeat(auto-fit,minmax(300px,1fr))", "gap": "14px" }}>
         <div style={{ "background": "#fff", "border": "1px solid #D8D5CF", "borderRadius": "12px", "padding": "18px" }}>
           <div style={{ "font": "600 15px Archivo,sans-serif" }}>
-            Grand Anse depot · bay layout
+            {v.depotTitle ?? 'Grand Anse depot · bay layout'}
           </div>
           <div style={{ "marginTop": "14px", "display": "grid", "gridTemplateColumns": "repeat(3,1fr)", "gap": "9px" }}>
             {(v.bays ?? []).map((b: any, b$i: number) => (
@@ -42,31 +42,31 @@ export function Depot({ v }: { v: V }) {
             </div>
             <div style={{ "marginTop": "12px", "display": "flex", "alignItems": "baseline", "gap": "8px" }}>
               <span style={{ "font": "600 40px/1 'JetBrains Mono',monospace", "color": "#F1F5F3" }}>
-                184
+                {v.depotLoad ?? '184'}
               </span>
               <span style={{ "font": "500 14px Archivo,sans-serif", "color": "#8FB3B2" }}>
-                kW of 250 kW
+                {v.depotCap ?? 'kW of 250 kW'}
               </span>
             </div>
             <div style={{ "marginTop": "14px", "height": "8px", "background": "#0F3B3E", "borderRadius": "4px", "overflow": "hidden" }}>
-              <div style={{ "width": "74%", "height": "8px", "background": "#E3E52C" }}></div>
+              <div style={{ "width": v.depotLoadW ?? "74%", "height": "8px", "background": "#E3E52C" }}></div>
             </div>
             <div style={{ "marginTop": "10px", "font": "400 12px Archivo,sans-serif", "color": "#8FB3B2" }}>
-              Headroom 66 kW · load cap enforced by the scheduler
+              {v.depotHeadroom ?? 'Headroom 66 kW · load cap enforced by the scheduler'}
             </div>
           </div>
           <div style={{ "background": "#fff", "border": "1px solid #D8D5CF", "borderRadius": "12px", "padding": "18px", "display": "grid", "gridTemplateColumns": "1fr 1fr", "gap": "14px" }}>
             <div>
               <div style={{ "font": "500 10px 'JetBrains Mono',monospace", "letterSpacing": ".11em", "color": "#6B6E7A" }}>
-                ENERGY TODAY
+                {v.depotEnergyLabel ?? 'ENERGY TODAY'}
               </div>
               <div style={{ "marginTop": "9px", "font": "600 24px/1 'JetBrains Mono',monospace" }}>
-                612 kWh
+                {v.depotEnergy ?? '612 kWh'}
               </div>
             </div>
             <div>
               <div style={{ "font": "500 10px 'JetBrains Mono',monospace", "letterSpacing": ".11em", "color": "#6B6E7A" }}>
-                COST TODAY
+                {v.depotCostLabel ?? 'COST TODAY'}
               </div>
               <div style={{ "marginTop": "9px", "font": "600 24px/1 'JetBrains Mono',monospace" }}>
                 {v.depotCost}
@@ -74,18 +74,18 @@ export function Depot({ v }: { v: V }) {
             </div>
             <div>
               <div style={{ "font": "500 10px 'JetBrains Mono',monospace", "letterSpacing": ".11em", "color": "#6B6E7A" }}>
-                AVAILABLE
+                {v.depotAvailLabel ?? 'AVAILABLE'}
               </div>
               <div style={{ "marginTop": "9px", "font": "600 24px/1 'JetBrains Mono',monospace" }}>
-                2 / 6
+                {v.depotAvail ?? '2 / 6'}
               </div>
             </div>
             <div>
               <div style={{ "font": "500 10px 'JetBrains Mono',monospace", "letterSpacing": ".11em", "color": "#6B6E7A" }}>
-                FAULTS
+                {v.depotFaultsLabel ?? 'FAULTS'}
               </div>
               <div style={{ "marginTop": "9px", "font": "600 24px/1 'JetBrains Mono',monospace", "color": "#C13B2E" }}>
-                1
+                {v.depotFaults ?? '1'}
               </div>
             </div>
           </div>

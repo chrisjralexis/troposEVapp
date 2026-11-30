@@ -52,10 +52,10 @@ export function OpOverview({ v }: { v: V }) {
           </div>
           <div style={{ "marginTop": "10px", "display": "flex", "justifyContent": "space-between", "font": "400 10.5px 'JetBrains Mono',monospace", "color": "#6B6E7A" }}>
             <span>
-              30 Aug
+              {v.chartFrom ?? "30 Aug"}
             </span>
             <span>
-              12 Sep
+              {v.chartTo ?? "12 Sep"}
             </span>
           </div>
         </div>

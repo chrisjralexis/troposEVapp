@@ -20,7 +20,7 @@ import { registerFleet } from '../modules/fleet';
 import { registerIdentity } from '../modules/identity';
 import { registerAssets } from '../modules/assets';
 import { createChargingService, type ChargingService } from '../services/charging';
-import { registerAdmin, registerJobsAdmin } from '../modules/admin';
+import { registerAdmin, registerJobsAdmin, registerOnboarding } from '../modules/admin';
 import { registerPrivacy } from '../modules/privacy';
 import { registerPlanning } from '../modules/planning';
 
@@ -110,6 +110,7 @@ export function createApp(deps: Deps, svc: ChargingService = createChargingServi
   registerReports(app, deps);
   registerAdmin(app, deps);
   registerJobsAdmin(app, deps);
+  registerOnboarding(app, deps);
   registerPrivacy(app, deps);
   registerPlanning(app, deps);
 

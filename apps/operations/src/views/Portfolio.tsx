@@ -37,7 +37,7 @@ export function Portfolio({ v }: { v: V }) {
             Sites by parish
           </div>
           <div style={{ "marginLeft": "auto", "font": "500 11px 'JetBrains Mono',monospace", "color": "#6B6E7A" }}>
-            14 SITES · 41 CHARGERS
+            {v.portCount ?? "14 SITES · 41 CHARGERS"}
           </div>
         </div>
         <div style={{ "overflowX": "auto" }}>

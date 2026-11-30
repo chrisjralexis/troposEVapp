@@ -202,10 +202,11 @@ export class OpsApp extends Component<OpsProps, any> {
     Object.keys(map).forEach((list) => {
       if (!Array.isArray(m[list])) return;
       m[list] = m[list].map((k) => {
-        const src = map[list][k.label] || 'calculated';
+        // Any figure Tropos does not hold ("—") is badged NO DATA, whatever its usual source.
+        const src = k.value === '—' ? 'unavailable' : (map[list][k.label] || 'calculated');
         const p = P[src];
         const extra = src === 'unavailable'
-          ? { value: '—', note: k.label === 'NETWORK UPTIME' ? 'Green Power and the GoG network do not report uptime to Tropos yet' : 'Not reported', color: '#6B6E7A' }
+          ? { value: '—', note: k.label === 'NETWORK UPTIME' ? 'Green Power and the GoG network do not report uptime to Tropos yet' : (k.value === '—' && k.note ? k.note : 'Not reported'), color: '#6B6E7A' }
           : {};
         return Object.assign({}, k, extra, { src: p.label, srcTitle: p.title, pBg: p.bg, pFg: p.fg });
       });

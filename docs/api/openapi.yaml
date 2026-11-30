@@ -138,6 +138,7 @@ paths:
     get: { summary: Tenant-scoped append-only audit log (audit.read), parameters: [{ name: category, in: query, schema: { type: string } }], responses: { '200': { description: ok } } }
   /v1/tenants:
     get: { summary: Tenants (tenants.manage), responses: { '200': { description: ok } } }
+    post: { summary: Onboard an organisation (platform admin) and issue a single-use invitation for its first administrator, responses: { '201': { description: created }, '409': { description: id exists } } }
   /v1/users:
     get: { summary: Users and memberships within administered tenants (users.manage), responses: { '200': { description: ok } } }
   /v1/system/health:
@@ -199,6 +200,7 @@ paths:
     get: { summary: Energy, cost and cost per km by fleet vehicle for a period, responses: { '200': { description: ok } } }
   /v1/departments:
     get: { summary: Departments with budget, spend and over-budget flag (spend via vehicle department), responses: { '200': { description: ok } } }
+    post: { summary: Create a department (organisation administrators of that organisation), responses: { '201': { description: created } } }
   /v1/departments/{id}/budget:
     post: { summary: Set a department budget (users.manage; audited as money), parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: ok } } }
   /v1/billing/statements:

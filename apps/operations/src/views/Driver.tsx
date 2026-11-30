@@ -16,31 +16,31 @@ export function Driver({ v }: { v: V }) {
               TROPOS FLEET
             </span>
             <span style={{ "font": "500 10px 'JetBrains Mono',monospace", "color": "#8C909E" }}>
-              06:12
+              {v.drvClock ?? "06:12"}
             </span>
           </div>
           <div style={{ "marginTop": "22px", "display": "flex", "alignItems": "center", "gap": "8px" }}>
             <span style={{ "width": "8px", "height": "8px", "borderRadius": "4px", "background": "#0E8F6E" }}></span>
             <span style={{ "font": "600 10.5px 'JetBrains Mono',monospace", "letterSpacing": ".13em", "color": "#0E8F6E" }}>
-              READY TO DEPART
+              {v.drvState ?? "READY TO DEPART"}
             </span>
           </div>
           <div style={{ "marginTop": "12px", "font": "600 30px/1.1 Archivo,sans-serif", "color": "#F6F5F2" }}>
-            Van 04
+            {v.drvName ?? "Van 04"}
           </div>
           <div style={{ "marginTop": "5px", "font": "500 12px 'JetBrains Mono',monospace", "color": "#6B6E7A" }}>
-            G 7712 · e-Transit
+            {v.drvMeta ?? "G 7712 · e-Transit"}
           </div>
           <div style={{ "marginTop": "22px", "background": "#15171D", "border": "1px solid #23252E", "borderRadius": "14px", "padding": "16px" }}>
             <div style={{ "display": "flex", "alignItems": "baseline", "justifyContent": "space-between" }}>
               <span style={{ "font": "600 44px/1 'JetBrains Mono',monospace", "color": "#F6F5F2" }}>
-                94
+                {v.drvSoc ?? "94"}
                 <span style={{ "fontSize": "19px", "color": "#6B6E7A" }}>
                   %
                 </span>
               </span>
               <span style={{ "font": "400 12.5px Archivo,sans-serif", "color": "#8C909E" }}>
-                312 km
+                {v.drvRange ?? "312 km"}
               </span>
             </div>
             <div style={{ "marginTop": "13px", "height": "7px", "background": "#23252E", "borderRadius": "4px", "overflow": "hidden" }}>
@@ -53,7 +53,7 @@ export function Driver({ v }: { v: V }) {
                 Departure
               </span>
               <span style={{ "font": "600 13px 'JetBrains Mono',monospace", "color": "#F6F5F2" }}>
-                06:30
+                {v.drvDeparts ?? "06:30"}
               </span>
             </div>
             <div style={{ "display": "flex", "justifyContent": "space-between", "padding": "13px 14px", "background": "#15171D", "border": "1px solid #23252E", "borderRadius": "12px" }}>
@@ -61,15 +61,15 @@ export function Driver({ v }: { v: V }) {
                 Bay
               </span>
               <span style={{ "font": "600 13px 'JetBrains Mono',monospace", "color": "#F6F5F2" }}>
-                GA-B4
+                {v.drvBay ?? "GA-B4"}
               </span>
             </div>
             <div style={{ "display": "flex", "justifyContent": "space-between", "padding": "13px 14px", "background": "#15171D", "border": "1px solid #23252E", "borderRadius": "12px" }}>
               <span style={{ "font": "500 13px Archivo,sans-serif", "color": "#8C909E" }}>
-                Tonight's bay
+                {v.drvNextLabel ?? "Tonight's bay"}
               </span>
               <span style={{ "font": "600 13px 'JetBrains Mono',monospace", "color": "#F6F5F2" }}>
-                GA-B2
+                {v.drvNext ?? "GA-B2"}
               </span>
             </div>
           </div>
