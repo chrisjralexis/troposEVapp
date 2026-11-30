@@ -17,6 +17,13 @@ Read in order. Each document states what is **implemented**, **simulated**,
 | 17 | Feature-readiness matrix (before vs after) | [10-readiness-matrix.md](10-readiness-matrix.md) |
 | 18–21 | Limitations · technical debt · backlog · acceptance criteria | [11-backlog.md](11-backlog.md) |
 | 22–25 | Effort & budget · recruitment · beta plan · launch roadmap | [12-plan.md](12-plan.md) |
+| Phase 2 | Operations port, wiring & UAT | [13-operations-parity.md](13-operations-parity.md) |
+| Phase 2 | Tropos Energy design integration & asset management | [14-energy.md](14-energy.md) |
+| Phase 2 | Tropos Driver API completion & state structure | [15-driver.md](15-driver.md) |
+| Phase 2 | Interoperability scenarios A–E | [16-interoperability.md](16-interoperability.md) |
+| Phase 2 | Security pack (threat model, checklist, DPIA, incident response, backup) & readiness gates A–E | [17-release-gates.md](17-release-gates.md) |
+| Phase 2 | Branches & merge sequence | [18-merge-sequence.md](18-merge-sequence.md) |
+| Phase 2 | Staging templates (not provisioned) | [../deploy/README.md](../deploy/README.md) |
 
 Operations-specific prototype documentation from the original handoff remains in
 [`apps/operations/docs/`](../apps/operations/docs/).

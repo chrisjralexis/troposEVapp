@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="robots" content="noindex" />
+<title>Tropos sandbox</title>
+<style>
+  body { margin: 0; background: #F6F5F2; color: #14151A; font: 400 15px/1.55 Archivo, system-ui, sans-serif; }
+  header { background: #174C4F; color: #F1F5F3; padding: 18px 20px; }
+  header b { color: #E3E52C; letter-spacing: .3em; font: 600 13px 'JetBrains Mono', monospace; }
+  main { max-width: 920px; margin: 0 auto; padding: 20px 16px 48px; }
+  .note { background: #FDF6E7; border: 1px solid #EBD9B4; color: #7A4E06; border-radius: 12px; padding: 12px 14px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 12px; margin-top: 16px; }
+  .card { background: #fff; border: 1px solid #E4E2DD; border-radius: 14px; padding: 16px; }
+  .card h2 { margin: 0 0 6px; font-size: 17px; }
+  a { color: #174C4F; font-weight: 600; }
+  code { font: 500 12.5px 'JetBrains Mono', monospace; background: #F3F1EC; padding: 1px 5px; border-radius: 5px; }
+  ul { padding-left: 18px; margin: 6px 0 0; }
+</style>
+</head>
+<body>
+<header><b>TROPOS</b> &nbsp;Development sandbox</header>
+<main>
+  <p class="note">Synthetic data only. Chargers, payments and vendor platforms are simulated, and equipment control is disabled. Don't share this URL publicly or enter real personal data.</p>
+  <div class="grid">
+    <section class="card">
+      <h2>Tropos Operations</h2>
+      <p>The operator, fleet, organisation, ministry, site-owner and admin consoles, connected to Tropos Core.</p>
+      <ul>
+        <li><a href="/?role=operator">Charge operator</a> · <a href="/?role=fleet">Fleet manager</a></li>
+        <li><a href="/?role=orgrole">Organisation</a> · <a href="/?role=ministry">Ministry</a></li>
+        <li><a href="/?role=host">Site owner</a> · <a href="/?role=admin">Tropos admin</a></li>
+        <li><a href="/?mode=demo">Demo mode (design samples)</a></li>
+      </ul>
+    </section>
+    <section class="card">
+      <h2>Tropos Energy</h2>
+      <p>Portfolio monitoring, asset register, work orders, client reports and simulated ingestion.</p>
+      <p>Runs on port <code>5174</code>. On Replit, it's the second exposed port.</p>
+    </section>
+    <section class="card">
+      <h2>Tropos Driver</h2>
+      <p>Mobile app (Expo). Start it separately with <code>npm run dev:driver</code>. Set <code>EXPO_PUBLIC_TROPOS_API_URL</code> to use the API.</p>
+    </section>
+    <section class="card">
+      <h2>Tropos Core API</h2>
+      <p>Port <code>4000</code>. Health: <a href="/api/healthz">/api/healthz</a>. Contract: <code>docs/api/openapi.yaml</code>.</p>
+      <p>Sandbox accounts use the <code>@example.invalid</code> domain (see <code>docs/08-setup.md</code>).</p>
+    </section>
+  </div>
+</main>
+</body>
+</html>

@@ -28,7 +28,15 @@ describe('Tropos Energy API', () => {
   it('REAP asset manager sees the multi-client portfolio', async () => {
     const r = await h.req('GET', '/v1/energy/sites?from=2026-10-21&to=2026-11-20', { as: U.energyMgr });
     expect(r.status).toBe(200);
-    expect(r.json.data.map((s: any) => s.id).sort()).toEqual(['esite_coral_resort', 'esite_harbour_cold', 'esite_reap_office', 'esite_res_morne']);
+    expect(r.json.data.map((s: any) => s.id).sort()).toEqual(['esite_coral_resort', 'esite_harbour_cold', 'esite_reap_200kwac', 'esite_reap_office', 'esite_res_morne']);
+    // The planned 200 kWac facility has no telemetry: no data, never a fabricated value.
+    const planned = r.json.data.find((s: any) => s.id === 'esite_reap_200kwac');
+    expect(planned.generationKwh).toBe(0);
+    expect(planned.lifecycle).toBe('planned');
+    expect(planned.commissionedOn).toBe('2027-06-30');
+    expect(r.json.data.find((s: any) => s.id === 'esite_coral_resort').lifecycle).toBe('operating');
+    expect(planned.dataCompleteness).toBe(0);
+    expect(planned.performanceRatio).toBeNull();
     expect(r.json.portfolio.generationKwh).toBeGreaterThan(0);
   });
 

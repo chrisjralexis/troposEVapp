@@ -44,12 +44,20 @@ export const newId = (prefix: string) => `${prefix}_${randomUUID().replace(/-/g,
 
 export type AuditCategory = 'auth' | 'money' | 'charger' | 'data_access' | 'config' | 'consent' | 'energy' | 'support';
 
-/** Audit entries never contain personal data — ids and coded facts only. */
-export async function audit(q: Queryable, c: Context<Env>, e: { tenantId: string | null; action: string; category: AuditCategory; targetType?: string; targetId?: string; detail?: Record<string, unknown>; role?: string }) {
+/** Who performed an action: a request principal, or the system (engine, adapters). */
+export interface Actor { userId: string | null; role: string | null; cid: string }
+export const systemActor = (cid = `sys-${randomUUID()}`): Actor => ({ userId: null, role: 'system', cid });
+export function actorOf(c: Context<Env>): Actor {
   const p = c.get('principal');
+  return { userId: p?.userId ?? null, role: p?.memberships[0]?.role ?? null, cid: c.get('cid') };
+}
+
+/** Audit entries never contain personal data — ids and coded facts only. */
+export async function audit(q: Queryable, who: Context<Env> | Actor, e: { tenantId: string | null; action: string; category: AuditCategory; targetType?: string; targetId?: string; detail?: Record<string, unknown>; role?: string }) {
+  const a: Actor = 'get' in who ? actorOf(who) : who;
   await q.query(
     `INSERT INTO audit_events (tenant_id, actor_user_id, actor_role, action, category, target_type, target_id, correlation_id, detail) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
-    [e.tenantId, p?.userId ?? null, e.role ?? p?.memberships[0]?.role ?? null, e.action, e.category, e.targetType ?? null, e.targetId ?? null, c.get('cid'), JSON.stringify(e.detail ?? {})],
+    [e.tenantId, a.userId, e.role ?? a.role, e.action, e.category, e.targetType ?? null, e.targetId ?? null, a.cid, JSON.stringify(e.detail ?? {})],
   );
 }
 

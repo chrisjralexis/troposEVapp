@@ -17,6 +17,8 @@ export class TroposApiError extends Error {
 export interface ClientOptions {
   baseUrl: string;
   getToken?: () => string | null | Promise<string | null>;
+  /** Organisation scope sent as x-tropos-tenant (multi-organisation users). */
+  getTenant?: () => string | null;
   timeoutMs?: number;
   fetch?: typeof fetch;
 }
@@ -26,13 +28,18 @@ export function idempotencyKey(prefix = 'k'): string {
   return `${prefix}-${Date.now().toString(36)}-${rnd}`;
 }
 
-export type SessionListItem = { id: string; siteId: string; siteName: string; state: string; vehicleId: string | null; requestedAt: string; endedAt: string | null; energyKwh: number | null; gross: Money | null; simulated: boolean };
+export type SessionListItem = {
+  id: string; siteId: string; siteName: string; chargerOcppId?: string; connectorNo?: number; state: string; vehicleId: string | null; vehiclePlate?: string | null;
+  requestedAt: string; startedAt?: string | null; endedAt: string | null; energyKwh: number | null; gross: Money | null; net?: Money | null; tax?: Money | null;
+  paymentMethod?: string; paymentId?: string | null; paymentStatus?: string | null; receiptNumber?: string | null; tariffVersionId?: string | null; failureReason?: string | null; simulated: boolean;
+};
+export type LedgerEntry = { kind: string; amountMinor: number; currency: string; sessionId: string | null; paymentId: string | null; siteId: string | null; receiptNumber: string | null; createdAt: string };
 export type SessionView = SessionDto & { failureReason: string | null };
 export interface EnergySiteDetail extends EnergySiteSummaryDto {
   bucket: 'day' | 'hour'; timezone: string;
   series: { t: string; generationKwh: number; consumptionKwh: number; gridImportKwh: number; gridExportKwh: number; batterySocPct: number | null; complete: boolean }[];
   alarms: { id: string; deviceId: string | null; severity: string; message: string; source: string; raisedAt: string; clearedAt: string | null }[];
-  workOrders: { id: string; kind: string; title: string; state: string; dueOn: string | null; alarmId: string | null }[];
+  workOrders: { id: string; kind: string; title: string; state: string; dueOn: string | null; alarmId: string | null; deviceId: string | null; findings: string | null; completedAt: string | null }[];
   integrations: { deviceId: string; adapter: string; assessment: { vendor: string; status: string; paths: string[]; limitations: string[] } | null }[];
 }
 export interface Recommendations {
@@ -49,6 +56,8 @@ export function createTroposClient(opts: ClientOptions) {
     const headers: Record<string, string> = { accept: 'application/json' };
     const token = opts.getToken ? await opts.getToken() : null;
     if (token) headers.authorization = `Bearer ${token}`;
+    const tenant = opts.getTenant?.();
+    if (tenant) headers['x-tropos-tenant'] = tenant;
     if (body !== undefined) headers['content-type'] = 'application/json';
     const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
     const timer = setTimeout(() => ctrl?.abort(), opts.timeoutMs ?? 10_000);
@@ -62,7 +71,8 @@ export function createTroposClient(opts: ClientOptions) {
       clearTimeout(timer);
     }
     const text = await res.text();
-    const json = text ? JSON.parse(text) : null;
+    const isJson = (res.headers.get('content-type') ?? '').includes('json');
+    const json = text && isJson ? JSON.parse(text) : text || null;
     if (!res.ok) {
       const err = (json as ApiError | null)?.error;
       throw new TroposApiError(res.status, err?.code ?? 'internal', err?.message ?? `HTTP ${res.status}`, err?.correlationId, err?.details);
@@ -76,6 +86,8 @@ export function createTroposClient(opts: ClientOptions) {
   };
 
   return {
+    /** Escape hatch for endpoints without a typed helper yet. */
+    request: <T = any>(method: 'GET' | 'POST', path: string, body?: unknown) => call<T>(method, path, body),
     meta: () => call<{ environment: string; simulation: Record<string, boolean>; notice: string; energyControlEnabled: boolean }>('GET', '/v1/meta'),
     devLogin: (email: string) => call<{ token: string; expiresIn: number }>('POST', '/v1/auth/dev-login', { email }),
     me: () => call<Me>('GET', '/v1/me'),
@@ -86,8 +98,8 @@ export function createTroposClient(opts: ClientOptions) {
     session: (id: string) => call<SessionView>('GET', `/v1/sessions/${encodeURIComponent(id)}`),
     stopSession: (id: string) => call<SessionView>('POST', `/v1/sessions/${encodeURIComponent(id)}/stop`),
     sessions: (scope: 'mine' | 'tenant' = 'mine') => call<{ data: SessionListItem[] }>('GET', `/v1/sessions${qs({ scope })}`),
-    wallet: () => call<{ balance: Money; ledger: unknown[]; simulated: boolean }>('GET', '/v1/wallet'),
-    topup: (amountMinor: number, key = idempotencyKey('top')) => call<{ balance: Money }>('POST', '/v1/wallet/topups', { amountMinor, idempotencyKey: key }),
+    wallet: () => call<{ balance: Money; ledger: LedgerEntry[]; simulated: boolean }>('GET', '/v1/wallet'),
+    topup: (amountMinor: number, key = idempotencyKey('top'), method?: 'card_sandbox' | 'card_sandbox_decline') => call<{ balance: Money; receiptNumber?: string }>('POST', '/v1/wallet/topups', { amountMinor, idempotencyKey: key, ...(method ? { method } : {}) }),
     vehicles: (scope: 'mine' | 'tenant' = 'mine') => call<{ data: VehicleDto[] }>('GET', `/v1/vehicles${qs({ scope })}`),
     grantConsent: (req: ConsentGrantRequest) => call<{ id: string }>('POST', '/v1/consents', req),
     revokeConsent: (id: string) => call<{ id: string; revokedAt: string; telemetryRowsErased: number }>('POST', `/v1/consents/${encodeURIComponent(id)}/revoke`),
@@ -99,10 +111,29 @@ export function createTroposClient(opts: ClientOptions) {
     energySites: (q: { from?: string; to?: string } = {}) => call<{ data: EnergySiteSummaryDto[]; portfolio: { sites: number; dcKwp: number; generationKwh: number; avoidedKgCo2: number; openAlarms: number; estimatedSavings: Money }; simulated: boolean }>('GET', `/v1/energy/sites${qs(q)}`),
     energySite: (id: string, q: { from?: string; to?: string; bucket?: 'day' | 'hour' } = {}) => call<EnergySiteDetail>('GET', `/v1/energy/sites/${encodeURIComponent(id)}${qs(q)}`),
     recommendations: (id: string) => call<Recommendations>('GET', `/v1/energy/sites/${encodeURIComponent(id)}/recommendations`),
-    workOrders: () => call<{ data: { id: string; energySiteId: string | null; kind: string; title: string; state: string; dueOn: string | null }[] }>('GET', '/v1/work-orders'),
     nationalReport: (q: { from?: string; to?: string } = {}) => call<Record<string, unknown>>('GET', `/v1/reports/national${qs(q)}`),
     operatorReport: (q: { from?: string; to?: string } = {}) => call<Record<string, unknown>>('GET', `/v1/reports/operator${qs(q)}`),
     vendors: () => call<{ data: unknown[] }>('GET', '/v1/integrations/vendors'),
+    // Phase 2
+    tariffs: (siteId?: string) => call<{ data: any[] }>('GET', `/v1/tariffs${qs({ siteId })}`),
+    publishTariff: (siteId: string, body: { energyPriceMinorPerKwh: number; idleFeeMinorPerMin?: number; idleGraceMin?: number; sessionFeeMinor?: number; effectiveFrom?: string; reason: string }) =>
+      call<{ id: string; effectiveFrom: string }>('POST', `/v1/sites/${encodeURIComponent(siteId)}/tariffs`, body),
+    supportCases: (kind?: 'disputes') => call<{ data: any[] }>('GET', `/v1/support/cases${qs({ kind })}`),
+    myCases: () => call<{ data: any[] }>('GET', '/v1/support/cases/mine'),
+    replyCase: (id: string, body: { body: string; state?: string }) => call<{ state: string }>('POST', `/v1/support/cases/${encodeURIComponent(id)}/reply`, body),
+    decideCase: (id: string, body: { decision: 'refund' | 'decline'; amountMinor?: number; reason: string }) => call<{ refundId: string | null }>('POST', `/v1/support/cases/${encodeURIComponent(id)}/decision`, body),
+    refundRequest: (sessionId: string, body: { amountMinor: number; reason: string }) => call<{ id: string }>('POST', `/v1/sessions/${encodeURIComponent(sessionId)}/refund-request`, body),
+    fleetReadiness: () => call<{ data: any[] }>('GET', '/v1/fleet/readiness'),
+    assign: (body: { vehicleId: string; userId: string; departureAt?: string; requiredSocPct?: number; note?: string }) => call<unknown>('POST', '/v1/fleet/assignments', body),
+    fleetCosts: (q: { from?: string; to?: string } = {}) => call<{ data: any[]; totals: any }>('GET', `/v1/fleet/costs${qs(q)}`),
+    departments: (q: { from?: string; to?: string } = {}) => call<{ data: any[] }>('GET', `/v1/departments${qs(q)}`),
+    hostStatement: (q: { from?: string; to?: string } = {}) => call<{ sites: any[]; methodology: string }>('GET', `/v1/reports/host-statement${qs(q)}`),
+    users: () => call<{ data: any[] }>('GET', '/v1/users'),
+    tenants: () => call<{ data: any[] }>('GET', '/v1/tenants'),
+    health: () => call<any>('GET', '/v1/system/health'),
+    audit: (category?: string) => call<{ data: any[] }>('GET', `/v1/audit-events${qs({ category })}`),
+    payments: (sessionId?: string) => call<{ data: any[] }>('GET', `/v1/payments${qs({ sessionId })}`),
+    workOrders: (q: { energySiteId?: string; chargerId?: string } = {}) => call<{ data: any[] }>('GET', `/v1/work-orders${qs(q)}`),
   };
 }
 

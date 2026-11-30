@@ -1,4 +1,5 @@
 import { createApp } from '../src/http/app';
+import { createChargingService } from '../src/services/charging';
 import { buildDeps } from '../src/server';
 import { migrate } from '../src/db/migrate';
 import { seed } from '../src/db/seed';
@@ -14,10 +15,12 @@ export async function harness(env: Record<string, string> = {}) {
   if (pgUrl) await deps.db.exec('DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public;');
   await migrate(deps.db);
   await seed(deps.db, { now: T0, energyDays: 35 });
-  const app = createApp(deps);
+  const svc = createChargingService(deps);
+  const app = createApp(deps, svc);
   const tokens = new Map<string, string>();
   const api = {
     deps,
+    svc,
     advance(ms: number) { now = new Date(now.getTime() + ms); },
     async token(email: string) {
       if (!tokens.has(email)) {
@@ -27,9 +30,10 @@ export async function harness(env: Record<string, string> = {}) {
       }
       return tokens.get(email)!;
     },
-    async req(method: string, path: string, opts: { as?: string; body?: unknown; headers?: Record<string, string> } = {}) {
+    async req(method: string, path: string, opts: { as?: string; body?: unknown; headers?: Record<string, string>; tenant?: string } = {}) {
       const headers: Record<string, string> = { ...(opts.headers ?? {}) };
       if (opts.as) headers.authorization = `Bearer ${await api.token(opts.as)}`;
+      if (opts.tenant) headers['x-tropos-tenant'] = opts.tenant;
       if (opts.body !== undefined) headers['content-type'] = 'application/json';
       const r = await app.request(path, { method, headers, body: opts.body === undefined ? undefined : JSON.stringify(opts.body) });
       const text = await r.text();
@@ -37,6 +41,7 @@ export async function harness(env: Record<string, string> = {}) {
       try { json = text ? JSON.parse(text) : null; } catch { json = text; }
       return { status: r.status, json, headers: r.headers };
     },
+    forget(email: string) { tokens.delete(email); },
     close: () => deps.db.close(),
   };
   return api;
@@ -54,4 +59,7 @@ export const U = {
   harbour: 'facilities@example.invalid',
   tech: 'technician@example.invalid',
   admin: 'admin@example.invalid',
+  orgAdmin: 'org.admin@example.invalid',
+  shuttle: 'shuttle.driver@example.invalid',
+  synth1: 'driver1@example.invalid',
 };

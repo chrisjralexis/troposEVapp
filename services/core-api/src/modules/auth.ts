@@ -10,10 +10,16 @@ export function registerAuth(app: Hono<Env>, deps: Deps) {
   app.post('/v1/auth/dev-login', async (c) => {
     if (deps.cfg.AUTH_MODE !== 'dev' || !deps.auth.issueDevToken) throw new ApiError('not_found', 'route not found');
     const { email } = await body(c, DevLoginRequest);
-    const u = (await deps.db.sys((q) => q.query<{ id: string }>('SELECT id FROM users WHERE lower(email)=lower($1) AND disabled_at IS NULL', [email]))).rows[0];
-    if (!u || !email.endsWith('@example.invalid')) throw new ApiError('unauthenticated', 'unknown development account');
-    const token = await deps.auth.issueDevToken(u.id);
-    await deps.db.sys((q) => audit(q, c, { tenantId: null, action: 'auth.dev_login', category: 'auth', targetType: 'user', targetId: u.id }));
+    const u = (await deps.db.sys((q) => q.query<{ id: string; session_epoch: number }>('SELECT id, session_epoch FROM users WHERE lower(email)=lower($1) AND disabled_at IS NULL', [email]))).rows[0];
+    if (!u || !email.endsWith('@example.invalid')) {
+      await deps.db.sys((q) => audit(q, c, { tenantId: null, action: 'auth.dev_login.failed', category: 'auth' }));
+      throw new ApiError('unauthenticated', 'unknown development account');
+    }
+    const token = await deps.auth.issueDevToken(u.id, Number(u.session_epoch));
+    await deps.db.sys(async (q) => {
+      await q.query('UPDATE users SET last_login_at=$2 WHERE id=$1', [u.id, deps.now().toISOString()]);
+      await audit(q, c, { tenantId: null, action: 'auth.dev_login', category: 'auth', targetType: 'user', targetId: u.id });
+    });
     return c.json({ token, tokenType: 'Bearer', expiresIn: 8 * 3600 });
   });
 

@@ -1,0 +1,133 @@
+// Charging service: session state machine, pricing and payment capture.
+// Shared by HTTP handlers and the background engine, so session progress no
+// longer depends on someone polling (the engine ticks active sessions).
+
+import { assertTransition, freshness, priceSession, STALE_AFTER_S, type SessionDto, type SessionState, type TariffVersion } from '@tropos/shared';
+import type { Queryable } from '../db/db';
+import type { Actor, Deps } from '../modules/common';
+import { audit, iso, newId, num, systemActor } from '../modules/common';
+import type { ChargerRef, ChargingEvent } from '../integrations/charging/types';
+import { notFound } from '../http/errors';
+import { allocateReceipt } from './payments';
+
+type Row = Record<string, unknown>;
+export const ACTIVE_STATES: SessionState[] = ['requested', 'authorising', 'handshake', 'charging', 'suspended', 'finishing'];
+
+export async function chargerRef(q: Queryable, chargerId: string, connectorNo: number): Promise<ChargerRef & { tenantId: string; siteId: string; standard: string; lifecycle: string }> {
+  const r = (await q.query<Row>(`SELECT c.id, c.ocpp_id, c.last_seen_at, c.tenant_id, c.site_id, c.lifecycle, k.status, k.power_kw, k.mode, k.standard
+    FROM chargers c JOIN connectors k ON k.charger_id=c.id WHERE c.id=$1 AND k.connector_no=$2`, [chargerId, connectorNo])).rows[0];
+  if (!r) throw notFound('connector');
+  return { chargerId: r.id as string, ocppId: r.ocpp_id as string, connectorNo, lastSeenAt: iso(r.last_seen_at), connectorStatus: r.status as string,
+    powerKw: num(r.power_kw), mode: r.mode as 'AC', tenantId: r.tenant_id as string, siteId: r.site_id as string, standard: r.standard as string, lifecycle: r.lifecycle as string };
+}
+
+export function tariffOf(r: Row): TariffVersion {
+  return { id: r.id as string, currency: r.currency as 'XCD', energyPriceMinorPerKwh: num(r.energy_price_minor_per_kwh), idleFeeMinorPerMin: num(r.idle_fee_minor_per_min),
+    idleGraceMin: num(r.idle_grace_min), sessionFeeMinor: num(r.session_fee_minor), taxRate: num(r.tax_rate), effectiveFrom: iso(r.effective_from)!, effectiveTo: iso(r.effective_to) };
+}
+
+export function sessionDto(s: Row, tariff: TariffVersion | null, now: Date): SessionDto & { failureReason: string | null; paymentId: string | null; receiptNumber: string | null; paymentStatus: string | null } {
+  const kwh = s.meter_start_wh != null && s.last_meter_wh != null ? (num(s.last_meter_wh) - num(s.meter_start_wh)) / 1000 : null;
+  const meterAt = iso(s.last_meter_at);
+  const price = s.state === 'completed' && tariff && s.meter_stop_wh != null ? priceSession(tariff, num(s.meter_start_wh), num(s.meter_stop_wh)) : null;
+  return {
+    id: s.id as string, siteId: s.site_id as string, chargerId: s.charger_id as string, connectorNo: num(s.connector_no), vehicleId: (s.vehicle_id as string) ?? null,
+    state: s.state as SessionState, startedAt: iso(s.started_at), endedAt: iso(s.ended_at),
+    energyKwh: { value: kwh, unit: 'kWh', source: 'measured', quality: s.simulated ? 'simulated' : 'good', observedAt: meterAt, receivedAt: meterAt, provider: 'sim.ocpp16' },
+    powerKw: { value: s.state === 'charging' && s.last_power_w != null ? num(s.last_power_w) / 1000 : null, unit: 'kW', source: 'measured',
+      quality: freshness(meterAt, STALE_AFTER_S.meterValue, now) === 'live' ? (s.simulated ? 'simulated' : 'good') : 'suspect', observedAt: meterAt, receivedAt: meterAt, provider: 'sim.ocpp16' },
+    price, simulated: Boolean(s.simulated),
+    failureReason: (s.failure_reason as string) ?? null,
+    paymentId: (s.payment_id as string) ?? null, receiptNumber: (s.receipt_number as string) ?? null, paymentStatus: (s.payment_status as string) ?? null,
+  };
+}
+
+export function createChargingService(deps: Deps) {
+  const sysFor = (tenantId: string) => ({ tenantIds: [tenantId], userId: null });
+
+  async function applyEvents(s: Row, events: ChargingEvent[]): Promise<Row> {
+    if (!events.length) return s;
+    let state = s.state as SessionState;
+    const patch: Row = {};
+    for (const e of events) {
+      if (e.type === 'status' && e.state !== state) { assertTransition(state, e.state); state = e.state; if (e.state === 'charging') patch.started_at = e.at; }
+      if (e.type === 'transaction_started') { patch.meter_start_wh = e.meterStartWh; patch.last_meter_wh = e.meterStartWh; patch.last_meter_at = e.at; }
+      if (e.type === 'meter') { patch.last_meter_wh = e.energyWh; patch.last_power_w = e.powerW; patch.last_meter_at = e.at; }
+      if (e.type === 'transaction_stopped') { patch.meter_stop_wh = e.meterStopWh; patch.ended_at = e.at; }
+    }
+    const next: Row = { ...s, ...patch, state };
+    await deps.db.tx(sysFor(s.tenant_id as string), (q) => q.query(
+      `UPDATE charging_sessions SET state=$2, started_at=$3, meter_start_wh=$4, last_meter_wh=$5, last_power_w=$6, last_meter_at=$7, meter_stop_wh=$8, ended_at=$9 WHERE id=$1`,
+      [s.id, state, next.started_at ?? null, next.meter_start_wh ?? null, next.last_meter_wh ?? null, next.last_power_w ?? null, next.last_meter_at ?? null, next.meter_stop_wh ?? null, next.ended_at ?? null]));
+    return next;
+  }
+
+  /** Price, capture and close a session. Exactly-once: guarded by state='finishing' under row lock. */
+  async function finalise(s: Row, actor: Actor): Promise<Row> {
+    if (s.meter_stop_wh == null) return s;
+    const result = await deps.db.sys(async (q) => {
+      const cur = (await q.query<Row>('SELECT * FROM charging_sessions WHERE id=$1 FOR UPDATE', [s.id])).rows[0]!;
+      if (cur.state !== 'finishing') return cur; // already finalised by another worker
+      const t = tariffOf((await q.query<Row>('SELECT * FROM tariff_versions WHERE id=$1', [cur.tariff_version_id])).rows[0]!);
+      const p = priceSession(t, num(cur.meter_start_wh), num(cur.meter_stop_wh), 0);
+      let status: 'captured' | 'failed' | 'declined' = 'captured';
+      let provider = 'wallet', providerRef: string | null = null;
+      if (cur.payment_method === 'card_sandbox') {
+        const r = await deps.payments.capture({ amountMinor: p.gross.amountMinor, currency: p.gross.currency, reference: cur.id as string, method: 'card_sandbox' });
+        status = r.status === 'captured' ? 'captured' : 'declined'; provider = deps.payments.key; providerRef = r.providerRef;
+      } else if (cur.payment_method === 'fleet_account') {
+        provider = 'fleet_invoice';
+      } else {
+        const w = (await q.query<Row>('SELECT balance_minor FROM wallets WHERE user_id=$1 FOR UPDATE', [cur.user_id])).rows[0];
+        if (!w || num(w.balance_minor) < p.gross.amountMinor) status = 'failed';
+        else {
+          await q.query('UPDATE wallets SET balance_minor = balance_minor - $2 WHERE user_id=$1', [cur.user_id, p.gross.amountMinor]);
+          await q.query(`INSERT INTO ledger_entries (tenant_id,user_id,kind,amount_minor,currency,session_id) VALUES ('ten_public',$1,'charge',$2,$3,$4)`, [cur.user_id, -p.gross.amountMinor, p.gross.currency, cur.id]);
+        }
+      }
+      const payId = newId('pay');
+      const receipt = status === 'captured' ? await allocateReceipt(q, cur.tenant_id as string, deps.now()) : null;
+      await q.query(`UPDATE charging_sessions SET state='completed', gross_minor=$2, net_minor=$3, tax_minor=$4, currency=$5 WHERE id=$1`, [cur.id, p.gross.amountMinor, p.net.amountMinor, p.tax.amountMinor, p.gross.currency]);
+      await q.query(`INSERT INTO payments (id,tenant_id,session_id,user_id,provider,provider_ref,amount_minor,currency,status,receipt_number) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+        [payId, cur.tenant_id, cur.id, cur.user_id, provider, providerRef, p.gross.amountMinor, p.gross.currency, status, receipt]);
+      await q.query(`UPDATE connectors SET status='available', status_observed_at=$3 WHERE charger_id=$1 AND connector_no=$2 AND status='inuse'`, [cur.charger_id, cur.connector_no, deps.now().toISOString()]);
+      await audit(q, actor, { tenantId: cur.tenant_id as string, action: `session.completed.payment_${status}`, category: 'money', targetType: 'session', targetId: cur.id as string, detail: { grossMinor: p.gross.amountMinor, tariff: t.id, receipt } });
+      return (await q.query<Row>('SELECT * FROM charging_sessions WHERE id=$1', [cur.id])).rows[0]!;
+    });
+    return result;
+  }
+
+  /** Pull simulated events (or, for real adapters, nothing — events arrive by webhook) and apply them. */
+  async function advance(s: Row, actor: Actor): Promise<Row> {
+    if (!deps.charging.pollEvents || !ACTIVE_STATES.includes(s.state as SessionState)) return s;
+    const ref = await deps.db.sys((q) => chargerRef(q, s.charger_id as string, num(s.connector_no)));
+    const ev = deps.charging.pollEvents({ id: s.id as string, startedAt: iso(s.started_at), requestedAt: iso(s.requested_at)!, meterStartWh: s.meter_start_wh == null ? null : num(s.meter_start_wh),
+      lastMeterWh: s.last_meter_wh == null ? null : num(s.last_meter_wh), state: s.state as string, stopRequestedAt: iso(s.stop_requested_at) }, ref, deps.now());
+    let next = await applyEvents(s, ev);
+    if (ev.some((e) => e.type === 'transaction_stopped')) {
+      assertTransition(next.state as SessionState, 'finishing');
+      await deps.db.tx(sysFor(s.tenant_id as string), (q) => q.query(`UPDATE charging_sessions SET state='finishing' WHERE id=$1 AND state=$2`, [s.id, next.state]));
+      next = await finalise({ ...next, state: 'finishing' }, actor);
+    }
+    return next;
+  }
+
+  /** Engine tick: progress every active session. */
+  async function tick(): Promise<number> {
+    const active = (await deps.db.sys((q) => q.query<Row>(`SELECT * FROM charging_sessions WHERE state = ANY($1)`, [ACTIVE_STATES]))).rows;
+    const actor = systemActor('engine-tick');
+    for (const s of active) {
+      try { await advance(s, actor); } catch (e) { console.error(JSON.stringify({ level: 'warn', msg: 'engine advance failed', session: s.id, err: (e as Error).message })); }
+    }
+    return active.length;
+  }
+
+  /** Load a session row joined with its payment (for DTOs). */
+  async function loadWithPayment(q: Queryable, id: string): Promise<Row | undefined> {
+    return (await q.query<Row>(`SELECT s.*, p.id AS payment_id, p.receipt_number, p.status AS payment_status FROM charging_sessions s
+      LEFT JOIN LATERAL (SELECT id, receipt_number, status FROM payments WHERE session_id=s.id ORDER BY created_at DESC LIMIT 1) p ON true WHERE s.id=$1`, [id])).rows[0];
+  }
+
+  return { applyEvents, finalise, advance, tick, loadWithPayment, sysFor };
+}
+export type ChargingService = ReturnType<typeof createChargingService>;

@@ -19,6 +19,8 @@ npm run dev                 # API :4000 · Energy :5174 · Operations :3000 (/li
 
 ## 13 · Replit
 
+On Replit, `npm install && node scripts/dev-all.mjs` builds Operations and then starts the API (4000), Energy (5174) and Operations (3000). Open **`/start.html`** on port 3000 for the sandbox landing page, which links every role. Staging templates (not provisioned) are in `deploy/`.
+
 1. **Import from GitHub** → `chrisjralexis/troposEVapp`. The repo is private, so authorise the Replit GitHub app for it. Select branch `feature/tropos-ecosystem-foundation`.
 2. The root `.replit` runs `npm install && node scripts/dev-all.mjs` (Node 22 module).
 3. Webview port **3000** → Operations (`/live` for the API console, `/operations.dc.html` for the design prototype). Port **5174** → Energy. Port **4000** → API.

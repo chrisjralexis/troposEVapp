@@ -67,17 +67,23 @@ export interface VehicleDto {
   soc: DataPoint<number>;
   range: DataPoint<number>;
   telematics: { linked: boolean; provider: string | null; consentId: string | null; scopes: string[] };
+  ownership?: 'personal' | 'fleet';
+  /** Current fleet assignment (set by the fleet manager in Operations). */
+  assignment?: { userId: string; departureAt: string | null; requiredSocPct: number | null; note: string | null } | null;
 }
 
 export interface EnergySiteSummaryDto {
   id: string; tenantId: string; name: string; portfolio: string; segment: string; dcKwp: number; parish: string;
   chargingSiteId: string | null;
+  /** 'planned' until commissioned (commissionedOn on or before the period end); planned sites have no telemetry. commissionedOn may be a target date. */
+  lifecycle: 'operating' | 'planned'; commissionedOn: string | null;
   period: { from: string; to: string };
   generationKwh: number; consumptionKwh: number; gridImportKwh: number; gridExportKwh: number;
   selfConsumption: number | null; selfSufficiency: number | null; specificYield: number | null; performanceRatio: number | null;
   expectedKwh: number; underperformance: { ratio: number; severity: string; basis: string } | null;
   avoidedKgCo2: number; emissionFactorId: string;
-  estimatedSavings: Money;
+  /** null when the caller's role may not see financial figures (e.g. O&M technician). */
+  estimatedSavings: Money | null;
   dataCompleteness: number;
   openAlarms: number;
   devices: { id: string; kind: string; manufacturer: string; model: string; adapter: string; integrationStatus: string }[];

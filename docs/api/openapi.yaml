@@ -61,6 +61,7 @@ paths:
     get: { summary: Caller identity, memberships and effective permissions, responses: { '200': { description: ok }, '401': { description: unauthenticated } } }
   /v1/sites:
     get: { summary: Charging sites visible to the caller (public sites for anonymous; restricted sites for members), security: [{}, { bearer: [] }], responses: { '200': { description: ok } } }
+    post: { summary: Create a planned charging site (sites.write on the operator tenant; parish must be canonical), responses: { '201': { description: created }, '409': { description: id exists } } }
   /v1/sites/{id}:
     get: { summary: One site with chargers, connectors (status + freshness) and current tariff, security: [{}, { bearer: [] }], parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: ok }, '404': { description: not found or not visible } } }
   /v1/sessions:
@@ -118,6 +119,7 @@ paths:
   /v1/consents/{id}/revoke:
     post: { summary: Revoke consent; erases telemetry collected under it, parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: revoked } } }
   /v1/energy/sites:
+    post: { summary: Create an energy site (energy.write); portfolio created if new, responses: { '201': { description: created } } }
     get: { summary: Energy portfolio KPIs for visible sites (energy.read; site grants honoured), parameters: [{ name: from, in: query, schema: { type: string, format: date } }, { name: to, in: query, schema: { type: string, format: date } }], responses: { '200': { description: ok } } }
   /v1/energy/sites/{id}:
     get: { summary: Site KPIs, time series (bucket=day|hour, America/Grenada), alarms, work orders, integration status, parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: ok }, '404': { description: not found or not shared } } }
@@ -140,3 +142,87 @@ paths:
     get: { summary: Users and memberships within administered tenants (users.manage), responses: { '200': { description: ok } } }
   /v1/system/health:
     get: { summary: Platform health (platform admin), responses: { '200': { description: ok } } }
+
+  # ── Phase 2 (beta readiness) ──────────────────────────────────────────────
+  /v1/territories:
+    get: { summary: Territory configuration (currency, timezone, VAT, emission factor) — Grenada first, security: [], responses: { '200': { description: ok } } }
+  /v1/auth/logout-all:
+    post: { summary: Sign out everywhere (invalidates all dev tokens via session epoch; OIDC sessions must also be revoked at the IdP), responses: { '200': { description: ok } } }
+  /v1/invitations:
+    get: { summary: Invitations in administered organisations (users.manage), responses: { '200': { description: ok } } }
+    post: { summary: Invite a user with a role (and optional site scope). Token returned only outside production; only its hash is stored, responses: { '201': { description: created }, '403': { description: role not delegable } } }
+  /v1/invitations/{id}/revoke:
+    post: { summary: Revoke a pending invitation, parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: revoked } } }
+  /v1/invitations/accept:
+    post: { summary: Accept an invitation (dev - returns a token; OIDC - links the signed-in IdP subject), security: [{}, { bearer: [] }], responses: { '201': { description: user and membership created }, '422': { description: invalid, used, revoked or expired } } }
+  /v1/memberships:
+    post: { summary: Grant a role in an organisation (no self-changes; org admins cannot grant platform or government roles), responses: { '201': { description: granted } } }
+  /v1/memberships/revoke:
+    post: { summary: Revoke a role (also ends the user's sessions), responses: { '200': { description: revoked } } }
+  /v1/users/{id}/deactivate:
+    post: { summary: Deactivate an account immediately (caller must administer every organisation the user belongs to), parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: deactivated } } }
+  /v1/users/{id}/reactivate:
+    post: { summary: Reactivate an account, parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: reactivated } } }
+  /v1/sites/{id}/chargers:
+    post: { summary: Register a charger and its connectors (lifecycle registered), parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '201': { description: registered }, '409': { description: OCPP id exists } } }
+  /v1/chargers/{id}/commission:
+    post: { summary: Commission a charger (simulated BootNotification + heartbeat; requires a published tariff), parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: live }, '422': { description: no tariff } } }
+  /v1/tariffs:
+    get: { summary: Tariff versions (history) for visible sites, parameters: [{ name: siteId, in: query, schema: { type: string } }], responses: { '200': { description: ok } } }
+  /v1/sites/{id}/tariffs:
+    post:
+      summary: Publish a new tariff version (closes the previous one; never back-dated; VAT from territory). Driver prices update from effectiveFrom.
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [energyPriceMinorPerKwh, reason], properties: { energyPriceMinorPerKwh: { type: integer }, idleFeeMinorPerMin: { type: integer }, idleGraceMin: { type: integer }, sessionFeeMinor: { type: integer }, effectiveFrom: { type: string, format: date-time }, reason: { type: string } } } } } }
+      responses: { '201': { description: created }, '422': { description: back-dated } }
+  /v1/payments:
+    get: { summary: Payments with receipt numbers and refunded totals (sessions.read), parameters: [{ name: sessionId, in: query, schema: { type: string } }], responses: { '200': { description: ok } } }
+  /v1/sessions/{id}/refund-request:
+    post: { summary: Driver disputes their own completed, paid session (opens a billing case routed to the operator), parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '201': { description: case opened }, '409': { description: already open or not paid } } }
+  /v1/support/cases/mine:
+    get: { summary: The caller's own support cases and decisions, responses: { '200': { description: ok } } }
+  /v1/support/cases/{id}/events:
+    get: { summary: Case thread (reporter or operator), parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: ok } } }
+  /v1/support/cases/{id}/reply:
+    post: { summary: Operator reply (support.manage); optional state change, parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: ok } } }
+  /v1/support/cases/{id}/decision:
+    post: { summary: Decide a dispute — refund (via payment outbox) or decline with a reason (payments.refund), parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: decided }, '409': { description: already decided }, '422': { description: exceeds refundable } } }
+  /v1/fleet/readiness:
+    get: { summary: Fleet readiness — consented SoC (DataPoint), freshness, assignment requirement, live charging, calculated status; access is audited, responses: { '200': { description: ok } } }
+  /v1/fleet/assignments:
+    post: { summary: Assign a vehicle to a fleet driver with departure time and required SoC (vehicles.write); the driver sees it in Tropos Driver, responses: { '201': { description: assigned } } }
+  /v1/fleet/assignments/{vehicleId}/end:
+    post: { summary: End the current assignment, parameters: [{ name: vehicleId, in: path, required: true, schema: { type: string } }], responses: { '200': { description: ended } } }
+  /v1/fleet/drivers:
+    get: { summary: Fleet drivers available for assignment, responses: { '200': { description: ok } } }
+  /v1/fleet/costs:
+    get: { summary: Energy, cost and cost per km by fleet vehicle for a period, responses: { '200': { description: ok } } }
+  /v1/departments:
+    get: { summary: Departments with budget, spend and over-budget flag (spend via vehicle department), responses: { '200': { description: ok } } }
+  /v1/departments/{id}/budget:
+    post: { summary: Set a department budget (users.manage; audited as money), parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: ok } } }
+  /v1/billing/statements:
+    get: { summary: Enterprise statement of fleet-account charging by month and department (not a tax invoice), responses: { '200': { description: ok } } }
+  /v1/reports/host-statement:
+    get: { summary: Site-owner statement — hosted-site revenue and host share under the site agreement (json or csv), parameters: [{ name: format, in: query, schema: { type: string, enum: [json, csv] } }], responses: { '200': { description: ok } } }
+  /v1/energy/sites/{id}/update:
+    post: { summary: Update an energy site (energy.write), parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: ok } } }
+  /v1/energy/sites/{id}/devices:
+    post: { summary: Add a device (unique manufacturer + serial; adapter key must exist in the register), parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '201': { description: created } } }
+  /v1/energy/devices:
+    get: { summary: Devices with integration status and warranty state, parameters: [{ name: energySiteId, in: query, schema: { type: string } }], responses: { '200': { description: ok } } }
+  /v1/energy/devices/{id}/update:
+    post: { summary: Update device status, warranty, model or adapter, parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: ok } } }
+  /v1/work-orders/{id}/state:
+    post: { summary: Work order lifecycle; closing requires findings; closing clears the linked alarm and returns the device to service, parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: ok }, '422': { description: findings required } } }
+  /v1/documents:
+    get: { summary: Documents attached to an asset or work order, parameters: [{ name: ownerType, in: query, schema: { type: string } }, { name: ownerId, in: query, schema: { type: string } }], responses: { '200': { description: ok } } }
+    post: { summary: Register a document (inspection report, thermal image, warranty …) by checksum; binary storage not provisioned in sandbox, responses: { '201': { description: registered } } }
+  /v1/energy/sites/{id}/report:
+    get: { summary: Client performance report — format=html (print to PDF) or csv; financial lines withheld for roles without reporting rights, parameters: [{ name: id, in: path, required: true, schema: { type: string } }, { name: format, in: query, schema: { type: string, enum: [html, csv] } }], responses: { '200': { description: report } } }
+  /v1/integrations/adapters:
+    get: { summary: Vendor adapters (all simulated) with data-path description, security: [], responses: { '200': { description: ok } } }
+  /v1/integrations/{adapter}/simulate:
+    post: { summary: Generate a vendor-shaped payload for a site-day and ingest it (raw → normalised → intervals). SIMULATION=on only, parameters: [{ name: adapter, in: path, required: true, schema: { type: string } }], responses: { '201': { description: ingested } } }
+  /v1/integrations/raw:
+    get: { summary: Raw telemetry records with normalisation results (traceability), responses: { '200': { description: ok } } }

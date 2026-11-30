@@ -56,7 +56,7 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
   driver: P('sites.read_public', 'sessions.read_own', 'sessions.start', 'vehicles.read_own', 'consents.manage_own'),
   fleet_driver: P('sites.read_public', 'sessions.read_own', 'sessions.start', 'vehicles.read_own', 'consents.manage_own'),
   fleet_manager: P('sites.read_public', 'sites.read', 'sessions.read', 'vehicles.read', 'vehicles.write', 'telemetry.vehicle.read', 'fleet.schedule', 'reports.tenant'),
-  charge_operator: P('sites.read_public', 'sites.read', 'sites.write', 'chargers.read', 'chargers.command', 'sessions.read', 'payments.refund', 'tariffs.write', 'reports.tenant', 'support.manage', 'audit.read'),
+  charge_operator: P('sites.read_public', 'sites.read', 'sites.write', 'chargers.read', 'chargers.command', 'sessions.read', 'payments.refund', 'tariffs.write', 'reports.tenant', 'support.manage', 'audit.read', 'workorders.read', 'workorders.write'),
   site_owner: P('sites.read', 'chargers.read', 'sessions.read', 'energy.read', 'reports.tenant'),
   org_admin: P('sites.read', 'sessions.read', 'vehicles.read', 'users.manage', 'reports.tenant', 'audit.read'),
   gov_analyst: P('sites.read_public', 'reports.aggregate'),

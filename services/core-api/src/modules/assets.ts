@@ -1,0 +1,245 @@
+// Tropos Energy asset management, ingestion and client reporting.
+import type { Context, Hono } from 'hono';
+import { z } from 'zod';
+import { createHash } from 'node:crypto';
+import { GRENADA_PARISHES, VENDORS } from '@tropos/shared';
+import { ENERGY_SITES } from '@tropos/shared/fixtures';
+import type { Deps, Env } from './common';
+import { audit, body, iso, newId, num, queryParams, requireAuth } from './common';
+import { ctxFor, hasPerm, siteAllowed, type Principal } from '../auth/principal';
+import { ApiError, notFound } from '../http/errors';
+import { canSeeMoney, SITE_SQL, summarise } from './energy';
+import { ADAPTERS, adapter } from '../integrations/energy/vendors';
+import { generateIntervals } from '../integrations/energy/synthetic';
+import { reportCsv, reportHtml } from '../services/energy-report';
+
+type Row = Record<string, unknown>;
+const DEVICE_KINDS = ['pv_array', 'inverter', 'battery', 'meter', 'ev_charger', 'gateway', 'irradiance_sensor'] as const;
+
+export function registerAssets(app: Hono<Env>, deps: Deps) {
+  const writable = async (p: Principal, siteId: string) => {
+    const s = (await deps.db.sys((q) => q.query<Row>('SELECT id, tenant_id FROM energy_sites WHERE id=$1', [siteId]))).rows[0];
+    if (!s || !hasPerm(p, 'energy.write', s.tenant_id as string) || !siteAllowed(p, 'energy.write', s.tenant_id as string, s.id as string)) throw notFound('energy site');
+    return s;
+  };
+
+  const SiteIn = z.object({
+    tenantId: z.string().regex(/^ten_[a-z0-9_]+$/), portfolio: z.string().min(2).max(80),
+    id: z.string().regex(/^esite_[a-z0-9_]{3,40}$/), name: z.string().min(3).max(120),
+    segment: z.enum(['residential', 'commercial', 'industrial', 'utility']), parish: z.enum(GRENADA_PARISHES),
+    lat: z.number().min(11.9).max(12.6), lng: z.number().min(-61.85).max(-61.3),
+    dcKwp: z.number().positive().max(100_000), commissionedOn: z.iso.date().optional(), refYieldPerDay: z.number().min(2).max(7).default(4.4),
+  });
+  app.post('/v1/energy/sites', async (c) => {
+    const p = requireAuth(c);
+    const req = await body(c, SiteIn);
+    if (!hasPerm(p, 'energy.write', req.tenantId)) throw new ApiError('forbidden', 'energy.write required for this organisation');
+    await deps.db.tx({ tenantIds: [req.tenantId], userId: p.userId }, async (q) => {
+      if ((await q.query<Row>('SELECT 1 FROM energy_sites WHERE id=$1', [req.id])).rows[0]) throw new ApiError('conflict', 'site id already exists');
+      let pf = (await q.query<Row>('SELECT id FROM portfolios WHERE tenant_id=$1 AND name=$2', [req.tenantId, req.portfolio])).rows[0]?.id as string | undefined;
+      if (!pf) { pf = newId('pf'); await q.query('INSERT INTO portfolios (id,tenant_id,name) VALUES ($1,$2,$3)', [pf, req.tenantId, req.portfolio]); }
+      await q.query(`INSERT INTO energy_sites (id,tenant_id,portfolio_id,name,segment,parish,lat,lng,dc_kwp,commissioned_on,ref_yield_kwh_per_kwp_day) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+        [req.id, req.tenantId, pf, req.name, req.segment, req.parish, req.lat, req.lng, req.dcKwp, req.commissionedOn ?? null, req.refYieldPerDay]);
+      await audit(q, c, { tenantId: req.tenantId, action: 'energy.site.created', category: 'energy', targetType: 'energy_site', targetId: req.id });
+    });
+    return c.json({ id: req.id }, 201);
+  });
+
+  const SitePatch = z.object({ name: z.string().min(3).max(120).optional(), dcKwp: z.number().positive().max(100_000).optional(), refYieldPerDay: z.number().min(2).max(7).optional(),
+    importTariffMinorPerKwh: z.number().int().min(0).max(1000).optional(), exportCreditMinorPerKwh: z.number().int().min(0).max(1000).optional() });
+  app.post('/v1/energy/sites/:id/update', async (c) => {
+    const p = requireAuth(c);
+    const req = await body(c, SitePatch);
+    const s = await writable(p, c.req.param('id'));
+    await deps.db.tx({ tenantIds: [s.tenant_id as string], userId: p.userId }, async (q) => {
+      await q.query(`UPDATE energy_sites SET name=coalesce($2,name), dc_kwp=coalesce($3,dc_kwp), ref_yield_kwh_per_kwp_day=coalesce($4,ref_yield_kwh_per_kwp_day),
+        import_tariff_minor_per_kwh=coalesce($5,import_tariff_minor_per_kwh), export_credit_minor_per_kwh=coalesce($6,export_credit_minor_per_kwh) WHERE id=$1`,
+        [s.id, req.name ?? null, req.dcKwp ?? null, req.refYieldPerDay ?? null, req.importTariffMinorPerKwh ?? null, req.exportCreditMinorPerKwh ?? null]);
+      await audit(q, c, { tenantId: s.tenant_id as string, action: 'energy.site.updated', category: 'energy', targetType: 'energy_site', targetId: s.id as string, detail: Object.keys(req) as unknown as Record<string, unknown> });
+    });
+    return c.json({ id: s.id, updated: Object.keys(req) });
+  });
+
+  const DeviceIn = z.object({ kind: z.enum(DEVICE_KINDS), manufacturer: z.string().min(2).max(60), model: z.string().min(1).max(80), serial: z.string().min(3).max(60),
+    ratedKw: z.number().positive().max(100_000).optional(), capacityKwh: z.number().positive().max(100_000).optional(), dcKwp: z.number().positive().max(100_000).optional(),
+    adapter: z.string().max(40).default('none'), warrantyUntil: z.iso.date().optional(), installedOn: z.iso.date().optional() });
+  app.post('/v1/energy/sites/:id/devices', async (c) => {
+    const p = requireAuth(c);
+    const req = await body(c, DeviceIn);
+    const s = await writable(p, c.req.param('id'));
+    if (req.adapter !== 'none' && !VENDORS.some((v) => v.key === req.adapter)) throw new ApiError('bad_request', 'unknown adapter key (see /v1/integrations/vendors)');
+    const id = newId('edev');
+    await deps.db.tx({ tenantIds: [s.tenant_id as string], userId: p.userId }, async (q) => {
+      if ((await q.query<Row>('SELECT 1 FROM energy_devices WHERE manufacturer=$1 AND serial=$2', [req.manufacturer, req.serial])).rows[0]) throw new ApiError('conflict', 'a device with this manufacturer and serial already exists');
+      await q.query(`INSERT INTO energy_devices (id,tenant_id,energy_site_id,kind,manufacturer,model,serial,rated_kw,capacity_kwh,dc_kwp,adapter,warranty_until,installed_on) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
+        [id, s.tenant_id, s.id, req.kind, req.manufacturer, req.model, req.serial, req.ratedKw ?? null, req.capacityKwh ?? null, req.dcKwp ?? null, req.adapter, req.warrantyUntil ?? null, req.installedOn ?? null]);
+      await audit(q, c, { tenantId: s.tenant_id as string, action: 'energy.device.added', category: 'energy', targetType: 'device', targetId: id, detail: { kind: req.kind, manufacturer: req.manufacturer } });
+    });
+    return c.json({ id }, 201);
+  });
+
+  const DevicePatch = z.object({ status: z.enum(['in_service', 'faulted', 'maintenance', 'decommissioned']).optional(), warrantyUntil: z.iso.date().nullable().optional(), model: z.string().min(1).max(80).optional(), adapter: z.string().max(40).optional() });
+  app.post('/v1/energy/devices/:id/update', async (c) => {
+    const p = requireAuth(c);
+    const req = await body(c, DevicePatch);
+    const d = (await deps.db.sys((q) => q.query<Row>('SELECT * FROM energy_devices WHERE id=$1', [c.req.param('id')]))).rows[0];
+    if (!d) throw notFound('device');
+    await writable(p, d.energy_site_id as string);
+    await deps.db.tx({ tenantIds: [d.tenant_id as string], userId: p.userId }, async (q) => {
+      await q.query(`UPDATE energy_devices SET status=coalesce($2,status), warranty_until=CASE WHEN $3::boolean THEN $4::date ELSE warranty_until END, model=coalesce($5,model), adapter=coalesce($6,adapter) WHERE id=$1`,
+        [d.id, req.status ?? null, req.warrantyUntil !== undefined, req.warrantyUntil ?? null, req.model ?? null, req.adapter ?? null]);
+      await audit(q, c, { tenantId: d.tenant_id as string, action: 'energy.device.updated', category: 'energy', targetType: 'device', targetId: d.id as string, detail: { fields: Object.keys(req) } });
+    });
+    return c.json({ id: d.id, updated: Object.keys(req) });
+  });
+
+  app.get('/v1/energy/devices', async (c) => {
+    const p = requireAuth(c);
+    if (!hasPerm(p, 'energy.read')) throw new ApiError('forbidden', 'energy.read required');
+    const rows = (await deps.db.tx(ctxFor(p, 'energy.read'), (q) => q.query<Row>(`SELECT d.*, e.name AS site_name FROM energy_devices d JOIN energy_sites e ON e.id=d.energy_site_id WHERE ($1::text IS NULL OR d.energy_site_id=$1) ORDER BY d.energy_site_id, d.kind, d.id`, [c.req.query('energySiteId') ?? null]))).rows
+      .filter((d) => siteAllowed(p, 'energy.read', d.tenant_id as string, d.energy_site_id as string));
+    const today = deps.now().toISOString().slice(0, 10);
+    return c.json({ data: rows.map((d) => {
+      const w = d.warranty_until instanceof Date ? d.warranty_until.toISOString().slice(0, 10) : (d.warranty_until as string | null);
+      return { id: d.id, energySiteId: d.energy_site_id, siteName: d.site_name, kind: d.kind, manufacturer: d.manufacturer, model: d.model, serial: d.serial, status: d.status,
+        ratedKw: d.rated_kw == null ? null : num(d.rated_kw), capacityKwh: d.capacity_kwh == null ? null : num(d.capacity_kwh), dcKwp: d.dc_kwp == null ? null : num(d.dc_kwp),
+        adapter: d.adapter, integration: d.adapter === 'none' ? 'no_telemetry' : 'simulated', warrantyUntil: w, warrantyState: !w ? 'unknown' : w < today ? 'expired' : w < new Date(Date.parse(today) + 90 * 86_400_000).toISOString().slice(0, 10) ? 'expiring' : 'valid' };
+    }) });
+  });
+
+  // Work order lifecycle + inspection findings (thermal drone, power quality, etc.).
+  const WoState = z.object({ state: z.enum(['open', 'scheduled', 'in_progress', 'done', 'cancelled']), findings: z.string().max(4000).optional(), assigneeUserId: z.string().regex(/^usr_[a-z0-9_]+$/).optional() });
+  app.post('/v1/work-orders/:id/state', async (c) => {
+    const p = requireAuth(c);
+    const req = await body(c, WoState);
+    const w = (await deps.db.sys((q) => q.query<Row>('SELECT * FROM work_orders WHERE id=$1', [c.req.param('id')]))).rows[0];
+    if (!w || !siteAllowed(p, 'workorders.write', w.tenant_id as string, (w.energy_site_id ?? w.site_id) as string)) throw notFound('work order');
+    if (req.state === 'done' && !req.findings && !w.findings) throw new ApiError('unprocessable', 'record findings before closing a work order');
+    await deps.db.tx({ tenantIds: [w.tenant_id as string], userId: p.userId }, async (q) => {
+      await q.query(`UPDATE work_orders SET state=$2, findings=coalesce($3,findings), assignee_user_id=coalesce($4,assignee_user_id), completed_at=CASE WHEN $2='done' THEN $5::timestamptz ELSE NULL END, updated_at=$5 WHERE id=$1`,
+        [w.id, req.state, req.findings ?? null, req.assigneeUserId ?? null, deps.now().toISOString()]);
+      if (req.state === 'done' && w.device_id) await q.query(`UPDATE energy_devices SET status='in_service' WHERE id=$1 AND status IN ('faulted','maintenance')`, [w.device_id]);
+      if (req.state === 'done' && w.alarm_id) await q.query(`UPDATE alarms SET cleared_at=coalesce(cleared_at,$2) WHERE id=$1`, [w.alarm_id, deps.now().toISOString()]);
+      await audit(q, c, { tenantId: w.tenant_id as string, action: `workorder.${req.state}`, category: w.charger_id ? 'charger' : 'energy', targetType: 'work_order', targetId: w.id as string });
+    });
+    return c.json({ id: w.id, state: req.state });
+  });
+
+  // Documents: metadata + checksum. Binary upload goes to object storage (not provisioned in the sandbox).
+  const DocIn = z.object({ ownerType: z.enum(['energy_site', 'device', 'work_order', 'site', 'charger']), ownerId: z.string().max(64), kind: z.enum(['datasheet', 'warranty', 'inspection_report', 'thermal_image', 'power_quality_report', 'sld', 'statement', 'photo']),
+    filename: z.string().min(1).max(160).regex(/^[\w .()-]+$/), sha256: z.string().regex(/^[a-f0-9]{64}$/), sizeBytes: z.number().int().positive().max(200_000_000) });
+  async function ownerTenant(ownerType: string, ownerId: string): Promise<{ tenantId: string; siteId: string } | null> {
+    const sql: Record<string, string> = {
+      energy_site: 'SELECT tenant_id, id AS site FROM energy_sites WHERE id=$1', device: 'SELECT tenant_id, energy_site_id AS site FROM energy_devices WHERE id=$1',
+      work_order: 'SELECT tenant_id, coalesce(energy_site_id, site_id) AS site FROM work_orders WHERE id=$1', site: 'SELECT tenant_id, id AS site FROM sites WHERE id=$1', charger: 'SELECT tenant_id, site_id AS site FROM chargers WHERE id=$1',
+    };
+    const r = (await deps.db.sys((q) => q.query<Row>(sql[ownerType]!, [ownerId]))).rows[0];
+    return r ? { tenantId: r.tenant_id as string, siteId: r.site as string } : null;
+  }
+  app.post('/v1/documents', async (c) => {
+    const p = requireAuth(c);
+    const req = await body(c, DocIn);
+    const o = await ownerTenant(req.ownerType, req.ownerId);
+    if (!o || !(siteAllowed(p, 'workorders.write', o.tenantId, o.siteId) || siteAllowed(p, 'energy.write', o.tenantId, o.siteId) || siteAllowed(p, 'sites.write', o.tenantId, o.siteId))) throw notFound(req.ownerType);
+    const id = newId('doc');
+    await deps.db.tx({ tenantIds: [o.tenantId], userId: p.userId }, async (q) => {
+      await q.query(`INSERT INTO documents (id,tenant_id,owner_type,owner_id,kind,storage_ref,sha256) VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+        [id, o.tenantId, req.ownerType, req.ownerId, req.kind, `pending-upload://${o.tenantId}/${id}/${req.filename}`, req.sha256]);
+      await audit(q, c, { tenantId: o.tenantId, action: 'document.registered', category: 'energy', targetType: req.ownerType, targetId: req.ownerId, detail: { documentId: id, kind: req.kind, sizeBytes: req.sizeBytes } });
+    });
+    return c.json({ id, storageRef: `pending-upload://${o.tenantId}/${id}/${req.filename}`, uploadStatus: 'object storage not provisioned in sandbox' }, 201);
+  });
+  app.get('/v1/documents', async (c) => {
+    const p = requireAuth(c);
+    const ownerType = c.req.query('ownerType') ?? '', ownerId = c.req.query('ownerId') ?? '';
+    const o = await ownerTenant(ownerType, ownerId);
+    if (!o || !(siteAllowed(p, 'workorders.read', o.tenantId, o.siteId) || siteAllowed(p, 'energy.read', o.tenantId, o.siteId) || siteAllowed(p, 'sites.read', o.tenantId, o.siteId))) throw notFound('owner');
+    const rows = (await deps.db.sys((q) => q.query<Row>('SELECT id, kind, storage_ref, sha256, created_at FROM documents WHERE owner_type=$1 AND owner_id=$2 ORDER BY created_at DESC', [ownerType, ownerId]))).rows;
+    return c.json({ data: rows.map((d) => ({ id: d.id, kind: d.kind, storageRef: d.storage_ref, sha256: d.sha256, createdAt: iso(d.created_at) })) });
+  });
+
+  // Client performance report — HTML (print to PDF) or CSV.
+  const ReportQ = z.object({ from: z.iso.date().optional(), to: z.iso.date().optional(), format: z.enum(['html', 'csv']).default('html') });
+  app.get('/v1/energy/sites/:id/report', async (c) => {
+    const p = requireAuth(c);
+    if (!hasPerm(p, 'energy.read')) throw new ApiError('forbidden', 'energy.read required');
+    const rq = queryParams(c, ReportQ);
+    const to = rq.to ? new Date(`${rq.to}T00:00:00Z`) : new Date(Math.floor(deps.now().getTime() / 86_400_000) * 86_400_000);
+    const from = rq.from ? new Date(`${rq.from}T00:00:00Z`) : new Date(to.getTime() - 30 * 86_400_000);
+    if (!(from < to)) throw new ApiError('bad_request', 'from must be before to');
+    const out = await deps.db.tx(ctxFor(p, 'energy.read'), async (q) => {
+      const s = (await q.query<Row>(`${SITE_SQL} WHERE e.id=$1`, [c.req.param('id')])).rows[0];
+      if (!s || !siteAllowed(p, 'energy.read', s.tenant_id as string, s.id as string)) return null;
+      const [summary] = await summarise(q, [s], from, to, (to.getTime() - from.getTime()) / 86_400_000);
+      const daily = (await q.query<Row>(`SELECT (interval_start AT TIME ZONE 'America/Grenada')::date AS d, sum(generation_kwh) g, sum(consumption_kwh) c, count(*) n, count(*) FILTER (WHERE quality='missing') m
+        FROM energy_intervals WHERE energy_site_id=$1 AND interval_start >= $2 AND interval_start < $3 GROUP BY 1 ORDER BY 1`, [s.id, from.toISOString(), to.toISOString()])).rows;
+      const alarms = (await q.query<Row>('SELECT * FROM alarms WHERE energy_site_id=$1 AND raised_at < $3 AND (cleared_at IS NULL OR cleared_at >= $2) ORDER BY raised_at', [s.id, from.toISOString(), to.toISOString()])).rows;
+      const wos = (await q.query<Row>('SELECT * FROM work_orders WHERE energy_site_id=$1 ORDER BY created_at', [s.id])).rows;
+      return { s, summary: summary!, daily, alarms, wos };
+    });
+    if (!out) throw notFound('energy site');
+    const showMoney = canSeeMoney(p);
+    if (!showMoney) out.summary.estimatedSavings = null;
+    const input = {
+      site: { ...out.summary, commissionedOn: out.s.commissioned_on instanceof Date ? out.s.commissioned_on.toISOString().slice(0, 10) : (out.s.commissioned_on as string | null) },
+      daily: out.daily.map((d) => ({ day: d.d instanceof Date ? d.d.toISOString().slice(0, 10) : String(d.d).slice(0, 10), generationKwh: num(d.g), consumptionKwh: num(d.c), complete: num(d.m) === 0 && num(d.n) === 96 })),
+      alarms: out.alarms.map((a) => ({ severity: a.severity as string, message: a.message as string, raisedAt: iso(a.raised_at)!, clearedAt: iso(a.cleared_at) })),
+      workOrders: out.wos.map((w) => ({ kind: w.kind as string, title: w.title as string, state: w.state as string, dueOn: w.due_on instanceof Date ? w.due_on.toISOString().slice(0, 10) : (w.due_on as string | null), findings: (w.findings as string) ?? null })),
+      recommendation: out.s.charging_site_id ? 'Shift EV and fleet charging toward the late-morning to early-afternoon window, when PV surplus over site load is highest (see the site recommendation panel for the hour-by-hour basis).' : null,
+      generatedAt: deps.now().toISOString(), showMoney,
+    };
+    await deps.db.sys((q) => audit(q, c, { tenantId: out.s.tenant_id as string, action: `energy.report.${rq.format}`, category: 'data_access', targetType: 'energy_site', targetId: out.s.id as string }));
+    const fname = `tropos-energy-${out.s.id}-${from.toISOString().slice(0, 10)}_${to.toISOString().slice(0, 10)}`;
+    if (rq.format === 'csv') return c.body(reportCsv(input), 200, { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': `attachment; filename="${fname}.csv"` });
+    return c.body(reportHtml(input), 200, { 'content-type': 'text/html; charset=utf-8', 'content-disposition': `inline; filename="${fname}.html"`, 'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; img-src data:" });
+  });
+
+  // ── Multi-brand ingestion (simulated vendor payloads → raw → normalised) ──
+  app.get('/v1/integrations/adapters', (c) => c.json({ data: ADAPTERS.map((a) => ({ key: a.key, vendor: a.vendor, path: a.path, status: a.status, assessment: VENDORS.find((v) => v.key === a.key)?.status ?? 'verify' })) }));
+
+  const Sim = z.object({ energySiteId: z.string().regex(/^esite_[a-z0-9_]+$/), date: z.iso.date() });
+  app.post('/v1/integrations/:adapter/simulate', async (c) => {
+    const p = requireAuth(c);
+    if (deps.cfg.SIMULATION !== 'on') throw new ApiError('forbidden', 'simulation disabled');
+    const a = adapter(c.req.param('adapter'));
+    if (!a) throw notFound('adapter');
+    const req = await body(c, Sim);
+    const s = await writable(p, req.energySiteId);
+    const fx = ENERGY_SITES.find((x) => x.id === s.id) ?? { ...ENERGY_SITES[1]!, id: s.id as string, tenantId: s.tenant_id as string };
+    const dayStart = Date.parse(`${req.date}T04:00:00Z`); // 00:00 AST
+    const truth = generateIntervals(fx, { days: 1, end: new Date(dayStart + 86_400_000), scenarios: false }).map((r) => ({ t: Date.parse(r.interval_start), genKwh: r.generation_kwh }));
+    const payload = a.simulate(truth, { tzOffsetH: -4, sourceRef: `SIM-${s.id}` });
+    return c.json(await ingest(c, p, a.key, s, payload, `SIM-${s.id}`), 201);
+  });
+
+  async function ingest(c: Context<Env, any>, p: Principal, adapterKey: string, s: Row, payload: unknown, sourceRef: string) {
+    const a = adapter(adapterKey)!;
+    const raw = JSON.stringify(payload);
+    const sha = createHash('sha256').update(raw).digest('hex');
+    let rows: ReturnType<typeof a.normalise> = [];
+    let error: string | null = null;
+    try { rows = a.normalise(payload, { tzOffsetH: -4 }); } catch (e) { error = (e as Error).message; }
+    return deps.db.tx({ tenantIds: [s.tenant_id as string], userId: p.userId }, async (q) => {
+      const dup = (await q.query<Row>('SELECT id FROM telemetry_raw WHERE adapter=$1 AND sha256=$2', [a.key, sha])).rows[0];
+      if (dup) return { rawId: num(dup.id), duplicate: true, normalisedRows: 0, error: null };
+      const ins = (await q.query<Row>(`INSERT INTO telemetry_raw (tenant_id,adapter,source_ref,energy_site_id,observed_from,observed_to,payload,sha256,normalised_rows,normalise_error,received_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id`,
+        [s.tenant_id, a.key, sourceRef, s.id, rows[0]?.intervalStart ?? null, rows.at(-1)?.intervalStart ?? null, raw, sha, rows.length, error, deps.now().toISOString()])).rows[0]!;
+      for (const r of rows) {
+        // Vendor-reported generation fills/overrides the interval; other channels are kept.
+        await q.query(`INSERT INTO energy_intervals (tenant_id,energy_site_id,interval_start,generation_kwh,source,quality,provider,received_at) VALUES ($1,$2,$3,$4,'reported',$5,$6,$7)
+          ON CONFLICT (energy_site_id, interval_start) DO UPDATE SET generation_kwh=EXCLUDED.generation_kwh, source='reported', provider=EXCLUDED.provider, received_at=EXCLUDED.received_at,
+          quality=CASE WHEN EXCLUDED.quality='missing' THEN 'missing' ELSE 'simulated' END`,
+          [s.tenant_id, s.id, r.intervalStart, r.generationKwh, r.quality === 'missing' ? 'missing' : 'simulated', `sim.${a.key}`, deps.now().toISOString()]);
+      }
+      await audit(q, c, { tenantId: s.tenant_id as string, action: error ? 'telemetry.ingest.rejected' : 'telemetry.ingest', category: 'energy', targetType: 'energy_site', targetId: s.id as string, detail: { adapter: a.key, rows: rows.length, rawId: num(ins.id) } });
+      return { rawId: num(ins.id), duplicate: false, normalisedRows: rows.length, missing: rows.filter((r) => r.quality === 'missing').length, error };
+    });
+  }
+
+  app.get('/v1/integrations/raw', async (c) => {
+    const p = requireAuth(c);
+    if (!hasPerm(p, 'energy.write')) throw new ApiError('forbidden', 'energy.write required');
+    const rows = (await deps.db.tx(ctxFor(p, 'energy.write'), (q) => q.query<Row>(`SELECT id, adapter, source_ref, energy_site_id, observed_from, observed_to, received_at, sha256, normalised_rows, normalise_error FROM telemetry_raw WHERE ($1::text IS NULL OR energy_site_id=$1) ORDER BY id DESC LIMIT 100`, [c.req.query('energySiteId') ?? null]))).rows;
+    return c.json({ data: rows.map((r) => ({ id: num(r.id), adapter: r.adapter, sourceRef: r.source_ref, energySiteId: r.energy_site_id, observedFrom: iso(r.observed_from), observedTo: iso(r.observed_to), receivedAt: iso(r.received_at), sha256: r.sha256, normalisedRows: num(r.normalised_rows), error: r.normalise_error ?? null })) });
+  });
+}

@@ -1,0 +1,36 @@
+# Staging topology TEMPLATE (invite-only beta, synthetic data, simulation on).
+# Not used by CI and not deployed anywhere. Secrets come from the host's secret store
+# (never from this file or a committed .env). See deploy/README.md.
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: tropos_owner          # non-superuser owner so row-level security applies
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set in the secret store}
+      POSTGRES_DB: tropos
+    volumes: [pgdata:/var/lib/postgresql/data]
+  api:
+    build: { context: .., dockerfile: deploy/Dockerfile }
+    environment:
+      TROPOS_ENV: staging
+      DATABASE_URL: ${DATABASE_URL:?set in the secret store, e.g. postgres://tropos_owner:…@db:5432/tropos}
+      AUTH_MODE: ${AUTH_MODE:-oidc}
+      OIDC_ISSUER: ${OIDC_ISSUER:-}
+      OIDC_AUDIENCE: ${OIDC_AUDIENCE:-}
+      OIDC_JWKS_URL: ${OIDC_JWKS_URL:-}
+      DEV_AUTH_SECRET: ${DEV_AUTH_SECRET:-}  # only if AUTH_MODE=dev for a closed test; ≥32 random chars
+      SIMULATION: "on"                      # staging stays simulated until integration plans are signed off
+      AUTO_SEED: "on"                       # synthetic seed only
+      CORS_ORIGINS: ${CORS_ORIGINS:?set the staging web origins}
+    depends_on: [db]
+    ports: ["4000:4000"]
+  operations:
+    build: { context: .., dockerfile: deploy/Dockerfile }
+    command: ["node", "apps/operations/server.mjs"]
+    environment:
+      PORT: "3000"
+      TROPOS_API_URL: http://api:4000
+    depends_on: [api]
+    ports: ["3000:3000"]
+volumes:
+  pgdata: {}
