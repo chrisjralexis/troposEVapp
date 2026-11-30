@@ -5,11 +5,17 @@
 // Phase 2 additions (asset register edits, work orders, client report, simulated ingestion)
 // use the same card, pill and type styles as the design. See docs/14-energy.md.
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { createTroposClient, TroposApiError, type EnergySiteDetail, type Recommendations } from '@tropos/api-client';
+import { beginSignIn, completeSignIn, createSessionHolder, createTroposClient, TroposApiError, type EnergySiteDetail, type KeyValueStore, type OidcSettings, type Recommendations } from '@tropos/api-client';
+import { AlarmActions, DocumentsCard, HistoryCard, MaintenanceCard, PeriodChips, ScheduleReport, SiteForm, Stack } from './EnergyExtras';
 import type { EnergySiteSummaryDto } from '@tropos/shared';
 import { Template } from './Template';
 
 const API = (import.meta.env.VITE_TROPOS_API_URL as string | undefined) ?? '/api';
+const kv: KeyValueStore = {
+  get: (k) => { try { return sessionStorage.getItem(k); } catch { return null; } },
+  set: (k, v) => { try { if (v == null) sessionStorage.removeItem(k); else sessionStorage.setItem(k, v); } catch { /* ignore */ } },
+};
+const holder = createSessionHolder(kv, (rt) => createTroposClient({ baseUrl: API }).refreshSession(rt), 'tropos.energy.session');
 const store = {
   get: () => { try { return sessionStorage.getItem('tropos.energy.token'); } catch { return null; } },
   set: (v: string | null) => { try { if (v) sessionStorage.setItem('tropos.energy.token', v); else sessionStorage.removeItem('tropos.energy.token'); } catch { /* storage unavailable */ } },
@@ -40,6 +46,8 @@ const tile = (label: string, value: string, src: Src, note = '', opts: Record<st
 };
 const KIND: Record<string, string> = { pv_array: 'PV array', inverter: 'Inverter', battery: 'Battery', meter: 'Meter', ev_charger: 'EV charger', gateway: 'Gateway', irradiance_sensor: 'Irradiance sensor' };
 const WO_KIND: Record<string, string> = { corrective: 'corrective', preventive: 'preventive', inspection: 'inspection', thermal_drone: 'thermal drone', power_quality: 'power quality', commissioning: 'commissioning' };
+const BUCKET_TITLE: Record<string, string> = { hour: 'Hourly generation and consumption', day: 'Daily generation and consumption', month: 'Monthly generation and consumption', year: 'Annual generation and consumption' };
+const PERIOD_LABEL: Record<string, string> = { hour: '48 H', day: '30 D', month: '12 M', year: '3 Y' };
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 export function status(s: EnergySiteSummaryDto) {
@@ -68,22 +76,44 @@ function useLoad<T>(fn: (() => Promise<T>) | null, deps: unknown[]) {
 
 export function EnergyApp() {
   const [token, setToken] = useState<string | null>(store.get());
-  const [me, setMe] = useState<{ name: string; roles: string; permissions: string[] } | null>(null);
+  const [me, setMe] = useState<{ name: string; roles: string; permissions: string[]; tenants: { id: string; name: string; role: string }[] } | null>(null);
   const [route, setRoute] = useState<Route>(parseRoute());
   const [ui, setUi] = useState<{ asTable: boolean; dayIx: number | null; busy: string; toast: { msg: string; tone: string } | null; form: string | null }>({ asTable: false, dayIx: null, busy: '', toast: null, form: null });
   const [draft, setDraft] = useState<Record<string, string>>({});
-  const client = useMemo(() => createTroposClient({ baseUrl: API, getToken: () => token, timeoutMs: 20_000 }), [token]);
+  const [bucket, setBucket] = useState<'hour' | 'day' | 'month' | 'year'>('day');
+  // Demo: synthetic accounts via dev sign-in. Staging/production: managed identity provider (OIDC + PKCE).
+  const [auth, setAuth] = useState<{ mode: 'dev' | 'oidc' | null; oidc: OidcSettings | null; profile: string; error: string }>({ mode: null, oidc: null, profile: 'demo', error: '' });
+  useEffect(() => {
+    (async () => {
+      try {
+        const meta: any = await createTroposClient({ baseUrl: API }).meta();
+        const oidc = meta.authMode === 'oidc' && meta.auth?.clientId ? { issuer: meta.auth.issuer, clientId: meta.auth.clientId, audience: meta.auth.audience, redirectUri: `${location.origin}/` } : null;
+        let error = meta.authMode === 'oidc' && !oidc ? 'Sign-in is not configured (OIDC_CLIENT_ID missing on the API).' : '';
+        if (oidc && new URLSearchParams(location.search).has('code')) {
+          try { await holder.set(await createTroposClient({ baseUrl: API }).exchangeSession(await completeSignIn(oidc, location.href, kv))); setToken(await holder.accessToken()); }
+          catch (e) { error = e instanceof Error ? e.message : 'Sign-in failed'; }
+          history.replaceState(null, '', '/');
+        } else if (oidc) setToken(await holder.accessToken());
+        setAuth({ mode: meta.authMode, oidc, profile: meta.profile ?? 'demo', error });
+      } catch { setAuth({ mode: 'dev', oidc: null, profile: 'demo', error: '' }); }
+    })();
+  }, []);
+  const client = useMemo(() => auth.mode === 'oidc'
+    ? createTroposClient({ baseUrl: API, getToken: () => holder.accessToken(), onUnauthorized: async () => { const ok = await holder.refresh(); if (!ok) setToken(null); return ok; }, timeoutMs: 20_000 })
+    : createTroposClient({ baseUrl: API, getToken: () => token, timeoutMs: 20_000 }), [token, auth.mode]);
 
   useEffect(() => { const f = () => { setRoute(parseRoute()); setUi((u) => ({ ...u, dayIx: null, asTable: false, form: null })); }; addEventListener('hashchange', f); return () => removeEventListener('hashchange', f); }, []);
   useEffect(() => {
     if (!token) { setMe(null); return; }
-    client.me().then((m) => setMe({ name: m.user.displayName, roles: [...new Set(m.memberships.map((x) => x.role))].join(', '), permissions: m.permissions }))
+    client.me().then((m) => setMe({ name: m.user.displayName, roles: [...new Set(m.memberships.map((x) => x.role))].join(', '), permissions: m.permissions, tenants: m.memberships.map((x) => ({ id: x.tenantId, name: x.tenantName, role: x.role })) }))
       .catch(() => { store.set(null); setToken(null); });
   }, [token, client]);
 
   const portfolio = useLoad(token ? () => client.energySites() : null, [token]);
   const siteId = route.name === 'site' ? route.id : null;
-  const site = useLoad<EnergySiteDetail>(token && siteId ? () => client.energySite(siteId) : null, [token, siteId]);
+  const periodFrom = (b: string) => new Date(Date.now() - (b === 'hour' ? 2 : b === 'day' ? 30 : b === 'month' ? 365 : 3 * 365) * 86_400_000).toISOString().slice(0, 10);
+  const site = useLoad<EnergySiteDetail>(token && siteId ? () => client.energySite(siteId, { bucket: bucket as 'day', from: periodFrom(bucket) }) : null, [token, siteId, bucket]);
+
   const rec = useLoad<Recommendations | null>(token && siteId ? () => client.recommendations(siteId).catch(() => null) : null, [token, siteId]);
   const devices = useLoad<{ data: any[] }>(token && siteId ? () => client.request('GET', `/v1/energy/devices?energySiteId=${siteId}`) : null, [token, siteId]);
   const adapters = useLoad<{ data: any[] }>(token ? () => client.request('GET', '/v1/integrations/adapters') : null, [token]);
@@ -99,10 +129,31 @@ export function EnergyApp() {
   };
 
   const signIn = async (email: string) => {
+    if (auth.mode === 'oidc') { if (auth.oidc) location.assign(await beginSignIn(auth.oidc, kv)); return; }
     try { const r = await createTroposClient({ baseUrl: API }).devLogin(email); store.set(r.token); setToken(r.token); location.hash = ''; }
     catch (e) { toast(errText(e), 'warn'); }
   };
-  const signOut = () => { store.set(null); setToken(null); location.hash = ''; };
+  const signOut = async () => {
+    if (auth.mode === 'oidc') { try { await client.logout(); } catch { /* already signed out */ } await holder.clear(); }
+    store.set(null); setToken(null); location.hash = '';
+  };
+  const authHeader = async () => ({ authorization: `Bearer ${auth.mode === 'oidc' ? await holder.accessToken() : token}` });
+  const uploadFile = async (ownerType: string, ownerId: string, file: File, kind: string) => {
+    setUi((u) => ({ ...u, busy: 'upload' }));
+    try {
+      const r = await fetch(`${API}/v1/documents/upload?ownerType=${ownerType}&ownerId=${encodeURIComponent(ownerId)}&kind=${kind}`, { method: 'POST', headers: { ...(await authHeader()), 'content-type': file.type || 'application/octet-stream', 'x-filename': encodeURIComponent(file.name) }, body: file });
+      if (!r.ok) throw new TroposApiError(r.status, 'unprocessable', ((await r.json().catch(() => null)) as any)?.error?.message ?? `Upload failed (${r.status})`);
+      toast(`${file.name} uploaded.`);
+    } catch (e) { toast(errText(e), 'warn'); } finally { setUi((u) => ({ ...u, busy: '' })); }
+  };
+  const downloadDoc = async (id: string, name: string) => {
+    try {
+      const r = await fetch(`${API}/v1/documents/${id}/content`, { headers: await authHeader() });
+      if (!r.ok) throw new TroposApiError(r.status, 'not_found', 'Download failed');
+      const url = URL.createObjectURL(await r.blob());
+      const a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    } catch (e) { toast(errText(e), 'warn'); }
+  };
 
   // ── portfolio ──
   const sites = portfolio.data?.data ?? [];
@@ -133,7 +184,7 @@ export function EnergyApp() {
   let siteTiles: any[] = [], days: any[] = [], ticks: any[] = [], readout = { date: '', gen: '', con: '', state: '' }, chartLabel = '';
   if (d) {
     siteTiles = [
-      isPlanned ? tile('GENERATION (30 D)', '—', 'unavailable', 'Planned facility — no telemetry until commissioning') : tile('GENERATION (30 D)', fmtKwh(d.generationKwh), 'measured', `Expected ${fmtKwh(d.expectedKwh)} (estimated)`),
+      isPlanned ? tile(`GENERATION (${PERIOD_LABEL[bucket]})`, '—', 'unavailable', 'Planned facility — no telemetry until commissioning') : tile(`GENERATION (${PERIOD_LABEL[bucket]})`, fmtKwh(d.generationKwh), 'measured', `Expected ${fmtKwh(d.expectedKwh)} (estimated)`),
       d.performanceRatio == null ? tile('PERFORMANCE RATIO', '—', 'unavailable', isPlanned ? 'Not commissioned' : 'No irradiance sensor on site') : tile('PERFORMANCE RATIO', pct(d.performanceRatio), 'calculated', 'IEC 61724-1 simplified'),
       tile('SELF-CONSUMPTION', pct(isPlanned ? null : d.selfConsumption), isPlanned || d.selfConsumption == null ? 'unavailable' : 'calculated', 'Share of generation used on site'),
       tile('SELF-SUFFICIENCY', pct(isPlanned ? null : d.selfSufficiency), isPlanned || d.selfSufficiency == null ? 'unavailable' : 'calculated', 'Share of load met without the grid'),
@@ -150,9 +201,9 @@ export function EnergyApp() {
       const sel = ui.dayIx == null ? series.length - 1 : Math.min(ui.dayIx, series.length - 1);
       days = series.map((x, i) => {
         const dt = new Date(x.t.slice(0, 10) + 'T12:00:00Z');
-        const label = `${dt.getUTCDate()} ${MON[dt.getUTCMonth()]}`;
+        const label = bucket === 'hour' ? `${x.t.slice(11, 13)}:00 ${dt.getUTCDate()} ${MON[dt.getUTCMonth()]}` : bucket === 'month' ? `${MON[dt.getUTCMonth()]} ${dt.getUTCFullYear()}` : bucket === 'year' ? String(dt.getUTCFullYear()) : `${dt.getUTCDate()} ${MON[dt.getUTCMonth()]}`;
         return {
-          iso: x.t.slice(0, 10), label, genH: ((x.generationKwh / nice) * 100).toFixed(1) + '%', conH: ((x.consumptionKwh / nice) * 100).toFixed(1) + '%',
+          iso: bucket === 'hour' ? x.t.slice(0, 16) : bucket === 'month' ? x.t.slice(0, 7) : bucket === 'year' ? x.t.slice(0, 4) : x.t.slice(0, 10), label, genH: ((x.generationKwh / nice) * 100).toFixed(1) + '%', conH: ((x.consumptionKwh / nice) * 100).toFixed(1) + '%',
           tick: i % 5 === 4 || i === 0 ? label : '', mark: x.complete ? '' : '◌',
           aria: `${label}: generation ${x.generationKwh.toFixed(1)} kWh, consumption ${x.consumptionKwh.toFixed(1)} kWh${x.complete ? '' : ', incomplete day'}`,
           pressed: i === sel ? 'true' : 'false', bg: i === sel ? '#F3F1EC' : 'transparent', pick: () => setUi((u) => (u.dayIx === i ? u : { ...u, dayIx: i })),
@@ -162,7 +213,7 @@ export function EnergyApp() {
       });
       const sx = series[sel]!;
       readout = { date: sx.t.slice(0, 10), gen: sx.generationKwh.toFixed(1) + ' kWh', con: sx.consumptionKwh.toFixed(1) + ' kWh', state: sx.complete ? 'complete day' : '◌ incomplete day — some intervals missing' };
-      chartLabel = `Daily generation and consumption, last ${series.length} days. Generation ${fmtKwh(d.generationKwh)}, consumption ${fmtKwh(d.consumptionKwh)}. Use Show table for values.`;
+      chartLabel = `${BUCKET_TITLE[bucket]}, ${series.length} periods. Generation ${fmtKwh(d.generationKwh)}, consumption ${fmtKwh(d.consumptionKwh)}. Use Show table for values.`;
     } else {
       chartLabel = isPlanned ? 'No data: this facility is planned and has no telemetry yet.' : 'No intervals received in this period.';
     }
@@ -230,13 +281,15 @@ export function EnergyApp() {
   const signedIn = !!token && !!me;
   const v = {
     signedIn, isSignin: !token, isPortfolio: !!token && !siteId, isSite: !!token && !!siteId && !!d,
-    accounts: ACCOUNTS.map((a) => ({ ...a, pick: () => signIn(a.email) })),
+    accounts: auth.mode === 'oidc'
+      ? [{ email: '', label: 'Sign in with your REAP account', note: auth.error || (auth.profile === 'staging' ? 'Closed beta · invited users only · simulated vendor data' : 'Managed identity provider'), scope: 'MFA for managers', pick: () => signIn('') }]
+      : auth.mode === null ? [] : ACCOUNTS.map((a) => ({ ...a, pick: () => signIn(a.email) })),
     userLine: me ? `${me.name} · ${me.roles}` : '',
     signOut,
     portfolioSub: pf ? `Last 30 days · ${operating.length} operating site${operating.length === 1 ? '' : 's'}${sites.length > operating.length ? ` + ${sites.length - operating.length} planned` : ''} · ${pf.dcKwp.toFixed(1)} kWp DC` : '',
     portfolioTiles, siteRows,
     backToPortfolio: () => { location.hash = ''; },
-    site: d ? { name: d.name, sub: `${d.portfolio} · ${d.segment} · ${d.parish} · ${d.dcKwp.toFixed(1)} kWp${isPlanned ? ` · planned${d.commissionedOn ? ', target commissioning ' + d.commissionedOn : ', not yet commissioned'}` : d.commissionedOn ? ' · commissioned ' + d.commissionedOn : ''} · times in ${d.timezone}` } : { name: '', sub: '' },
+    site: d ? { name: d.name, sub: `${d.portfolio} · ${d.segment} · ${d.parish} · ${d.dcKwp.toFixed(1)} kWp · telemetry ${(d as any).telemetryFreshness === 'live' ? 'live' : (d as any).telemetryFreshness === 'stale' ? `stale (latest ${String((d as any).latestIntervalAt).slice(0, 16).replace('T', ' ')} UTC)` : 'not available'}${isPlanned ? ` · planned${d.commissionedOn ? ', target commissioning ' + d.commissionedOn : ', not yet commissioned'}` : d.commissionedOn ? ' · commissioned ' + d.commissionedOn : ''} · times in ${d.timezone}` } : { name: '', sub: '' },
     siteTiles, days, ticks, readout, chartLabel,
     showChart: !ui.asTable && days.length > 0, showTable: ui.asTable && days.length > 0,
     tableLabel: ui.asTable ? 'Show chart' : 'Show table', tablePressed: ui.asTable ? 'true' : 'false',
@@ -276,6 +329,26 @@ export function EnergyApp() {
     ingestDate: draft.ingestDate || yesterday,
     rawRows, noRaw: rawRows.length === 0,
     isPlanned: !!isPlanned,
+    chartTitle: BUCKET_TITLE[bucket],
+    periodChips: <PeriodChips value={bucket} onPick={(b) => { setBucket(b as 'day'); setUi((u) => ({ ...u, dayIx: null })); }} />,
+    portfolioExtras: can('energy.write') ? (ui.form === 'site-new'
+      ? <SiteForm mode="create" tenants={[...new Map((me?.tenants ?? []).filter((t) => t.role === 'energy_manager' || t.role === 'platform_admin').map((t) => [t.id, { id: t.id, name: t.name }])).values()]}
+          onCancel={() => setUi((u) => ({ ...u, form: null }))}
+          onSave={(f) => void act('site', () => client.request('POST', '/v1/energy/sites', { tenantId: f.tenantId, portfolio: f.portfolio, id: f.id, name: f.name, segment: f.segment, parish: f.parish, lat: Number(f.lat), lng: Number(f.lng), dcKwp: Number(f.dcKwp), refYieldPerDay: Number(f.refYieldPerDay || 4.4), ...(f.commissionedOn ? { commissionedOn: f.commissionedOn } : {}) }), 'Site registered.')} />
+      : <button onClick={() => setUi((u) => ({ ...u, form: 'site-new' }))} style={{ marginTop: '16px', minHeight: '34px', padding: '0 13px', border: '1px solid #174C4F', borderRadius: '8px', background: '#174C4F', color: '#F6F5F2', font: '600 12.5px Archivo,sans-serif', cursor: 'pointer' }}>Register a client site</button>) : null,
+    siteExtras: d ? (<>
+      {can('energy.write') ? (ui.form === 'site-edit'
+        ? <SiteForm mode="edit" initial={{ name: d.name, dcKwp: String(d.dcKwp), refYieldPerDay: '' }} onCancel={() => setUi((u) => ({ ...u, form: null }))}
+            onSave={(f) => void act('site-edit', () => client.request('POST', `/v1/energy/sites/${d.id}/update`, { name: f.name, dcKwp: Number(f.dcKwp), ...(f.refYieldPerDay ? { refYieldPerDay: Number(f.refYieldPerDay) } : {}) }), 'Site updated.')} />
+        : <button onClick={() => setUi((u) => ({ ...u, form: 'site-edit' }))} style={{ marginTop: '12px', minHeight: '30px', padding: '0 11px', border: '1px solid #D8D5CF', borderRadius: '8px', background: '#fff', font: '600 12px Archivo,sans-serif', cursor: 'pointer' }}>Edit site details</button>) : null}
+      <Stack>
+        <DocumentsCard client={client} siteId={d.id} canWrite={writeEnergy || writeWo} act={act} download={downloadDoc} upload={(file, kind) => uploadFile('energy_site', d.id, file, kind)} />
+        <MaintenanceCard client={client} siteId={d.id} canWrite={writeWo} act={act} devices={devList.map((x) => ({ id: x.id, label: `${x.kind} · ${x.make} ${x.model}` }))} workOrders={workOrders.map((w) => ({ id: w.id, title: w.title, state: w.state }))} />
+        <AlarmActions client={client} siteId={d.id} canWrite={writeWo} act={act} alarms={(d.alarms ?? []).map((a) => ({ id: a.id, message: a.message, severity: a.severity, open: !a.clearedAt, deviceId: a.deviceId }))} />
+        {devList.length ? <HistoryCard client={client} devices={devList.map((x) => ({ id: x.id, label: `${x.kind} · ${x.make} ${x.model}` }))} /> : null}
+      </Stack>
+      <ScheduleReport client={client} siteId={d.id} canWrite={writeEnergy} act={act} />
+    </>) : null,
   };
   return <Template v={v} />;
 }

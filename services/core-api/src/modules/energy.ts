@@ -13,11 +13,11 @@ import type { Queryable } from '../db/db';
 type Row = Record<string, unknown>;
 const Period = z.object({ from: z.iso.date().optional(), to: z.iso.date().optional() });
 
-function period(deps: Deps, q: { from?: string; to?: string }) {
+function period(deps: Deps, q: { from?: string; to?: string }, long = false) {
   const to = q.to ? new Date(`${q.to}T00:00:00Z`) : new Date(Math.ceil(deps.now().getTime() / 86_400_000) * 86_400_000);
   const from = q.from ? new Date(`${q.from}T00:00:00Z`) : new Date(to.getTime() - 30 * 86_400_000);
   if (!(from < to)) throw new ApiError('bad_request', 'from must be before to');
-  if (to.getTime() - from.getTime() > 400 * 86_400_000) throw new ApiError('bad_request', 'period too long (max 400 days)');
+  if (to.getTime() - from.getTime() > (long ? 3700 : 400) * 86_400_000) throw new ApiError('bad_request', `period too long (max ${long ? '10 years for monthly/annual' : '400 days'})`);
   return { from, to, days: (to.getTime() - from.getTime()) / 86_400_000 };
 }
 
@@ -112,7 +112,7 @@ export function registerEnergy(app: Hono<Env>, deps: Deps) {
 
   app.get('/v1/energy/sites/:id', async (c) => {
     const p = requireAuth(c); guard(p);
-    const per = period(deps, queryParams(c, Period));
+    const per = period(deps, queryParams(c, Period), ['month', 'year'].includes(c.req.query('bucket') ?? ''));
     const out = await deps.db.tx(ctxFor(p, 'energy.read'), async (q) => {
       const s = (await q.query<Row>(`${SITE_SQL} WHERE e.id=$1`, [c.req.param('id')])).rows[0];
       if (!s || !visibleSite(p, s)) return null;
