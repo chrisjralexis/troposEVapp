@@ -1,35 +1,125 @@
 {
   "_comment": "Reviewed inventory of db.sys() calls (privileged path that bypasses row-level security). Each file's count is reviewed; test/privileged-paths.test.ts fails when a file gains an unreviewed call. When adding one: check ownership/permission in code BEFORE returning data, then update the count and the pattern here in the same commit.",
   "files": {
-    "src/auth/principal.ts":        { "count": 1,  "pattern": "identity resolution (users, memberships, grants) before any tenant context exists" },
-    "src/auth/sessions.ts":         { "count": 7,  "pattern": "session table (revoked from app role); keyed by hashed token or the caller's own user id" },
-    "src/db/bootstrap.ts":          { "count": 2,  "pattern": "CLI only: lock synthetic accounts, first-admin invitation" },
-    "src/db/seed.ts":               { "count": 1,  "pattern": "demo seed (refused outside demo)" },
-    "src/http/rate-limit.ts":       { "count": 1,  "pattern": "rate-limit buckets (revoked from app role)" },
-    "src/modules/admin.ts":         { "count": 3,  "pattern": "platform health/jobs/onboarding behind platform-admin or users.manage checks" },
-    "src/modules/assets.ts":        { "count": 13, "pattern": "load owner row → ownerTenant() → canRead/canWriteOwner() before use; audit writes; scan state updates" },
-    "src/modules/auth.ts":          { "count": 8,  "pattern": "sign-in, refresh, logout audit; caller's own sessions" },
-    "src/modules/charging.ts":      { "count": 13, "pattern": "charger/tariff lookups for the caller's own session; wallet of the caller; refund after payments.refund check on the payment's tenant" },
-    "src/modules/driver.ts":        { "count": 7,  "pattern": "notifications after commit (recipient = target user); public charger code resolution; receipt after payer/operator check; push tokens of the caller" },
-    "src/modules/energy.ts":        { "count": 3,  "pattern": "EV sessions aggregated (no identifiers) after visibleSite(); audit" },
-    "src/modules/fleet.ts":         { "count": 7,  "pattern": "display names of assigned drivers in the caller's fleet; vehicle/membership lookup before vehicles.write check on its tenant" },
-    "src/modules/identity.ts":      { "count": 12, "pattern": "users/memberships/invitations (identity tables revoked from app role) after canAdminister()/users.manage checks" },
-    "src/modules/integrations.ts":  { "count": 6,  "pattern": "connection lookup → siteAllowed(energy.read/write) before use" },
-    "src/modules/maintenance.ts":   { "count": 12, "pattern": "eligible assignees and plan/WO/alarm lookups → siteAllowed() before use; scheduled jobs (system actor)" },
-    "src/modules/network.ts":       { "count": 5,  "pattern": "site/charger registry writes after sites.write/tariffs.write on the tenant; public registry reads" },
-    "src/modules/payments.ts":      { "count": 5,  "pattern": "signed webhooks (no user), caller's own payment status, reconciliation after payments.refund on the tenant" },
-    "src/modules/planning.ts":      { "count": 4,  "pattern": "aggregate reports (suppressed), depot capacity after vehicles.write" },
-    "src/modules/platform.ts":      { "count": 24, "pattern": "platform metadata (counts/states) and approvals/grants/incidents/security tables (revoked from app role); requirePlatform() or org-admin of the tenant" },
-    "src/modules/privacy.ts":       { "count": 12, "pattern": "the caller's own data (export, preferences, erasure request); privacy governance for platform admins" },
-    "src/modules/reports.ts":       { "count": 4,  "pattern": "national aggregates with suppression; host statement limited to site_owner tenants or approved grants" },
-    "src/modules/sites.ts":         { "count": 1,  "pattern": "public site registry and simulator heartbeat" },
-    "src/modules/support.ts":       { "count": 10, "pattern": "reporter's own cases; operator queues after support.manage on the case tenant; reporter display names" },
-    "src/modules/vehicles.ts":      { "count": 2,  "pattern": "consent grant/revoke for the caller's own vehicle" },
-    "src/services/charging.ts":     { "count": 3,  "pattern": "engine (system actor): session finalisation, pricing, payments" },
-    "src/services/energy-connectors.ts": { "count": 4, "pattern": "engine (system actor): vendor polling for enabled connections" },
-    "src/services/jobs.ts":         { "count": 7,  "pattern": "job queue (revoked from app role)" },
-    "src/services/monitor.ts":      { "count": 1,  "pattern": "health checks (counts only)" },
-    "src/services/payments.ts":     { "count": 2,  "pattern": "payment outbox (system actor)" },
-    "src/services/security.ts":     { "count": 4,  "pattern": "security events and audit seals (revoked from app role)" }
+    "src/auth/principal.ts": {
+      "count": 1,
+      "pattern": "identity resolution (users, memberships, grants) before any tenant context exists"
+    },
+    "src/auth/sessions.ts": {
+      "count": 7,
+      "pattern": "session table (revoked from app role); keyed by hashed token or the caller's own user id"
+    },
+    "src/db/bootstrap.ts": {
+      "count": 2,
+      "pattern": "CLI only: lock synthetic accounts, first-admin invitation"
+    },
+    "src/db/seed.ts": {
+      "count": 1,
+      "pattern": "demo seed (refused outside demo)"
+    },
+    "src/http/rate-limit.ts": {
+      "count": 1,
+      "pattern": "rate-limit buckets (revoked from app role)"
+    },
+    "src/modules/admin.ts": {
+      "count": 3,
+      "pattern": "platform health/jobs/onboarding behind platform-admin or users.manage checks"
+    },
+    "src/modules/assets.ts": {
+      "count": 13,
+      "pattern": "load owner row \u2192 ownerTenant() \u2192 canRead/canWriteOwner() before use; audit writes; scan state updates"
+    },
+    "src/modules/auth.ts": {
+      "count": 8,
+      "pattern": "sign-in, refresh, logout audit; caller's own sessions"
+    },
+    "src/modules/charging.ts": {
+      "count": 13,
+      "pattern": "charger/tariff lookups for the caller's own session; wallet of the caller; refund after payments.refund check on the payment's tenant"
+    },
+    "src/modules/driver.ts": {
+      "count": 7,
+      "pattern": "notifications after commit (recipient = target user); public charger code resolution; receipt after payer/operator check; push tokens of the caller"
+    },
+    "src/modules/energy.ts": {
+      "count": 3,
+      "pattern": "EV sessions aggregated (no identifiers) after visibleSite(); audit"
+    },
+    "src/modules/fleet.ts": {
+      "count": 7,
+      "pattern": "display names of assigned drivers in the caller's fleet; vehicle/membership lookup before vehicles.write check on its tenant"
+    },
+    "src/modules/identity.ts": {
+      "count": 12,
+      "pattern": "users/memberships/invitations (identity tables revoked from app role) after canAdminister()/users.manage checks"
+    },
+    "src/modules/integrations.ts": {
+      "count": 6,
+      "pattern": "connection lookup \u2192 siteAllowed(energy.read/write) before use"
+    },
+    "src/modules/maintenance.ts": {
+      "count": 12,
+      "pattern": "eligible assignees and plan/WO/alarm lookups \u2192 siteAllowed() before use; scheduled jobs (system actor)"
+    },
+    "src/modules/network.ts": {
+      "count": 5,
+      "pattern": "site/charger registry writes after sites.write/tariffs.write on the tenant; public registry reads"
+    },
+    "src/modules/payments.ts": {
+      "count": 5,
+      "pattern": "signed webhooks (no user), caller's own payment status, reconciliation after payments.refund on the tenant"
+    },
+    "src/modules/planning.ts": {
+      "count": 4,
+      "pattern": "aggregate reports (suppressed), depot capacity after vehicles.write"
+    },
+    "src/modules/platform.ts": {
+      "count": 24,
+      "pattern": "platform metadata (counts/states) and approvals/grants/incidents/security tables (revoked from app role); requirePlatform() or org-admin of the tenant"
+    },
+    "src/modules/privacy.ts": {
+      "count": 12,
+      "pattern": "the caller's own data (export, preferences, erasure request); privacy governance for platform admins"
+    },
+    "src/modules/reports.ts": {
+      "count": 4,
+      "pattern": "national aggregates with suppression; host statement limited to site_owner tenants or approved grants"
+    },
+    "src/modules/sites.ts": {
+      "count": 1,
+      "pattern": "public site registry and simulator heartbeat"
+    },
+    "src/modules/support.ts": {
+      "count": 10,
+      "pattern": "reporter's own cases; operator queues after support.manage on the case tenant; reporter display names"
+    },
+    "src/modules/vehicles.ts": {
+      "count": 2,
+      "pattern": "consent grant/revoke for the caller's own vehicle"
+    },
+    "src/services/charging.ts": {
+      "count": 3,
+      "pattern": "engine (system actor): session finalisation, pricing, payments"
+    },
+    "src/services/energy-connectors.ts": {
+      "count": 4,
+      "pattern": "engine (system actor): vendor polling for enabled connections"
+    },
+    "src/services/jobs.ts": {
+      "count": 7,
+      "pattern": "job queue (revoked from app role)"
+    },
+    "src/services/monitor.ts": {
+      "count": 2,
+      "pattern": "health checks (counts only) and worker liveness from the jobs table"
+    },
+    "src/services/payments.ts": {
+      "count": 2,
+      "pattern": "payment outbox (system actor)"
+    },
+    "src/services/security.ts": {
+      "count": 4,
+      "pattern": "security events and audit seals (revoked from app role)"
+    }
   }
 }

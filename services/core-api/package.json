@@ -1,8 +1,8 @@
 {
   "name": "@tropos/core-api",
-  "version": "0.2.0",
+  "version": "0.4.0",
   "private": true,
-  "description": "Tropos Core — modular-monolith API shared by Driver, Operations and Energy.",
+  "description": "Tropos Core \u2014 modular-monolith API shared by Driver, Operations and Energy.",
   "type": "module",
   "scripts": {
     "dev": "tsx watch src/server.ts",
@@ -12,7 +12,11 @@
     "db:migrate": "tsx src/db/cli.ts migrate",
     "db:seed": "tsx src/db/cli.ts seed",
     "db:reset": "tsx src/db/cli.ts reset",
-    "db:bootstrap-admin": "tsx src/db/cli.ts bootstrap-admin"
+    "db:bootstrap-admin": "tsx src/db/cli.ts bootstrap-admin",
+    "build": "node build.mjs",
+    "start:prod": "node dist/server.mjs",
+    "db:migrate:prod": "node dist/cli.mjs migrate",
+    "db:bootstrap-admin:prod": "node dist/cli.mjs bootstrap-admin"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.6.0",
@@ -22,11 +26,12 @@
     "hono": "^4.13.23",
     "jose": "^6.2.18",
     "pg": "^8.23.1",
-    "tsx": "^4.23.15",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/pg": "^8.23.1",
-    "vitest": "^5.1.2"
+    "vitest": "^5.1.2",
+    "tsx": "^4.23.15",
+    "esbuild": "^0.28.2"
   }
 }

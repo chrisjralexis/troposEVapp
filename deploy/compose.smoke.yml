@@ -1,0 +1,13 @@
+# CI-only override: run the production image end to end with a MOCK identity provider and local
+# PostgreSQL, then scripts/container-smoke.mjs checks it from outside. Never use for real deployments.
+#   docker compose -f deploy/compose.staging.yml -f deploy/compose.smoke.yml up -d --wait
+services:
+  idp:
+    image: node:22-bookworm-slim
+    command: ["node", "/smoke/mock-idp.mjs"]
+    environment: { PORT: "4210", ISSUER: "http://idp:4210", AUDIENCE: "tropos-staging-api" }
+    volumes: ["../scripts/mock-idp.mjs:/smoke/mock-idp.mjs:ro"]
+    ports: ["4210:4210"]
+    healthcheck: { test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4210/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"], interval: 3s, retries: 20 }
+  migrate:
+    depends_on: { db: { condition: service_healthy }, idp: { condition: service_healthy } }

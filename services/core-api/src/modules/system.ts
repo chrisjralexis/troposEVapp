@@ -1,16 +1,35 @@
+import { readdir } from 'node:fs/promises';
+import { MIGRATIONS_DIR } from '../db/migrate';
 import type { Hono } from 'hono';
 import { VENDORS, PLANS, EMISSION_FACTORS, ENERGY_CONTROL_ENABLED } from '@tropos/shared';
 import type { Deps, Env } from './common';
 import { profileOf } from '../config';
 
+/** Version of this build: package version + image/commit id (TROPOS_BUILD_SHA, set by the Docker build). */
+export const VERSION = '0.4.0';
+export const BUILD = process.env.TROPOS_BUILD_SHA ?? 'dev';
+let latest: string | null | undefined;
+async function latestMigration(): Promise<string | null> {
+  if (latest !== undefined) return latest;
+  try { latest = (await readdir(MIGRATIONS_DIR)).filter((f) => /^\d{4}_.+\.sql$/.test(f)).sort().at(-1) ?? null; } catch { latest = null; }
+  return latest;
+}
+
 export function registerSystem(app: Hono<Env>, deps: Deps) {
   app.get('/healthz', (c) => c.json({ status: 'ok' }));
   app.get('/readyz', async (c) => {
-    try { await deps.db.query('SELECT 1'); return c.json({ status: 'ready', db: deps.db.kind }); }
+    try {
+      await deps.db.query('SELECT 1');
+      // Ready only when the schema is at the version this build expects (deploy order: migrate, then roll out).
+      const applied = (await deps.db.query<{ name: string }>('SELECT max(name) AS name FROM schema_migrations')).rows[0]?.name ?? null;
+      const expected = await latestMigration();
+      if (expected && applied !== expected) return c.json({ status: 'not_ready', reason: 'database not migrated', applied, expected }, 503);
+      return c.json({ status: 'ready', db: deps.db.kind, schema: applied, build: BUILD });
+    }
     catch { return c.json({ status: 'not_ready' }, 503); }
   });
   app.get('/v1/meta', (c) => c.json({
-    service: 'tropos-core-api', version: '0.2.0', environment: deps.cfg.TROPOS_ENV,
+    service: 'tropos-core-api', version: VERSION, build: BUILD, environment: deps.cfg.TROPOS_ENV,
     database: deps.db.kind, authMode: deps.cfg.AUTH_MODE, profile: profileOf(deps.cfg),
     // Public sign-in configuration for authorization-code + PKCE clients (no secrets).
     auth: deps.cfg.AUTH_MODE === 'oidc' ? { issuer: deps.cfg.OIDC_ISSUER, clientId: deps.cfg.OIDC_CLIENT_ID ?? null, audience: deps.cfg.OIDC_AUDIENCE ?? null } : { devSignIn: true },

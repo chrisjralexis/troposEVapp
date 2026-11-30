@@ -1,9 +1,12 @@
 import { readdir, readFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Db } from './db';
 
-export const MIGRATIONS_DIR = fileURLToPath(new URL('../../../../database/migrations/', import.meta.url));
+// Source (src/db/) and bundled (dist/) layouts differ; MIGRATIONS_DIR overrides both.
+const candidates = [process.env.MIGRATIONS_DIR, fileURLToPath(new URL('../../../../database/migrations/', import.meta.url)), fileURLToPath(new URL('../../../database/migrations/', import.meta.url))].filter((x): x is string => !!x);
+export const MIGRATIONS_DIR = candidates.find((d) => existsSync(d)) ?? candidates[0]!;
 
 export async function migrate(db: Db, dir = MIGRATIONS_DIR): Promise<string[]> {
   await db.exec(`CREATE TABLE IF NOT EXISTS schema_migrations (name TEXT PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT now())`);
