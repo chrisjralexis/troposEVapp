@@ -9,7 +9,10 @@ export const DevLoginRequest = z.object({ email: z.email().max(254) });
 
 export const StartSessionRequest = z.object({
   siteId: z.string().min(2).max(64),
-  connectorNo: z.number().int().min(1).max(16),
+  /** Site-wide connector position (1-based), in the order GET /v1/sites/:id lists chargers and their connectors.
+   *  With chargerId it is that charger's own connector number (e.g. from a scanned QR code). */
+  connectorNo: z.number().int().min(1).max(64),
+  chargerId: z.string().max(64).optional(),
   vehicleId: id('veh').optional(),
   paymentMethod: z.enum(['wallet', 'card_sandbox', 'fleet_account']).default('wallet'),
   idempotencyKey,

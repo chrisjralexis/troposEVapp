@@ -1,6 +1,7 @@
 // Fleet and enterprise management: readiness, assignments, costs, departments,
 // budgets and fleet billing statements. Vehicle ids, telemetry, sessions and
 // assignments are the same records the Driver app uses.
+import { notify } from './driver';
 import type { Hono } from 'hono';
 import { z } from 'zod';
 import { freshness, STALE_AFTER_S, money } from '@tropos/shared';
@@ -73,7 +74,7 @@ export function registerFleet(app: Hono<Env>, deps: Deps) {
   app.post('/v1/fleet/assignments', async (c) => {
     const p = requireAuth(c);
     const req = await body(c, Assign);
-    const v = (await deps.db.sys((q) => q.query<Row>('SELECT id, tenant_id FROM vehicles WHERE id=$1 AND owner_user_id IS NULL', [req.vehicleId]))).rows[0];
+    const v = (await deps.db.sys((q) => q.query<Row>('SELECT id, tenant_id, plate FROM vehicles WHERE id=$1 AND owner_user_id IS NULL', [req.vehicleId]))).rows[0];
     if (!v || !hasPerm(p, 'vehicles.write', v.tenant_id as string)) throw notFound('vehicle');
     // The driver must already be a fleet_driver member of the vehicle's organisation.
     const m = (await deps.db.sys((q) => q.query<Row>(`SELECT 1 FROM memberships WHERE user_id=$1 AND tenant_id=$2 AND role='fleet_driver'`, [req.userId, v.tenant_id]))).rows[0];
@@ -85,6 +86,8 @@ export function registerFleet(app: Hono<Env>, deps: Deps) {
         [v.id, req.userId, v.tenant_id, now, req.departureAt ?? null, req.requiredSocPct ?? null, req.note ?? null, p.userId]);
       await audit(q, c, { tenantId: v.tenant_id as string, action: 'fleet.vehicle.assigned', category: 'config', targetType: 'vehicle', targetId: v.id as string, detail: { driver: req.userId, departureAt: req.departureAt ?? null, requiredSocPct: req.requiredSocPct ?? null } });
     });
+      await notify(deps, { userId: req.userId, tenantId: v.tenant_id as string, kind: 'fleet', title: `${v.plate} assigned to you`,
+      body: `${req.departureAt ? 'Departure ' + new Date(req.departureAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Grenada' }) : 'No departure set'}${req.requiredSocPct != null ? ` · charge to ${req.requiredSocPct}%` : ''}`, refType: 'vehicle', refId: v.id as string });
     return c.json({ vehicleId: v.id, userId: req.userId, departureAt: req.departureAt ?? null, requiredSocPct: req.requiredSocPct ?? null }, 201);
   });
 

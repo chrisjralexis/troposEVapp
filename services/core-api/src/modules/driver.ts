@@ -1,0 +1,136 @@
+// Driver-facing services: in-app notifications (+ push delivery), charger code resolution for
+// QR scanning, receipt documents, and crash-report intake from the mobile/web apps.
+import type { Hono } from 'hono';
+import { z } from 'zod';
+import { createHash } from 'node:crypto';
+import { fromMinor } from '@tropos/shared';
+import type { Deps, Env } from './common';
+import { audit, body, iso, newId, num, requireAuth } from './common';
+import { ApiError, notFound } from '../http/errors';
+import type { Queryable } from '../db/db';
+import { redact } from '../obs/log';
+
+type Row = Record<string, unknown>;
+export type NotificationKind = 'session' | 'receipts' | 'support' | 'fleet' | 'system';
+const PREF_COL: Record<NotificationKind, string | null> = { session: 'notify_session', receipts: 'notify_receipts', support: 'notify_support', fleet: 'notify_fleet', system: null };
+
+/** Record an in-app notification (respecting the person's preferences) and queue push delivery. */
+export async function notify(deps: Pick<Deps, 'jobs' | 'now' | 'db' | 'errors'>, n: { userId: string | null | undefined; tenantId?: string | null; kind: NotificationKind; title: string; body: string; refType?: string; refId?: string }) {
+  if (!n.userId) return null;
+  // Called AFTER the business transaction commits (so a rolled-back action never notifies), via the
+  // privileged path because the recipient is usually not the acting user. Failures never break the action.
+  try {
+    const r = await deps.db.sys((q) => writeNotification(q, deps, { ...n, userId: n.userId! }));
+    if (r?.push) await deps.jobs.enqueue('notify.push', { notificationId: r.id }, { dedupeKey: `push:${r.id}` });
+    return r?.id ?? null;
+  }
+  catch (e) { deps.errors.capture(e, { component: 'notify', kind: n.kind }); return null; }
+}
+
+async function writeNotification(q: Queryable, deps: Pick<Deps, 'jobs' | 'now'>, n: { userId: string; tenantId?: string | null; kind: NotificationKind; title: string; body: string; refType?: string; refId?: string }) {
+  const col = PREF_COL[n.kind];
+  if (col) {
+    const pref = (await q.query<Row>(`SELECT ${col} AS on FROM privacy_preferences WHERE user_id=$1`, [n.userId])).rows[0];
+    if (pref && pref.on === false) return null;
+  }
+  const id = newId('ntf');
+  await q.query(`INSERT INTO notifications (id,user_id,tenant_id,kind,title,body,ref_type,ref_id,created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+    [id, n.userId, n.tenantId ?? null, n.kind, n.title.slice(0, 120), n.body.slice(0, 500), n.refType ?? null, n.refId ?? null, deps.now().toISOString()]);
+  const hasToken = (await q.query<Row>(`SELECT 1 FROM push_tokens WHERE user_id=$1 AND revoked_at IS NULL LIMIT 1`, [n.userId])).rows[0];
+  return { id, push: !!hasToken };
+}
+
+/**
+ * Push delivery. PUSH_PROVIDER is not configured in this build, so delivery is recorded as
+ * "not sent" (in-app history still works). With the Expo push service enabled (needs REAP's
+ * Expo account and an access token in the secret store) this handler posts to it.
+ */
+export async function deliverPush(deps: Deps, payload: Record<string, unknown>) {
+  const n = (await deps.db.sys((q) => q.query<Row>('SELECT * FROM notifications WHERE id=$1', [payload.notificationId]))).rows[0];
+  if (!n) return;
+  const tokens = (await deps.db.sys((q) => q.query<Row>(`SELECT token_ref FROM push_tokens WHERE user_id=$1 AND revoked_at IS NULL`, [n.user_id]))).rows;
+  const token = process.env.EXPO_ACCESS_TOKEN;
+  if (!token || !tokens.length) { deps.log.debug('push not sent (no provider configured)', { notification: n.id }); return; }
+  const r = await fetch('https://exp.host/--/api/v2/push/send', { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
+    body: JSON.stringify(tokens.map((t) => ({ to: t.token_ref, title: n.title, body: n.body, data: { ref: n.ref_type, id: n.ref_id } }))), signal: AbortSignal.timeout(8000) });
+  if (!r.ok) throw new Error(`push provider responded ${r.status}`);
+}
+
+/** Codes printed on chargers: "tropos:<ocppId>:<n>", "https://…/c/<ocppId>/<n>" or an EVSE id "GD*REA*E<ocppId>*<n>". */
+export function parseChargerCode(raw: string): { ocppId: string; connectorNo: number } | null {
+  const s = raw.trim();
+  const m = s.match(/^tropos:([A-Z0-9-]{3,40}):(\d{1,2})$/i) ?? s.match(/\/c\/([A-Z0-9-]{3,40})\/(\d{1,2})\/?$/i) ?? s.match(/^[A-Z]{2}\*[A-Z0-9]{3}\*E([A-Z0-9-]{3,40})\*(\d{1,2})$/i);
+  return m ? { ocppId: m[1]!.toUpperCase(), connectorNo: Number(m[2]) } : null;
+}
+
+export function registerDriverServices(app: Hono<Env>, deps: Deps) {
+  app.get('/v1/notifications', async (c) => {
+    const p = requireAuth(c);
+    const rows = (await deps.db.tx({ tenantIds: [], userId: p.userId }, (q) => q.query<Row>('SELECT * FROM notifications WHERE user_id=$1 ORDER BY created_at DESC LIMIT 100', [p.userId]))).rows;
+    return c.json({ unread: rows.filter((r) => !r.read_at).length, data: rows.map((r) => ({ id: r.id, kind: r.kind, title: r.title, body: r.body, refType: r.ref_type ?? null, refId: r.ref_id ?? null, createdAt: iso(r.created_at), readAt: iso(r.read_at) })) });
+  });
+  const ReadIn = z.object({ ids: z.array(z.string().max(64)).max(200).optional() });
+  app.post('/v1/notifications/read', async (c) => {
+    const p = requireAuth(c);
+    const req = await body(c, ReadIn);
+    const r = await deps.db.tx({ tenantIds: [], userId: p.userId }, (q) => q.query(`UPDATE notifications SET read_at=coalesce(read_at,$2) WHERE user_id=$1 AND ($3::text[] IS NULL OR id = ANY($3)) RETURNING 1`, [p.userId, deps.now().toISOString(), req.ids ?? null]));
+    return c.json({ marked: r.rows.length });
+  });
+  const PushIn = z.object({ platform: z.enum(['ios', 'android', 'web']), token: z.string().min(10).max(300) });
+  app.post('/v1/me/push-tokens', async (c) => {
+    const p = requireAuth(c);
+    const req = await body(c, PushIn);
+    await deps.db.tx({ tenantIds: [], userId: p.userId }, async (q) => {
+      await q.query(`INSERT INTO push_tokens (token_hash,user_id,platform,token_ref,created_at) VALUES ($1,$2,$3,$4,$5) ON CONFLICT (token_hash) DO UPDATE SET user_id=EXCLUDED.user_id, revoked_at=NULL`,
+        [createHash('sha256').update(req.token).digest('hex'), p.userId, req.platform, req.token, deps.now().toISOString()]);
+    });
+    await deps.db.sys((q) => audit(q, c, { tenantId: null, action: 'notifications.push_token.registered', category: 'consent', detail: { platform: req.platform } }));
+    return c.json({ registered: true, delivery: process.env.EXPO_ACCESS_TOKEN ? 'expo' : 'in-app only (push provider not configured)' }, 201);
+  });
+  app.post('/v1/me/push-tokens/revoke', async (c) => {
+    const p = requireAuth(c);
+    await deps.db.tx({ tenantIds: [], userId: p.userId }, (q) => q.query('UPDATE push_tokens SET revoked_at=$2 WHERE user_id=$1 AND revoked_at IS NULL', [p.userId, deps.now().toISOString()]));
+    return c.json({ revoked: true });
+  });
+
+  // Resolve a scanned charger code to a site and connector (public information only).
+  app.get('/v1/chargers/resolve', async (c) => {
+    const code = parseChargerCode(c.req.query('code') ?? '');
+    if (!code) throw new ApiError('bad_request', 'not a Tropos charger code');
+    const r = (await deps.db.sys((q) => q.query<Row>(`SELECT c.id, c.ocpp_id, c.lifecycle, c.site_id, s.name, s.access, s.lifecycle AS site_lifecycle, k.standard, k.power_kw, k.status
+      FROM chargers c JOIN sites s ON s.id=c.site_id JOIN connectors k ON k.charger_id=c.id AND k.connector_no=$2 WHERE upper(c.ocpp_id)=$1`, [code.ocppId, code.connectorNo]))).rows[0];
+    if (!r) throw notFound('charger');
+    return c.json({ siteId: r.site_id, siteName: r.name, chargerId: r.id, ocppId: r.ocpp_id, connectorNo: code.connectorNo, standard: r.standard, powerKw: num(r.power_kw),
+      status: r.lifecycle !== 'live' ? 'planned' : r.status, access: r.access, startable: r.lifecycle === 'live' && r.site_lifecycle === 'live' && r.status === 'available' });
+  });
+
+  // Receipt for a completed session (the session's own payer or the operator). HTML, printable.
+  app.get('/v1/sessions/:id/receipt', async (c) => {
+    const p = requireAuth(c);
+    const s = (await deps.db.sys((q) => q.query<Row>(`SELECT s.*, st.name AS site_name, t.name AS operator, pay.receipt_number, pay.status AS payment_status, tv.energy_price_minor_per_kwh, tv.id AS tariff_id
+      FROM charging_sessions s JOIN sites st ON st.id=s.site_id JOIN tenants t ON t.id=s.tenant_id LEFT JOIN tariff_versions tv ON tv.id=s.tariff_version_id
+      LEFT JOIN LATERAL (SELECT receipt_number, status FROM payments WHERE session_id=s.id ORDER BY created_at DESC LIMIT 1) pay ON true WHERE s.id=$1`, [c.req.param('id')]))).rows[0];
+    const own = s && s.user_id === p.userId;
+    const operator = s && p.memberships.some((m) => m.tenantId === s.tenant_id && (m.role === 'charge_operator' || m.role === 'platform_admin'));
+    if (!s || !(own || operator)) throw notFound('session');
+    if (s.state !== 'completed' || s.gross_minor == null) throw new ApiError('unprocessable', 'receipt available after the session is completed and priced');
+    const kwh = (num(s.meter_stop_wh) - num(s.meter_start_wh)) / 1000;
+    const m = (v: unknown) => `EC$ ${fromMinor({ amountMinor: num(v), currency: 'XCD' }).toFixed(2)}`;
+    const esc = (x: unknown) => String(x ?? '—').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]!);
+    const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Receipt ${esc(s.receipt_number)}</title><style>body{font-family:Archivo,system-ui,sans-serif;color:#14151A;max-width:520px;margin:32px auto;padding:0 16px}h1{font-size:20px}table{width:100%;border-collapse:collapse}td{padding:6px 0;border-bottom:1px solid #EFEDE8}td:last-child{text-align:right;font-family:monospace}.n{color:#7A4E06;background:#FDF6E7;padding:10px;border-radius:8px;font-size:12px}</style></head><body>
+<h1>Tropos charging receipt</h1><p>${esc(s.operator)}<br>Receipt ${esc(s.receipt_number)}</p>
+<table><tr><td>Site</td><td>${esc(s.site_name)}</td></tr><tr><td>Session</td><td>${esc(s.id)}</td></tr><tr><td>Started</td><td>${esc(iso(s.started_at))}</td></tr><tr><td>Ended</td><td>${esc(iso(s.ended_at))}</td></tr>
+<tr><td>Energy (metered)</td><td>${kwh.toFixed(3)} kWh</td></tr><tr><td>Tariff version</td><td>${esc(s.tariff_id)}</td></tr><tr><td>Net</td><td>${m(s.net_minor)}</td></tr><tr><td>VAT</td><td>${m(s.tax_minor)}</td></tr><tr><td><b>Total</b></td><td><b>${m(s.gross_minor)}</b></td></tr><tr><td>Payment</td><td>${esc(s.payment_status)}</td></tr></table>
+<p class="n">Sandbox receipt — chargers and payments are simulated. Not a tax invoice until invoicing requirements are confirmed with an accountant.</p></body></html>`;
+    await deps.db.sys((q) => audit(q, c, { tenantId: s.tenant_id as string, action: 'session.receipt.downloaded', category: 'data_access', targetType: 'session', targetId: s.id as string }));
+    return c.body(html, 200, { 'content-type': 'text/html; charset=utf-8', 'content-disposition': `attachment; filename="tropos-receipt-${esc(s.receipt_number ?? s.id)}.html"`, 'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'" });
+  });
+
+  // Crash/error reports from the apps (anonymous allowed; redacted; tightly limited by the rate limiter).
+  const ClientError = z.object({ app: z.enum(['driver', 'operations', 'energy']), version: z.string().max(40), platform: z.string().max(20), message: z.string().max(500), stack: z.string().max(4000).optional(), screen: z.string().max(60).optional() });
+  app.post('/v1/client-errors', async (c) => {
+    const req = await body(c, ClientError);
+    deps.errors.capture(new Error(`[${req.app} ${req.version} ${req.platform}] ${req.message}`), redact({ source: 'client', screen: req.screen, clientStack: req.stack?.split('\n').slice(0, 8).join(' | '), user: c.get('principal')?.userId ?? null }) as Record<string, unknown>);
+    return c.json({ received: true }, 202);
+  });
+}

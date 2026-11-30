@@ -4,6 +4,7 @@ import type { JobHandler } from './jobs';
 import { runMonitor } from './monitor';
 import { retentionSweep } from '../modules/privacy';
 import { generateMaintenance, runScheduledReports } from '../modules/maintenance';
+import { deliverPush } from '../modules/driver';
 
 export function jobHandlers(deps: Deps, extra: Record<string, JobHandler> = {}): Record<string, JobHandler> {
   return {
@@ -11,6 +12,7 @@ export function jobHandlers(deps: Deps, extra: Record<string, JobHandler> = {}):
     'retention.sweep': async () => { await retentionSweep(deps); },
     'maintenance.generate': async () => { await generateMaintenance(deps); },
     'reports.scheduled': async () => { await runScheduledReports(deps); },
+    'notify.push': async (payload) => { await deliverPush(deps, payload); },
     ...extra,
   };
 }

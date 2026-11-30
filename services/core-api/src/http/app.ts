@@ -24,6 +24,7 @@ import { registerAdmin, registerJobsAdmin, registerOnboarding } from '../modules
 import { registerPrivacy } from '../modules/privacy';
 import { registerPlanning } from '../modules/planning';
 import { registerMaintenance } from '../modules/maintenance';
+import { registerDriverServices } from '../modules/driver';
 
 export function createApp(deps: Deps, svc: ChargingService = createChargingService(deps)) {
   const app = new Hono<Env>();
@@ -118,6 +119,7 @@ export function createApp(deps: Deps, svc: ChargingService = createChargingServi
   registerPrivacy(app, deps);
   registerPlanning(app, deps);
   registerMaintenance(app, deps);
+  registerDriverServices(app, deps);
 
   app.notFound((c) => c.json({ error: { code: 'not_found', message: 'route not found', correlationId: c.get('cid') } }, 404));
   app.onError((err, c) => {
