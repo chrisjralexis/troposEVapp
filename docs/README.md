@@ -35,6 +35,7 @@ Read in order. Each document states what is **implemented**, **simulated**,
 | Phase 3 | Feature-status matrix (six categories) | [26-feature-status.md](26-feature-status.md) |
 | Phase 3 | Closed-beta handbook | [27-beta-handbook.md](27-beta-handbook.md) |
 | Phase 3 | Production launch checklist | [28-launch-checklist.md](28-launch-checklist.md) |
+| Phase 3 | **Final report (14 sections)** | [30-phase3-report.md](30-phase3-report.md) |
 | Phase 3 | Gate reassessment · effort re-estimate · backlog status | [17-release-gates.md](17-release-gates.md), [12-plan.md](12-plan.md), [11-backlog.md](11-backlog.md) |
 
 Operations-specific prototype documentation from the original handoff remains in
