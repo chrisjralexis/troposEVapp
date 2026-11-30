@@ -32,6 +32,9 @@ describe('Tropos Energy API', () => {
     // The planned 200 kWac facility has no telemetry: no data, never a fabricated value.
     const planned = r.json.data.find((s: any) => s.id === 'esite_reap_200kwac');
     expect(planned.generationKwh).toBe(0);
+    expect(planned.lifecycle).toBe('planned');
+    expect(planned.commissionedOn).toBe('2027-06-30');
+    expect(r.json.data.find((s: any) => s.id === 'esite_coral_resort').lifecycle).toBe('operating');
     expect(planned.dataCompleteness).toBe(0);
     expect(planned.performanceRatio).toBeNull();
     expect(r.json.portfolio.generationKwh).toBeGreaterThan(0);

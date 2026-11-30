@@ -7,6 +7,6 @@ deliberately **not** copied here.
 | File | Used for |
 |---|---|
 | Tropos Operations.dc.html | Ported to React/TS in `apps/operations/src` (see docs/13-operations-parity.md) |
-| Tropos Energy.dc.html | Applied to `apps/energy` |
+| Tropos Energy.dc.html | Ported to React/TS in `apps/energy/src` (see docs/14-energy.md) |
 | Tropos Driver.dc.html | Reference for Driver states (sandbox chip, unknown battery, phases) |
 | tropos-sites.js | Registry reference; `unknown` connector state adopted in `@tropos/shared` |

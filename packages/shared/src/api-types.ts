@@ -75,6 +75,8 @@ export interface VehicleDto {
 export interface EnergySiteSummaryDto {
   id: string; tenantId: string; name: string; portfolio: string; segment: string; dcKwp: number; parish: string;
   chargingSiteId: string | null;
+  /** 'planned' until commissioned (commissionedOn on or before the period end); planned sites have no telemetry. commissionedOn may be a target date. */
+  lifecycle: 'operating' | 'planned'; commissionedOn: string | null;
   period: { from: string; to: string };
   generationKwh: number; consumptionKwh: number; gridImportKwh: number; gridExportKwh: number;
   selfConsumption: number | null; selfSufficiency: number | null; specificYield: number | null; performanceRatio: number | null;

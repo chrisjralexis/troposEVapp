@@ -1,9 +1,12 @@
 import { createRoot } from 'react-dom/client';
-import { toCssVariables } from '@tropos/design-tokens';
-import { App } from './App';
-import './styles.css';
+import '@fontsource/archivo/400.css';
+import '@fontsource/archivo/500.css';
+import '@fontsource/archivo/600.css';
+import '@fontsource/archivo/700.css';
+import '@fontsource/jetbrains-mono/400.css';
+import '@fontsource/jetbrains-mono/500.css';
+import '@fontsource/jetbrains-mono/600.css';
+import './template.css';
+import { EnergyApp } from './EnergyApp';
 
-const style = document.createElement('style');
-style.textContent = toCssVariables();
-document.head.appendChild(style);
-createRoot(document.getElementById('root')!).render(<App />);
+createRoot(document.getElementById('root')!).render(<EnergyApp />);

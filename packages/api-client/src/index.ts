@@ -34,7 +34,7 @@ export interface EnergySiteDetail extends EnergySiteSummaryDto {
   bucket: 'day' | 'hour'; timezone: string;
   series: { t: string; generationKwh: number; consumptionKwh: number; gridImportKwh: number; gridExportKwh: number; batterySocPct: number | null; complete: boolean }[];
   alarms: { id: string; deviceId: string | null; severity: string; message: string; source: string; raisedAt: string; clearedAt: string | null }[];
-  workOrders: { id: string; kind: string; title: string; state: string; dueOn: string | null; alarmId: string | null }[];
+  workOrders: { id: string; kind: string; title: string; state: string; dueOn: string | null; alarmId: string | null; deviceId: string | null; findings: string | null; completedAt: string | null }[];
   integrations: { deviceId: string; adapter: string; assessment: { vendor: string; status: string; paths: string[]; limitations: string[] } | null }[];
 }
 export interface Recommendations {

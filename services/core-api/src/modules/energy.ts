@@ -53,6 +53,9 @@ export async function summarise(q: Queryable, sites: Row[], from: Date, to: Date
     const pr = performanceRatio(t.generationKwh, kwp, t.poaIrradiationKwhM2);
     return {
       id: s.id as string, tenantId: s.tenant_id as string, name: s.name as string, portfolio: s.portfolio as string, segment: s.segment as string, dcKwp: kwp, parish: s.parish as string,
+      commissionedOn: s.commissioned_on ? (s.commissioned_on instanceof Date ? s.commissioned_on.toISOString().slice(0, 10) : String(s.commissioned_on).slice(0, 10)) : null,
+      // Planned until commissioned on or before the end of the reporting period.
+      lifecycle: s.commissioned_on && (s.commissioned_on instanceof Date ? s.commissioned_on.getTime() : Date.parse(String(s.commissioned_on))) <= to.getTime() ? 'operating' : 'planned',
       chargingSiteId: (s.charging_site_id as string) ?? null,
       period: { from: from.toISOString(), to: to.toISOString() },
       generationKwh: t.generationKwh, consumptionKwh: t.consumptionKwh, gridImportKwh: t.gridImportKwh, gridExportKwh: t.gridExportKwh,
@@ -121,7 +124,7 @@ export function registerEnergy(app: Hono<Env>, deps: Deps) {
         // A bucket is complete only if every expected 15-min interval arrived (partial first/last days are flagged).
         complete: num(r.missing) === 0 && num(r.n) === (c.req.query('bucket') === 'hour' ? 4 : 96) })),
       alarms: out.alarms.map((a) => ({ id: a.id, deviceId: a.device_id, severity: a.severity, message: a.message, source: a.source, raisedAt: iso(a.raised_at), clearedAt: iso(a.cleared_at) })),
-      workOrders: out.workOrders.map((w) => ({ id: w.id, kind: w.kind, title: w.title, state: w.state, dueOn: w.due_on instanceof Date ? w.due_on.toISOString().slice(0, 10) : w.due_on, alarmId: w.alarm_id })),
+      workOrders: out.workOrders.map((w) => ({ id: w.id, kind: w.kind, title: w.title, state: w.state, dueOn: w.due_on instanceof Date ? w.due_on.toISOString().slice(0, 10) : w.due_on, alarmId: w.alarm_id, deviceId: w.device_id ?? null, findings: w.findings ?? null, completedAt: iso(w.completed_at) })),
       integrations: out.summary!.devices.map((d) => ({ deviceId: d.id, adapter: d.adapter, assessment: vendor(d.adapter) ?? null })),
     });
   });
