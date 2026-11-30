@@ -27,6 +27,7 @@ export function startEngine(deps: Deps, svc: ChargingService, opts: { sessionMs?
     if (handlers['audit.seal']) await deps.jobs.enqueue('audit.seal', {}, { dedupeKey: `audit-seal:${t.toISOString().slice(0, 13)}` });
     if (handlers['csms.stale']) await deps.jobs.enqueue('csms.stale', {}, { dedupeKey: `csms-stale:${t.toISOString().slice(0, 13)}` });
     if (handlers['payments.reconcile']) await deps.jobs.enqueue('payments.reconcile', {}, { dedupeKey: `reconcile:${day}` });
+    if (handlers['saas.usage']) await deps.jobs.enqueue('saas.usage', {}, { dedupeKey: `saas-usage:${day}` });
     if (handlers['reports.scheduled']) await deps.jobs.enqueue('reports.scheduled', {}, { dedupeKey: `reports:${day}` });
   };
   const timers = [

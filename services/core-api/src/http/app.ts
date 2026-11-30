@@ -32,6 +32,7 @@ import { registerEnergyServices } from '../modules/energy-services';
 import { registerRegional } from '../modules/regional';
 import { registerCsms } from '../modules/csms';
 import { registerAccounting } from '../modules/accounting';
+import { registerSaas } from '../modules/saas';
 import { createCsmsIngest } from '../services/csms';
 import { clientIp } from './client-ip';
 import { recordSecurityEvent } from '../services/security';
@@ -150,6 +151,7 @@ export function createApp(deps: Deps, svc: ChargingService = createChargingServi
   registerRegional(app, deps);
   registerCsms(app, deps, createCsmsIngest(deps, svc));
   registerAccounting(app, deps);
+  registerSaas(app, deps);
 
   app.notFound((c) => c.json({ error: { code: 'not_found', message: 'route not found', correlationId: c.get('cid') } }, 404));
   app.onError((err, c) => {

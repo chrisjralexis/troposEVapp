@@ -97,6 +97,10 @@
       "count": 4,
       "pattern": "national aggregates with suppression; host statement limited to site_owner tenants or approved grants"
     },
+    "src/modules/saas.ts": {
+      "count": 6,
+      "pattern": "usage counts across sites/chargers/vehicles/assets/users (memberships have no app-role grant): only after membership check (own view) or for platform admins; subscription writes are platform-admin only and audited; daily usage job"
+    },
     "src/modules/sites.ts": {
       "count": 1,
       "pattern": "public site registry and simulator heartbeat"

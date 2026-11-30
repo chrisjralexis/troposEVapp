@@ -377,6 +377,15 @@ paths:
     get: { summary: 'OCPP message log for a charger (received frames, normalised events, outcome)', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: ok } } }
   /v1/accounting/journal:
     get: { summary: 'Balanced double-entry journal (payments, refunds with VAT split, lost chargebacks) for one organisation; json or csv; placeholder account codes for mapping to REAP chart of accounts; payments.refund required', parameters: [{ name: tenantId, in: query, required: true, schema: { type: string } }, { name: from, in: query, required: true, schema: { type: string, format: date } }, { name: to, in: query, required: true, schema: { type: string, format: date } }, { name: format, in: query, schema: { type: string, enum: [json, csv] } }], responses: { '200': { description: journal }, '403': { description: not a finance role of this organisation } } }
+  /v1/plans/catalogue:
+    get: { summary: 'Plan catalogue (products, features, billing model); no prices are held in Tropos', security: [], responses: { '200': { description: ok } } }
+  /v1/subscription:
+    get: { summary: 'Own organisation: plan, bundle, features, subscription status/trial/period, licensed quantities vs measured usage', responses: { '200': { description: ok }, '404': { description: not a member } } }
+  /v1/platform/subscriptions:
+    get: { summary: 'Platform admin: subscriptions and usage across organisations', responses: { '200': { description: ok } } }
+    post: { summary: 'Platform admin: set the current subscription (plan, bundle, billing period, trial, agreement/price references, licensed quantities); previous one cancelled and kept', responses: { '201': { description: created }, '422': { description: unknown or non-sellable plan } } }
+  /v1/platform/subscriptions/{id}/status:
+    post: { summary: 'Platform admin: active / past_due / cancelled (suspension is the two-person tenant_suspend approval)', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: updated } } }
   /v1/energy/kpi-methods:
     get: { summary: 'Energy KPI methodology registry (unit, formula, period, provenance) and versioned emission factors', responses: { '200': { description: ok } } }
   /v1/energy/sites/{id}/performance:
