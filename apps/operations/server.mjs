@@ -2,42 +2,25 @@
 //   /            React/TypeScript application (dist/, built with `npm run build`)
 //   /prototype/  original Claude Design prototype + early live console (reference only)
 //   /api/*       same-origin proxy to the Tropos Core API
+//   /bff/*       session cookie endpoints (tools/bff.mjs)
 //   /healthz     liveness
 import http from 'node:http';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { handleBff, hsts, proxyApi } from '../../tools/bff.mjs';
 
 const root = fileURLToPath(new URL('./', import.meta.url));
 const APP = path.join(root, 'dist');
 const PROTO = path.join(root, 'prototype');
 const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.txt': 'text/plain; charset=utf-8', '.png': 'image/png', '.woff2': 'font/woff2', '.woff': 'font/woff', '.svg': 'image/svg+xml', '.map': 'application/json', '.json': 'application/json', '.ico': 'image/x-icon' };
-const base = { 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'Permissions-Policy': 'camera=(), microphone=(), geolocation=()', 'X-Frame-Options': 'DENY' };
+const base = { 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'Permissions-Policy': 'camera=(), microphone=(), geolocation=()', 'X-Frame-Options': 'DENY', 'Cross-Origin-Opener-Policy': 'same-origin', ...hsts() };
 // The React app needs no eval. Inline *style attributes* remain (ported design), hence style-src 'unsafe-inline'.
 const APP_CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'; frame-ancestors 'none'";
 // The generated design runtime evaluates templates with new Function — confined to /prototype/.
 const PROTO_CSP = "default-src 'self'; script-src 'self' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'; frame-ancestors 'none'";
 
 const apiBase = () => process.env.TROPOS_API_URL || 'http://127.0.0.1:4000';
-async function proxy(req, res, pathname) {
-  const qs = req.url.includes('?') ? req.url.slice(req.url.indexOf('?')) : '';
-  const target = new URL(pathname.replace(/^\/api/, '') + qs, apiBase());
-  const chunks = [];
-  let size = 0;
-  for await (const c of req) { size += c.length; if (size > 65536) { res.writeHead(413); return res.end(); } chunks.push(c); }
-  const fwd = { 'content-type': req.headers['content-type'] || 'application/json', 'x-forwarded-for': req.socket.remoteAddress || '' };
-  for (const h of ['authorization', 'x-tropos-tenant', 'x-correlation-id', 'accept']) if (req.headers[h]) fwd[h] = req.headers[h];
-  try {
-    const r = await fetch(target, { method: req.method, headers: fwd, body: ['GET', 'HEAD'].includes(req.method) ? undefined : Buffer.concat(chunks) });
-    const out = { ...base, 'Content-Type': r.headers.get('content-type') || 'application/json', 'Cache-Control': 'no-store' };
-    for (const h of ['x-correlation-id', 'content-disposition']) { const v = r.headers.get(h); if (v) out[h] = v; }
-    res.writeHead(r.status, out);
-    res.end(Buffer.from(await r.arrayBuffer()));
-  } catch {
-    res.writeHead(502, { ...base, 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ error: { code: 'upstream_unavailable', message: 'Tropos Core API is not reachable', correlationId: 'proxy' } }));
-  }
-}
 
 async function file(dir, rel, { b64 = false } = {}) {
   const f = path.resolve(dir, '.' + rel);
@@ -56,7 +39,9 @@ export function createServer({ env = process.env.TROPOS_ENV || 'development' } =
     const reply = (status, type, body, extra = {}) => { res.writeHead(status, { ...base, 'Content-Type': type, ...extra }); res.end(req.method === 'HEAD' ? undefined : body); };
     let pathname;
     try { pathname = decodeURIComponent(new URL(req.url, 'http://localhost').pathname); } catch { return reply(400, 'text/plain', 'Bad request'); }
-    if (pathname.startsWith('/api/') && ['GET', 'POST'].includes(req.method)) return proxy(req, res, pathname);
+    if (pathname.startsWith('/api/') && ['GET', 'POST'].includes(req.method)) return proxyApi(req, res, pathname, apiBase());
+    // Session cookies (refresh token never exposed to JavaScript). Secure cookies outside demo.
+    if (await handleBff(req, res, pathname, { apiBase: apiBase(), secureCookies: process.env.COOKIE_SECURE ? process.env.COOKIE_SECURE === 'on' : !demo })) return;
     if (pathname.split('/').some((seg) => seg.startsWith('.'))) return reply(404, 'text/plain', 'Not found');
     if (!['GET', 'HEAD'].includes(req.method)) return reply(405, 'text/plain', 'Method not allowed', { Allow: 'GET, HEAD' });
     if (pathname === '/healthz') return reply(200, 'application/json', JSON.stringify({ status: 'ok', profile: demo ? 'demo' : env }), { 'Cache-Control': 'no-store' });

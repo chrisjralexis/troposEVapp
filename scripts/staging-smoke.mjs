@@ -48,7 +48,7 @@ try {
   check(!!invite, 'bootstrap-admin issued a single-use platform_admin invitation');
 
   procs.push(spawn('npx', ['tsx', 'src/server.ts'], { cwd: path.join(root, 'services/core-api'), env, stdio: 'ignore' }));
-  procs.push(spawn('node', ['server.mjs'], { cwd: path.join(root, 'apps/operations'), env: { ...process.env, TROPOS_ENV: 'staging', PORT: '4300' }, stdio: 'ignore' }));
+  procs.push(spawn('node', ['server.mjs'], { cwd: path.join(root, 'apps/operations'), env: { ...process.env, TROPOS_ENV: 'staging', PORT: '4300', TROPOS_API_URL: API }, stdio: 'ignore' }));
   for (let i = 0; i < 60; i++) { try { if ((await fetch(`${API}/readyz`)).ok) break; } catch { /* starting */ } await new Promise((r) => setTimeout(r, 1000)); }
   for (let i = 0; i < 30; i++) { try { if ((await fetch(`${OPS}/healthz`)).ok) break; } catch { /* starting */ } await new Promise((r) => setTimeout(r, 500)); }
 
@@ -78,6 +78,15 @@ try {
   const out = await fetch(`${API}/v1/auth/logout`, { method: 'POST', headers: { authorization: `Bearer ${sess.accessToken}`, 'content-type': 'application/json' }, body: '{}' });
   check(out.ok && (await fetch(`${API}/v1/me`, { headers: { authorization: `Bearer ${sess.accessToken}` } })).status === 401, 'logout revokes the access token immediately');
 
+  // Browser session through the Operations server: refresh token in a Secure HttpOnly cookie only.
+  const mfa2 = await idToken('idp|smoke-admin', ['pwd', 'mfa']);
+  const bs = await fetch(`${OPS}/bff/session`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-tropos-csrf': '1' }, body: JSON.stringify({ idToken: mfa2 }) });
+  const bj = await bs.json();
+  const sc = bs.headers.get('set-cookie') ?? '';
+  check(bs.ok && bj.accessToken && !bj.refreshToken && /^__Host-tropos_rt=rt_/.test(sc) && /HttpOnly/.test(sc) && /Secure/.test(sc), 'web sign-in: refresh token only in a __Host- Secure HttpOnly cookie');
+  const br = await fetch(`${OPS}/bff/refresh`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-tropos-csrf': '1', cookie: sc.split(';')[0] }, body: '{}' });
+  check(br.ok && (await br.json()).accessToken, 'web session refresh through the cookie works');
+  check((await fetch(`${OPS}/bff/refresh`, { method: 'POST', headers: { 'content-type': 'application/json', cookie: sc.split(';')[0] }, body: '{}' })).status === 403, 'cookie refresh without the CSRF header is refused');
   for (const p of ['/prototype/', '/live', '/start.html']) check((await fetch(`${OPS}${p}`)).status === 404, `Operations hides ${p} in staging`);
   check((await (await fetch(`${OPS}/healthz`)).json()).profile === 'staging', 'Operations reports the staging profile');
 } catch (e) { console.error(e); failures++; } finally { stop(); }

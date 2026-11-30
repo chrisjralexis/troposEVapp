@@ -5,7 +5,7 @@
 // Phase 2 additions (asset register edits, work orders, client report, simulated ingestion)
 // use the same card, pill and type styles as the design. See docs/14-energy.md.
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { beginSignIn, completeSignIn, createSessionHolder, createTroposClient, TroposApiError, type EnergySiteDetail, type KeyValueStore, type OidcSettings, type Recommendations } from '@tropos/api-client';
+import { beginSignIn, completeSignIn, createBffSessionHolder, createTroposClient, TroposApiError, type EnergySiteDetail, type KeyValueStore, type OidcSettings, type Recommendations } from '@tropos/api-client';
 import { AlarmActions, DocumentsCard, HistoryCard, MaintenanceCard, PeriodChips, ScheduleReport, SiteForm, Stack } from './EnergyExtras';
 import type { EnergySiteSummaryDto } from '@tropos/shared';
 import { Template } from './Template';
@@ -15,7 +15,8 @@ const kv: KeyValueStore = {
   get: (k) => { try { return sessionStorage.getItem(k); } catch { return null; } },
   set: (k, v) => { try { if (v == null) sessionStorage.removeItem(k); else sessionStorage.setItem(k, v); } catch { /* ignore */ } },
 };
-const holder = createSessionHolder(kv, (rt) => createTroposClient({ baseUrl: API }).refreshSession(rt), 'tropos.energy.session');
+// Staging/production: refresh token in an HttpOnly cookie (server.mjs /bff), access token in memory only.
+const holder = createBffSessionHolder('');
 const store = {
   get: () => { try { return sessionStorage.getItem('tropos.energy.token'); } catch { return null; } },
   set: (v: string | null) => { try { if (v) sessionStorage.setItem('tropos.energy.token', v); else sessionStorage.removeItem('tropos.energy.token'); } catch { /* storage unavailable */ } },
@@ -90,7 +91,7 @@ export function EnergyApp() {
         const oidc = meta.authMode === 'oidc' && meta.auth?.clientId ? { issuer: meta.auth.issuer, clientId: meta.auth.clientId, audience: meta.auth.audience, redirectUri: `${location.origin}/` } : null;
         let error = meta.authMode === 'oidc' && !oidc ? 'Sign-in is not configured (OIDC_CLIENT_ID missing on the API).' : '';
         if (oidc && new URLSearchParams(location.search).has('code')) {
-          try { await holder.set(await createTroposClient({ baseUrl: API }).exchangeSession(await completeSignIn(oidc, location.href, kv))); setToken(await holder.accessToken()); }
+          try { await holder.start(await completeSignIn(oidc, location.href, kv)); setToken(await holder.accessToken()); }
           catch (e) { error = e instanceof Error ? e.message : 'Sign-in failed'; }
           history.replaceState(null, '', '/');
         } else if (oidc) setToken(await holder.accessToken());
@@ -134,7 +135,7 @@ export function EnergyApp() {
     catch (e) { toast(errText(e), 'warn'); }
   };
   const signOut = async () => {
-    if (auth.mode === 'oidc') { try { await client.logout(); } catch { /* already signed out */ } await holder.clear(); }
+    if (auth.mode === 'oidc') await holder.clear(); // revokes at Core and clears the cookie
     store.set(null); setToken(null); location.hash = '';
   };
   const authHeader = async () => ({ authorization: `Bearer ${auth.mode === 'oidc' ? await holder.accessToken() : token}` });

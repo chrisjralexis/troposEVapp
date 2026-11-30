@@ -11,7 +11,7 @@
 // portfolio, departments (budgets), users & access; national overview; site
 // performance (host statement); organisations, system health, audit log; fleet
 // driver's vehicle; energy flow. Others remain design samples and say so.
-import { beginSignIn, completeSignIn, createSessionHolder, createTroposClient, TroposApiError, type KeyValueStore, type OidcSettings } from '@tropos/api-client';
+import { beginSignIn, completeSignIn, createBffSessionHolder, createTroposClient, TroposApiError, type KeyValueStore, type OidcSettings } from '@tropos/api-client';
 
 export type Role = 'fleet' | 'operator' | 'orgrole' | 'ministry' | 'host' | 'admin' | 'driver' | 'energy';
 
@@ -41,7 +41,8 @@ const webStore: KeyValueStore = {
 };
 export interface AuthInfo { profile: 'demo' | 'staging' | 'production'; mode: 'dev' | 'oidc'; oidc: OidcSettings | null; notice: string }
 export let AUTH: AuthInfo = { profile: 'demo', mode: 'dev', oidc: null, notice: '' };
-const holder = createSessionHolder(webStore, (rt) => createTroposClient({ baseUrl: API }).refreshSession(rt), 'tropos.ops.session');
+// Staging/production: refresh token in an HttpOnly cookie (server.mjs /bff), access token in memory only.
+const holder = createBffSessionHolder('');
 
 /** Read /v1/meta; finish an OIDC redirect if we are on /auth/callback. Returns whether a person must sign in. */
 export async function initAuth(): Promise<{ signInRequired: boolean; error?: string }> {
@@ -54,7 +55,7 @@ export async function initAuth(): Promise<{ signInRequired: boolean; error?: str
   if (location.pathname === '/auth/callback') {
     try {
       const idToken = await completeSignIn(oidc, location.href, webStore);
-      await holder.set(await createTroposClient({ baseUrl: API }).exchangeSession(idToken));
+      await holder.start(idToken);
     } catch (e) { history.replaceState(null, '', '/'); return { signInRequired: true, error: e instanceof Error ? e.message : 'Sign-in failed' }; }
     history.replaceState(null, '', '/');
   }
@@ -62,8 +63,8 @@ export async function initAuth(): Promise<{ signInRequired: boolean; error?: str
 }
 export async function signIn() { if (AUTH.oidc) location.assign(await beginSignIn(AUTH.oidc, webStore)); }
 export async function signOut() {
-  try { if (AUTH.mode === 'oidc') await clientFor('', null).logout(); } catch { /* already signed out */ }
-  await holder.clear(); tokens.clear(); saveTokens();
+  if (AUTH.mode === 'oidc') await holder.clear(); // revokes at Core and clears the cookie
+  tokens.clear(); saveTokens();
 }
 
 /** Operations roles a membership unlocks (staging shows only these). */
