@@ -6,17 +6,17 @@ type Client = { request: <T = any>(m: 'GET' | 'POST', p: string, b?: unknown) =>
 type Act = (key: string, fn: () => Promise<unknown>, ok: string) => Promise<void>;
 
 export const card = { background: '#fff', border: '1px solid #E4E2DD', borderRadius: '14px', padding: '16px' } as const;
-const h2 = { margin: '0 0 4px', font: '600 16px Archivo,sans-serif' } as const;
-const note = { margin: '0 0 12px', font: '400 12.5px/1.5 Archivo,sans-serif', color: '#6B6E7A' } as const;
-const btn = { minHeight: '30px', padding: '0 11px', border: '1px solid #D8D5CF', borderRadius: '8px', background: '#fff', color: '#14151A', font: '600 12px Archivo,sans-serif', cursor: 'pointer' } as const;
-const dark = { ...btn, minHeight: '34px', background: '#174C4F', border: '1px solid #174C4F', color: '#F6F5F2', fontSize: '12.5px' } as const;
-const input = { minHeight: '34px', padding: '0 10px', border: '1px solid #D8D5CF', borderRadius: '8px', font: '400 13px Archivo,sans-serif', background: '#fff', minWidth: 0 } as const;
-const lbl = { display: 'grid', gap: '4px', font: '500 12px Archivo,sans-serif', color: '#54576A' } as const;
-const meta = { marginTop: '2px', font: '400 12px Archivo,sans-serif', color: '#6B6E7A' } as const;
-const pill = (bg: string, fg: string) => ({ flex: 'none' as const, padding: '2px 8px', borderRadius: '999px', background: bg, color: fg, font: "500 11px 'JetBrains Mono',monospace" });
-const row = { display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '10px', padding: '8px 0', borderTop: '1px solid #F3F1EC' } as const;
+export const h2 = { margin: '0 0 4px', font: '600 16px Archivo,sans-serif' } as const;
+export const note = { margin: '0 0 12px', font: '400 12.5px/1.5 Archivo,sans-serif', color: '#6B6E7A' } as const;
+export const btn = { minHeight: '30px', padding: '0 11px', border: '1px solid #D8D5CF', borderRadius: '8px', background: '#fff', color: '#14151A', font: '600 12px Archivo,sans-serif', cursor: 'pointer' } as const;
+export const dark = { ...btn, minHeight: '34px', background: '#174C4F', border: '1px solid #174C4F', color: '#F6F5F2', fontSize: '12.5px' } as const;
+export const input = { minHeight: '34px', padding: '0 10px', border: '1px solid #D8D5CF', borderRadius: '8px', font: '400 13px Archivo,sans-serif', background: '#fff', minWidth: 0 } as const;
+export const lbl = { display: 'grid', gap: '4px', font: '500 12px Archivo,sans-serif', color: '#54576A' } as const;
+export const meta = { marginTop: '2px', font: '400 12px Archivo,sans-serif', color: '#6B6E7A' } as const;
+export const pill = (bg: string, fg: string) => ({ flex: 'none' as const, padding: '2px 8px', borderRadius: '999px', background: bg, color: fg, font: "500 11px 'JetBrains Mono',monospace" });
+export const row = { display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '10px', padding: '8px 0', borderTop: '1px solid #F3F1EC' } as const;
 
-function useJson<T>(client: Client, path: string | null, deps: unknown[]): [T | null, () => void] {
+export function useJson<T>(client: Client, path: string | null, deps: unknown[]): [T | null, () => void] {
   const [d, setD] = useState<T | null>(null);
   const [n, setN] = useState(0);
   useEffect(() => { if (!path) return; let on = true; client.request<T>('GET', path).then((x) => on && setD(x)).catch(() => on && setD(null)); return () => { on = false; }; }, [path, n, ...deps]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -57,7 +57,7 @@ export function SiteForm({ mode, initial, onSave, onCancel, tenants }: { mode: '
   );
 }
 
-export function DocumentsCard({ client, siteId, canWrite, act, download, upload }: { client: Client; siteId: string; canWrite: boolean; act: Act; download: (id: string, name: string) => void; upload: (file: File, kind: string) => Promise<void> }) {
+export function DocumentsCard({ client, siteId, canWrite, act, download, upload }: { client: Client; siteId: string; canWrite: boolean; act: Act; download: (id: string, name: string) => void; upload: (file: File, kind: string) => Promise<unknown> }) {
   const [docs, reload] = useJson<{ data: any[] }>(client, `/v1/documents?ownerType=energy_site&ownerId=${siteId}`, []);
   const [kind, setKind] = useState('datasheet');
   const kinds = [['datasheet', 'Technical datasheet'], ['commissioning_report', 'Commissioning report'], ['sld', 'Single-line diagram'], ['thermal_image', 'Thermal drone inspection'], ['power_quality_report', 'Power-quality report'], ['photo', 'Maintenance photograph'], ['warranty', 'Warranty document']];

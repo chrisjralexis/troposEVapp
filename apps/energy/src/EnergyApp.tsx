@@ -7,6 +7,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { beginSignIn, completeSignIn, createBffSessionHolder, createTroposClient, TroposApiError, type EnergySiteDetail, type KeyValueStore, type OidcSettings, type Recommendations } from '@tropos/api-client';
 import { AlarmActions, DocumentsCard, HistoryCard, MaintenanceCard, PeriodChips, ScheduleReport, SiteForm, Stack } from './EnergyExtras';
+import { InspectionsCard, WarrantyCard } from './Inspections';
 import type { EnergySiteSummaryDto } from '@tropos/shared';
 import { Template } from './Template';
 
@@ -145,7 +146,8 @@ export function EnergyApp() {
       const r = await fetch(`${API}/v1/documents/upload?ownerType=${ownerType}&ownerId=${encodeURIComponent(ownerId)}&kind=${kind}`, { method: 'POST', headers: { ...(await authHeader()), 'content-type': file.type || 'application/octet-stream', 'x-filename': encodeURIComponent(file.name) }, body: file });
       if (!r.ok) throw new TroposApiError(r.status, 'unprocessable', ((await r.json().catch(() => null)) as any)?.error?.message ?? `Upload failed (${r.status})`);
       toast(`${file.name} uploaded.`);
-    } catch (e) { toast(errText(e), 'warn'); } finally { setUi((u) => ({ ...u, busy: '' })); }
+      return ((await r.json()) as { id: string }).id;
+    } catch (e) { toast(errText(e), 'warn'); return null; } finally { setUi((u) => ({ ...u, busy: '' })); }
   };
   const downloadDoc = async (id: string, name: string) => {
     try {
@@ -346,6 +348,8 @@ export function EnergyApp() {
         <DocumentsCard client={client} siteId={d.id} canWrite={writeEnergy || writeWo} act={act} download={downloadDoc} upload={(file, kind) => uploadFile('energy_site', d.id, file, kind)} />
         <MaintenanceCard client={client} siteId={d.id} canWrite={writeWo} act={act} devices={devList.map((x) => ({ id: x.id, label: `${x.kind} · ${x.make} ${x.model}` }))} workOrders={workOrders.map((w) => ({ id: w.id, title: w.title, state: w.state }))} />
         <AlarmActions client={client} siteId={d.id} canWrite={writeWo} act={act} alarms={(d.alarms ?? []).map((a) => ({ id: a.id, message: a.message, severity: a.severity, open: !a.clearedAt, deviceId: a.deviceId }))} />
+        <InspectionsCard client={client} siteId={d.id} canRecord={writeWo} canDecide={writeEnergy} act={act} devices={devList.map((x) => ({ id: x.id, label: `${x.kind} · ${x.make} ${x.model}` }))} upload={(findingId, file) => uploadFile('finding', findingId, file, 'closure_evidence')} />
+        {devList.length ? <WarrantyCard client={client} siteId={d.id} canWrite={writeEnergy} act={act} devices={devList.map((x) => ({ id: x.id, label: `${x.kind} · ${x.make} ${x.model}` }))} /> : null}
         {devList.length ? <HistoryCard client={client} devices={devList.map((x) => ({ id: x.id, label: `${x.kind} · ${x.make} ${x.model}` }))} /> : null}
       </Stack>
       <ScheduleReport client={client} siteId={d.id} canWrite={writeEnergy} act={act} />
