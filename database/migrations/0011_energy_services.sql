@@ -99,3 +99,23 @@ ALTER TABLE report_schedules ADD CONSTRAINT report_schedules_cadence_check CHECK
 ALTER TABLE report_schedules
   ADD COLUMN report_kind TEXT NOT NULL DEFAULT 'performance' CHECK (report_kind IN ('performance','annual','maintenance','inspection')),
   ADD COLUMN delivery    TEXT NOT NULL DEFAULT 'download' CHECK (delivery IN ('download'));  -- email added only after an approved mail provider
+
+-- ── Versioned territory configuration (Caribbean expansion) ─────────────────────────────────
+-- New territories start 'planned' with no factor until one is approved; activation is a two-person decision.
+ALTER TABLE territories ALTER COLUMN emission_factor_id DROP NOT NULL;
+ALTER TABLE territories ADD COLUMN source_note TEXT, ADD COLUMN vat_verified BOOLEAN NOT NULL DEFAULT false;
+UPDATE territories SET utility_name='GRENLEC', source_note='Seed values from Phase 1–3 (VAT 15 % and CDM PSB0023 factor flagged for verification)' WHERE code='GD';
+CREATE TABLE territory_versions (
+  code        CHAR(2) NOT NULL REFERENCES territories(code),
+  version     INT NOT NULL,
+  snapshot    JSONB NOT NULL,
+  reason      TEXT NOT NULL,
+  changed_by  TEXT REFERENCES users(id),
+  changed_at  TIMESTAMPTZ NOT NULL,
+  PRIMARY KEY (code, version)
+);
+INSERT INTO territory_versions (code, version, snapshot, reason, changed_by, changed_at)
+  SELECT code, config_version, to_jsonb(t) - 'updated_at', 'baseline at migration 0011', NULL, now() FROM territories t;
+CREATE TRIGGER territory_versions_immutable BEFORE UPDATE OR DELETE ON territory_versions FOR EACH ROW EXECUTE FUNCTION tropos_block_delete();
+ALTER TABLE approval_requests DROP CONSTRAINT approval_requests_kind_check;
+ALTER TABLE approval_requests ADD CONSTRAINT approval_requests_kind_check CHECK (kind IN ('support_access','tenant_suspend','tenant_reactivate','retention_shorten','territory_activate'));

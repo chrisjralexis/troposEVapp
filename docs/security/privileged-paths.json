@@ -27,7 +27,7 @@
     },
     "src/modules/assets.ts": {
       "count": 13,
-      "pattern": "load owner row \u2192 ownerTenant() \u2192 canRead/canWriteOwner() before use; audit writes; scan state updates"
+      "pattern": "load owner row → ownerTenant() → canRead/canWriteOwner() before use; audit writes; scan state updates"
     },
     "src/modules/auth.ts": {
       "count": 8,
@@ -55,11 +55,11 @@
     },
     "src/modules/integrations.ts": {
       "count": 6,
-      "pattern": "connection lookup \u2192 siteAllowed(energy.read/write) before use"
+      "pattern": "connection lookup → siteAllowed(energy.read/write) before use"
     },
     "src/modules/maintenance.ts": {
       "count": 12,
-      "pattern": "eligible assignees and plan/WO/alarm lookups \u2192 siteAllowed() before use; scheduled jobs (system actor)"
+      "pattern": "eligible assignees and plan/WO/alarm lookups → siteAllowed() before use; scheduled jobs (system actor)"
     },
     "src/modules/network.ts": {
       "count": 5,
@@ -74,12 +74,16 @@
       "pattern": "aggregate reports (suppressed), depot capacity after vehicles.write"
     },
     "src/modules/platform.ts": {
-      "count": 24,
+      "count": 25,
       "pattern": "platform metadata (counts/states) and approvals/grants/incidents/security tables (revoked from app role); requirePlatform() or org-admin of the tenant"
     },
     "src/modules/privacy.ts": {
       "count": 12,
       "pattern": "the caller's own data (export, preferences, erasure request); privacy governance for platform admins"
+    },
+    "src/modules/regional.ts": {
+      "count": 3,
+      "pattern": "territory configuration and its version history (territory_versions has no app-role grant); platform admin only; no tenant data"
     },
     "src/modules/reports.ts": {
       "count": 4,

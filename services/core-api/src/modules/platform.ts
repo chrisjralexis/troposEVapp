@@ -17,6 +17,7 @@ import { ApiError, notFound } from '../http/errors';
 import { recordSecurityEvent, sealAudit, verifyAuditChain } from '../services/security';
 import { healthChecks } from '../services/monitor';
 import { clientIp } from '../http/client-ip';
+import { snapshotTerritory, territoryReadiness } from './regional';
 
 type Row = Record<string, unknown>;
 const isPlatformAdmin = (p: { memberships: { role: string }[] }) => p.memberships.some((m) => m.role === 'platform_admin');
@@ -34,6 +35,7 @@ const ApprovalIn = z.discriminatedUnion('kind', [
     durationMinutes: z.number().int().min(15).max(480).default(60) }),
   z.object({ kind: z.literal('tenant_suspend'), tenantId: z.string().regex(/^ten_[a-z0-9_]+$/), reason: z.string().min(10).max(500) }),
   z.object({ kind: z.literal('tenant_reactivate'), tenantId: z.string().regex(/^ten_[a-z0-9_]+$/), reason: z.string().min(10).max(500) }),
+  z.object({ kind: z.literal('territory_activate'), territoryCode: z.string().regex(/^[A-Z]{2}$/), reason: z.string().min(10).max(500) }),
   z.object({ kind: z.literal('retention_shorten'), dataClass: z.string().min(2).max(60), retainDays: z.number().int().min(1).max(3650), reason: z.string().min(10).max(500) }),
 ]);
 type ApprovalReq = z.infer<typeof ApprovalIn>;
@@ -124,6 +126,13 @@ export function registerPlatform(app: Hono<Env>, deps: Deps) {
       if (req.kind === 'tenant_suspend' && t.status === 'suspended') throw new ApiError('conflict', 'organisation already suspended');
       if (req.kind === 'tenant_reactivate' && t.status !== 'suspended') throw new ApiError('conflict', 'organisation is not suspended');
     }
+    if (req.kind === 'territory_activate') {
+      const t = (await deps.db.sys((q) => q.query<Row>('SELECT * FROM territories WHERE code=$1', [req.territoryCode]))).rows[0];
+      if (!t) throw notFound('territory');
+      if (t.status === 'active') throw new ApiError('conflict', 'territory is already active');
+      const blockers = territoryReadiness(t);
+      if (blockers.length) throw new ApiError('unprocessable', `territory not ready: ${blockers.join('; ')}`);
+    }
     if (req.kind === 'retention_shorten') {
       const pol = (await deps.db.sys((q) => q.query<Row>('SELECT retain_days, action FROM retention_policies WHERE data_class=$1', [req.dataClass]))).rows[0];
       if (!pol) throw notFound('retention policy');
@@ -132,7 +141,8 @@ export function registerPlatform(app: Hono<Env>, deps: Deps) {
     const id = newId('apr');
     const { reason, kind } = req;
     const payload = req.kind === 'support_access' ? { permissions: req.permissions, durationMinutes: req.durationMinutes, grantee: p.userId }
-      : req.kind === 'retention_shorten' ? { dataClass: req.dataClass, retainDays: req.retainDays } : {};
+      : req.kind === 'retention_shorten' ? { dataClass: req.dataClass, retainDays: req.retainDays }
+      : req.kind === 'territory_activate' ? { territoryCode: req.territoryCode } : {};
     await deps.db.sys(async (q) => {
       await q.query(`INSERT INTO approval_requests (id,kind,tenant_id,payload,reason,requested_by,requested_at,expires_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
         [id, kind, tenantId, JSON.stringify(payload), reason, p.userId, deps.now().toISOString(), new Date(deps.now().getTime() + APPROVAL_TTL_H * 3_600_000).toISOString()]);
@@ -183,6 +193,13 @@ export function registerPlatform(app: Hono<Env>, deps: Deps) {
         const suspend = a.kind === 'tenant_suspend';
         await q.query('UPDATE tenants SET status=$2, status_reason=$3, status_changed_at=$4 WHERE id=$1', [a.tenant_id, suspend ? 'suspended' : 'active', a.reason, now.toISOString()]);
         await audit(q, c, { tenantId: a.tenant_id as string, action: suspend ? 'platform.tenant.suspended' : 'platform.tenant.reactivated', category: 'config', targetType: 'tenant', targetId: a.tenant_id as string });
+      } else if (a.kind === 'territory_activate') {
+        const t = (await q.query<Row>('SELECT * FROM territories WHERE code=$1 FOR UPDATE', [payload.territoryCode])).rows[0];
+        const blockers = t ? territoryReadiness(t) : ['territory missing'];
+        if (blockers.length) throw new ApiError('conflict', `territory no longer ready: ${blockers.join('; ')}`);
+        await q.query(`UPDATE territories SET status='active' WHERE code=$1`, [payload.territoryCode]);
+        await snapshotTerritory(q, payload.territoryCode, `activated (approval ${a.id}): ${a.reason}`, p.userId, now);
+        await audit(q, c, { tenantId: null, action: 'territory.activated', category: 'config', targetType: 'territory', targetId: payload.territoryCode, detail: { approval: a.id } });
       } else if (a.kind === 'retention_shorten') {
         await q.query('UPDATE retention_policies SET retain_days=$2 WHERE data_class=$1', [payload.dataClass, payload.retainDays]);
         await audit(q, c, { tenantId: null, action: 'privacy.retention.changed', category: 'config', targetType: 'retention', targetId: payload.dataClass, detail: { retainDays: payload.retainDays, approval: a.id } });

@@ -2,7 +2,7 @@
 // connectors and versioned tariffs.
 import type { Hono } from 'hono';
 import { z } from 'zod';
-import { GRENADA_PARISHES, fromMinor } from '@tropos/shared';
+import { GRENADA_PARISHES, fromMinor, isCurrency } from '@tropos/shared';
 import type { Deps, Env } from './common';
 import { audit, body, iso, newId, num, requireAuth } from './common';
 import { ctxFor, hasPerm, siteAllowed } from '../auth/principal';
@@ -122,14 +122,10 @@ export function registerNetwork(app: Hono<Env>, deps: Deps) {
       await q.query(`INSERT INTO tariff_versions (id,tenant_id,site_id,currency,energy_price_minor_per_kwh,idle_fee_minor_per_min,idle_grace_min,session_fee_minor,tax_rate,effective_from,created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
         [id, site.tenant_id, site.id, site.currency, req.energyPriceMinorPerKwh, req.idleFeeMinorPerMin, req.idleGraceMin, req.sessionFeeMinor, num(site.vat_rate_bps) / 10_000, from.toISOString(), p.userId]);
       await audit(q, c, { tenantId: site.tenant_id as string, action: 'tariff.version.created', category: 'config', targetType: 'site', targetId: site.id as string,
-        detail: { tariffId: id, priorId: prior?.id ?? null, priorPrice: prior ? fromMinor({ amountMinor: num(prior.energy_price_minor_per_kwh), currency: 'XCD' }) : null, newPrice: req.energyPriceMinorPerKwh / 100, reason: req.reason } });
+        detail: { tariffId: id, priorId: prior?.id ?? null, priorPrice: prior && isCurrency(site.currency) ? fromMinor({ amountMinor: num(prior.energy_price_minor_per_kwh), currency: site.currency }) : null, newPrice: req.energyPriceMinorPerKwh / 100, reason: req.reason } });
     });
     await deps.db.sys((q) => q.query(`UPDATE tariff_versions SET effective_to=$3 WHERE site_id=$1 AND id<>$2 AND (effective_to IS NULL OR effective_to > $3) AND effective_from < $3`, [site.id, id, from.toISOString()]));
     return c.json({ id, siteId: site.id, effectiveFrom: from.toISOString(), taxRate: num(site.vat_rate_bps) / 10_000 }, 201);
   });
 
-  app.get('/v1/territories', async (c) => {
-    const rows = (await deps.db.query<Row>('SELECT * FROM territories ORDER BY code')).rows;
-    return c.json({ data: rows.map((t) => ({ code: t.code, name: t.name, currency: t.currency, timezone: t.timezone, vatRate: num(t.vat_rate_bps) / 10_000, emissionFactorId: t.emission_factor_id, status: t.status, regulatoryNotes: t.regulatory_notes })) });
-  });
 }

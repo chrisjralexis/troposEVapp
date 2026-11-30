@@ -88,6 +88,8 @@ export function registerOnboarding(app: Hono<Env>, deps: Deps) {
     const expires = new Date(deps.now().getTime() + 7 * 86_400_000).toISOString();
     await deps.db.sys(async (q) => {
       if ((await q.query('SELECT 1 FROM tenants WHERE id=$1', [req.id])).rows[0]) throw new ApiError('conflict', 'organisation id already exists');
+      const terr = (await q.query<Row>('SELECT status FROM territories WHERE code=$1', [req.territory])).rows[0];
+      if (!terr || terr.status !== 'active') throw new ApiError('unprocessable', `territory ${req.territory} is not active on the platform`);
       await q.query(`INSERT INTO tenants (id, slug, name, kind, territory, plan_id, products) VALUES ($1,$2,$3,$4,$5,$6,$7)`,
         [req.id, req.id.replace(/^ten_/, '').replace(/_/g, '-'), req.name, req.kind, req.territory, req.planId, req.products]);
       await q.query(`INSERT INTO invitations (id,tenant_id,email,role,token_hash,invited_by,expires_at) VALUES ($1,$2,lower($3),'org_admin',$4,$5,$6)`,
