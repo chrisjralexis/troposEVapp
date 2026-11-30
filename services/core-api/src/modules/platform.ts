@@ -101,7 +101,7 @@ export function registerPlatform(app: Hono<Env>, deps: Deps) {
   app.get('/v1/platform/jobs', async (c) => {
     requirePlatform(c);
     const rows = (await deps.db.sys((q) => q.query<Row>(`SELECT id, kind, state, attempts, max_attempts, last_error, run_at, updated_at, dedupe_key FROM jobs WHERE state = ANY($1) ORDER BY id DESC LIMIT 200`,
-      [[c.req.query('state') ?? 'dead']]))).rows;
+      [(c.req.query('state') ?? 'dead').split(',').filter((x) => ['queued', 'running', 'done', 'dead'].includes(x)).slice(0, 5)]))).rows;
     return c.json({ data: rows.map((j) => ({ id: num(j.id), kind: j.kind, state: j.state, attempts: num(j.attempts), maxAttempts: num(j.max_attempts), lastError: j.last_error ?? null, runAt: iso(j.run_at), updatedAt: iso(j.updated_at) })) });
   });
 

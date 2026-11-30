@@ -33,12 +33,14 @@ blocks safe operation) · **Low** (hygiene, maintainability, performance headroo
 | A-14 | Correctness | Low | Session tokens verified on the wall clock while issued on the application clock | **Fixed** |
 | A-16 | Deployment | Medium | Docker image never built in CI; production runs TypeScript through `tsx` | Phase 4 P2 (deployment engineering) |
 | A-17 | Regionalisation | Medium | `XCD` and `America/Grenada` hard-coded in charging, wallet, reports and energy modules | Phase 4 P3/P17 (regional configuration) |
-| A-20 | Product | Medium | Operations lacks UIs for payment reconciliation, vendor connections and platform administration (APIs exist) | Phase 4 P4 |
+| A-20 | Product | Medium | Operations lacks UIs for payment reconciliation, vendor connections and platform administration (APIs exist) | **Fixed (P4):** Approvals & access, Incidents & security, Integrations & jobs, Territories (admin); Payment reconciliation (operator). e2e + axe on the new screens |
 | A-22 | Charging | Medium | No offline-transaction reconciliation for chargers that reconnect | Phase 4 P5 (CSMS integration layer) |
 | A-21 | Performance | Low | Hot lookups (sessions by site/end time, payments by session/provider ref, documents by owner) rely on partial indexes or scans | Phase 4 P7 (measured with `EXPLAIN`) |
 | A-18 | API design | Low | Lists use fixed limits (100–500) without cursor pagination | Accepted for beta; backlog |
 | A-19 | Maintainability | Low | `OpsApp.tsx` (1,472 lines) and `live.ts` (753) carry most Operations logic | Accepted (design preservation); split when screens change |
 | A-23 | Scalability | Low | The engine runs inside the API process by default | `ENGINE=off` on API replicas + one worker (compose in P2) |
+| A-25 | Accessibility | Medium | The Operations design shell fails WCAG AA colour contrast in places: the sidebar sub-label (#8FB3B2 on #174C4F, 4.24:1), and grey #6B6E7A text on #EDEBE6 (4.26:1) and on #F3F1EC pills (4.49:1). Found by axe on the React console. | **Open — design decision.** Not changed unilaterally, because the visuals are the approved Claude Design. Proposed fix: darken the grey to #5F6270 and the sub-label to #A9C6C5 (both ≥ 4.5:1), with designer/REAP sign-off. About 1 h. |
+| A-26 | Data integrity | Medium | The migration runner recorded only file names, so editing an applied migration was silently ignored. A stale database could then differ from a fresh one. Found when the territory history was empty after the seed's `TRUNCATE … CASCADE` followed a user FK. | **Fixed:** each migration's SHA-256 is recorded and drift fails outside development/test. `territory_versions.changed_by` no longer has an FK to users. |
 | A-24 | Maintainability | Low | Driver `AppState.tsx` (≈ 900 lines) | Partly reduced (live features via `useLiveDriver`); further split in P4 |
 
 ## Areas reviewed without new findings

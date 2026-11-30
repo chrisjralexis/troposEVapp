@@ -47,3 +47,24 @@ describe('versioned territory configuration', () => {
     expect((await h.req('GET', '/v1/platform/territories/XT/history', { as: U.energyMgr })).status).toBe(403);
   });
 });
+
+describe('migration integrity', () => {
+  it('records checksums and refuses edited migrations outside development', async () => {
+    const { migrate, MigrationDriftError } = await import('../src/db/migrate');
+    const { mkdtempSync, writeFileSync } = await import('node:fs');
+    const { tmpdir } = await import('node:os');
+    const path = await import('node:path');
+    const dir = mkdtempSync(path.join(tmpdir(), 'tropos-mig-'));
+    writeFileSync(path.join(dir, '9001_probe.sql'), 'CREATE TABLE IF NOT EXISTS zz_probe (id int);');
+    expect(await migrate(h.deps.db, dir, { onDrift: 'error' })).toEqual(['9001_probe.sql']);
+    expect(await migrate(h.deps.db, dir, { onDrift: 'error' })).toEqual([]);
+    writeFileSync(path.join(dir, '9001_probe.sql'), 'CREATE TABLE IF NOT EXISTS zz_probe (id int, x int);');
+    await expect(migrate(h.deps.db, dir, { onDrift: 'error' })).rejects.toBeInstanceOf(MigrationDriftError);
+    await h.deps.db.sys((q) => q.query(`DELETE FROM schema_migrations WHERE name='9001_probe.sql'`));
+  });
+  it('GD baseline configuration history survives the dev reseed', async () => {
+    const r = await h.req('GET', '/v1/platform/territories/GD/history', { as: U.admin });
+    expect(r.status).toBe(200);
+    expect(r.json.versions.at(-1).reason).toBe('baseline at migration 0011');
+  });
+});

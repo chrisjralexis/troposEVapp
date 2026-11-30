@@ -110,7 +110,7 @@ CREATE TABLE territory_versions (
   version     INT NOT NULL,
   snapshot    JSONB NOT NULL,
   reason      TEXT NOT NULL,
-  changed_by  TEXT REFERENCES users(id),
+  changed_by  TEXT,                                  -- no FK: history must survive user erasure and dev reseeds
   changed_at  TIMESTAMPTZ NOT NULL,
   PRIMARY KEY (code, version)
 );
