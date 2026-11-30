@@ -106,7 +106,7 @@ export function registerFleet(app: Hono<Env>, deps: Deps) {
     const p = requireAuth(c);
     if (!hasPerm(p, 'vehicles.read')) throw new ApiError('forbidden', 'vehicles.read required');
     const per = queryParams(c, Period);
-    const to = per.to ? new Date(`${per.to}T00:00:00Z`) : deps.now();
+    const to = per.to ? new Date(`${per.to}T00:00:00Z`) : new Date(Math.floor(deps.now().getTime() / 86_400_000 + 1) * 86_400_000) // default: through the end of today (UTC);
     const from = per.from ? new Date(`${per.from}T00:00:00Z`) : new Date(to.getTime() - 30 * 86_400_000);
     const rows = (await deps.db.tx(ctxFor(p, 'vehicles.read'), (q) => q.query<Row>(
       `SELECT v.id, v.plate, v.model, v.km_per_kwh, d.name AS department, count(s.id) AS sessions, coalesce(sum(s.meter_stop_wh - s.meter_start_wh),0) AS wh, coalesce(sum(s.gross_minor),0) AS gross
@@ -128,7 +128,7 @@ export function registerFleet(app: Hono<Env>, deps: Deps) {
     const p = requireAuth(c);
     if (!hasPerm(p, 'reports.tenant')) throw new ApiError('forbidden', 'reports.tenant required');
     const per = queryParams(c, Period);
-    const to = per.to ? new Date(`${per.to}T00:00:00Z`) : deps.now();
+    const to = per.to ? new Date(`${per.to}T00:00:00Z`) : new Date(Math.floor(deps.now().getTime() / 86_400_000 + 1) * 86_400_000) // default: through the end of today (UTC);
     const from = per.from ? new Date(`${per.from}T00:00:00Z`) : new Date(Date.UTC(to.getUTCFullYear(), Math.floor(to.getUTCMonth() / 3) * 3, 1));
     const rows = (await deps.db.tx(ctxFor(p, 'reports.tenant'), (q) => q.query<Row>(
       `SELECT d.*, (SELECT count(*) FROM vehicles v WHERE v.department_id=d.id) AS vehicles,
