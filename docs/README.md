@@ -24,6 +24,18 @@ Read in order. Each document states what is **implemented**, **simulated**,
 | Phase 2 | Security pack (threat model, checklist, DPIA, incident response, backup) & readiness gates A–E | [17-release-gates.md](17-release-gates.md) |
 | Phase 2 | Branches & merge sequence | [18-merge-sequence.md](18-merge-sequence.md) |
 | Phase 2 | Staging templates (not provisioned) | [../deploy/README.md](../deploy/README.md) |
+| **Start here (Phase 3)** | Developer onboarding guide | [29-developer-onboarding.md](29-developer-onboarding.md) |
+| Phase 3 | Privacy pack: data inventory, retention, rights, DPIA, incident response | [19-privacy.md](19-privacy.md) |
+| Phase 3 | Environments (demo/staging/production), deployment and Replit | [20-environments.md](20-environments.md) |
+| Phase 3 | Payments (provider-neutral, simulator) | [21-payments.md](21-payments.md) |
+| Phase 3 | Solar/storage vendor connectors and verification status | [22-vendor-integrations.md](22-vendor-integrations.md) |
+| Phase 3 | Vehicle telematics and eligibility procedure | [23-telematics.md](23-telematics.md) |
+| Phase 3 | OCPP strategy and CSMS build-vs-buy | [24-ocpp-csms.md](24-ocpp-csms.md) |
+| Phase 3 | Structured security review | [25-security-review.md](25-security-review.md) |
+| Phase 3 | Feature-status matrix (six categories) | [26-feature-status.md](26-feature-status.md) |
+| Phase 3 | Closed-beta handbook | [27-beta-handbook.md](27-beta-handbook.md) |
+| Phase 3 | Production launch checklist | [28-launch-checklist.md](28-launch-checklist.md) |
+| Phase 3 | Gate reassessment · effort re-estimate · backlog status | [17-release-gates.md](17-release-gates.md), [12-plan.md](12-plan.md), [11-backlog.md](11-backlog.md) |
 
 Operations-specific prototype documentation from the original handoff remains in
 [`apps/operations/docs/`](../apps/operations/docs/).

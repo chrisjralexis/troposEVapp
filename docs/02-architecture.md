@@ -57,6 +57,30 @@ and the host's revenue, and Energy monitors the PV/BESS and recommends
 charging windows. Recommendations are advisory: `controlEnabled` is false
 everywhere.
 
+## Phase 3 additions
+
+```mermaid
+flowchart LR
+  subgraph Apps
+    DRV[Driver<br/>OIDC+PKCE · keystore tokens] ; OPS[Operations<br/>staging hides prototypes] ; EN[Energy<br/>OIDC session]
+  end
+  IdP[(Managed IdP<br/>MFA via amr)] -- id token --> CORE
+  Apps -- Tropos access token 15 min<br/>+ rotating refresh --> CORE[Core API]
+  CORE --> PG[(PostgreSQL 16 + RLS<br/>sessions · jobs · rate limits · retention)]
+  CORE --> OBJ[(Object storage<br/>local or S3, private, SSE)]
+  CORE -- jobs --> J[monitor · retention · maintenance · reports · reconcile · energy.poll · push]
+  PAY[Payment provider<br/>simulator] -- signed webhooks --> CORE
+  VEN[Vendor APIs<br/>read-only, e.g. SolarEdge] -- poll --> CORE
+  CORE -- redacted --> OBS[Logs · error reports · alerts]
+```
+
+* **Sessions:** the IdP proves identity once; Core issues its own short-lived access token bound to a
+  revocable session row (logout and deactivation take effect immediately).
+* **Jobs:** one PostgreSQL-backed queue (`jobs`) with de-duplication keys, retries, backoff and
+  dead-letter alerts drives every scheduled task.
+* **Integrations:** payments, vendors and vehicles each sit behind a read-only or provider-neutral
+  contract (`src/integrations/*`); simulators implement the same contracts.
+
 ## Repository structure
 
 ```

@@ -90,6 +90,20 @@ Gate definitions follow the programme brief. This is a summary; the evidence is 
 | **D** | Staging infrastructure under REAP accounts | ⏳ **Templates only** | `deploy/` (Dockerfile, compose); config guards | REAP approval and provisioning; secrets manager; restore drill |
 | **E** | Real equipment and payment integrations | ❌ **Not started (by policy)** | Adapters and simulators; integration register | Authorised integration-test plans (`06-integrations.md`), acquirer onboarding (PCI SAQ-A), CSMS/OCPP certification, vendor API agreements |
 
+### Phase 3 reassessment (30 Nov 2026)
+
+| Gate | Status | New evidence | Still blocking |
+|---|---|---|---|
+| **A** Internal integrated demo | ✅ Met | Workflows 1–10 automated (`16-interoperability.md`); e2e 29/29 | — |
+| **B** Engineering maturity | ✅ Met for the code base | CI: types, 214 unit/API tests, PostgreSQL 179/179, e2e, backup/restore, **staging smoke with mock IdP**, secret scan, audit; structured logging, alerts, jobs; security review with regression tests | Error/alert destinations to be provisioned |
+| **C** Closed beta with invited users | ⏳ **Not met** | Auth (OIDC, MFA, sessions, revocation), privacy tooling, staging guards, beta handbook — all built and tested against mocks | ⛔ IdP tenant chosen and tested · ⛔ privacy notice and retention approved by counsel · ⛔ independent pen test · ⛔ staging hosted on REAP accounts with backups and a restore drill · ⛔ named incident/operational owners · native Driver builds on REAP accounts |
+| **D** Staging under REAP accounts | ⏳ Procedure ready, not provisioned | `20-environments.md`, compose with migrate step, staging smoke | ⛔ REAP approval and provisioning |
+| **E** Real equipment and payments | ❌ Not started (by policy) | Contracts + simulators: payments (signed webhooks, reconciliation), read-only SolarEdge connector, telematics, OCPP/CSMS strategy | ⛔ Provider/vendor/CSMS choices, credentials and authorised test plans |
+
+**Closed-beta readiness is not declared.** Authentication is built but unverified against a real IdP;
+privacy review, independent security testing, hosted infrastructure, backups and operational
+ownership remain outstanding.
+
 ## 7 · Release gate checklist (per release)
 
 1. `npm run check`, the e2e suite and the PostgreSQL API job are green on the release commit.

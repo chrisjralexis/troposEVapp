@@ -14,6 +14,23 @@ Assumptions: work items as in [11-backlog.md](11-backlog.md); 1 person-week (pw)
 
 Running costs before production (to validate with current price lists): sandbox/staging hosting in the low tens of US$/month; production with HA Postgres, backups and monitoring in the low hundreds; per-charger CPMS or per-vehicle aggregator fees if those routes are chosen.
 
+### Remaining effort after Phase 3 (re-estimated 30 Nov 2026)
+
+Same assumptions as above (1 pw = 40 h; US$45–75/h full-stack/mobile; US$90–140/h integration specialists; ±40%).
+
+| Work package | Effort | Indicative cost (US$) |
+|---|---|---|
+| Staging bring-up on REAP accounts (IdP, Postgres, storage, secrets, alerts, CI deploy, restore drill) | 3–5 pw | 5k–15k |
+| Driver native: EAS builds, push, device QA, accessibility pass, store listings (internal tracks) | 4–6 pw | 7k–18k |
+| Operations UIs for reconciliation and vendor connections; remove design fallbacks | 2–4 pw | 4k–12k |
+| Beta support, fixes from closed beta (8–12 weeks) | 6–10 pw | 11k–30k |
+| CSMS (CitrineOS) integration + first physical charger + offline reconciliation | 8–14 pw | 29k–78k |
+| First real payment provider (sandbox → certification) | 4–8 pw | 7k–24k |
+| First live vendor connector verification + 1–2 more vendors | 3–6 pw | 5k–18k |
+| Telematics VIN study and first provider | 3–5 pw | 5k–15k |
+| **Engineering subtotal** | **33–58 pw (≈1,300–2,300 h)** | **≈ 73k–210k** |
+| External: penetration test, legal/privacy review, accessibility audit, QSA consultation | — | 20k–50k |
+
 ## 23 · Recruitment
 
 - **Lead full-stack engineer** (TypeScript, React, Node, PostgreSQL incl. RLS, SaaS multi-tenancy, CI). Owns Core and the Operations port.
