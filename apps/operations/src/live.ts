@@ -726,6 +726,21 @@ export function applyLive(out: any, live: Live, h: Helpers): any {
     onboard: async (f: any) => { try { const r: any = await h.client.request('POST', '/v1/tenants', f); h.toast(`${f.name} onboarded.`); h.reload(); return r.adminInvitation?.token ?? null; } catch (e) { fail(e); return null; } },
   };
 
+
+  // ── Header alerts: derived from this role's live exceptions (never design samples) ──
+  {
+    const goView = (view: string) => () => h.setState({ view, panel: null });
+    const src: { title: string; meta: string; dot: string; go: () => void }[] = [];
+    if (live.role === 'operator') (o.opAlerts ?? []).forEach((a: any) => src.push({ title: a.title, meta: `Charge operator · ${a.tag}`, dot: a.dot, go: goView(a.tag === 'DISPUTE' ? 'disputes' : 'chargers') }));
+    if (live.role === 'fleet') (o.alerts ?? []).forEach((a: any) => src.push({ title: a.title, meta: 'Fleet manager · Vehicle readiness', dot: a.dot, go: goView('readiness') }));
+    o.headerAlerts = src.slice(0, 5);
+    const unread = s.unreadLive ?? src.length;
+    o.unread = String(unread);
+    o.bellDot = unread > 0 ? '#E58A7D' : '#8FB3B2';
+    o.bellLabel = unread > 0 ? `${unread} alerts` : 'Alerts, none unread';
+    o.markRead = () => { h.setState({ unreadLive: 0, panel: null }); h.toast('Alerts marked as read for this session.'); };
+  }
+
   // Screens still showing design samples say so.
   o.sampleNotice = CONNECTED_VIEWS.has(s.view) ? '' : 'Design sample — this screen is not yet connected to Tropos Core. Figures are illustrative.';
   return o;
