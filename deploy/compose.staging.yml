@@ -1,36 +1,64 @@
-# Staging topology TEMPLATE (invite-only beta, synthetic data, simulation on).
-# Not used by CI and not deployed anywhere. Secrets come from the host's secret store
-# (never from this file or a committed .env). See deploy/README.md.
+# Staging topology TEMPLATE (closed beta: invited users, managed identity provider, simulated
+# chargers and payments). Not deployed anywhere by this repository; provisioning needs REAP approval.
+# Secrets come from the host's secret store (never from this file or a committed .env).
+# See docs/20-environments.md.
+x-api-env: &api-env
+  TROPOS_ENV: staging
+  DATABASE_URL: ${DATABASE_URL:?managed PostgreSQL URL, non-superuser owner}
+  AUTH_MODE: oidc                           # dev sign-in is refused in staging
+  OIDC_ISSUER: ${OIDC_ISSUER:?managed IdP issuer}
+  OIDC_JWKS_URL: ${OIDC_JWKS_URL:?IdP JWKS URL}
+  OIDC_AUDIENCE: ${OIDC_AUDIENCE:?API audience}
+  OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:?public client id for the apps}
+  SESSION_SECRET: ${SESSION_SECRET:?≥32 random characters}
+  RATE_LIMIT_STORE: postgres                # shared across instances
+  TRUSTED_PROXY_HOPS: ${TRUSTED_PROXY_HOPS:-1}      # one load balancer in front of the API
+  SIMULATION: "on"                          # chargers, payments, telematics stay simulated
+  AUTO_SEED: "off"                          # no synthetic accounts; synthetic users are locked at start
+  CORS_ORIGINS: ${CORS_ORIGINS:?staging web origins}
+  OBJECT_STORAGE: ${OBJECT_STORAGE:-s3}
+  S3_ENDPOINT: ${S3_ENDPOINT:-}
+  S3_BUCKET: ${S3_BUCKET:-}
+  S3_REGION: ${S3_REGION:-}
+  AWS_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-}
+  AWS_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-}
+  OBJECT_STORAGE_DIR: /data/objects         # used only when OBJECT_STORAGE=local
+  PAYMENT_WEBHOOK_SECRET: ${PAYMENT_WEBHOOK_SECRET:?≥32 random characters}
+  ERROR_REPORT_URL: ${ERROR_REPORT_URL:-}
+  ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-}
+  ENERGY_CONNECTORS: ${ENERGY_CONNECTORS:-off}
+  LOG_LEVEL: info
+
 services:
-  db:
+  db:                                       # local-only stand-in; staging should use managed PostgreSQL 16
     image: postgres:16
     environment:
-      POSTGRES_USER: tropos_owner          # non-superuser owner so row-level security applies
+      POSTGRES_USER: tropos_owner
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set in the secret store}
       POSTGRES_DB: tropos
     volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U tropos_owner"], interval: 5s, retries: 20 }
+  migrate:                                  # one-shot: apply migrations before the API starts
+    build: { context: .., dockerfile: deploy/Dockerfile }
+    command: ["npm", "run", "db:migrate", "-w", "@tropos/core-api"]
+    environment: *api-env
+    depends_on: { db: { condition: service_healthy } }
   api:
     build: { context: .., dockerfile: deploy/Dockerfile }
-    environment:
-      TROPOS_ENV: staging
-      DATABASE_URL: ${DATABASE_URL:?set in the secret store, e.g. postgres://tropos_owner:…@db:5432/tropos}
-      AUTH_MODE: ${AUTH_MODE:-oidc}
-      OIDC_ISSUER: ${OIDC_ISSUER:-}
-      OIDC_AUDIENCE: ${OIDC_AUDIENCE:-}
-      OIDC_JWKS_URL: ${OIDC_JWKS_URL:-}
-      DEV_AUTH_SECRET: ${DEV_AUTH_SECRET:-}  # only if AUTH_MODE=dev for a closed test; ≥32 random chars
-      SIMULATION: "on"                      # staging stays simulated until integration plans are signed off
-      AUTO_SEED: "on"                       # synthetic seed only
-      CORS_ORIGINS: ${CORS_ORIGINS:?set the staging web origins}
-    depends_on: [db]
+    environment: *api-env
+    volumes: [objects:/data/objects]
+    depends_on: { migrate: { condition: service_completed_successfully } }
+    healthcheck: { test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4000/readyz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"], interval: 15s, retries: 5 }
     ports: ["4000:4000"]
   operations:
     build: { context: .., dockerfile: deploy/Dockerfile }
     command: ["node", "apps/operations/server.mjs"]
     environment:
+      TROPOS_ENV: staging                   # hides /prototype, /live and /start.html
       PORT: "3000"
       TROPOS_API_URL: http://api:4000
     depends_on: [api]
     ports: ["3000:3000"]
 volumes:
   pgdata: {}
+  objects: {}

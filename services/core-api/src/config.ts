@@ -31,6 +31,9 @@ const Env = z.object({
   SIMULATION: z.enum(['on', 'off']).default('on'),
   RATE_LIMIT_PER_MIN: z.coerce.number().int().default(300),
   /** Credential presentations (sign-in, token exchange, invitation accept) per IP per minute. */
+  /** Reverse proxies in front of the API that append X-Forwarded-For (0 = use the socket address;
+   *  the header is then ignored, so clients cannot spoof their address to dodge rate limits). */
+  TRUSTED_PROXY_HOPS: z.coerce.number().int().min(0).max(5).default(0),
   AUTH_RATE_LIMIT_PER_MIN: z.coerce.number().int().min(1).default(20),
   /** memory = single instance (demo); postgres = shared across instances (staging/production). */
   RATE_LIMIT_STORE: z.enum(['memory', 'postgres']).default('memory'),

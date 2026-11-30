@@ -28,6 +28,18 @@ import { registerDriverServices } from '../modules/driver';
 import { registerPayments } from '../modules/payments';
 import { registerIntegrations } from '../modules/integrations';
 
+/** Client address for rate limiting. X-Forwarded-For is honoured only for the configured number of
+ *  trusted proxy hops, reading from the right (entries further left are client-controlled). */
+export function clientIp(c: { req: { header(n: string): string | undefined }; env?: unknown }, trustedHops: number): string {
+  if (trustedHops > 0) {
+    const chain = (c.req.header('x-forwarded-for') ?? '').split(',').map((x) => x.trim()).filter(Boolean);
+    const hit = chain[chain.length - trustedHops];
+    if (hit) return hit;
+  }
+  const sock = (c.env as { incoming?: { socket?: { remoteAddress?: string } } } | undefined)?.incoming?.socket?.remoteAddress;
+  return sock || 'local';
+}
+
 export function createApp(deps: Deps, svc: ChargingService = createChargingService(deps)) {
   const app = new Hono<Env>();
   const mk = (n: number) => (deps.cfg.RATE_LIMIT_STORE === 'postgres' ? createPgRateLimiter(deps.db, n) : createRateLimiter(n));
@@ -53,7 +65,7 @@ export function createApp(deps: Deps, svc: ChargingService = createChargingServi
   const uploadBody = bodyLimit({ maxSize: 15 * 1024 * 1024, onError: () => { throw new ApiError('unprocessable', 'file larger than 15 MB'); } });
   app.use('/v1/*', (c, next) => (c.req.path === '/v1/documents/upload' ? uploadBody(c, next) : smallBody(c, next)));
   app.use('/v1/*', async (c, next) => {
-    const ip = c.req.header('x-forwarded-for')?.split(',')[0]?.trim() || 'local';
+    const ip = clientIp(c, deps.cfg.TRUSTED_PROXY_HOPS);
     // Credential-presenting endpoints get a strict per-IP limit; refresh/logout use the general limit.
     const group = ['/v1/auth/session', '/v1/auth/dev-login', '/v1/invitations/accept'].includes(c.req.path) ? 'auth' : 'api';
     const r = await (group === 'auth' ? authLimiter : limiter)(`${group}:${ip}`);

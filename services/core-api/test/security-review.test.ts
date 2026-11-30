@@ -62,3 +62,25 @@ describe('SR-05 aggregate energy views do not expose individuals', () => {
     expect(JSON.stringify(r.json)).not.toMatch(/usr_|veh_|ses_|@|"plate"|"lat"|"lng"/);
   });
 });
+
+describe('SR-06 rate limits cannot be dodged with a spoofed X-Forwarded-For', () => {
+  it('ignores the header unless trusted proxy hops are configured, then reads from the right', async () => {
+    const { clientIp } = await import('../src/http/app');
+    const c = (xff?: string, sock?: string) => ({ req: { header: (n: string) => (n === 'x-forwarded-for' ? xff : undefined) }, env: sock ? { incoming: { socket: { remoteAddress: sock } } } : undefined });
+    expect(clientIp(c('1.2.3.4', '10.0.0.9'), 0)).toBe('10.0.0.9');
+    expect(clientIp(c('6.6.6.6, 203.0.113.7', '10.0.0.9'), 1)).toBe('203.0.113.7'); // the proxy's view of the client
+    expect(clientIp(c('6.6.6.6, 203.0.113.7, 10.1.1.1', '10.0.0.9'), 2)).toBe('203.0.113.7');
+    expect(clientIp(c(undefined, undefined), 1)).toBe('local');
+  });
+  it('rotating the header does not reset the sign-in limit', async () => {
+    const tight = await harness({ AUTH_RATE_LIMIT_PER_MIN: '3' });
+    try {
+      const statuses: number[] = [];
+      for (let i = 0; i < 5; i++) {
+        statuses.push((await tight.req('POST', '/v1/auth/dev-login', { headers: { 'x-forwarded-for': `198.51.100.${i}` }, body: { email: U.driver } })).status);
+      }
+      expect(statuses.slice(0, 3)).toEqual([200, 200, 200]);
+      expect(statuses.slice(3)).toEqual([429, 429]);
+    } finally { await tight.close(); }
+  });
+});
