@@ -4,6 +4,9 @@ import { buildDeps } from '../src/server';
 import { migrate } from '../src/db/migrate';
 import { seed } from '../src/db/seed';
 import type { Deps } from '../src/modules/common';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 
 export const T0 = new Date('2026-11-20T15:00:00Z');
 
@@ -11,7 +14,7 @@ export async function harness(env: Record<string, string> = {}) {
   let now = new Date(T0);
   // TEST_DATABASE_URL runs the suite against real PostgreSQL (CI); otherwise embedded PGlite.
   const pgUrl = process.env.TEST_DATABASE_URL;
-  const deps: Deps = await buildDeps({ TROPOS_ENV: 'test', AUTH_MODE: 'dev', SIMULATION: 'on', RATE_LIMIT_PER_MIN: '10000', ...(pgUrl ? { DATABASE_URL: pgUrl } : {}), ...env } as NodeJS.ProcessEnv, { now: () => new Date(now) });
+  const deps: Deps = await buildDeps({ TROPOS_ENV: 'test', AUTH_MODE: 'dev', SIMULATION: 'on', RATE_LIMIT_PER_MIN: '10000', OBJECT_STORAGE_DIR: mkdtempSync(path.join(tmpdir(), 'tropos-objects-')), ...(pgUrl ? { DATABASE_URL: pgUrl } : {}), ...env } as NodeJS.ProcessEnv, { now: () => new Date(now) });
   if (pgUrl) await deps.db.exec('DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public;');
   await migrate(deps.db);
   await seed(deps.db, { now: T0, energyDays: 35 });

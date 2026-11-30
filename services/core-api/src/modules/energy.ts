@@ -38,6 +38,7 @@ export async function summarise(q: Queryable, sites: Row[], from: Date, to: Date
       count(*) n, count(*) FILTER (WHERE quality='missing') missing
     FROM energy_intervals WHERE energy_site_id = ANY($1) AND interval_start >= $2 AND interval_start < $3 GROUP BY energy_site_id`, [ids, from.toISOString(), to.toISOString()])).rows;
   const devices = (await q.query<Row>('SELECT * FROM energy_devices WHERE energy_site_id = ANY($1) ORDER BY id', [ids])).rows;
+  const latest = (await q.query<Row>(`SELECT energy_site_id, max(interval_start) t, max(received_at) r FROM energy_intervals WHERE energy_site_id = ANY($1) AND quality <> 'missing' GROUP BY 1`, [ids])).rows;
   const alarms = (await q.query<Row>('SELECT energy_site_id, count(*) n FROM alarms WHERE energy_site_id = ANY($1) AND cleared_at IS NULL GROUP BY 1', [ids])).rows;
   const integ = (await q.query<Row>('SELECT adapter, status FROM integration_connections WHERE tenant_id = ANY($1)', [[...new Set(sites.map((s) => s.tenant_id))]])).rows;
   const factor = emissionFactor();
@@ -64,6 +65,10 @@ export async function summarise(q: Queryable, sites: Row[], from: Date, to: Date
       avoidedKgCo2: avoidedSolarKg(t.generationKwh, factor), emissionFactorId: factor.id,
       estimatedSavings: money(estimatedSavingsMinor(t, num(s.import_tariff_minor_per_kwh), num(s.export_credit_minor_per_kwh)), 'XCD'),
       dataCompleteness: expectedIntervals ? Math.min(1, (t.intervals - t.incompleteIntervals) / expectedIntervals) : 0,
+      // Telemetry freshness: latest complete 15-min interval. live ≤ 2 h, stale beyond, unavailable if none.
+      ...(() => { const l = latest.find((x) => x.energy_site_id === s.id); const at = l?.t ? new Date(l.t as string) : null;
+        const ageH = at ? (to.getTime() > Date.now() ? Date.now() - at.getTime() : to.getTime() - at.getTime()) / 3_600_000 : null;
+        return { latestIntervalAt: at ? at.toISOString() : null, telemetryFreshness: ageH == null ? 'unavailable' : ageH <= 2.25 ? 'live' : 'stale' }; })(),
       openAlarms: num(alarms.find((x) => x.energy_site_id === s.id)?.n),
       devices: devices.filter((d) => d.energy_site_id === s.id).map((d) => ({
         id: d.id as string, kind: d.kind as string, manufacturer: d.manufacturer as string, model: d.model as string, adapter: d.adapter as string,
@@ -76,6 +81,14 @@ export async function summarise(q: Queryable, sites: Row[], from: Date, to: Date
 
 export const SITE_SQL = `SELECT e.*, pf.name AS portfolio, (SELECT s.id FROM sites s WHERE s.energy_site_id=e.id LIMIT 1) AS charging_site_id
     FROM energy_sites e JOIN portfolios pf ON pf.id=e.portfolio_id`;
+
+/** 15-minute intervals a complete bucket must contain. */
+export function expectedIntervalsIn(t: string, bucket: string | undefined): number {
+  if (bucket === 'hour') return 4;
+  if (bucket === 'month') { const d = new Date(t.slice(0, 10) + 'T00:00:00Z'); return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate() * 96; }
+  if (bucket === 'year') { const y = Number(t.slice(0, 4)); return ((y % 4 === 0 && y % 100 !== 0) || y % 400 === 0 ? 366 : 365) * 96; }
+  return 96;
+}
 
 export function registerEnergy(app: Hono<Env>, deps: Deps) {
   const guard = (p: Principal) => { if (!hasPerm(p, 'energy.read')) throw new ApiError('forbidden', 'energy.read required'); };
@@ -104,7 +117,8 @@ export function registerEnergy(app: Hono<Env>, deps: Deps) {
       const s = (await q.query<Row>(`${SITE_SQL} WHERE e.id=$1`, [c.req.param('id')])).rows[0];
       if (!s || !visibleSite(p, s)) return null;
       const [summary] = await summarise(q, [s], per.from, per.to, per.days);
-      const bucket = c.req.query('bucket') === 'hour' ? 'hour' : 'day';
+      const bq = c.req.query('bucket');
+      const bucket = bq === 'hour' || bq === 'month' || bq === 'year' ? bq : 'day'; // whitelisted before interpolation
       const series = (await q.query<Row>(`SELECT date_trunc('${bucket}', interval_start AT TIME ZONE 'America/Grenada') AS t,
           sum(generation_kwh) gen, sum(consumption_kwh) cons, sum(grid_import_kwh) imp, sum(grid_export_kwh) exp, avg(battery_soc_pct) soc,
           count(*) FILTER (WHERE quality='missing') missing, count(*) n
@@ -117,12 +131,12 @@ export function registerEnergy(app: Hono<Env>, deps: Deps) {
     if (!canSeeMoney(p)) out.summary!.estimatedSavings = null;
     return c.json({
       ...out.summary,
-      bucket: c.req.query('bucket') === 'hour' ? 'hour' : 'day',
+      bucket: ((b) => (b === 'hour' || b === 'month' || b === 'year' ? b : 'day'))(c.req.query('bucket')),
       timezone: 'America/Grenada',
       series: out.series.map((r) => ({ t: String(r.t instanceof Date ? r.t.toISOString().slice(0, 19) : r.t), generationKwh: num(r.gen), consumptionKwh: num(r.cons), gridImportKwh: num(r.imp), gridExportKwh: num(r.exp),
         batterySocPct: r.soc == null ? null : Math.round(num(r.soc) * 10) / 10,
         // A bucket is complete only if every expected 15-min interval arrived (partial first/last days are flagged).
-        complete: num(r.missing) === 0 && num(r.n) === (c.req.query('bucket') === 'hour' ? 4 : 96) })),
+        complete: num(r.missing) === 0 && num(r.n) === expectedIntervalsIn(String(r.t instanceof Date ? r.t.toISOString() : r.t), c.req.query('bucket')) })),
       alarms: out.alarms.map((a) => ({ id: a.id, deviceId: a.device_id, severity: a.severity, message: a.message, source: a.source, raisedAt: iso(a.raised_at), clearedAt: iso(a.cleared_at) })),
       workOrders: out.workOrders.map((w) => ({ id: w.id, kind: w.kind, title: w.title, state: w.state, dueOn: w.due_on instanceof Date ? w.due_on.toISOString().slice(0, 10) : w.due_on, alarmId: w.alarm_id, deviceId: w.device_id ?? null, findings: w.findings ?? null, completedAt: iso(w.completed_at) })),
       integrations: out.summary!.devices.map((d) => ({ deviceId: d.id, adapter: d.adapter, assessment: vendor(d.adapter) ?? null })),

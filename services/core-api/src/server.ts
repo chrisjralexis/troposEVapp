@@ -11,6 +11,7 @@ import { createAuthProvider } from './auth/principal';
 import { createSessionService } from './auth/sessions';
 import { createAlertSink, createErrorReporter, createLogger } from './obs/log';
 import { createJobQueue } from './services/jobs';
+import { createObjectStore } from './storage/objects';
 import { createApp } from './http/app';
 import { createChargingSimulator } from './integrations/charging/simulator';
 import { createPaymentSandbox } from './integrations/payments/sandbox';
@@ -30,7 +31,7 @@ export async function buildDeps(env: NodeJS.ProcessEnv = process.env, overrides:
     cfg, db, auth: createAuthProvider(cfg), charging: createChargingSimulator({ now }), payments: createPaymentSandbox(), now,
     sessions: createSessionService(cfg, db, now), log, errors: createErrorReporter(cfg, log), alerts,
     jobs: createJobQueue(db, now, (j) => alerts.alert(`job.dead.${j.kind}`, `Background job ${j.kind} #${j.id} failed permanently`, { error: j.error })),
-    heartbeat: { engineAt: null }, ...overrides,
+    objects: createObjectStore(cfg), heartbeat: { engineAt: null }, ...overrides,
   };
 }
 

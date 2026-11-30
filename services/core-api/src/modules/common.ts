@@ -7,6 +7,7 @@ import type { AuthProvider, Principal } from '../auth/principal';
 import type { SessionService } from '../auth/sessions';
 import type { AlertSink, ErrorReporter, Logger } from '../obs/log';
 import type { JobQueue } from '../services/jobs';
+import type { ObjectStore } from '../storage/objects';
 import type { ChargingAdapter } from '../integrations/charging/types';
 import type { PaymentProvider } from '../integrations/payments/types';
 import { ApiError } from '../http/errors';
@@ -23,6 +24,7 @@ export interface Deps {
   errors: ErrorReporter;
   alerts: AlertSink;
   jobs: JobQueue;
+  objects: ObjectStore;
   /** Engine liveness (updated each tick; read by health checks). */
   heartbeat: { engineAt: Date | null };
 }
