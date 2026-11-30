@@ -13,7 +13,7 @@ services:
     build: { context: .., dockerfile: deploy/Dockerfile }
     environment:
       TROPOS_ENV: staging
-      DATABASE_URL: postgres://tropos_owner:${POSTGRES_PASSWORD}@db:5432/tropos
+      DATABASE_URL: ${DATABASE_URL:?set in the secret store, e.g. postgres://tropos_owner:…@db:5432/tropos}
       AUTH_MODE: ${AUTH_MODE:-oidc}
       OIDC_ISSUER: ${OIDC_ISSUER:-}
       OIDC_AUDIENCE: ${OIDC_AUDIENCE:-}
