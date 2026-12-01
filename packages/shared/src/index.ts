@@ -10,3 +10,4 @@ export * from './domain/energy';
 export * from './domain/emissions';
 export * from './domain/kpis';
 export * from './integrations/vendors';
+export * from './capabilities';

@@ -20,14 +20,17 @@ describe('environment profiles', () => {
     expect(profileOf(ok)).toBe('staging');
     expect(ok.SIMULATION).toBe('on'); // staging stays simulated
   });
-  it('production additionally refuses simulation, seeding and a default webhook secret', () => {
+  it('production requires a production profile and refuses simulation and seeding', () => {
     const base = { TROPOS_ENV: 'production', ...oidc, DATABASE_URL: 'postgres://db', SESSION_SECRET: strong, RATE_LIMIT_STORE: 'postgres' };
-    expect(() => loadConfig(base as never)).toThrow(/SIMULATION/);
-    expect(() => loadConfig({ ...base, SIMULATION: 'off' } as never)).toThrow(/UPLOAD_SCANNER/);
-    expect(() => loadConfig({ ...base, SIMULATION: 'off', UPLOAD_SCANNER: 'clamav' } as never)).toThrow(/AUTO_SEED/);
-    expect(() => loadConfig({ ...base, SIMULATION: 'off', UPLOAD_SCANNER: 'clamav', AUTO_SEED: 'off' } as never)).toThrow(/PAYMENT_WEBHOOK_SECRET/);
-    expect(profileOf(loadConfig({ ...base, SIMULATION: 'off', UPLOAD_SCANNER: 'clamav', AUTO_SEED: 'off', PAYMENT_WEBHOOK_SECRET: strong } as never))).toBe('production');
+    expect(() => loadConfig(base as never)).toThrow(/DEPLOYMENT_PROFILE is required/);
+    const prod = { ...base, DEPLOYMENT_PROFILE: 'energy_production' };
+    expect(() => loadConfig({ ...prod, SIMULATION: 'on' } as never)).toThrow(/SIMULATION/);
+    expect(() => loadConfig(prod as never)).toThrow(/UPLOAD_SCANNER/);
+    expect(() => loadConfig({ ...prod, UPLOAD_SCANNER: 'clamav' } as never)).toThrow(/AUTO_SEED/);
+    const ok = loadConfig({ ...prod, UPLOAD_SCANNER: 'clamav', AUTO_SEED: 'off' } as never);
+    expect(profileOf(ok)).toBe('production');
+    expect(ok.SIMULATION).toBe('off');
     // A weak previous session secret is refused too.
-    expect(() => loadConfig({ ...base, SIMULATION: 'off', UPLOAD_SCANNER: 'clamav', AUTO_SEED: 'off', PAYMENT_WEBHOOK_SECRET: strong, SESSION_SECRET_PREVIOUS: 'short' } as never)).toThrow(/SESSION_SECRET_PREVIOUS/);
+    expect(() => loadConfig({ ...prod, UPLOAD_SCANNER: 'clamav', AUTO_SEED: 'off', SESSION_SECRET_PREVIOUS: 'short' } as never)).toThrow(/SESSION_SECRET_PREVIOUS/);
   });
 });

@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { fromMinor, type VehicleDto } from '@tropos/shared';
 import type { LedgerEntry, SessionListItem } from '@tropos/api-client';
-import { api, describeError, fetchSites, IS_LIVE, pickConnector, TroposApiError, type LiveSession } from '../data/live';
+import { api, API_URL, describeError, fetchSites, IS_LIVE, pickConnector, TroposApiError, type LiveSession } from '../data/live';
 import { oidcSignIn, signInSandbox, signOut as authSignOut } from '../data/auth';
 import { deliverFile } from '../data/files';
 import { registerForPush } from '../data/device';
@@ -30,6 +30,8 @@ export function useLiveDriver() {
   const [notifications, setNotifications] = useState<{ id: string; kind: string; title: string; body: string; createdAt: string; readAt: string | null; refType: string | null; refId: string | null }[]>([]);
   const [privacy, setPrivacy] = useState<any>(null);
   const [me, setMe] = useState<{ displayName: string; email: string } | null>(null);
+  // Subsystems offered by this deployment (GET /v1/capabilities). null = unknown (offline): the server still enforces.
+  const [capabilities, setCapabilities] = useState<Record<string, { mode: string; label: string }> | null>(null);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const vehiclesRef = useRef<VehicleDto[]>([]);
 
@@ -83,6 +85,7 @@ export function useLiveDriver() {
     let cancelled = false;
     (async () => {
       try {
+        fetch(`${API_URL}/v1/capabilities`).then((r) => (r.ok ? r.json() : null)).then((j) => { if (!cancelled && j) setCapabilities(j.capabilities); }).catch(() => { /* server enforces regardless */ });
         const state = await signInSandbox();
         if (cancelled) return;
         setAuth(state);
@@ -103,6 +106,7 @@ export function useLiveDriver() {
   const activeVehicle = (ix: number) => vehiclesRef.current[ix] ?? vehiclesRef.current[0] ?? null;
 
   const start = useCallback(async (siteId: string, vehicleIx: number): Promise<boolean> => {
+    if (capabilities?.charging?.mode === 'off') { setError('Charging is not available in this Tropos deployment yet. Station information is shown for reference only.'); return false; }
     const site: Site = siteById(siteId);
     const veh = activeVehicle(vehicleIx);
     const connectorNo = pickConnector(site, veh?.inlet ?? 'CCS2');
@@ -119,7 +123,7 @@ export function useLiveDriver() {
       setError(describeError(e));
       return false;
     }
-  }, [pollSession]);
+  }, [pollSession, capabilities]);
 
   const stop = useCallback(async (): Promise<boolean> => {
     if (!session) return false;
@@ -159,7 +163,7 @@ export function useLiveDriver() {
   }, [refresh]);
 
   return {
-    ready, error, dismissError: () => setError(null), sitesV, refreshSites,
+    ready, error, dismissError: () => setError(null), sitesV, refreshSites, capabilities,
     balanceXcd: balanceMinor == null ? null : balanceMinor / 100, ledger, history, vehicles, cases,
     session, setSession, declined, closeDeclined: () => setDeclined(false),
     start, stop, topup, reportIssue, refresh,

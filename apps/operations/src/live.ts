@@ -72,7 +72,15 @@ export const ROLE_OF: Record<string, Role[]> = {
   charge_operator: ['operator'], fleet_manager: ['fleet'], org_admin: ['orgrole'], gov_analyst: ['ministry'], utility_analyst: ['ministry'],
   site_host: ['host'], platform_admin: ['admin'], fleet_driver: ['driver'], energy_manager: ['energy'], energy_owner: ['energy'],
 };
-export function rolesFor(me: any): Role[] { return [...new Set((me?.memberships ?? []).flatMap((m: any) => ROLE_OF[m.role] ?? []))] as Role[]; }
+/** Subsystem each Operations role depends on; roles whose subsystem is off in this deployment are not offered. */
+export const ROLE_CAPABILITY: Partial<Record<Role, string>> = { operator: 'charging', fleet: 'fleet', driver: 'fleet', host: 'charging', ministry: 'reporting', admin: 'platform_admin', energy: 'energy_monitoring', orgrole: 'fleet' };
+export async function fetchCapabilities(): Promise<Record<string, { mode: string; label: string }> | null> {
+  try { const r = await fetch(`${API}/v1/capabilities`); return r.ok ? ((await r.json()) as { capabilities: Record<string, { mode: string; label: string }> }).capabilities : null; } catch { return null; }
+}
+export function rolesFor(me: any, caps: Record<string, { mode: string }> | null = null): Role[] {
+  const all = [...new Set((me?.memberships ?? []).flatMap((m: any) => ROLE_OF[m.role] ?? []))] as Role[];
+  return caps ? all.filter((r) => !ROLE_CAPABILITY[r] || caps[ROLE_CAPABILITY[r]!]?.mode !== 'off') : all;
+}
 
 export function clientFor(email: string, tenant: string | null) {
   if (AUTH.mode === 'oidc') return createTroposClient({ baseUrl: API, getToken: () => holder.accessToken(), onUnauthorized: () => holder.refresh(), getTenant: () => tenant, timeoutMs: 15_000 });

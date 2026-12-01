@@ -1,7 +1,7 @@
 import { readdir } from 'node:fs/promises';
 import { MIGRATIONS_DIR } from '../db/migrate';
 import type { Hono } from 'hono';
-import { VENDORS, PLANS, EMISSION_FACTORS, ENERGY_CONTROL_ENABLED } from '@tropos/shared';
+import { VENDORS, PLANS, EMISSION_FACTORS, ENERGY_CONTROL_ENABLED, CAPABILITIES, CAPABILITY_LABELS, INTEGRATION_CAPABILITIES } from '@tropos/shared';
 import type { Deps, Env } from './common';
 import { profileOf } from '../config';
 
@@ -40,5 +40,13 @@ export function registerSystem(app: Hono<Env>, deps: Deps) {
   }));
   app.get('/v1/integrations/vendors', (c) => c.json({ data: VENDORS }));
   app.get('/v1/plans', (c) => c.json({ data: PLANS }));
+  // Capability discovery: what this deployment offers. Clients use it to label or hide unavailable features.
+  app.get('/v1/capabilities', (c) => {
+    const note = (m: string, integ: boolean) => (m === 'off' ? 'Not enabled in this deployment' : m === 'simulated' ? 'Simulated — synthetic data, no real equipment or money' : integ ? 'Live integration' : null);
+    return c.json({
+      environment: deps.cfg.TROPOS_ENV, deploymentProfile: deps.cfg.DEPLOYMENT_PROFILE,
+      capabilities: Object.fromEntries(CAPABILITIES.map((k) => [k, { mode: deps.cfg.CAPS[k], label: CAPABILITY_LABELS[k], note: note(deps.cfg.CAPS[k], INTEGRATION_CAPABILITIES.includes(k)) }])),
+    });
+  });
   app.get('/v1/emission-factors', (c) => c.json({ data: EMISSION_FACTORS }));
 }

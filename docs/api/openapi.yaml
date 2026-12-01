@@ -386,6 +386,8 @@ paths:
     post: { summary: 'Platform admin: set the current subscription (plan, bundle, billing period, trial, agreement/price references, licensed quantities); previous one cancelled and kept', responses: { '201': { description: created }, '422': { description: unknown or non-sellable plan } } }
   /v1/platform/subscriptions/{id}/status:
     post: { summary: 'Platform admin: active / past_due / cancelled (suspension is the two-person tenant_suspend approval)', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: updated } } }
+  /v1/capabilities:
+    get: { summary: 'Capability discovery: deployment profile and the mode (off / simulated / live) of every subsystem; disabled subsystems are refused with 503 capability_disabled', security: [], responses: { '200': { description: ok } } }
   /v1/energy/kpi-methods:
     get: { summary: 'Energy KPI methodology registry (unit, formula, period, provenance) and versioned emission factors', responses: { '200': { description: ok } } }
   /v1/energy/sites/{id}/performance:

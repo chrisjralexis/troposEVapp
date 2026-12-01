@@ -6,7 +6,7 @@
 import { Component } from 'react';
 import { Template } from './Template';
 import { TroposApiError } from '@tropos/api-client';
-import { applyLive, AUTH, clientFor, initAuth, loadLive, rolesFor, signIn, signOut, CONNECTED_VIEWS, ROLE_ACCOUNTS, type Live, type LiveExtras, type Role } from './live';
+import { applyLive, fetchCapabilities, AUTH, clientFor, initAuth, loadLive, rolesFor, signIn, signOut, CONNECTED_VIEWS, ROLE_ACCOUNTS, type Live, type LiveExtras, type Role } from './live';
 import { SignIn } from './SignIn';
 
 export interface OpsProps {
@@ -248,8 +248,13 @@ export class OpsApp extends Component<OpsProps, any> {
       if (r.signInRequired) { this.setState({ authChecked: true, authRequired: true, authError: r.error ?? '' }); return; }
       if (AUTH.mode === 'oidc') {
         const me = await clientFor('', null).me();
-        const allowed = rolesFor(me);
-        if (!allowed.length) { this.setState({ authChecked: true, authRequired: true, authError: 'Your account has no Operations role. Ask your organisation administrator for access.' }); return; }
+        const caps = await fetchCapabilities();
+        const allowed = rolesFor(me, caps);
+        if (!allowed.length) {
+          const blocked = rolesFor(me).length > 0;
+          this.setState({ authChecked: true, authRequired: true, authError: blocked ? 'Your Operations roles depend on modules that are not enabled in this deployment (for example EV charging). Tropos Energy may be available instead.' : 'Your account has no Operations role. Ask your organisation administrator for access.' });
+          return;
+        }
         const first = allowed.includes(role as Role) ? role : allowed[0]!;
         this.setState({ authChecked: true, authRequired: false, allowedRoles: allowed, role: first, view: this.navFor(first)[0][0] });
         this.loadRole(first);

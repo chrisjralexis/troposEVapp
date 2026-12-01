@@ -18,6 +18,7 @@ import { createClamAvScanner, createNoScanner } from './storage/scanner';
 import { createPaymentSandbox } from './integrations/payments/sandbox';
 import { createChargingService } from './services/charging';
 import { startEngine } from './services/engine';
+import { disabledCharging, disabledPayments } from './integrations/disabled';
 import { createCitrineOsAdapter } from './integrations/charging/citrineos';
 import { sessionIdTag } from './integrations/charging/ocpp';
 import { csmsTokens } from './modules/csms';
@@ -25,7 +26,9 @@ import { jobHandlers } from './services/handlers';
 import type { Deps } from './modules/common';
 
 function chargingAdapter(cfg: ReturnType<typeof loadConfig>, db: Deps['db'], now: () => Date): Deps['charging'] {
-  if (cfg.CHARGING_ADAPTER !== 'citrineos') return createChargingSimulator({ now });
+  // Mode is validated in config: off → refuses, simulated → simulator, live → CSMS adapter. Never a silent fallback.
+  if (cfg.CAPS.charging === 'off') return disabledCharging();
+  if (cfg.CAPS.charging === 'simulated') return createChargingSimulator({ now });
   const one = async (sql: string, args: unknown[]) => (await db.sys((q) => q.query<Record<string, unknown>>(sql, args))).rows[0];
   return createCitrineOsAdapter({
     baseUrl: cfg.CITRINEOS_BASE_URL, tenantId: cfg.CITRINEOS_TENANT_ID, callbackBase: cfg.CSMS_CALLBACK_BASE_URL ?? null,
@@ -39,12 +42,11 @@ function chargingAdapter(cfg: ReturnType<typeof loadConfig>, db: Deps['db'], now
 export async function buildDeps(env: NodeJS.ProcessEnv = process.env, overrides: Partial<Deps> = {}): Promise<Deps> {
   const cfg = loadConfig(env);
   const db = await openDb(cfg);
-  if (cfg.SIMULATION === 'off') throw new Error('No production charging/payment adapters are implemented yet — SIMULATION must be on (see docs/integrations).');
   const now = overrides.now ?? (() => new Date());
   const log = overrides.log ?? createLogger(cfg.TROPOS_ENV === 'test' ? 'error' : cfg.LOG_LEVEL);
   const alerts = overrides.alerts ?? createAlertSink(cfg, log, now);
   return {
-    cfg, db, auth: createAuthProvider(cfg), charging: chargingAdapter(cfg, db, now), payments: createPaymentSandbox({ now }), now,
+    cfg, db, auth: createAuthProvider(cfg), charging: chargingAdapter(cfg, db, now), payments: cfg.CAPS.payments === 'simulated' ? createPaymentSandbox({ now }) : disabledPayments(), now,
     sessions: createSessionService(cfg, db, now), log, errors: createErrorReporter(cfg, log), alerts,
     jobs: createJobQueue(db, now, (j) => alerts.alert(`job.dead.${j.kind}`, `Background job ${j.kind} #${j.id} failed permanently`, { error: j.error })),
     objects: createObjectStore(cfg), scanner: cfg.UPLOAD_SCANNER === 'clamav' ? createClamAvScanner(cfg.CLAMAV_HOST, cfg.CLAMAV_PORT) : createNoScanner(), heartbeat: { engineAt: null }, ...overrides,
@@ -66,7 +68,7 @@ async function main() {
   const stopEngine = deps.cfg.ENGINE === 'on' ? startEngine(deps, svc, { handlers: jobHandlers(deps) }) : () => {};
   const app = createApp(deps, svc);
   const server = serve({ fetch: app.fetch, port: deps.cfg.PORT, hostname: deps.cfg.HOST }, (i) =>
-    deps.log.info('Tropos Core API listening', { environment: deps.cfg.TROPOS_ENV, profile: profileOf(deps.cfg), db: deps.db.kind, auth: deps.cfg.AUTH_MODE, simulation: deps.cfg.SIMULATION, port: i.port }));
+    deps.log.info('Tropos Core API listening', { environment: deps.cfg.TROPOS_ENV, profile: profileOf(deps.cfg), db: deps.db.kind, auth: deps.cfg.AUTH_MODE, simulation: deps.cfg.SIMULATION, deploymentProfile: deps.cfg.DEPLOYMENT_PROFILE, capabilities: deps.cfg.CAPS, port: i.port }));
   const stop = async () => { stopEngine(); server.close(); await deps.db.close(); process.exit(0); };
   process.on('SIGINT', stop); process.on('SIGTERM', stop);
 }

@@ -173,8 +173,9 @@ describe('CitrineOS adapter (built to source; fake HTTP server)', () => {
     expect((await down.a.remoteStart(ref, 'ses_abc')).state).toBe('timeout');
   });
   it('the CitrineOS adapter cannot be enabled without an explicit unverified opt-in, and never in production', () => {
-    expect(() => loadConfig({ TROPOS_ENV: 'test', CHARGING_ADAPTER: 'citrineos' } as any)).toThrow(/ALLOW_UNVERIFIED_CSMS/);
-    expect(() => loadConfig({ TROPOS_ENV: 'test', CHARGING_ADAPTER: 'citrineos', ALLOW_UNVERIFIED_CSMS: 'on' } as any)).not.toThrow();
-    expect(() => loadConfig({ TROPOS_ENV: 'production', CHARGING_ADAPTER: 'citrineos', ALLOW_UNVERIFIED_CSMS: 'on' } as any)).toThrow();
+    expect(() => loadConfig({ TROPOS_ENV: 'test', CHARGING_ADAPTER: 'citrineos', CAP_CHARGING: 'live' } as any)).toThrow(/ALLOW_UNVERIFIED_CSMS/);
+    expect(() => loadConfig({ TROPOS_ENV: 'test', CHARGING_ADAPTER: 'citrineos', CAP_CHARGING: 'live', ALLOW_UNVERIFIED_CSMS: 'on' } as any)).not.toThrow();
+    expect(() => loadConfig({ TROPOS_ENV: 'test', CHARGING_ADAPTER: 'citrineos', ALLOW_UNVERIFIED_CSMS: 'on' } as any)).toThrow(/charging=simulated requires CHARGING_ADAPTER=sim/);
+    expect(() => loadConfig({ TROPOS_ENV: 'production', DEPLOYMENT_PROFILE: 'operations_production', CHARGING_ADAPTER: 'citrineos', CAP_CHARGING: 'live', ALLOW_UNVERIFIED_CSMS: 'on' } as any)).toThrow();
   });
 });
