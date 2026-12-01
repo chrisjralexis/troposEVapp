@@ -12,7 +12,7 @@ billing waits for an approved payment provider and approved commercial terms (do
 | Billing periods | Monthly, quarterly, annual or per agreement. Tropos tracks the current period dates only. |
 | Trials | 1–90 days. A trial that has ended raises an alert for REAP to convert or cancel. There is **no automatic cut-off**. |
 | Enterprise agreements | `agreement_ref` plus `billing_period = agreement`. |
-| Per-unit access | Licensed quantities per unit: site, charger, vehicle, asset, user. Creating a site or charger beyond the limit is refused (409 `limit_reached`). No limit means not enforced, which is the behaviour for organisations without a subscription record. |
+| Per-unit access | Licensed quantities per unit: site, charger, vehicle, asset, user. Each licence row is an explicit number or explicitly `unlimited`. See **Entitlement policy** below. |
 | Usage | The daily job `saas.usage` writes `usage_snapshots` per tenant: sites, chargers, vehicles, assets, users, sessions and energy kWh. This is evidence for REAP's invoicing, not an invoice. Over-limit usage raises an alert. |
 | Suspension | Not a subscription status. Suspending access is the two-person `tenant_suspend` approval (docs/41, platform console). Non-payment therefore never locks a customer out without a second person deciding. |
 | Visibility | Organisation: `GET /v1/subscription`. Platform: `GET /v1/platform/subscriptions`. RLS keeps subscriptions per tenant. |
@@ -22,3 +22,33 @@ billing waits for an approved payment provider and approved commercial terms (do
 - An enforcement policy for vehicles, assets and users (soft or hard), once REAP decides: about 4 h.
 - Admin UI for subscriptions in the platform console: about 8 h.
 - Recurring billing, only after provider and terms are approved: 40–80 h.
+
+
+## Entitlement policy (Phase 5; replaces the implicit "no subscription or no limit means unlimited")
+
+**When adding one more site or charger** (`decideEntitlement`, `services/core-api/src/modules/saas.ts`), the
+rules are checked in this order:
+
+| Check | Result |
+|---|---|
+| 1. Organisation `billing_class = internal` (REAP's own; set by migration and seed) | Allowed: explicitly unlimited |
+| 2. No current subscription | `no_subscription` |
+| 3. Subscription `past_due` and today is after period end + `ENTITLEMENT_GRACE_DAYS` (default 14; **REAP to approve**) | `past_due_grace_ended` |
+| 4. Unit not in the subscription | `not_licensed` |
+| 5. Unit `unlimited` | Allowed |
+| 6. Quantity reached | `limit_reached` |
+
+**Modes** (`ENTITLEMENT_MODE`):
+- `enforce` refuses with 409 and the reason. It is the default in production.
+- `report` allows the creation and raises an alert. It is the default in sandbox, demo and staging, so beta data entry is not blocked while subscriptions are being set up.
+
+**Concurrency:** the decision runs inside the creating transaction, under a transaction-scoped advisory lock per
+organisation and unit. Concurrent creations cannot exceed a licence. Tested with 5 parallel creations against
+2 free places, on PGlite and PostgreSQL 16.
+
+**What the policy never does:** it never disables or hides existing sites, chargers, data or reports, and never
+blocks safety-related operation. Non-payment affects **only the addition of new licensed units**. Suspension
+remains the two-person `tenant_suspend` approval.
+
+**Decision for REAP:** the grace period, and whether vehicles, assets and users should also be enforced at
+creation. Today they are measured and alerted only.

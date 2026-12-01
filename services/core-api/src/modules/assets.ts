@@ -87,7 +87,7 @@ export function registerAssets(app: Hono<Env>, deps: Deps) {
     if (!hasPerm(p, 'energy.write', req.tenantId)) throw new ApiError('forbidden', 'energy.write required for this organisation');
     await deps.db.tx({ tenantIds: [req.tenantId], userId: p.userId }, async (q) => {
       if ((await q.query<Row>('SELECT 1 FROM energy_sites WHERE id=$1', [req.id])).rows[0]) throw new ApiError('conflict', 'site id already exists');
-      await assertWithinLimit(q, req.tenantId, 'site');
+      await assertWithinLimit(deps, q, req.tenantId, 'site');
       let pf = (await q.query<Row>('SELECT id FROM portfolios WHERE tenant_id=$1 AND name=$2', [req.tenantId, req.portfolio])).rows[0]?.id as string | undefined;
       if (!pf) { pf = newId('pf'); await q.query('INSERT INTO portfolios (id,tenant_id,name) VALUES ($1,$2,$3)', [pf, req.tenantId, req.portfolio]); }
       await q.query(`INSERT INTO energy_sites (id,tenant_id,portfolio_id,name,segment,parish,lat,lng,dc_kwp,commissioned_on,ref_yield_kwh_per_kwp_day) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,

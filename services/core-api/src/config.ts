@@ -81,6 +81,10 @@ const Env = z.object({
   /** Base URL CitrineOS uses to reach Tropos for command callbacks (private network). */
   CSMS_CALLBACK_BASE_URL: z.string().url().optional(),
   ALLOW_UNVERIFIED_CSMS: z.enum(['off', 'on']).default('off'),
+  /** Entitlements (docs/49): enforce refuses unlicensed new units; report allows them and alerts. Default: enforce in production. */
+  ENTITLEMENT_MODE: z.enum(['enforce', 'report']).optional(),
+  /** Days after a past-due period end during which new licensed units may still be added (REAP to approve). */
+  ENTITLEMENT_GRACE_DAYS: z.coerce.number().int().min(0).max(90).default(14),
   /** PostgreSQL pool size per process and per-statement timeout. */
   DB_POOL_MAX: z.coerce.number().int().min(1).max(100).default(10),
   DB_STATEMENT_TIMEOUT_MS: z.coerce.number().int().min(1000).max(600_000).default(30_000),
@@ -91,7 +95,8 @@ const Env = z.object({
 });
 
 type RawConfig = z.infer<typeof Env>;
-export type Config = Omit<RawConfig, 'SIMULATION' | 'DEPLOYMENT_PROFILE'> & {
+export type Config = Omit<RawConfig, 'SIMULATION' | 'DEPLOYMENT_PROFILE' | 'ENTITLEMENT_MODE'> & {
+  ENTITLEMENT_MODE: 'enforce' | 'report';
   SIMULATION: 'on' | 'off';
   DEPLOYMENT_PROFILE: DeploymentProfile;
   /** Resolved mode of every subsystem (profile defaults + CAP_<NAME> overrides), validated. */
@@ -137,7 +142,7 @@ const weak = (s: string) => s.length < 32 || s.startsWith('dev-only');
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const raw = Env.parse(env);
   const r = resolveCapabilities(env, raw);
-  const c: Config = { ...raw, SIMULATION: r.simulation, DEPLOYMENT_PROFILE: r.profile, CAPS: r.caps };
+  const c: Config = { ...raw, SIMULATION: r.simulation, DEPLOYMENT_PROFILE: r.profile, CAPS: r.caps, ENTITLEMENT_MODE: raw.ENTITLEMENT_MODE ?? (raw.TROPOS_ENV === 'production' ? 'enforce' : 'report') };
   const profile = profileOf(c);
   if (profile !== 'demo') {
     // Development sign-in, automatic demo accounts and role switching are demo-only.
