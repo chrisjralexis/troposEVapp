@@ -81,6 +81,13 @@ const Env = z.object({
   /** Base URL CitrineOS uses to reach Tropos for command callbacks (private network). */
   CSMS_CALLBACK_BASE_URL: z.string().url().optional(),
   ALLOW_UNVERIFIED_CSMS: z.enum(['off', 'on']).default('off'),
+  /** PostgreSQL pool size per process and per-statement timeout. */
+  DB_POOL_MAX: z.coerce.number().int().min(1).max(100).default(10),
+  DB_STATEMENT_TIMEOUT_MS: z.coerce.number().int().min(1000).max(600_000).default(30_000),
+  /** Graceful shutdown: time allowed for in-flight requests after readiness turns 503. */
+  SHUTDOWN_GRACE_MS: z.coerce.number().int().min(0).max(120_000).default(10_000),
+  /** Run migrations when the API starts (demo convenience). In staging/production the migrate job does it. */
+  MIGRATE_ON_START: z.enum(['on', 'off']).optional(),
 });
 
 type RawConfig = z.infer<typeof Env>;

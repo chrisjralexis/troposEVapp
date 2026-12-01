@@ -15,7 +15,14 @@ export class MigrationDriftError extends Error {}
  * Apply pending migrations. Each file's SHA-256 is recorded; an applied file whose content has since changed is
  * "drift" (a migration must never be edited after it ran anywhere). Drift fails outside development/test.
  */
+/** Advisory-lock key serialising migrations across replicas and the migrate job. */
+export const MIGRATION_LOCK = 727_001;
+
 export async function migrate(db: Db, dir = MIGRATIONS_DIR, opts: { onDrift?: 'error' | 'warn' } = {}): Promise<string[]> {
+  return db.withLock(MIGRATION_LOCK, () => migrateLocked(db, dir, opts));
+}
+
+async function migrateLocked(db: Db, dir: string, opts: { onDrift?: 'error' | 'warn' }): Promise<string[]> {
   const onDrift = opts.onDrift ?? (['development', 'test', 'demo'].includes(process.env.TROPOS_ENV ?? 'development') ? 'warn' : 'error');
   await db.exec(`CREATE TABLE IF NOT EXISTS schema_migrations (name TEXT PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT now())`);
   await db.exec(`ALTER TABLE schema_migrations ADD COLUMN IF NOT EXISTS checksum TEXT`);

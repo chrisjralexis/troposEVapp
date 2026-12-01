@@ -2,7 +2,7 @@
 // Shared by HTTP handlers and the background engine, so session progress no
 // longer depends on someone polling (the engine ticks active sessions).
 
-import { assertTransition, freshness, priceSession, STALE_AFTER_S, type SessionDto, type SessionState, type TariffVersion } from '@tropos/shared';
+import { assertTransition, freshness, priceSession, STALE_AFTER_S, type SessionDto, type SessionState, type TariffVersion, formatMoney, money, type CurrencyCode } from '@tropos/shared';
 import type { Queryable } from '../db/db';
 import type { Actor, Deps } from '../modules/common';
 import { audit, iso, newId, num, systemActor } from '../modules/common';
@@ -67,7 +67,7 @@ export function createChargingService(deps: Deps) {
   /** Price, capture and close a session. Exactly-once: guarded by state='finishing' under row lock. */
   async function finalise(s: Row, actor: Actor): Promise<Row> {
     if (s.meter_stop_wh == null) return s;
-    const box: { done: { userId: string; tenantId: string; id: string; kwh: number; grossMinor: number; receipt: string | null; status: string } | null } = { done: null };
+    const box: { done: { currency: CurrencyCode; userId: string; tenantId: string; id: string; kwh: number; grossMinor: number; receipt: string | null; status: string } | null } = { done: null };
     const result = await deps.db.sys(async (q) => {
       const cur = (await q.query<Row>('SELECT * FROM charging_sessions WHERE id=$1 FOR UPDATE', [s.id])).rows[0]!;
       if (cur.state !== 'finishing') return cur; // already finalised by another worker
@@ -81,8 +81,9 @@ export function createChargingService(deps: Deps) {
       } else if (cur.payment_method === 'fleet_account') {
         provider = 'fleet_invoice';
       } else {
-        const w = (await q.query<Row>('SELECT balance_minor FROM wallets WHERE user_id=$1 FOR UPDATE', [cur.user_id])).rows[0];
-        if (!w || num(w.balance_minor) < p.gross.amountMinor) status = 'failed';
+        const w = (await q.query<Row>('SELECT balance_minor, currency FROM wallets WHERE user_id=$1 FOR UPDATE', [cur.user_id])).rows[0];
+        // Never debit across currencies; insufficient or mismatched funds → payment failed and routed for review.
+        if (!w || w.currency !== p.gross.currency || num(w.balance_minor) < p.gross.amountMinor) status = 'failed';
         else {
           await q.query('UPDATE wallets SET balance_minor = balance_minor - $2 WHERE user_id=$1', [cur.user_id, p.gross.amountMinor]);
           await q.query(`INSERT INTO ledger_entries (tenant_id,user_id,kind,amount_minor,currency,session_id) VALUES ('ten_public',$1,'charge',$2,$3,$4)`, [cur.user_id, -p.gross.amountMinor, p.gross.currency, cur.id]);
@@ -95,12 +96,13 @@ export function createChargingService(deps: Deps) {
         [payId, cur.tenant_id, cur.id, cur.user_id, provider, providerRef, p.gross.amountMinor, p.gross.currency, status, receipt, deps.now().toISOString()]);
       await q.query(`UPDATE connectors SET status='available', status_observed_at=$3 WHERE charger_id=$1 AND connector_no=$2 AND status='inuse'`, [cur.charger_id, cur.connector_no, deps.now().toISOString()]);
       await audit(q, actor, { tenantId: cur.tenant_id as string, action: `session.completed.payment_${status}`, category: 'money', targetType: 'session', targetId: cur.id as string, detail: { grossMinor: p.gross.amountMinor, tariff: t.id, receipt } });
-      box.done = { userId: cur.user_id as string, tenantId: cur.tenant_id as string, id: cur.id as string, kwh: (num(cur.meter_stop_wh) - num(cur.meter_start_wh)) / 1000, grossMinor: p.gross.amountMinor, receipt, status };
+      box.done = { currency: p.gross.currency, userId: cur.user_id as string, tenantId: cur.tenant_id as string, id: cur.id as string, kwh: (num(cur.meter_stop_wh) - num(cur.meter_start_wh)) / 1000, grossMinor: p.gross.amountMinor, receipt, status };
       return (await q.query<Row>('SELECT * FROM charging_sessions WHERE id=$1', [cur.id])).rows[0]!;
     });
     const done = box.done;
+    if (done && done.status !== 'captured') deps.alerts.alert(`payments.session_unpaid.${done.id}`, `Session ${done.id} completed without a captured payment (${done.status}); review required`, { session: done.id });
     if (done) await notify(deps, { userId: done.userId, tenantId: done.tenantId, kind: 'session', title: done.status === 'captured' ? 'Charging complete' : 'Charging complete — payment needs attention',
-      body: `${done.kwh.toFixed(1)} kWh · EC$ ${(done.grossMinor / 100).toFixed(2)}${done.receipt ? ' · receipt ' + done.receipt : ''}`, refType: 'session', refId: done.id });
+      body: `${done.kwh.toFixed(1)} kWh · ${formatMoney(money(done.grossMinor, done.currency))}${done.receipt ? ' · receipt ' + done.receipt : ''}`, refType: 'session', refId: done.id });
     return result;
   }
 

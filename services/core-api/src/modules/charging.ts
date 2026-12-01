@@ -1,6 +1,6 @@
 import type { Hono, Context } from 'hono';
 import { z } from 'zod';
-import { ChargerCommandRequest, isCompatible, idempotencyKey, RefundRequest, StartSessionRequest, freshness, STALE_AFTER_S, type SessionState, type CommandDto } from '@tropos/shared';
+import { ChargerCommandRequest, isCompatible, idempotencyKey, RefundRequest, StartSessionRequest, freshness, STALE_AFTER_S, type SessionState, type CommandDto, formatMoney, money, type CurrencyCode } from '@tropos/shared';
 import type { Deps, Env } from './common';
 import { actorOf, audit, body, idempotent, iso, newId, num, requireAuth } from './common';
 import { ctxFor, hasPerm, siteAllowed, tenantsWith } from '../auth/principal';
@@ -9,7 +9,6 @@ import { ACTIVE_STATES, chargerRef, sessionDto, tariffOf, type ChargingService }
 import { allocateReceipt, decideRefund, processOutbox } from '../services/payments';
 
 type Row = Record<string, unknown>;
-const MIN_WALLET_MINOR = 2_000; // EC$ 20 pre-authorisation floor
 
 export function registerCharging(app: Hono<Env>, deps: Deps, svc: ChargingService) {
   const { sysFor } = svc;
@@ -55,8 +54,13 @@ export function registerCharging(app: Hono<Env>, deps: Deps, svc: ChargingServic
       if (req.paymentMethod === 'fleet_account' && !(vehicleTenant && p.memberships.some((m) => m.tenantId === vehicleTenant && m.role === 'fleet_driver')))
         throw new ApiError('forbidden', 'fleet account requires an assigned fleet vehicle');
       if (req.paymentMethod === 'wallet') {
-        const w = (await deps.db.tx(ctxFor(p), (q) => q.query<Row>('SELECT balance_minor FROM wallets WHERE user_id=$1', [p.userId]))).rows[0];
-        if (!w || num(w.balance_minor) < MIN_WALLET_MINOR) throw new ApiError('unprocessable', 'payment_declined: wallet balance below EC$ 20.00', { reason: 'insufficient_balance' });
+        // Wallet floor and currency come from the site's territory configuration (docs/47); never mixed across currencies.
+        const terr = (await deps.db.tx(ctxFor(p), (q) => q.query<Row>('SELECT currency, min_wallet_minor FROM territories WHERE code=$1', [site.territory]))).rows[0];
+        if (!terr || terr.min_wallet_minor == null) throw new ApiError('unprocessable', 'wallet payment is not offered in this territory', { reason: 'wallet_not_offered' });
+        const w = (await deps.db.tx(ctxFor(p), (q) => q.query<Row>('SELECT balance_minor, currency FROM wallets WHERE user_id=$1', [p.userId]))).rows[0];
+        if (w && w.currency !== terr.currency) throw new ApiError('unprocessable', `payment_declined: wallet is held in ${w.currency}, this site charges in ${terr.currency}`, { reason: 'currency_mismatch' });
+        const floor = num(terr.min_wallet_minor);
+        if (!w || num(w.balance_minor) < floor) throw new ApiError('unprocessable', `payment_declined: wallet balance below ${formatMoney(money(floor, terr.currency as CurrencyCode))}`, { reason: 'insufficient_balance', minimumMinor: floor });
       }
       const now = deps.now().toISOString();
       const tariff = (await deps.db.sys((q) => q.query<Row>(`SELECT id FROM tariff_versions WHERE site_id=$1 AND effective_from <= $2 AND (effective_to IS NULL OR effective_to > $2) ORDER BY effective_from DESC LIMIT 1`, [req.siteId, now]))).rows[0];

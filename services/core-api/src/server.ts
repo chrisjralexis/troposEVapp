@@ -55,8 +55,11 @@ export async function buildDeps(env: NodeJS.ProcessEnv = process.env, overrides:
 
 async function main() {
   const deps = await buildDeps();
-  const applied = await migrate(deps.db);
-  if (applied.length) deps.log.info('migrations applied', { files: applied });
+  // Migrations: the dedicated migrate job in staging/production (compose `migrate` service); on start in the demo.
+  if ((deps.cfg.MIGRATE_ON_START ?? (profileOf(deps.cfg) === 'demo' ? 'on' : 'off')) === 'on') {
+    const applied = await migrate(deps.db);
+    if (applied.length) deps.log.info('migrations applied', { files: applied });
+  }
   const empty = (await deps.db.query<{ n: number }>('SELECT count(*)::int n FROM tenants')).rows[0]!.n === 0;
   if (deps.cfg.AUTO_SEED === 'on' && (empty || deps.db.kind === 'pglite')) {
     const r = await seed(deps.db);
@@ -69,8 +72,21 @@ async function main() {
   const app = createApp(deps, svc);
   const server = serve({ fetch: app.fetch, port: deps.cfg.PORT, hostname: deps.cfg.HOST }, (i) =>
     deps.log.info('Tropos Core API listening', { environment: deps.cfg.TROPOS_ENV, profile: profileOf(deps.cfg), db: deps.db.kind, auth: deps.cfg.AUTH_MODE, simulation: deps.cfg.SIMULATION, deploymentProfile: deps.cfg.DEPLOYMENT_PROFILE, capabilities: deps.cfg.CAPS, port: i.port }));
-  const stop = async () => { stopEngine(); server.close(); await deps.db.close(); process.exit(0); };
-  process.on('SIGINT', stop); process.on('SIGTERM', stop);
+  // Graceful shutdown: readiness turns 503 (load balancer drains), engine timers stop, in-flight requests get
+  // SHUTDOWN_GRACE_MS to finish, then connections close. A second signal exits immediately.
+  let stopping = false;
+  const stop = async (signal: string) => {
+    if (stopping) process.exit(1);
+    stopping = true;
+    deps.heartbeat.draining = true;
+    deps.log.info('shutting down', { signal, graceMs: deps.cfg.SHUTDOWN_GRACE_MS });
+    stopEngine();
+    await new Promise<void>((resolve) => { const t = setTimeout(resolve, deps.cfg.SHUTDOWN_GRACE_MS); server.close(() => { clearTimeout(t); resolve(); }); });
+    await deps.db.close().catch(() => {});
+    deps.log.info('stopped');
+    process.exit(0);
+  };
+  process.on('SIGINT', () => void stop('SIGINT')); process.on('SIGTERM', () => void stop('SIGTERM'));
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

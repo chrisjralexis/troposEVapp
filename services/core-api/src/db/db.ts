@@ -27,6 +27,8 @@ export interface Db extends Queryable {
   /** Run a multi-statement SQL script atomically (migrations). */
   script(sql: string): Promise<void>;
   close(): Promise<void>;
+  /** Run fn while holding a cluster-wide advisory lock (PostgreSQL); a no-op lock on PGlite (single process). */
+  withLock<T>(key: number, fn: () => Promise<T>): Promise<T>;
 }
 
 async function applyContext(q: Queryable, ctx: DbContext) {
@@ -35,10 +37,13 @@ async function applyContext(q: Queryable, ctx: DbContext) {
   await q.query("SELECT set_config('app.tenant_ids', $1, true), set_config('app.user_id', $2, true)", [tenants, ctx.userId ?? '']);
 }
 
-export async function openDb(cfg: Pick<Config, 'DATABASE_URL' | 'PGLITE_DIR'>): Promise<Db> {
+export async function openDb(cfg: Pick<Config, 'DATABASE_URL' | 'PGLITE_DIR'> & Partial<Pick<Config, 'DB_POOL_MAX' | 'DB_STATEMENT_TIMEOUT_MS'>>): Promise<Db> {
   if (cfg.DATABASE_URL) {
     const pg = await import('pg');
-    const pool = new pg.default.Pool({ connectionString: cfg.DATABASE_URL, max: 10 });
+    // Bounded pool; a statement timeout stops one runaway query from holding a connection indefinitely.
+    const pool = new pg.default.Pool({ connectionString: cfg.DATABASE_URL, max: cfg.DB_POOL_MAX ?? 10, connectionTimeoutMillis: 10_000, idleTimeoutMillis: 30_000,
+      statement_timeout: cfg.DB_STATEMENT_TIMEOUT_MS ?? 30_000, application_name: 'tropos-core' });
+    pool.on('error', (e) => console.error(JSON.stringify({ level: 'error', msg: 'idle database connection error', error: e.message })));
     const run = async <T>(ctx: DbContext | null, fn: (q: Queryable) => Promise<T>) => {
       const client = await pool.connect();
       try {
@@ -62,6 +67,13 @@ export async function openDb(cfg: Pick<Config, 'DATABASE_URL' | 'PGLITE_DIR'>): 
       exec: async (sql) => { await pool.query(sql); },
       script: async (sql) => { await run(null, async (q) => { await q.query(sql); }); },
       close: () => pool.end(),
+      withLock: async (key, fn) => {
+        const client = await pool.connect();
+        try {
+          await client.query('SELECT pg_advisory_lock($1)', [key]);
+          try { return await fn(); } finally { await client.query('SELECT pg_advisory_unlock($1)', [key]).catch(() => {}); }
+        } finally { client.release(); }
+      },
     };
   }
   const { PGlite } = await import('@electric-sql/pglite');
@@ -81,5 +93,6 @@ export async function openDb(cfg: Pick<Config, 'DATABASE_URL' | 'PGLITE_DIR'>): 
     exec: async (sql) => { await lite.exec(sql); },
     script: async (sql) => { await lite.transaction(async (t) => { await t.exec(sql); }); },
     close: () => lite.close(),
+    withLock: (_key, fn) => fn(),
   };
 }

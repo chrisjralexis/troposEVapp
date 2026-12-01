@@ -27,7 +27,7 @@ export interface Deps {
   objects: ObjectStore;
   scanner: import('../storage/scanner').MalwareScanner;
   /** Engine liveness (updated each tick; read by health checks). */
-  heartbeat: { engineAt: Date | null };
+  heartbeat: { engineAt: Date | null; draining?: boolean };
 }
 
 export type Env = { Variables: { principal: Principal | null; cid: string; sessionId: string | null } };

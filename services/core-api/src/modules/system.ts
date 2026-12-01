@@ -18,6 +18,7 @@ async function latestMigration(): Promise<string | null> {
 export function registerSystem(app: Hono<Env>, deps: Deps) {
   app.get('/healthz', (c) => c.json({ status: 'ok' }));
   app.get('/readyz', async (c) => {
+    if (deps.heartbeat.draining) return c.json({ status: 'not_ready', reason: 'shutting down' }, 503);
     try {
       await deps.db.query('SELECT 1');
       // Ready only when the schema is at the version this build expects (deploy order: migrate, then roll out).

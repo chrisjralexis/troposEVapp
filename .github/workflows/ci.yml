@@ -63,6 +63,11 @@ jobs:
           DATABASE_URL=postgres://tropos_owner:devpass@localhost:5432/tropos_test scripts/db-backup.sh /tmp/backups
           TARGET_DATABASE_URL=postgres://tropos_owner:devpass@localhost:5432/tropos_restore scripts/db-restore.sh "$(ls -t /tmp/backups/*.dump | head -1)"
           SOURCE_DATABASE_URL=postgres://tropos_owner:devpass@localhost:5432/tropos_test TARGET_DATABASE_URL=postgres://tropos_owner:devpass@localhost:5432/tropos_restore scripts/db-verify.sh
+      - name: Backup drill — database AND uploaded files restored and verified (scripts/backup-drill.mjs)
+        env: { PG_DOCKER_IMAGE: 'postgres:16' }
+        run: |
+          PGPASSWORD=postgres psql -h localhost -U postgres -c "CREATE DATABASE tropos_drill_src OWNER tropos_owner;" -c "CREATE DATABASE tropos_drill_dst OWNER tropos_owner;"
+          node scripts/backup-drill.mjs postgres://tropos_owner:devpass@localhost:5432/tropos_drill_src postgres://tropos_owner:devpass@localhost:5432/tropos_drill_dst
       - name: Energy-only production profile starts (simulation off; charging and payments refused)
         run: |
           PGPASSWORD=postgres psql -h localhost -U postgres -c "CREATE DATABASE tropos_profile OWNER tropos_owner;"
