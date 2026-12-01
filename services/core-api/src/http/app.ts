@@ -33,6 +33,7 @@ import { registerRegional } from '../modules/regional';
 import { registerCsms } from '../modules/csms';
 import { registerAccounting } from '../modules/accounting';
 import { registerSaas } from '../modules/saas';
+import { registerEnergyImport } from '../modules/energy-import';
 import { redactPath } from './redact';
 import { CapabilityDisabledError } from '../integrations/disabled';
 import { CAPABILITY_LABELS, capabilityFor } from '@tropos/shared';
@@ -73,7 +74,7 @@ export function createApp(deps: Deps, svc: ChargingService = createChargingServi
   // 64 KB for JSON APIs; 15 MB only on the document upload route (validated and sniffed there).
   const smallBody = bodyLimit({ maxSize: 64 * 1024, onError: () => { throw new ApiError('bad_request', 'request body too large'); } });
   const uploadBody = bodyLimit({ maxSize: 15 * 1024 * 1024, onError: () => { throw new ApiError('unprocessable', 'file larger than 15 MB'); } });
-  app.use('/v1/*', (c, next) => (c.req.path === '/v1/documents/upload' ? uploadBody(c, next) : smallBody(c, next)));
+  app.use('/v1/*', (c, next) => (c.req.path === '/v1/documents/upload' || /^\/v1\/energy\/sites\/[^/]+\/import$/.test(c.req.path) ? uploadBody(c, next) : smallBody(c, next)));
   app.use('/v1/*', async (c, next) => {
     const ip = clientIp(c, deps.cfg.TRUSTED_PROXY_HOPS);
     // Credential-presenting endpoints get a strict per-IP limit; refresh/logout use the general limit.
@@ -163,6 +164,7 @@ export function createApp(deps: Deps, svc: ChargingService = createChargingServi
   registerCsms(app, deps, createCsmsIngest(deps, svc));
   registerAccounting(app, deps);
   registerSaas(app, deps);
+  registerEnergyImport(app, deps);
 
   app.notFound((c) => c.json({ error: { code: 'not_found', message: 'route not found', correlationId: c.get('cid') } }, 404));
   app.onError((err, c) => {

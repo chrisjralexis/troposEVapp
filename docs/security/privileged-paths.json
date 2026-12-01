@@ -49,6 +49,10 @@
       "count": 7,
       "pattern": "notifications after commit (recipient = target user); public charger code resolution; receipt after payer/operator check; push tokens of the caller"
     },
+    "src/modules/energy-import.ts": {
+      "count": 1,
+      "pattern": "audit record of an interval export, after the site was read through RLS and siteAllowed(energy.read)"
+    },
     "src/modules/energy.ts": {
       "count": 3,
       "pattern": "EV sessions aggregated (no identifiers) after visibleSite(); audit"
