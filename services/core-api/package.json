@@ -1,8 +1,9 @@
 {
   "name": "@tropos/core-api",
   "version": "0.4.0",
+  "license": "UNLICENSED",
   "private": true,
-  "description": "Tropos Core \u2014 modular-monolith API shared by Driver, Operations and Energy.",
+  "description": "Tropos Core — modular-monolith API shared by Driver, Operations and Energy.",
   "type": "module",
   "scripts": {
     "dev": "tsx watch src/server.ts",

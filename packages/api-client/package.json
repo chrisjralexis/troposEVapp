@@ -1,6 +1,7 @@
 {
   "name": "@tropos/api-client",
   "version": "0.2.0",
+  "license": "UNLICENSED",
   "private": true,
   "type": "module",
   "description": "Typed fetch client for the Tropos Core API (works in React Native, browsers and Node).",

@@ -29,6 +29,12 @@ jobs:
         run: npm run build -w tropos-operations -w @tropos/energy
       - name: Driver native configuration (expo prebuild; permission allow-list; no binary built)
         run: node scripts/verify-native-config.mjs
+      - name: Software bill of materials (CycloneDX) and licence check
+        run: |
+          npm sbom --sbom-format cyclonedx --omit dev > sbom.cdx.json
+          node scripts/license-inventory.mjs --check
+      - uses: actions/upload-artifact@v4
+        with: { name: sbom, path: sbom.cdx.json, retention-days: 30 }
       - name: Dependency audit (high and critical)
         run: npm audit --omit=dev --audit-level=high
 

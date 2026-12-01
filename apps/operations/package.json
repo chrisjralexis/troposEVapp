@@ -1,6 +1,7 @@
 {
   "name": "tropos-operations",
   "version": "0.1.0",
+  "license": "UNLICENSED",
   "private": true,
   "description": "REAP Tropos Operations — developer handoff and simulation-only prototype",
   "type": "module",

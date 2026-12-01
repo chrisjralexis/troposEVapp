@@ -1,6 +1,7 @@
 {
   "name": "tropos-driver",
   "version": "1.0.0",
+  "license": "UNLICENSED",
   "main": "index.ts",
   "dependencies": {
     "@expo-google-fonts/archivo": "^0.4.2",
