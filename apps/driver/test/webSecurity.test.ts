@@ -3,7 +3,6 @@ vi.mock('../src/data/sites', () => ({ ALL_SITES: [], DRIVER: { lat: 0, lng: 0 },
 vi.mock('./vendor/leafletAssets', () => ({}));
 import path from 'node:path';
 import { parseMapMessage } from '../src/components/mapHtml';
-// @ts-expect-error plain ESM script without types
 import { resolveStatic } from '../../../scripts/driver-server.mjs';
 
 describe('web map messages are validated', () => {
