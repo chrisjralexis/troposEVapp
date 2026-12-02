@@ -10,9 +10,9 @@
 | 1 | P0 Charging and transaction integrity: idempotency, session reservation, stop claim, engine locking, CSMS multi-instance (R-01), financial backstops | **Done** |
 | 2 | P0 Security and access integrity audit, with regression tests | **Done** |
 | 3 | P1 Financial accuracy: server-side spending summaries (currency-grouped, local periods, personal vs fleet) | **Done** |
-| 4 | P1 Energy readiness: site-local reporting periods (**done in 3**), provenance, operational workflows | Next |
-| 5 | P1 Cross-platform workflow tests (session → Operations, receipt ↔ ledger, alarm → work order → technician, assignments, access changes) | Pending |
-| 6 | P2 UX polish: Driver favourites, notification navigation, history paging; Operations and Energy targeted fixes | Pending |
+| 4 | P1 Energy readiness: site-local reporting periods (**done in 3**), provenance, operational workflows | **Done** |
+| 5 | P1 Cross-platform workflow tests (session → Operations, receipt ↔ ledger, alarm → work order → technician, assignments, access changes) | **Done** |
+| 6 | P2 UX polish: Driver favourites, notification navigation, history paging (**done in 3**); Operations and Energy targeted fixes | Next |
 | 7 | Experience Centre and demonstrations | Pending |
 | 8 | Acceptance run: all suites, Docker, backup and restore, load baseline | Pending |
 | 9 | Developer handover index, readiness matrix, merge sequence, risk register | Pending |
@@ -147,6 +147,47 @@ The test fails without the migration on PostgreSQL (verified) and passes with it
 - **Results:** `npm run check` pass (Core 354 + 2 PostgreSQL-only); Driver browser tests 36/36.
 
 **Not changed:** host and operator report **windows** remain caller-chosen dates, now interpreted locally. Sites outside Grenada in a portfolio report keep their own zone, shown in each site's `timezone`.
+
+## 4 · Energy readiness (P1)
+
+**Per-metric provenance (resolves the documented "row-level provenance" limitation).** Migration `0024_channel_provenance.sql` adds `energy_intervals.channel_provenance` (JSONB): per channel, a source that differs from the row's own.
+- **CSV import:** where the row outranks the import (for example vendor-reported generation), channels the row does not hold are filled from the file and labelled `csv_import`. Channels it holds are never touched. The import reports `mergedChannels`. When the import replaces the row, the overlay is reset.
+- **Connector (vendor) writes:** when a connector outranks an imported row, the channels that row already held keep their own provenance in the overlay.
+- **Readers:** the energy summary provenance per channel uses `coalesce(channel_provenance->channel, row)`. The interval CSV export adds a `channel_provenance` column (e.g. `consumption=measured/good/csv_import`).
+- The precedence rule itself is unchanged. Missing data is still `null` and never zero.
+
+**Operations workflow fixes**
+- A work order's `alarmId` must belong to the same site or charger (it was unchecked). Without this, a foreign alarm could be linked and then cleared by closing the work order.
+- `GET /v1/work-orders?assignedTo=me` gives a technician their own queue.
+- Already present and now covered end to end: assignment eligibility, findings required to close, closure clears the alarm and returns the device to service, and the client sees the closed order.
+
+**Energy app**
+- The stale-telemetry time is shown in the site's local time (it said "UTC" next to "times in <zone>").
+- The chart's accessible label states its local time zone.
+
+**Already in place from earlier phases and re-verified by the existing tests:**
+- import validation and duplicate detection (per source and site);
+- corrections (an import can correct an earlier import);
+- stale and missing warnings;
+- planned facility without telemetry;
+- client reports and sign-off.
+
+## 5 · Cross-platform workflows (P1)
+
+New `test/cross-platform.test.ts` (7), all through the API the apps use:
+
+| # | Workflow | Checked |
+|---|---|---|
+| 1 | Driver completes a session | Operations' tenant list shows the same energy, gross and receipt; the driver's own list shows payment status and receipt |
+| 2 | Charging payment | Session gross = payment amount = −ledger debit, one currency, net + tax = gross; the receipt HTML carries the receipt number, tariff version and amount; `/v1/me/spending` includes it |
+| 3–5 | Energy alarm → work order | Assigned technician sees it in `assignedTo=me`; closing without findings is refused; closing with findings clears the alarm and puts the device in service; the client sees it closed; a foreign alarm id is refused; an ineligible assignee is refused |
+| 6 | Fleet assignment in Operations | The vehicle appears in Driver with its assignment; ending it removes it |
+| 7 | Access change | Deactivation blocks the next request; reactivation restores access |
+
+**Results:**
+- Core API 362 + 2 PostgreSQL-only;
+- PostgreSQL run of the new and changed suites;
+- Energy browser tests 16/16.
 
 ## How to resume
 - Local PostgreSQL 16 for RLS tests:

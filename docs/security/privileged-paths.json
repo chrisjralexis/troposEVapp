@@ -54,8 +54,8 @@
       "pattern": "audit record of an interval export, after the site was read through RLS and siteAllowed(energy.read)"
     },
     "src/modules/energy.ts": {
-      "count": 3,
-      "pattern": "EV sessions aggregated (no identifiers) after visibleSite(); audit"
+      "count": 4,
+      "pattern": "alarm ownership check before linking it to a work order (no data returned); EV sessions aggregated (no identifiers) after visibleSite(); audit"
     },
     "src/modules/fleet.ts": {
       "count": 7,

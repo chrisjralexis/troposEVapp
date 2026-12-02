@@ -39,10 +39,14 @@ export async function summarise(q: Queryable, sites: Row[], from: Date, to: Date
   // Ratios use paired sums: only intervals where both inputs exist (docs/53 §1).
   const ok = `quality NOT IN ('missing','suspect')`;
   // Any simulated interval behind a total makes it "simulated" (synthetic data must never read as measured).
-  const src = (col: string) => `CASE WHEN bool_or(quality='simulated') FILTER (WHERE ${col} IS NOT NULL AND ${ok}) THEN 'simulated'
-      WHEN bool_or(source='estimated') FILTER (WHERE ${col} IS NOT NULL AND ${ok}) THEN 'estimated'
-      WHEN bool_or(source='calculated') FILTER (WHERE ${col} IS NOT NULL AND ${ok}) THEN 'calculated'
-      WHEN bool_or(source='reported') FILTER (WHERE ${col} IS NOT NULL AND ${ok}) THEN 'reported'
+  // Effective provenance of a channel: its own entry in channel_provenance (migration 0024), else the row's.
+  const chOf = (col: string) => col.replace(/_kwh$/, '');
+  const eq = (col: string) => `coalesce(channel_provenance->'${chOf(col)}'->>'quality', quality)`;
+  const es = (col: string) => `coalesce(channel_provenance->'${chOf(col)}'->>'source', source)`;
+  const src = (col: string) => `CASE WHEN bool_or(${eq(col)}='simulated') FILTER (WHERE ${col} IS NOT NULL AND ${ok}) THEN 'simulated'
+      WHEN bool_or(${es(col)}='estimated') FILTER (WHERE ${col} IS NOT NULL AND ${ok}) THEN 'estimated'
+      WHEN bool_or(${es(col)}='calculated') FILTER (WHERE ${col} IS NOT NULL AND ${ok}) THEN 'calculated'
+      WHEN bool_or(${es(col)}='reported') FILTER (WHERE ${col} IS NOT NULL AND ${ok}) THEN 'reported'
       WHEN count(${col}) FILTER (WHERE ${ok}) > 0 THEN 'measured' ELSE 'unavailable' END`;
   const agg = (await q.query<Row>(`SELECT energy_site_id,
       sum(generation_kwh) FILTER (WHERE ${ok}) gen, sum(consumption_kwh) FILTER (WHERE ${ok}) cons, sum(grid_import_kwh) FILTER (WHERE ${ok}) imp, sum(grid_export_kwh) FILTER (WHERE ${ok}) exp,
@@ -270,7 +274,8 @@ export function registerEnergy(app: Hono<Env>, deps: Deps) {
     const p = requireAuth(c);
     if (!hasPerm(p, 'workorders.read')) throw new ApiError('forbidden', 'workorders.read required');
     const rows = (await deps.db.tx(ctxFor(p, 'workorders.read'), (q) => q.query<Row>(`SELECT w.*, d.manufacturer, d.model AS device_model, c.ocpp_id FROM work_orders w LEFT JOIN energy_devices d ON d.id=w.device_id LEFT JOIN chargers c ON c.id=w.charger_id
-      WHERE ($1::text IS NULL OR w.energy_site_id=$1) AND ($2::text IS NULL OR w.charger_id=$2) ORDER BY w.created_at DESC LIMIT 200`, [c.req.query('energySiteId') ?? null, c.req.query('chargerId') ?? null]))).rows
+      WHERE ($1::text IS NULL OR w.energy_site_id=$1) AND ($2::text IS NULL OR w.charger_id=$2) AND ($3::text IS NULL OR w.assignee_user_id=$3) ORDER BY w.created_at DESC LIMIT 200`,
+      [c.req.query('energySiteId') ?? null, c.req.query('chargerId') ?? null, c.req.query('assignedTo') === 'me' ? p.userId : null]))).rows
       .filter((w) => siteAllowed(p, 'workorders.read', w.tenant_id as string, (w.energy_site_id ?? w.site_id) as string));
     return c.json({ data: rows.map((w) => ({ id: w.id, tenantId: w.tenant_id, energySiteId: w.energy_site_id, siteId: w.site_id, chargerId: w.charger_id, chargerOcppId: w.ocpp_id ?? null,
       deviceId: w.device_id, device: w.device_id ? `${w.manufacturer} ${w.device_model}` : null, alarmId: w.alarm_id, kind: w.kind, title: w.title, state: w.state, findings: w.findings ?? null,
@@ -297,6 +302,13 @@ export function registerEnergy(app: Hono<Env>, deps: Deps) {
         const d = (await deps.db.sys((q) => q.query<Row>('SELECT 1 FROM energy_devices WHERE id=$1 AND energy_site_id=$2', [req.deviceId, energySiteId]))).rows[0];
         if (!d) throw notFound('device');
       }
+    }
+    // The alarm must belong to the same asset (Phase 5.5: was unchecked, so a foreign alarm id could be linked
+    // and later cleared by closing this work order).
+    if (req.alarmId) {
+      const a = (await deps.db.sys((q) => q.query<Row>('SELECT energy_site_id, charger_id, tenant_id FROM alarms WHERE id=$1', [req.alarmId]))).rows[0];
+      const sameAsset = a && a.tenant_id === tenantId && (energySiteId ? a.energy_site_id === energySiteId : a.charger_id === req.chargerId);
+      if (!sameAsset) throw notFound('alarm');
     }
     const id = newId('wo');
     await deps.db.tx({ tenantIds: [tenantId], userId: p.userId }, async (q) => {

@@ -115,7 +115,12 @@ async function pollOne(deps: Deps, c: Row, env: NodeJS.ProcessEnv, fetchImpl: ty
             [c.tenant_id, c.energy_site_id, r.intervalStart, conn.key, now.toISOString()]);
         } else {
           await q.query(`INSERT INTO energy_intervals (tenant_id,energy_site_id,interval_start,generation_kwh,source,quality,provider,received_at) VALUES ($1,$2,$3,$4,'reported',$5,$6,$7)
-            ON CONFLICT (energy_site_id, interval_start) DO UPDATE SET generation_kwh=EXCLUDED.generation_kwh, source='reported', quality=EXCLUDED.quality, provider=EXCLUDED.provider, received_at=EXCLUDED.received_at
+            ON CONFLICT (energy_site_id, interval_start) DO UPDATE SET generation_kwh=EXCLUDED.generation_kwh, source='reported', quality=EXCLUDED.quality, provider=EXCLUDED.provider, received_at=EXCLUDED.received_at,
+              -- The row now carries the vendor's provenance; other channels it already held keep their OWN (migration 0024).
+              channel_provenance = (energy_intervals.channel_provenance - 'generation')
+                || CASE WHEN energy_intervals.consumption_kwh IS NOT NULL AND NOT energy_intervals.channel_provenance ? 'consumption' THEN jsonb_build_object('consumption', jsonb_build_object('source', energy_intervals.source, 'quality', energy_intervals.quality, 'provider', energy_intervals.provider)) ELSE '{}'::jsonb END
+                || CASE WHEN energy_intervals.grid_import_kwh IS NOT NULL AND NOT energy_intervals.channel_provenance ? 'grid_import' THEN jsonb_build_object('grid_import', jsonb_build_object('source', energy_intervals.source, 'quality', energy_intervals.quality, 'provider', energy_intervals.provider)) ELSE '{}'::jsonb END
+                || CASE WHEN energy_intervals.grid_export_kwh IS NOT NULL AND NOT energy_intervals.channel_provenance ? 'grid_export' THEN jsonb_build_object('grid_export', jsonb_build_object('source', energy_intervals.source, 'quality', energy_intervals.quality, 'provider', energy_intervals.provider)) ELSE '{}'::jsonb END
             WHERE tropos_interval_rank(energy_intervals.source, energy_intervals.quality, energy_intervals.provider) <= tropos_interval_rank('reported', EXCLUDED.quality, EXCLUDED.provider)`,
             [c.tenant_id, c.energy_site_id, r.intervalStart, r.generationKwh, r.quality, conn.key, now.toISOString()]);
         }
