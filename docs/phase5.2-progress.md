@@ -11,8 +11,8 @@
 | 2 | CSV import and customer reporting (UI, proxy limits, report digest and versions, dispute form) | **Done** |
 | 3 | `npm run demo` reliability, Driver server and map security, demo smoke test | **Done** |
 | 4 | Institutional reporting and privacy (suppression, territories) | **Done** |
-| 5 | Targeted polish; charger-message concurrency register entry | Next |
-| 6 | Completion report, PR against 5.1 | Pending |
+| 5 | Targeted polish; charger-message concurrency register entry | **Done** |
+| 6 | Completion report, PR against 5.1 | Next |
 
 ## 1 · Energy integrity: confirmed defects and fixes
 
@@ -108,3 +108,15 @@ A row is replaced only by equal or higher rank.
 **Tests:**
 - `test/reports-privacy.test.ts`: 6 tests on PGlite and PostgreSQL 16, covering the suppression rule, withheld hours and groups, a forced small parish, cross-territory refusal, organisations without rights, and the grid wording.
 - Operations e2e: 19/19.
+
+## 5 · Charger-message concurrency and targeted polish
+
+**Concurrency (confirmed by test):**
+- Ingestion read the transaction, then inserted or updated it, outside any lock. Concurrent frames from one charger raced.
+- With serialisation disabled, the new test on PostgreSQL 16 **lost meter updates**: the last reading was 1000 Wh where it should have been 1500 Wh.
+- **Fix:** frames from one charger are applied strictly in arrival order, using a per-station chain in the API process. The test passes on PGlite and PostgreSQL 16, and redeliveries are counted once.
+- **Remaining, release-blocking (R-01):** with more than one API instance, CSMS ingest must be routed to one instance, or ingestion must move into one transaction with `pg_advisory_xact_lock(station)`. Live charging stays disabled.
+
+**Polish:**
+- Correct plurals in the import summary.
+- Before and after screenshots in `docs/screenshots/phase5.2/`. The "before" set is in `phase5.1/`.

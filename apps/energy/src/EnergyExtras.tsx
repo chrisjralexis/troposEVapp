@@ -12,6 +12,8 @@ export const btn = { minHeight: '30px', padding: '0 11px', border: '1px solid #D
 export const dark = { ...btn, minHeight: '34px', background: '#174C4F', border: '1px solid #174C4F', color: '#F6F5F2', fontSize: '12.5px' } as const;
 export const input = { minHeight: '34px', padding: '0 10px', border: '1px solid #D8D5CF', borderRadius: '8px', font: '400 13px Archivo,sans-serif', background: '#fff', minWidth: 0 } as const;
 export const lbl = { display: 'grid', gap: '4px', font: '500 12px Archivo,sans-serif', color: '#54576A' } as const;
+/** "1 interval", "3 intervals" */
+export const plural = (n: number, word: string) => `${n.toLocaleString('en-GB')} ${word}${n === 1 ? '' : 's'}`;
 export const meta = { marginTop: '2px', font: '400 12px Archivo,sans-serif', color: '#5F6270' } as const;
 export const pill = (bg: string, fg: string) => ({ flex: 'none' as const, padding: '2px 8px', borderRadius: '999px', background: bg, color: fg, font: "500 11px 'JetBrains Mono',monospace" });
 export const row = { display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '10px', padding: '8px 0', borderTop: '1px solid #F3F1EC' } as const;
@@ -273,10 +275,10 @@ export function EnergyDataCard({ siteId, siteName, canWrite, fetcher, onImported
             ? <>{rep.errors.length} problem{rep.errors.length === 1 ? '' : 's'} found; nothing was written. Fix the file and check it again.<ul style={{ margin: '4px 0 0', paddingLeft: '18px' }}>{rep.errors.slice(0, 8).map((e) => <li key={e.line + e.message}>Line {e.line}: {e.message}</li>)}</ul>{rep.errors.length > 8 ? <div>…and {rep.errors.length - 8} more.</div> : null}</>
             : out!.dry
               ? <>
-                  <div><b>Ready to import into {siteName}.</b> {rep.rows} rows → {rep.intervals} intervals{rep.firstInterval ? `, ${rep.firstInterval.slice(0, 16).replace('T', ' ')} to ${rep.lastInterval?.slice(0, 16).replace('T', ' ')} UTC` : ''}.</div>
+                  <div><b>Ready to import into {siteName}.</b> {plural(rep.rows, 'row')} → {plural(rep.intervals, 'interval')}{rep.firstInterval ? `, ${rep.firstInterval.slice(0, 16).replace('T', ' ')} to ${rep.lastInterval?.slice(0, 16).replace('T', ' ')} UTC` : ''}.</div>
                   <div>Channels: {(rep.columns ?? []).join(', ') || '—'}{rep.ignoredColumns?.length ? `. Ignored columns: ${rep.ignoredColumns.join(', ')}` : ''}.</div>
-                  <div>{rep.missingCells ? `${rep.missingCells} empty cells kept as missing. ` : ''}{rep.resets ? `${rep.resets} meter resets recorded as missing. ` : ''}{rep.hourly ? 'Hourly values will be stored as calculated quarter-hours, not measured 15-minute data. ' : ''}Existing intervals from a connector or manufacturer platform will be kept.</div>
-                  <button onClick={() => void send(false)} disabled={!checked || !!busy} style={{ ...dark, marginTop: '8px' }}>{busy === 'import' ? 'Importing…' : `Import ${rep.intervals} intervals`}</button>
+                  <div>{rep.missingCells ? `${plural(rep.missingCells, 'empty cell')} kept as missing. ` : ''}{rep.resets ? `${plural(rep.resets, 'meter reset')} recorded as missing. ` : ''}{rep.hourly ? 'Hourly values will be stored as calculated quarter-hours, not measured 15-minute data. ' : ''}Existing intervals from a connector or manufacturer platform will be kept.</div>
+                  <button onClick={() => void send(false)} disabled={!checked || !!busy} style={{ ...dark, marginTop: '8px' }}>{busy === 'import' ? 'Importing…' : `Import ${plural(rep.intervals, 'interval')}`}</button>
                 </>
               : <>Imported {out!.written} new intervals{out!.corrected ? `, ${out!.corrected} updated` : ''}{out!.keptMeasured ? `, ${out!.keptMeasured} kept from a connector or manufacturer platform` : ''}.</>}
         </div>

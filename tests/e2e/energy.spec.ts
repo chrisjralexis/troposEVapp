@@ -159,7 +159,7 @@ test('asset manager checks and imports a CSV energy file; changing settings inva
   await page.getByRole('button', { name: 'Check file' }).click();
   await expect(page.getByText(/Ready to import into Harbour Foods/)).toBeVisible();
   await expect(page.getByText(/Channels: generation, consumption\. Ignored columns: vendor_note/)).toBeVisible();
-  await expect(page.getByText(/1 empty cells kept as missing/)).toBeVisible();
+  await expect(page.getByText(/1 empty cell kept as missing/)).toBeVisible();
   // Changing the interval after the check invalidates it: nothing can be imported until the file is checked again.
   await page.getByRole('combobox', { name: 'Interval', exact: true }).selectOption('60');
   await expect(page.getByRole('button', { name: /^Import \d+ intervals$/ })).toHaveCount(0);

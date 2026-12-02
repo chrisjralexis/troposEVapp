@@ -78,6 +78,20 @@ describe('CSMS ingestion (raw OCPP-J frames as CitrineOS subscriptions deliver t
     await call('StatusNotification', { connectorId: 1, errorCode: 'NoError', status: 'Available', timestamp: at(41) });
   });
 
+  it('concurrent frames for one charger are applied in order: one transaction row, redeliveries counted once (R-01)', async () => {
+    const st = charger.ocpp_id;
+    const mv = (k: number) => [2, `cc-mv-${k}`, 'MeterValues', { connectorId: 1, transactionId: 9901, meterValue: [{ timestamp: at(100 + k), sampledValue: [{ value: String(1000 + k * 100), unit: 'Wh' }] }] }];
+    const burst = await Promise.all([
+      ...Array.from({ length: 6 }, (_, k) => frame(st, mv(k))),
+      ...Array.from({ length: 4 }, () => frame(st, mv(0))), // concurrent redeliveries of the same message
+    ]);
+    expect(burst.map((r) => r.status)).toEqual(Array(10).fill(200));
+    const outcomes = burst.map((r) => r.json.outcome);
+    expect(outcomes.filter((o) => o === 'duplicate').length).toBe(4);
+    const rows = (await h.deps.db.sys((q) => q.query<any>(`SELECT count(*)::int n, max(meter_last_wh)::int last FROM csms_transactions WHERE station_id=$1 AND csms_tx_id='9901'`, [st]))).rows[0];
+    expect(rows).toMatchObject({ n: 1, last: 1500 });
+  });
+
   it('OCPP 2.0.1 offline: session interrupted, replayed seqNo ignored, offline Ended recovers it at CSMS meter values', async () => {
     await h.deps.db.sys((q) => q.query(`UPDATE chargers SET protocol='ocpp2.0.1' WHERE id=$1`, [charger.id]));
     const s = await startSession('csms-201-0001');
