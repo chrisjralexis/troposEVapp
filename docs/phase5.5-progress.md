@@ -13,8 +13,8 @@
 | 4 | P1 Energy readiness: site-local reporting periods (**done in 3**), provenance, operational workflows | **Done** |
 | 5 | P1 Cross-platform workflow tests (session → Operations, receipt ↔ ledger, alarm → work order → technician, assignments, access changes) | **Done** |
 | 6 | P2 UX polish: Driver favourites, notification navigation, history paging (**done in 3**); Operations and Energy targeted fixes | **Done** |
-| 7 | Experience Centre and demonstrations | Next |
-| 8 | Acceptance run: all suites, Docker, backup and restore, load baseline | Pending |
+| 7 | Experience Centre and demonstrations | **Done** |
+| 8 | Acceptance run: all suites, Docker, backup and restore, load baseline | Next |
 | 9 | Developer handover index, readiness matrix, merge sequence, risk register | Pending |
 | 10 | Phase 6 roadmap; completion report; PR | Pending |
 
@@ -211,6 +211,22 @@ New `test/cross-platform.test.ts` (7), all through the API the apps use:
 - Core: favourites (isolation, visibility, auth) in `driver-services.test.ts`; concurrent dispute decisions in `concurrency.test.ts`.
 - Browser `driver-ui.spec.ts`: favourites survive a reload and appear in the filter; a notification opens its receipt.
 - **Results:** Driver browser tests 6/6 in that file; PostgreSQL 34/34 for the changed suites.
+
+## 7 · Experience Centre and demonstrations
+
+- **Experience Centre** (`apps/operations/public/start.html`, development only): new **Ecosystem journeys**:
+  - solar site onboarding and data import (mixed-source provenance);
+  - fault detection and maintenance response (manager → technician → client);
+  - organisations, users and ecosystem reporting.
+
+  Together with the guided and Driver journeys, every one of the nine demonstrations in the brief has a linked path through the real apps.
+- **`docs/demo-guide.md`:** launch instructions, what to say first (simulated, not a tax invoice, network data only), a table mapping each of the nine demonstrations to its journey and what it proves, and resilience demonstrations.
+- **Screenshots:** `docs/screenshots/phase5.5/` (8):
+  - Experience Centre journeys;
+  - Energy data import, maintenance, performance in local time, technician view;
+  - Driver Home month summary, History, Map favourites filter.
+- **Found while capturing:** Driver "Last charged yesterday" counted 24-hour blocks. A session at 23:56 on 30 Nov (Grenada) showed "yesterday" on 2 Dec. It now uses local calendar days (unit test).
+- **Tests:** Experience Centre link tests (Operations e2e) pass. The demo smoke test runs in workstream 8.
 
 ## How to resume
 - Local PostgreSQL 16 for RLS tests:

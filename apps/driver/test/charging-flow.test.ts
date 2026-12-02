@@ -166,3 +166,11 @@ describe('monthly spending comes from the server summary, per currency', () => {
     expect(vehicleView(s, 'veh_a')).toEqual({ kwh: 40, sessions: 4, spend: [{ currency: 'EC$', minor: 5550, paidBy: 'personal' }, { currency: 'Bds$', minor: 1200, paidBy: 'personal' }] });
   });
 });
+
+import { lastChargedLine } from '../src/state/liveMapping';
+describe('"last charged" counts local calendar days', () => {
+  it('23:56 on 30 Nov (Grenada) seen at 18:41 on 2 Dec is two days ago, not yesterday', () => {
+    const h = [{ state: 'completed', at: '2026-12-01T03:56:28Z', site: 'REAP Charge · Grand Anse' }] as any;
+    expect(lastChargedLine(h, new Date('2026-12-02T22:41:00Z'))).toBe('Last charged 2 days ago · REAP Charge · Grand Anse');
+  });
+});

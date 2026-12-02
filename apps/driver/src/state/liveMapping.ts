@@ -83,7 +83,9 @@ export function monthSummary(history: LiveHistoryItem[], now: Date): { label: st
 export function lastChargedLine(history: LiveHistoryItem[], now: Date): string {
   const last = history.filter((h) => h.state === 'completed' && h.at).sort((a, b) => Date.parse(b.at!) - Date.parse(a.at!))[0];
   if (!last) return 'No charging sessions yet';
-  const days = Math.floor((now.getTime() - Date.parse(last.at!)) / 86_400_000);
+  // Calendar days in Grenada local time (not 24-hour blocks): 23:56 on 30 Nov is "2 days ago" on 2 Dec.
+  const ymd = (d: Date) => d.toLocaleDateString('en-CA', { timeZone: 'America/Grenada' });
+  const days = Math.round((Date.parse(ymd(now)) - Date.parse(ymd(new Date(last.at!)))) / 86_400_000);
   return `Last charged ${days <= 0 ? 'today' : days === 1 ? 'yesterday' : `${days} days ago`} · ${last.site}`;
 }
 
