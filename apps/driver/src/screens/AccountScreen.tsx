@@ -127,6 +127,6 @@ const styles = StyleSheet.create({
   logoutBtn: { marginTop: 18, height: 50, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.cardBg, borderRadius: radii.md, alignItems: 'center', justifyContent: 'center' },
   logoutText: { fontFamily: fonts.archivo.semibold, fontSize: 15, color: colors.danger },
   footer: { marginTop: 22, alignItems: 'center', gap: 10 },
-  footerLabel: { fontFamily: fonts.mono.medium, fontSize: 9, letterSpacing: 1.5, color: colors.chipMuted },
+  footerLabel: { fontFamily: fonts.mono.medium, fontSize: 9, letterSpacing: 1.5, color: colors.textFaint },
   wordmark: { width: 190, height: 53 },
 });

@@ -117,17 +117,17 @@ export default function MapScreen() {
             );
           })}
           {inlet ? (
-            <Pressable style={[styles.chip, fitsOnly && styles.chipActive]} onPress={toggleFitsOnly} accessibilityRole="switch" accessibilityState={{ checked: fitsOnly }}>
+            <Pressable style={[styles.chip, fitsOnly && styles.chipActive]} onPress={toggleFitsOnly} accessibilityRole="switch" accessibilityState={{ checked: fitsOnly }} aria-checked={fitsOnly}>
               <Text style={[styles.chipText, fitsOnly && styles.chipTextActive]}>Fits {inlet}</Text>
             </Pressable>
           ) : null}
-          <Pressable style={[styles.chip, onlyAvail && styles.chipActive]} onPress={toggleOnlyAvail} accessibilityRole="switch" accessibilityState={{ checked: onlyAvail }}>
+          <Pressable style={[styles.chip, onlyAvail && styles.chipActive]} onPress={toggleOnlyAvail} accessibilityRole="switch" accessibilityState={{ checked: onlyAvail }} aria-checked={onlyAvail}>
             <Text style={[styles.chipText, onlyAvail && styles.chipTextActive]}>Free now</Text>
           </Pressable>
-          <Pressable style={[styles.chip, dcOnly && styles.chipActive]} onPress={toggleDcOnly} accessibilityRole="switch" accessibilityState={{ checked: dcOnly }}>
+          <Pressable style={[styles.chip, dcOnly && styles.chipActive]} onPress={toggleDcOnly} accessibilityRole="switch" accessibilityState={{ checked: dcOnly }} aria-checked={dcOnly}>
             <Text style={[styles.chipText, dcOnly && styles.chipTextActive]}>DC fast</Text>
           </Pressable>
-          <Pressable style={[styles.chip, publicOnly && styles.chipActive]} onPress={togglePublicOnly} accessibilityRole="switch" accessibilityState={{ checked: publicOnly }}>
+          <Pressable style={[styles.chip, publicOnly && styles.chipActive]} onPress={togglePublicOnly} accessibilityRole="switch" accessibilityState={{ checked: publicOnly }} aria-checked={publicOnly}>
             <Text style={[styles.chipText, publicOnly && styles.chipTextActive]}>Public only</Text>
           </Pressable>
         </ScrollView>
@@ -286,7 +286,7 @@ const styles = StyleSheet.create({
     elevation: 4,
   },
   searchIcon: { width: 13, height: 13, borderRadius: 8, borderWidth: 2, borderColor: colors.textFaint },
-  searchInput: { flex: 1, fontFamily: fonts.archivo.regular, fontSize: 15, color: colors.textPrimary },
+  searchInput: { flex: 1, minHeight: 44, fontFamily: fonts.archivo.regular, fontSize: 15, color: colors.textPrimary },
   clearBtn: {
     width: 32,
     height: 32,

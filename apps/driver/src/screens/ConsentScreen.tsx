@@ -50,7 +50,7 @@ export default function ConsentScreen() {
                 </View>
                 <Text style={styles.scopeWhy}>{scope.why}</Text>
               </View>
-              <Toggle value={scope.on} onToggle={() => toggleScope(scope.key)} disabled={scope.required} />
+              <Toggle value={scope.on} onToggle={() => toggleScope(scope.key)} disabled={scope.required} label={scope.name} />
             </View>
           </View>
         ))}

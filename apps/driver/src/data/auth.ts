@@ -33,13 +33,23 @@ setTokenProvider({ access: () => session.accessToken(), refresh: () => session.r
 // Synthetic sandbox account for the DEMO profile only (the API refuses dev sign-in elsewhere).
 const DEV_EMAIL = process.env.EXPO_PUBLIC_TROPOS_DEV_EMAIL || 'driver.demo@example.invalid';
 
-/** Signed in already (stored session)? In the demo profile, sign in with the synthetic sandbox account. */
+/** Experience Centre persona link (web, development sign-in only): `?as=<synthetic>@example.invalid`.
+ *  Ignored under OIDC; the API refuses dev sign-in outside the demo profile anyway. */
+function personaFromUrl(): string | null {
+  if (Platform.OS !== 'web' || typeof globalThis.location === 'undefined') return null;
+  const as = new URLSearchParams(globalThis.location.search).get('as');
+  return as && /^[a-z0-9._-]{1,64}@example\.invalid$/.test(as) ? as : null;
+}
+
+/** Signed in already (stored session)? In the demo profile, sign in with the synthetic sandbox account
+ *  (or the persona in the link, which always replaces a stored demo session). */
 export async function signInSandbox(): Promise<'signed-in' | 'sign-in-required'> {
   if (!IS_LIVE) return 'signed-in';
-  if (await session.accessToken()) return 'signed-in';
+  const persona = personaFromUrl();
+  if (!persona && (await session.accessToken())) return 'signed-in';
   const cfg = await authConfig();
-  if (cfg.mode === 'oidc') return 'sign-in-required';
-  await devSignIn(DEV_EMAIL);
+  if (cfg.mode === 'oidc') return (await session.accessToken()) ? 'signed-in' : 'sign-in-required';
+  await devSignIn(persona ?? DEV_EMAIL);
   return 'signed-in';
 }
 

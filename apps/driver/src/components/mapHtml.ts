@@ -68,7 +68,7 @@ export function buildHtml() {
   .leaflet-popup-content{margin:14px 15px;width:232px!important;font-family:Archivo,system-ui,sans-serif;}
   .pop-h{display:flex;align-items:center;gap:6px;}
   .pop-name{margin-top:7px;font:600 15px/1.25 Archivo,sans-serif;color:#14151A;}
-  .pop-sub{margin-top:4px;font:400 12px/1.4 Archivo,sans-serif;color:#8C909E;}
+  .pop-sub{margin-top:4px;font:400 12px/1.4 Archivo,sans-serif;color:#666A77;}
   .pop-rule{margin:11px 0;height:1px;background:#EFEDE8;}
   .pop-row{display:flex;justify-content:space-between;font:500 11.5px Archivo,sans-serif;color:#54576A;}
   .pop-status{margin-top:9px;font:600 11.5px Archivo,sans-serif;}
@@ -102,12 +102,14 @@ export function buildHtml() {
   function pinHtml(s, selected) {
     var net = NETWORKS[s.network];
     var fleetOrPlanned = s.access === 'restricted' || s.status === 'planned';
-    var bg = net.color, fg = net.ink, border = net.color, dot = net.ink, pulse = '';
+    // Pin labels are small: Green Power's brand green is darkened slightly here so white text reaches 4.5:1.
+    var fill = net.id === 'green' ? '#0B7A5E' : net.color;
+    var bg = fill, fg = net.ink, border = fill, dot = net.ink, pulse = '';
     var dashed = fleetOrPlanned ? 'dashed' : 'solid';
     if (s.state === 'busy') { bg = net.deep; pulse = 'animation:tmpulse 1.6s infinite;'; }
     if (fleetOrPlanned) { bg = '#fff'; fg = net.deep; border = net.color; dot = net.color; }
     if (s.state === 'offline') { bg = '#fff'; fg = '#9A2D22'; border = '#E7C2BB'; dot = '#C13B2E'; }
-    if (s.state === 'unknown') { bg = '#fff'; fg = '#54576A'; border = '#D8D5CF'; dot = '#8C909E'; dashed = 'dashed'; }
+    if (s.state === 'unknown') { bg = '#fff'; fg = '#54576A'; border = '#D8D5CF'; dot = '#666A77'; dashed = 'dashed'; }
     return '<div class="tpin' + (selected ? ' sel' : '') + '" style="background:' + bg +
       ';border:1px ' + dashed + ' ' + border + ';color:' + fg + '">' +
       '<span class="tdot" style="background:' + dot + ';' + pulse + '"></span>' + s.pill + '</div>';
@@ -116,7 +118,7 @@ export function buildHtml() {
   function popupHtml(s) {
     var net = NETWORKS[s.network];
     var statusText, statusColor;
-    if (s.status === 'planned') { statusText = 'Planned'; statusColor = '#8C909E'; }
+    if (s.status === 'planned') { statusText = 'Planned'; statusColor = '#666A77'; }
     else if (s.state === 'offline') { statusText = 'Offline — not accepting sessions'; statusColor = '#C13B2E'; }
     else if (s.state === 'unknown') { statusText = 'Status unknown — not current'; statusColor = '#54576A'; }
     else if (s.state === 'busy') { statusText = 'All ' + s.total + ' in use'; statusColor = net.deep; }

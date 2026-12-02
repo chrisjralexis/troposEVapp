@@ -81,7 +81,7 @@ function LiveVehicleForm() {
             const selected = c.value === inlet;
             return (
               <Pressable key={c.value} style={[styles.inletRow, selected && styles.connectorChipSelected]} onPress={() => setInlet(c.value)}
-                accessibilityRole="radio" accessibilityState={{ selected }} accessibilityLabel={`${c.label}${c.hint ? ', ' + c.hint : ''}`}>
+                accessibilityRole="radio" accessibilityState={{ checked: selected }} aria-checked={selected} accessibilityLabel={`${c.label}${c.hint ? ', ' + c.hint : ''}`}>
                 <Text style={[styles.connectorText, selected && styles.connectorTextSelected]}>{c.label}</Text>
                 {c.hint ? <Text style={[styles.inletHint, selected && { color: '#DDE9E8' }]}>{c.hint}</Text> : null}
               </Pressable>

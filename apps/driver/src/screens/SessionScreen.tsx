@@ -16,7 +16,7 @@ export default function SessionScreen() {
 }
 
 const PHASE_COLOR: Record<string, string> = { charging: colors.lime, stopping: colors.amber, finalising: colors.amber, suspended: colors.amber, interrupted: colors.amber };
-const time = (iso: string | null) => (iso ? new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : '—');
+const time = (iso: string | null, timeZone?: string) => (iso ? new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone }) : '—');
 
 /** Live: everything on this screen is the last state Tropos Core reported for the session. */
 function LiveSession() {
@@ -45,7 +45,7 @@ function LiveSession() {
       {v.link === 'retrying' ? (
         <View style={styles.noticeCard} accessibilityRole="alert">
           <Text style={styles.noticeTitle}>RECONNECTING TO TROPOS</Text>
-          <Text style={styles.noticeBody}>Showing the last update ({time(v.lastSyncAt)}). The charger carries on without the app; the screen updates when the connection returns.</Text>
+          <Text style={styles.noticeBody}>Showing the last update ({time(v.lastSyncAt, v.timeZone)}). The charger carries on without the app; the screen updates when the connection returns.</Text>
           <Pressable style={styles.noticeBtn} onPress={liveDriver.retryNow} accessibilityRole="button"><Text style={styles.noticeBtnText}>Retry now</Text></Pressable>
         </View>
       ) : null}
@@ -89,7 +89,7 @@ function LiveSession() {
         <StatTile value={v.power} unit=" kW" label="Current power" />
         <StatTile value={v.elapsed} label="Duration" />
         <StatTile value={v.costEstimate ?? '—'} label={`Estimated cost · ${v.currency}`} />
-        <StatTile value={time(v.lastSyncAt)} label="Last update" />
+        <StatTile value={time(v.lastSyncAt, v.timeZone)} label="Last update" />
       </View>
       <Text style={styles.estimateNote}>The final amount is priced by Tropos from the charger's meter when the session ends.</Text>
 
@@ -242,11 +242,11 @@ const styles = StyleSheet.create({
   pulseDot: { width: 8, height: 8, borderRadius: 5, backgroundColor: colors.lime },
   liveLabel: { fontFamily: fonts.mono.semibold, fontSize: 10.5, letterSpacing: 1.5, color: colors.lime },
   siteName: { marginTop: 8, fontFamily: fonts.archivo.semibold, fontSize: 19, color: colors.textOnDark },
-  siteMeta: { marginTop: 4, fontFamily: fonts.archivo.regular, fontSize: 12.5, color: colors.textMuted },
+  siteMeta: { marginTop: 4, fontFamily: fonts.archivo.regular, fontSize: 12.5, color: colors.textOnDarkMuted },
   ringWrap: { marginTop: 26, alignSelf: 'center', width: RING_SIZE, height: RING_SIZE, alignItems: 'center', justifyContent: 'center' },
   ringCenter: { position: 'absolute', alignItems: 'center', justifyContent: 'center' },
   socText: { fontFamily: fonts.mono.semibold, fontSize: 56, color: colors.textOnDark },
-  socUnit: { fontSize: 24, color: colors.textMuted },
+  socUnit: { fontSize: 24, color: colors.textOnDarkMuted },
   etaLabel: { marginTop: 9, fontFamily: fonts.mono.medium, fontSize: 11, letterSpacing: 1.1, color: colors.textOnDarkMuted },
   pausedCard: {
     marginTop: 20,
@@ -295,7 +295,7 @@ const styles = StyleSheet.create({
   statsGrid: { marginTop: 28, flexDirection: 'row', flexWrap: 'wrap', gap: 9 },
   statTile: { width: '47.7%', backgroundColor: colors.tealSurfaceDark, borderWidth: 1, borderColor: colors.tealBorderDarker, borderRadius: 13, padding: 14 },
   statValue: { fontFamily: fonts.mono.semibold, fontSize: 22, color: colors.textOnDark },
-  statUnit: { fontSize: 12, color: colors.textMuted },
+  statUnit: { fontSize: 12, color: colors.textOnDarkMuted },
   statLabel: { marginTop: 7, fontFamily: fonts.archivo.regular, fontSize: 11.5, color: colors.textOnDarkMuted },
   bottom: { marginTop: 'auto', paddingTop: 20, gap: 10 },
   homeLink: { minHeight: 44, justifyContent: 'center', marginBottom: 8 },

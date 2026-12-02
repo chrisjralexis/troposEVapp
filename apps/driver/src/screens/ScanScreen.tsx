@@ -87,6 +87,7 @@ function LiveScan() {
             {found.tariff && found.tariff.idleFeeMinorPerMin > 0 ? <InfoRow label="Idle fee" value={`${amount(found.tariff.idleFeeMinorPerMin)} ${fCur}/min after ${found.tariff.idleGraceMin} min`} /> : null}
             {found.access === 'restricted' ? <InfoRow label="Access" value="Members only" /> : null}
             <InfoRow label="Vehicle" value={veh ? `${veh.name} · ${veh.connector}` : 'None selected'} />
+            <InfoRow label="Pay with" value={veh?.ownership === 'fleet' ? 'Fleet account' : 'Tropos wallet (sandbox)'} />
             <InfoRow label="Status" value={found.status.toUpperCase()} last />
           </View>
           {blocker ? <Text style={styles.notice} accessibilityRole="alert">{blocker}</Text> : null}
@@ -105,7 +106,8 @@ function LiveScan() {
         <View style={styles.bottom}>
           <View style={styles.infoCard}>
             <InfoRow label="Selected station" value={selectedSite.name} />
-            <InfoRow label="Tariff" value={priceKwh === '—' ? 'Not published' : `${priceKwh} ${currencyLabel}/kWh`} last />
+            <InfoRow label="Tariff" value={priceKwh === '—' ? 'Not published' : `${priceKwh} ${currencyLabel}/kWh`} />
+            <InfoRow label="Pay with" value={veh?.ownership === 'fleet' ? 'Fleet account' : 'Tropos wallet (sandbox)'} last />
           </View>
           <Pressable style={[styles.startBtn, (busy || selectedSite.status !== 'live') && styles.disabled]} disabled={busy || selectedSite.status !== 'live'} onPress={startSession}
             accessibilityRole="button" accessibilityState={{ disabled: busy || selectedSite.status !== 'live', busy }}>

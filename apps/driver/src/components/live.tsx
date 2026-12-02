@@ -62,7 +62,7 @@ export function LiveNotifications({ items, onMarkAll, prefs, onPref }: { items: 
     <View style={{ gap: 12 }}>
       <View style={s.rowBetween}>
         <Text style={s.label}>{items.filter((n) => !n.readAt).length} UNREAD</Text>
-        <Pressable onPress={onMarkAll} accessibilityRole="button"><Text style={s.link}>Mark all read</Text></Pressable>
+        <Pressable onPress={onMarkAll} accessibilityRole="button" style={{ minHeight: 44, justifyContent: 'center' }}><Text style={s.link}>Mark all read</Text></Pressable>
       </View>
       {items.length === 0 ? <Card style={{ padding: 16 }}><Text style={s.muted}>No notifications yet. You'll see charging, receipt, support and fleet updates here.</Text></Card> : null}
       {items.map((n) => (
@@ -81,7 +81,7 @@ export function LiveNotifications({ items, onMarkAll, prefs, onPref }: { items: 
           {([['session', 'Charging sessions'], ['receipts', 'Receipts'], ['support', 'Support and refunds'], ['fleet', 'Fleet assignments']] as const).map(([k, label]) => (
             <View key={k} style={[s.rowBetween, { marginTop: 10 }]}>
               <Text style={s.body}>{label}</Text>
-              <Toggle value={prefs[k] !== false} onToggle={() => onPref(k, !(prefs[k] !== false))} />
+              <Toggle value={prefs[k] !== false} onToggle={() => onPref(k, !(prefs[k] !== false))} label={`${label} notifications`} />
             </View>
           ))}
           <Text style={[s.mutedSmall, { marginTop: 8 }]}>Push alerts on your phone need the beta push service, which is not enabled yet. Updates always appear in this list.</Text>
@@ -108,7 +108,7 @@ export function YourDataPanel({ privacy, onExport, onErase, onAcknowledge }: { p
             <Text style={s.body}>Erasing removes your name, email, vehicles' telemetry and messages. Financial records are kept without your identity. Any wallet balance must be refunded first.</Text>
             <Pressable style={[s.btn, { backgroundColor: colors.danger }]} onPress={async () => { if (await onErase()) setMsg('Erasure requested.'); setConfirm(false); }} accessibilityRole="button"><Text style={s.btnText}>Confirm: erase my account</Text></Pressable>
           </View>
-        ) : <Pressable onPress={() => setConfirm(true)} accessibilityRole="button"><Text style={[s.link, { color: colors.danger }]}>Request account erasure…</Text></Pressable>}
+        ) : <Pressable onPress={() => setConfirm(true)} accessibilityRole="button" style={{ minHeight: 44, justifyContent: 'center' }}><Text style={[s.link, { color: colors.danger }]}>Request account erasure…</Text></Pressable>}
       {msg ? <Text style={s.muted}>{msg}</Text> : null}
     </Card>
   );

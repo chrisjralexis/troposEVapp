@@ -56,7 +56,7 @@ export default function HomeScreen() {
           <Text style={styles.name}>{profile.firstName || profile.name}</Text>
         </View>
         <View style={styles.headerActions}>
-          <Pressable style={styles.bellBtn} onPress={goNotifications} accessibilityLabel="Notifications">
+          <Pressable style={styles.bellBtn} onPress={goNotifications} accessibilityRole="button" accessibilityLabel={hasUnread ? `Notifications, ${unreadCount} unread` : "Notifications"}>
             <View style={styles.bellGlyph} />
             {hasUnread && (
               <View style={styles.badge}>
@@ -304,13 +304,13 @@ const styles = StyleSheet.create({
   vehicleCard: { backgroundColor: colors.tealDeep, borderRadius: 16, padding: 18 },
   vehicleTopRow: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between' },
   vehicleName: { fontFamily: fonts.archivo.semibold, fontSize: 16, color: colors.textOnDark },
-  vehicleMeta: { marginTop: 4, fontFamily: fonts.mono.medium, fontSize: 10.5, letterSpacing: 1, color: colors.textMuted },
+  vehicleMeta: { marginTop: 4, fontFamily: fonts.mono.medium, fontSize: 10.5, letterSpacing: 1, color: colors.textOnDarkMuted },
   socBig: { fontFamily: fonts.mono.semibold, fontSize: 30, color: colors.textOnDark },
   socUnit: { fontSize: 15, color: colors.textOnDarkMuted },
   rangeText: { marginTop: 4, fontFamily: fonts.archivo.regular, fontSize: 11, color: colors.textOnDarkMuted },
   socTrack: { marginTop: 14, height: 6, borderRadius: 3, backgroundColor: colors.tealBorderDarker, overflow: 'hidden' },
   socFill: { height: 6, borderRadius: 3, backgroundColor: colors.lime },
-  lastCharged: { marginTop: 10, fontFamily: fonts.archivo.regular, fontSize: 11.5, color: colors.textMuted },
+  lastCharged: { marginTop: 10, fontFamily: fonts.archivo.regular, fontSize: 11.5, color: colors.textOnDarkMuted },
   findBtn: {
     height: 58,
     borderRadius: 14,

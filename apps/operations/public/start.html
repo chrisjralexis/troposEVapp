@@ -66,7 +66,11 @@
       <h2>Tropos Driver</h2>
       <p>Find chargers on the map, start a simulated session, pay from the wallet, manage vehicles and receipts.</p>
       <a class="btn" data-app="driver" href="#">Open Driver</a>
-      <ul class="roles"><li><a data-app="driver" href="#">Demo driver <small>wallet · Kona Electric</small></a></li></ul>
+      <ul class="roles">
+        <li><a data-app="driver" data-as="driver.demo@example.invalid" href="#">Demo driver <small>wallet · 2 vehicles</small></a></li>
+        <li><a data-app="driver" data-as="driver3@example.invalid" href="#">New EV owner <small>no vehicle yet</small></a></li>
+        <li><a data-app="driver" data-as="fleet.driver@example.invalid" href="#">Fleet driver <small>assigned vehicle</small></a></li>
+      </ul>
     </article>
     <article class="card">
       <div class="head"><span class="kicker">WEB · CHARGING & FLEETS</span></div>
@@ -101,6 +105,46 @@
         <li><a data-app="api" data-path="/v1/capabilities" href="#">Deployment capabilities <small>JSON</small></a></li>
       </ul>
     </article>
+  </section>
+
+  <h3>DRIVER JOURNEYS</h3>
+  <p class="lede">Seven journeys through Tropos Driver (web build of the mobile app, best at phone width) and Operations. Chargers and payments are simulated.</p>
+  <section class="flows">
+    <div class="flow"><b>New EV owner <small>first sign-in, no vehicle</small></b><ol>
+      <li><a data-app="driver" data-as="driver3@example.invalid" href="#">Driver</a>: sign in; Home invites you to add your vehicle (no sample cars)</li>
+      <li>Add your vehicle: make, model, plate, battery and charging port. Nothing is pre-filled and no battery level is invented</li>
+      <li>Map: the station list shows each price in the station's own currency</li></ol>
+      <p class="not">Not yet: the app does not use your phone's location; distances are from Grand Anse and say so.</p></div>
+    <div class="flow"><b>Finding a compatible charger</b><ol>
+      <li><a data-app="driver" data-as="driver.demo@example.invalid" href="#">Driver</a> → Map: search by station, town or parish</li>
+      <li>Filter "Fits CCS2", "Free now" or "DC fast"; the list shows when availability was observed</li>
+      <li>Open a station: connectors, tariff, idle fee and directions</li></ol>
+      <p class="not">Not yet: no licensed basemap or routing service is configured, so the list is the default view.</p></div>
+    <div class="flow"><b>Simulated charging and payment</b><ol>
+      <li><a data-app="driver" data-as="driver.demo@example.invalid" href="#">Driver</a> → Charge: type a charger code or start at the selected station</li>
+      <li>Watch authorising → charging; leave to Home and come back via the Charging tab</li>
+      <li>Stop: Complete shows "PAID" only when the payment was taken; open the receipt</li>
+      <li><a href="/?role=operator&amp;view=sessions">Operations · Sessions</a>: the same session, priced from the same tariff version</li></ol>
+      <p class="not">Simulated: no physical charger or real payment is involved.</p></div>
+    <div class="flow"><b>Vehicle garage and consent</b><ol>
+      <li><a data-app="driver" data-as="driver.demo@example.invalid" href="#">Driver</a> → Account → Garage: manual vs simulated-data vehicles</li>
+      <li>Connect a vehicle: a read-only, clearly simulated data feed; no vehicle control is offered</li>
+      <li>Privacy &amp; data: consents, retention, export and erasure request</li></ol>
+      <p class="not">Not yet: no carmaker (OEM) integration is connected.</p></div>
+    <div class="flow"><b>Interrupted connectivity</b><ol>
+      <li><a data-app="driver" data-as="driver.demo@example.invalid" href="#">Driver</a>: start a session</li>
+      <li>Switch the browser offline (DevTools → Network → Offline): the session shows "Reconnecting" with the last update; Stop stays reachable</li>
+      <li>Back online, or reload the page: the session reopens where it is</li></ol>
+      <p class="not">Not supported: starting or stopping a charge offline, or queued payments.</p></div>
+    <div class="flow"><b>Fleet-assigned vehicle</b><ol>
+      <li><a href="/?role=fleet&amp;view=readiness">Operations · Vehicle readiness</a>: the assignment and departure</li>
+      <li><a data-app="driver" data-as="fleet.driver@example.invalid" href="#">Driver as the fleet driver</a> → Garage: the assigned vehicle, marked FLEET</li>
+      <li>Charge: "Pay with: Fleet account"; the session is billed to the fleet</li>
+      <li><a href="/?role=fleet&amp;view=costs">Operations · Cost analytics</a></li></ol></div>
+    <div class="flow"><b>Billing dispute and refund</b><ol>
+      <li><a data-app="driver" data-as="driver.demo@example.invalid" href="#">Driver</a> → History → a receipt → Report issue → "The amount looks wrong"</li>
+      <li><a href="/?role=operator&amp;view=disputes">Operations · Refunds &amp; disputes</a>: the case with the session's meter evidence; refund or decline</li>
+      <li>Driver → Notifications and History: the decision and refund</li></ol></div>
   </section>
 
   <h3>GUIDED DEMONSTRATIONS</h3>

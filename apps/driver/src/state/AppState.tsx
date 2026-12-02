@@ -191,6 +191,8 @@ export interface LiveSessionView {
   costEstimate: string | null; currency: string;
   canStop: boolean; stopping: boolean; stopError: string | null;
   link: 'ok' | 'retrying'; lastSyncAt: string | null; failureReason: string | null; simulated: boolean;
+  /** The charging site's time zone, for every time shown on the screen. */
+  timeZone: string;
 }
 
 /** Live Complete screen: the priced session and what happened to the payment. */
@@ -639,7 +641,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         elapsed: ls.startedAt ? `${mm}:${ss}` : '—',
         costEstimate: est == null ? null : amount(est), currency: sessCur,
         canStop: canStop(ph) && !live.busy.stop, stopping: live.busy.stop || ph === 'stopping' || ph === 'finalising',
-        stopError: live.stopError, link: live.link, lastSyncAt: live.lastSyncAt, failureReason: ls.failureReason, simulated: ls.simulated,
+        stopError: live.stopError, link: live.link, lastSyncAt: live.lastSyncAt, failureReason: ls.failureReason, simulated: ls.simulated, timeZone: tz,
       };
     })() : null;
     const liveCompleteView: LiveCompleteView | null = ls && isTerminal(phaseOf(ls)) ? (() => {

@@ -30,6 +30,9 @@ import { historyItem, ISSUE_ROUTING, type LiveHistoryItem } from './liveMapping'
 
 type Notification = { id: string; kind: string; title: string; body: string; createdAt: string; readAt: string | null; refType: string | null; refId: string | null };
 const isOpen = (state: string) => (OPEN_STATES as readonly string[]).includes(state);
+/** A fleet vehicle assigned to the driver is billed to the fleet's account (the server checks the assignment);
+ *  the driver's own vehicle, or none, pays from the wallet. */
+export const payFor = (veh: Pick<VehicleDto, 'ownership'> | null): 'wallet' | 'fleet_account' => (veh?.ownership === 'fleet' ? 'fleet_account' : 'wallet');
 const POLL_MS = 1500;
 const MAX_BACKOFF_MS = 15_000;
 
@@ -210,7 +213,7 @@ export function useLiveDriver() {
 
   /** Start with one idempotency key per intent: a retry after a timeout reuses it, so the server returns the
    *  session it may already have opened rather than a second one. */
-  const startWith = useCallback(async (req: { siteId: string; chargerId: string; connectorNo: number; vehicleId?: string; expectedTariffVersionId?: string }): Promise<boolean> => {
+  const startWith = useCallback(async (req: { siteId: string; chargerId: string; connectorNo: number; vehicleId?: string; expectedTariffVersionId?: string; paymentMethod?: 'wallet' | 'fleet_account' }): Promise<boolean> => {
     if (inflight.current.start) return false;
     if (capabilities?.charging?.mode === 'off') { setError('Charging is not available in this Tropos deployment yet. Station information is shown for reference only.'); return false; }
     const sig = JSON.stringify(req);
@@ -252,12 +255,12 @@ export function useLiveDriver() {
     if (site.status !== 'live') { setError(`${site.name} is not commissioned yet. Charging is not possible there.`); return false; }
     const k = pickConnector(site, veh?.inlet ?? null);
     if (!k) { setError(veh ? `No free ${veh.inlet}-compatible connector at ${site.name} right now.` : `No free connector at ${site.name} right now.`); return false; }
-    return startWith({ siteId: site.id, chargerId: k.chargerId, connectorNo: k.connectorNo, ...(veh ? { vehicleId: veh.id } : {}), ...(site.tariff ? { expectedTariffVersionId: site.tariff.id } : {}) });
+    return startWith({ siteId: site.id, chargerId: k.chargerId, connectorNo: k.connectorNo, ...(veh ? { vehicleId: veh.id } : {}), ...(site.tariff ? { expectedTariffVersionId: site.tariff.id } : {}), paymentMethod: payFor(veh) });
   }, [startWith]);
 
   const startScanned = useCallback(async (r: Pick<ResolvedCharger, 'siteId' | 'chargerId' | 'connectorNo' | 'tariff'>, vehicleIx: number) => {
     const veh = vehiclesRef.current[vehicleIx] ?? vehiclesRef.current[0] ?? null;
-    return startWith({ siteId: r.siteId, chargerId: r.chargerId, connectorNo: r.connectorNo, ...(veh ? { vehicleId: veh.id } : {}), ...(r.tariff ? { expectedTariffVersionId: r.tariff.id } : {}) });
+    return startWith({ siteId: r.siteId, chargerId: r.chargerId, connectorNo: r.connectorNo, ...(veh ? { vehicleId: veh.id } : {}), ...(r.tariff ? { expectedTariffVersionId: r.tariff.id } : {}), paymentMethod: payFor(veh) });
   }, [startWith]);
 
   /** Ask the charger to stop. Returns nothing about success: the session's state (polled) is the answer. */

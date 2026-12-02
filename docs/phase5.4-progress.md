@@ -9,8 +9,8 @@
 | 1 | Charging lifecycle and financial correctness | **Done** |
 | 2 | Onboarding, vehicle management and account security | **Done** |
 | 3 | Map, offline functionality and regional settings | **Done** |
-| 4 | Interface, navigation and accessibility | Next |
-| 5 | Cross-platform tests and handover | Pending |
+| 4 | Interface, navigation and accessibility | **Done** |
+| 5 | Cross-platform tests and handover | Next |
 
 ## Walkthrough method
 
@@ -204,3 +204,60 @@
   - offline during a session ("Reconnecting", Stop uncovered, recovery).
 - Driver unit: site time zone and distance label (Driver total 41).
 - **Results:** `npm run check` pass; Playwright 71/71.
+
+## 4 · Interface, navigation and accessibility
+
+### Confirmed defects
+
+| Severity | Where | Defect |
+|---|---|---|
+| High | Fleet charging | The Driver always paid from the wallet. A fleet driver charging an **assigned fleet vehicle** was refused for insufficient balance instead of billing the fleet account |
+| High | Colour contrast (axe, every screen) | `textFaint` 2.9:1, `navOff` 2.5:1, `textOnDarkMuted` 3.0:1 on teal, `textFaintDark` 2.1:1, `success` 3.7:1, `amberInk2` 3.9:1. `textMuted` was used on dark cards (2.4:1), `chipMuted` as text (1.9:1), and Green Power map pins were 4.05:1 |
+| Medium | Tab bar | Placeholder shapes (square, circles, bars, "QR"). Role semantics were missing, so screen readers could not tell which screen was current |
+| Medium | Switches and radios | Map filters, vehicle-port and issue-reason radios, and notification toggles had no checked state or name for assistive technology |
+| Medium | Garage | Nested interactive controls (Remove inside the selectable card) |
+| Medium | Back navigation | Headers went to a fixed parent screen, not where the driver came from (receipt, garage, notification) |
+| Low | Touch targets | "Mark all read", "Request account erasure…" and the search field were under 44 px high |
+| Low | Session | "Last update" used the device clock's time zone while the receipt used the site's |
+
+### Corrections
+- Fleet vehicles start with `paymentMethod: fleet_account`; the server still checks the assignment. Scan shows "Pay with: Fleet account" or "Tropos wallet (sandbox)", and Complete shows "BILLED TO FLEET ACCOUNT".
+- Contrast tokens adjusted within the same hues, the same approach as the A-25 fix in Phase 5.1:
+  - `textFaint` and `navOff` → `#666A77`;
+  - dark-surface muted text → `#A9C6C5`;
+  - `textFaintDark` → `#9DBAB9`;
+  - `success` → `#0B7A5E`;
+  - `amberInk2` → `#85631C`.
+
+  Dark-card text now uses the dark-surface tokens. Map pins for Green Power use a slightly darker green.
+- Tab bar with line icons (home, map pin, receipt, person; QR, or a lime bolt while charging), 11 px labels, and "<name>, current screen" for the active tab. The Charge tab reads "Charging" and opens the session while one is open.
+- `aria-checked` and names on every switch and radio. Garage card actions are no longer nested.
+- `ScreenHeader` Back returns to the previous screen first, falling back to the parent. Android hardware Back uses the same history and never cancels a charge.
+- Touch targets raised to 44 px. Session times use the site's time zone.
+- Experience Centre (development only):
+  - **seven Driver journeys** (new EV owner, finding a compatible charger, simulated charging and payment, garage and consent, interrupted connectivity, fleet-assigned vehicle, billing dispute through Operations);
+  - Driver persona links (`?as=`, development sign-in only, ignored under OIDC; synthetic `@example.invalid` addresses only).
+
+### Responsive and accessibility sweep (web build, Playwright)
+- **Sizes:** 320×568, 360×800, 375×667, 390×844, 430×932.
+- **Screens (18):** welcome, Home, Map list, Station, Scan, Session, Complete, Receipt, History, Account, Wallet, Top-up, Garage, vehicle form, My EV, Privacy, Notifications, Help.
+- **Before fixes:**
+  - no horizontal overflow at any size;
+  - axe serious or critical violations on 17 of 18 screens;
+  - 3 small targets.
+- **After fixes:** 90/90 checks with no overflow, no serious or critical axe violations, and no target under 24 px.
+- **Not verified:** native iOS and Android rendering, safe areas on real notched devices, system font scaling on device, VoiceOver and TalkBack, landscape on device. These need physical-device testing.
+
+### Tests
+- Browser `driver-ui.spec.ts` (4):
+  - tab names and current screen;
+  - Back history;
+  - fleet persona link with fleet-account billing;
+  - axe at 320 × 568 on five screens.
+- **Results:**
+  - `npm run check` pass;
+  - Playwright **75/75**;
+  - `npm run demo:smoke` pass (32 Operations links, 7 Energy and Driver personas).
+
+### Screenshots
+`docs/screenshots/phase5.4/`: `before-driver-*` (5.3 state) and `after-driver-*` (same walkthrough, plus sweep shots at 320 and 390).

@@ -84,7 +84,8 @@ export default function IssueScreen() {
                   style={[styles.reasonRow, r.selected && styles.reasonRowSelected]}
                   onPress={() => pickIssueReason(i)}
                   accessibilityRole="radio"
-                  accessibilityState={{ selected: r.selected }}
+                  accessibilityState={{ checked: r.selected }}
+                  aria-checked={r.selected}
                 >
                   <View style={[styles.radio, r.selected && styles.radioSelected]}>
                     {r.selected && <View style={styles.radioFill} />}
@@ -103,7 +104,7 @@ export default function IssueScreen() {
               onChangeText={setNote}
               multiline
               placeholder="Optional. What the charger showed, what the car showed."
-              placeholderTextColor={colors.chipMuted}
+              placeholderTextColor={colors.textFaint}
               textAlignVertical="top"
             />
             <View style={styles.photoRow}>

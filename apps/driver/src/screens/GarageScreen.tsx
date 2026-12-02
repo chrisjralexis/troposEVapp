@@ -48,15 +48,13 @@ export default function GarageScreen() {
 
       {vehicles.map((v, i) => {
         const fg = v.active ? colors.textOnDark : colors.textPrimary;
-        const muted = colors.textFaint;
+        const muted = v.active ? colors.textOnDarkMuted : colors.textFaint;
         return (
+          <View key={v.id ?? v.plate} style={[styles.vehicleCard, v.active ? styles.vehicleCardActive : styles.vehicleCardInactive]}>
           <Pressable
-            key={v.id ?? v.plate}
-            style={[styles.vehicleCard, v.active ? styles.vehicleCardActive : styles.vehicleCardInactive]}
             onPress={() => selectVehicle(i)}
             accessibilityRole="button"
-            accessibilityState={{ selected: v.active }}
-            accessibilityLabel={`${v.name}, ${v.plate}, ${v.connector}. ${v.linkLabel}. ${v.active ? 'Active vehicle' : 'Tap to use this vehicle'}`}
+            accessibilityLabel={`${v.name}, ${v.plate}, ${v.connector}. ${v.linkLabel}. ${v.active ? 'Active vehicle' : 'Use this vehicle'}`}
           >
             <View style={styles.vehicleTop}>
               <View style={{ flex: 1 }}>
@@ -116,6 +114,7 @@ export default function GarageScreen() {
                 <Text style={[styles.statLabel, { color: muted }]}>Sessions</Text>
               </View>
             </View>
+          </Pressable>
             {live && v.ownership === 'personal' && v.id ? (
               confirmId === v.id ? (
                 <View style={styles.removeRow}>
@@ -133,7 +132,7 @@ export default function GarageScreen() {
                 </Pressable>
               )
             ) : null}
-          </Pressable>
+          </View>
         );
       })}
 
