@@ -28,7 +28,7 @@ export function OfflineBanner() {
   if (net.isConnected !== false && net.isInternetReachable !== false) return null;
   return (
     <View style={s.offline} accessibilityRole="alert">
-      <Text style={s.offlineText}>You're offline. Showing the last data received; charging actions need a connection.</Text>
+      <Text style={s.offlineText}>You're offline. Showing the last data received; starting or stopping a charge needs a connection.</Text>
     </View>
   );
 }
@@ -72,7 +72,7 @@ export function LiveNotifications({ items, onMarkAll, prefs, onPref }: { items: 
             <Text style={s.tag}>{n.kind.toUpperCase()}</Text>
           </View>
           <Text style={s.body}>{n.body}</Text>
-          <Text style={s.mutedSmall}>{new Date(n.createdAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'America/Grenada' })}</Text>
+          <Text style={s.mutedSmall}>{new Date(n.createdAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</Text>
         </Card>
       ))}
       {prefs ? (

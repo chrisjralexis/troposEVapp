@@ -18,7 +18,9 @@ import { api, API_URL, describeError, fetchSites, IS_LIVE, pickConnector, type L
 import { oidcSignIn, signInSandbox, signOut as authSignOut } from '../data/auth';
 import { deliverFile } from '../data/files';
 import { registerForPush } from '../data/device';
-import { replaceSites, siteById, type Site } from '../data/sites';
+import { ALL_SITES, replaceSites, siteById, type Site } from '../data/sites';
+
+const findSite = (id: string) => ALL_SITES.find((s) => s.id === id) ?? null;
 import { CHARGING_SITES } from '@tropos/shared/fixtures';
 import { clearSiteCache, loadSiteCache, saveSiteCache, toCachedSites } from '../data/siteCache';
 import { OPEN_STATES, startProblem, stopProblem, type StartProblem } from './chargingFlow';
@@ -39,6 +41,8 @@ export function useLiveDriver() {
   const [sitesCachedAt, setSitesCachedAt] = useState<string | null>(null);
   // Live mode could not load any registry: the bundled reference list is on screen with status unknown.
   const [sitesUnavailable, setSitesUnavailable] = useState(false);
+  /** When the current registry was received from Tropos (connector availability is as of this time). */
+  const [sitesFetchedAt, setSitesFetchedAt] = useState<string | null>(null);
   const [balanceMinor, setBalanceMinor] = useState<number | null>(null);
   const [walletCurrency, setWalletCurrency] = useState<string | null>(null);
   const [ledger, setLedger] = useState<LedgerEntry[]>([]);
@@ -89,7 +93,7 @@ export function useLiveDriver() {
     setVehicles(v.data); setVehiclesLoaded(true);
     setBalanceMinor(w.balance.amountMinor); setWalletCurrency(w.balance.currency);
     setLedger(w.ledger);
-    setHistory(h.data.filter((s) => s.state === 'completed' || s.state === 'failed').map((s) => historyItem(s, v.data)));
+    setHistory(h.data.filter((s) => s.state === 'completed' || s.state === 'failed').map((s) => historyItem(s, v.data, (id) => findSite(id)?.timeZone)));
     setCases(c.data);
     const [n, pv, m] = await Promise.all([api.request('GET', '/v1/notifications').catch(() => ({ data: [] })), api.request('GET', '/v1/me/privacy').catch(() => null), api.me().catch(() => null)]);
     if (e0 !== epoch.current) return;
@@ -139,7 +143,7 @@ export function useLiveDriver() {
   const loadSites = useCallback(async () => {
     try {
       const sites = await fetchSites();
-      setSitesV(replaceSites(sites)); setSitesCachedAt(null); setSitesUnavailable(false);
+      setSitesV(replaceSites(sites)); setSitesCachedAt(null); setSitesUnavailable(false); setSitesFetchedAt(new Date().toISOString());
       saveSiteCache(sites).catch(() => { /* cache is a convenience */ });
     } catch (e) {
       const c = await loadSiteCache();
@@ -187,9 +191,17 @@ export function useLiveDriver() {
       const s = sessionRef.current;
       if (s && isOpen(s.state)) pollSession(s.id, true);
       else void recover().catch(() => { /* offline: banner shows; retried on next foreground */ });
+      void loadSites().catch(() => { /* the offline copy is shown with its age */ });
     });
     return () => sub.remove();
-  }, [auth, pollSession, recover]);
+  }, [auth, pollSession, recover, loadSites]);
+
+  // Availability goes out of date while the app stays open: re-read the registry every 2 minutes.
+  useEffect(() => {
+    if (!IS_LIVE) return;
+    const t = setInterval(() => { if (RNAppState.currentState === 'active') void loadSites().catch(() => { /* offline copy shown with its age */ }); }, 120_000);
+    return () => clearInterval(t);
+  }, [loadSites]);
 
   /** Re-read the registry so a tariff published in Operations shows up here. */
   const refreshSites = useCallback(async () => {
@@ -308,7 +320,7 @@ export function useLiveDriver() {
   }, [showSession, stopPolling]);
 
   return {
-    ready, error, dismissError: () => setError(null), sitesV, sitesCachedAt, sitesUnavailable, refreshSites, capabilities,
+    ready, error, dismissError: () => setError(null), sitesV, sitesCachedAt, sitesUnavailable, sitesFetchedAt, refreshSites, capabilities,
     balanceMinor, walletCurrency, ledger, history, vehicles, vehiclesLoaded, cases,
     session, declined, closeDeclined: () => setDeclined(null),
     start, startScanned, stop, topup, reportIssue, refresh, busy, stopError, dismissStopError: () => setStopError(null),

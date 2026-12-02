@@ -29,6 +29,11 @@ export interface DerivedSite extends Site {
 
 export const DRIVER = { lat: 12.0208, lng: -61.758, label: "Grand Anse, St. George's" };
 
+/** The app does not read the device location yet: distances are from this reference point, and say so in live mode. */
+export function distanceText(km: number, live: boolean): string {
+  return live ? `${km.toFixed(1)} km from Grand Anse` : `${km.toFixed(1)} km away`;
+}
+
 
 export function haversineKm(a: { lat: number; lng: number }, b: { lat: number; lng: number }) {
   const R = 6371;

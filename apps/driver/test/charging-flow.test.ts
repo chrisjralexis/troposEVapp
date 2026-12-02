@@ -124,3 +124,19 @@ describe('vehicle statistics are attributed by vehicle id, this month only', () 
     expect(vehicleMonth(hist, 'veh_b', new Date('2026-12-02T12:00:00Z'))).toEqual({ kwh: 5, grossMinor: 925, sessions: 1 });
   });
 });
+
+import { historyItem } from '../src/state/liveMapping';
+import { distanceText } from '../src/data/sites';
+describe('regional settings', () => {
+  const s = { id: 'ses_9', siteId: 'jm-site', siteName: 'Kingston', state: 'completed', vehicleId: null, requestedAt: '2026-12-02T15:00:00Z', startedAt: '2026-12-02T15:00:00Z', endedAt: '2026-12-02T15:30:00Z',
+    energyKwh: 5, gross: { amountMinor: 1000, currency: 'JMD' }, receiptNumber: null, paymentStatus: 'captured', simulated: true } as any;
+  it('shows session times in the charging site\'s own time zone', () => {
+    expect(historyItem(s, [], () => 'America/Jamaica').date).toMatch(/10:30$/); // UTC−5
+    expect(historyItem(s, [], () => null).date).toMatch(/11:30$/); // Grenada when unknown (UTC−4)
+    expect(historyItem(s, []).currency).toBe('JMD');
+  });
+  it('says where distances are measured from when the device location is not used', () => {
+    expect(distanceText(3.14, true)).toBe('3.1 km from Grand Anse');
+    expect(distanceText(3.14, false)).toBe('3.1 km away');
+  });
+});

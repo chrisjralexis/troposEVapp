@@ -2,7 +2,8 @@
 import { fromMinor, type VehicleDto } from '@tropos/shared';
 import type { SessionListItem } from '@tropos/api-client';
 
-const dateLabel = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'America/Grenada' }) + ', ' + new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Grenada' }) : '—');
+/** Session times are shown in the charging site's own time zone (territory configuration); Grenada when unknown. */
+const dateLabel = (iso: string | null, timeZone = 'America/Grenada') => (iso ? new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone }) + ', ' + new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone }) : '—');
 
 export interface LiveHistoryItem {
   id: string; site: string; date: string; vehicle: string; kwh: string; costXcd: number;
@@ -16,10 +17,10 @@ export interface LiveHistoryItem {
 }
 
 
-export function historyItem(s: SessionListItem, vehicles: VehicleDto[]): LiveHistoryItem {
+export function historyItem(s: SessionListItem, vehicles: VehicleDto[], timeZoneOf: (siteId: string) => string | null | undefined = () => null): LiveHistoryItem {
   const v = vehicles.find((x) => x.id === s.vehicleId);
   return {
-    id: s.receiptNumber ?? s.id, sessionId: s.id, siteId: s.siteId, site: s.siteName, date: dateLabel(s.endedAt ?? s.startedAt ?? s.requestedAt),
+    id: s.receiptNumber ?? s.id, sessionId: s.id, siteId: s.siteId, site: s.siteName, date: dateLabel(s.endedAt ?? s.startedAt ?? s.requestedAt, timeZoneOf(s.siteId) ?? undefined),
     vehicle: v ? `${v.model}` : s.vehiclePlate ?? '—', kwh: s.energyKwh == null ? '—' : s.energyKwh.toFixed(1), costXcd: s.gross ? fromMinor(s.gross) : 0,
     receiptNumber: s.receiptNumber ?? null, paymentStatus: s.paymentStatus ?? null, state: s.state,
     vehicleId: s.vehicleId ?? null, currency: s.gross?.currency ?? null, grossMinor: s.gross?.amountMinor ?? null,

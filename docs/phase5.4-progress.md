@@ -8,8 +8,8 @@
 |---|---|---|
 | 1 | Charging lifecycle and financial correctness | **Done** |
 | 2 | Onboarding, vehicle management and account security | **Done** |
-| 3 | Map, offline functionality and regional settings | Next |
-| 4 | Interface, navigation and accessibility | Pending |
+| 3 | Map, offline functionality and regional settings | **Done** |
+| 4 | Interface, navigation and accessibility | Next |
 | 5 | Cross-platform tests and handover | Pending |
 
 ## Walkthrough method
@@ -169,3 +169,38 @@
   - `npm run check` pass (Core 329, Driver 39);
   - Playwright 66/66;
   - PostgreSQL RLS: vehicles, charging, privileged paths 28/28.
+
+## 3 · Map, offline functionality and regional settings
+
+### Confirmed defects
+
+| Severity | Where | Defect |
+|---|---|---|
+| High | `App.tsx` offline banner | On task screens (Session, Scan, Complete) the banner was positioned at `bottom: 0`, over the primary action ("Stop charging"). On the Map it stacked with the offline-list banner |
+| High | Distances | Every "km away" and "nearest" is measured from a fixed point in Grand Anse; the app does not read the device location. This was presented as the driver's own distance |
+| High | Currency | Map pop-ups ("EC$/kWh"), the map sheet, Station details and the sign-in note ("Receipts are emailed in EC$ and USD") assumed EC$ or claimed dual-currency receipts |
+| Medium | Map | With no licensed basemap, the default view was pins on a blank background; the list lacked prices and connector types. There was no compatibility filter |
+| Medium | Availability freshness | The registry was read once at start; the list did not say when availability was observed. A connector on a stale charger relied on a server substitution ("offline") |
+| Medium | Time zones | History, receipts and notifications were fixed to `America/Grenada` regardless of the site |
+| Medium | List layout | The list panel had a fixed top offset and was covered when the offline banner appeared |
+
+### Corrections
+- One connectivity notice, above the tab bar only. Task screens show their own state (the Session screen's "Reconnecting" card), and the Map's offline-list banner replaces it there. Its wording no longer suggests offline charging.
+- Live distances read "x km from Grand Anse", and Home's section is "CLOSEST TO GRAND ANSE" (the device location is not used yet).
+- Prices show each station's own tariff currency in the list, map pop-up, sheet, Station details, Home and Scan.
+- The station list is the default when no basemap is configured. Each row has price, ports, power, status and distance, with full accessible labels.
+- New "Fits <port>" filter from the active vehicle.
+- "Availability as of HH:MM" on the list. The registry refreshes every 2 minutes and on return to the foreground.
+- A stale charger's connector becomes `unknown` in the client too, never "available". The list panel sits below the search and filters, whatever their height.
+- Session and history times use the site's territory time zone. Notification times use the device's own time zone.
+- Offline cache: public sites only, deleted at sign-out (workstream 1). No charging command or payment is queued or replayed offline.
+
+### Tests
+- Browser `driver-discovery.spec.ts` (5):
+  - list default with prices and honest distances;
+  - parish search;
+  - "Fits CCS2";
+  - stale availability never shown as free;
+  - offline during a session ("Reconnecting", Stop uncovered, recovery).
+- Driver unit: site time zone and distance label (Driver total 41).
+- **Results:** `npm run check` pass; Playwright 71/71.

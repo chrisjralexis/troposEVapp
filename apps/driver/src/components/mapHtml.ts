@@ -1,5 +1,6 @@
 // Shared by the native WebView map and the web iframe map. Kept separate so platform files can import it.
 import { ALL_SITES, DRIVER, NETWORKS } from '../data/sites';
+import { currencyLabel } from '../state/chargingFlow';
 import type { RouteResult } from '../state/AppState';
 import { MAP_PROVIDERS } from '../config/mapProviders';
 import { CLUSTER_CSS, CLUSTER_JS, LEAFLET_CSS, LEAFLET_JS } from './vendor/leafletAssets';
@@ -31,6 +32,8 @@ export function buildHtml() {
       maxKw: s.maxKw,
       types: s.types,
       price: s.price,
+      // Live: the station tariff's own currency; the bundled reference list is Grenada (EC$).
+      cur: s.currency ? currencyLabel(s.currency) : 'EC$',
       hours: s.hours,
       avail: s.avail,
       km: s.km,
@@ -118,7 +121,7 @@ export function buildHtml() {
     else if (s.state === 'unknown') { statusText = 'Status unknown — not current'; statusColor = '#54576A'; }
     else if (s.state === 'busy') { statusText = 'All ' + s.total + ' in use'; statusColor = net.deep; }
     else { statusText = s.avail + ' of ' + s.total + ' free'; statusColor = '#0A6E55'; }
-    var priceLine = s.price == null ? 'Fleet card' : s.price.toFixed(2) + ' EC$/kWh';
+    var priceLine = s.price == null ? 'Fleet card' : s.price.toFixed(2) + ' ' + s.cur + '/kWh';
     var accessChip = s.access === 'restricted'
       ? '<span style="padding:2px 6px;border-radius:5px;background:#F2F0EB;font:600 8.5px \\'JetBrains Mono\\',monospace;color:#54576A">FLEET</span>' : '';
     return '<div>' +
@@ -126,7 +129,7 @@ export function buildHtml() {
         '<span style="font:600 9px \\'JetBrains Mono\\',monospace;letter-spacing:.1em;color:' + net.deep + '">' + net.name.toUpperCase() + '</span>' +
         accessChip + '</div>' +
       '<div class="pop-name">' + s.name + '</div>' +
-      '<div class="pop-sub">' + s.address + ' · ' + s.parish + '<br>' + s.crow.toFixed(1) + ' km away (straight line)</div>' +
+      '<div class="pop-sub">' + s.address + ' · ' + s.parish + '<br>' + s.crow.toFixed(1) + ' km from ' + DRIVER.label + ' (straight line)</div>' +
       '<div class="pop-rule"></div>' +
       '<div class="pop-row"><span>' + s.maxKw + ' kW · ' + s.types.join(' / ') + '</span><span>' + priceLine + '</span></div>' +
       '<div class="pop-row" style="margin-top:5px"><span>' + s.hours + '</span></div>' +

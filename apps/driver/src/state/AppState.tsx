@@ -337,6 +337,7 @@ interface AppContextValue {
   onlyAvail: boolean;
   dcOnly: boolean;
   publicOnly: boolean;
+  fitsOnly: boolean;
   mapMode: MapMode;
   routeId: string;
   route: RouteResult | null;
@@ -433,6 +434,7 @@ interface AppContextValue {
   toggleOnlyAvail: () => void;
   toggleDcOnly: () => void;
   togglePublicOnly: () => void;
+  toggleFitsOnly: () => void;
   clearFilters: () => void;
   setMapMode: (m: MapMode) => void;
   setRoute: (r: RouteResult | null) => void;
@@ -446,7 +448,9 @@ const AppContext = createContext<AppContextValue | null>(null);
 export function AppStateProvider({ children }: { children: React.ReactNode }) {
   // Domain hooks: live Core data, station finder, demo charging simulation.
   const live = useLiveDriver();
-  const stations = useStationFilters(live.sitesV);
+  // Active vehicle's port for the "fits my vehicle" filter (live: the registered vehicle; demo: the design Kona).
+  const [inletForFilter, setInletForFilter] = useState<string | null>(IS_LIVE ? null : 'CCS2');
+  const stations = useStationFilters(live.sitesV, inletForFilter);
   const [scenario, setScenarioState] = useState<Scenario>('normal');
   const demo = useDemoCharging(scenario);
 
@@ -475,6 +479,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     if (!IS_LIVE) return;
     if (wantVehicleId) { const ix = live.vehicles.findIndex((v) => v.id === wantVehicleId); if (ix >= 0) { setActiveVehicle(ix); setWantVehicleId(null); return; } }
     if (activeVehicle >= live.vehicles.length && activeVehicle !== 0) setActiveVehicle(0);
+    setInletForFilter((live.vehicles[activeVehicle] ?? live.vehicles[0])?.inlet ?? null);
   }, [live.vehicles, wantVehicleId, activeVehicle]);
   const [schedule, setSchedule] = useState(true);
   const [solar, setSolar] = useState(false);
@@ -1028,6 +1033,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       toggleOnlyAvail: stations.actions.toggleOnlyAvail,
       toggleDcOnly: stations.actions.toggleDcOnly,
       togglePublicOnly: stations.actions.togglePublicOnly,
+      toggleFitsOnly: stations.actions.toggleFitsOnly,
       clearFilters: stations.actions.clearFilters,
       setMapMode: stations.actions.setMapMode,
       setRoute: stations.actions.setRoute,

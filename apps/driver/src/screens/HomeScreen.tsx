@@ -3,6 +3,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors, fonts, radii } from '../theme';
 import { useApp } from '../state/AppState';
+import { distanceText } from '../data/sites';
 import { currencyLabel as curLabel } from '../state/chargingFlow';
 
 export default function HomeScreen() {
@@ -166,13 +167,13 @@ export default function HomeScreen() {
       )}
 
       <View>
-        <Text style={styles.sectionLabel}>NEAREST AVAILABLE</Text>
+        <Text style={styles.sectionLabel}>{live ? 'CLOSEST TO GRAND ANSE' : 'NEAREST AVAILABLE'}</Text>
         <Pressable style={styles.nearestCard} onPress={() => openStation(nearestSite.id)}>
           <View style={styles.nearestTopRow}>
             <View style={{ flex: 1, paddingRight: 10 }}>
               <Text style={styles.nearestName}>{nearestSite.name}</Text>
               <Text style={styles.nearestSub}>
-                {nearestSite.address} · {nearestSite.crow.toFixed(1)} km away
+                {nearestSite.address} · {distanceText(nearestSite.crow, live)}
               </Text>
             </View>
             <View style={styles.freeBadge}>
