@@ -38,7 +38,7 @@
       "pattern": "sign-in, refresh, logout audit; caller's own sessions"
     },
     "src/modules/charging.ts": {
-      "count": 14,
+      "count": 13,
       "pattern": "charger/tariff lookups for the caller's own session; wallet of the caller; refund after payments.refund check on the payment's tenant; walletCurrency() reads the caller's own wallet currency or the public tenant's configured currency (Phase 5)"
     },
     "src/modules/csms.ts": {
@@ -114,8 +114,8 @@
       "pattern": "reporter's own cases; operator queues after support.manage on the case tenant; reporter display names"
     },
     "src/modules/vehicles.ts": {
-      "count": 2,
-      "pattern": "consent grant/revoke for the caller's own vehicle"
+      "count": 4,
+      "pattern": "consent grant/revoke for the caller's own vehicle; audit writes after the caller registered or archived their own vehicle (data written through RLS)"
     },
     "src/server.ts": {
       "count": 1,

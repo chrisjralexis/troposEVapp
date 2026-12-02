@@ -35,10 +35,23 @@ describe('charging session lifecycle (simulated OCPP)', () => {
   });
 
   it('refuses a second session on an occupied connector', async () => {
-    const r = await start('life-0002');
+    // Another driver: the first driver is now refused earlier, by the one-active-session rule (next test).
+    const r = await h.req('POST', '/v1/sessions', { as: U.synth1, body: { siteId: 'reap-grand-anse', connectorNo: 1, idempotencyKey: 'life-0002' } });
     expect(r.status).toBe(201);
     expect(r.json.state).toBe('failed');
     expect(r.json.failureReason).toMatch(/occupied/);
+  });
+
+  it('refuses a driver a second active session, with a new key, and points to the existing one', async () => {
+    const r = await start('life-0003', { connectorNo: 2 });
+    expect(r.status).toBe(409);
+    expect(r.json.error.details).toMatchObject({ reason: 'active_session', sessionId });
+  });
+
+  it('returns the session with its own site, charger, tariff and territory', async () => {
+    const r = await h.req('GET', `/v1/sessions/${sessionId}`, { as: U.driver });
+    expect(r.json).toMatchObject({ siteName: expect.stringMatching(/Grand Anse/), chargerOcppId: expect.any(String), connectorStandard: 'CCS2', vehicleLabel: expect.stringMatching(/Kona/), territory: 'GD', timeZone: 'America/Grenada' });
+    expect(r.json.tariff).toMatchObject({ id: expect.any(String), currency: 'XCD', taxRate: expect.any(Number) });
   });
 
   it('progresses handshake → charging with measured (simulated) meter values', async () => {
@@ -70,6 +83,32 @@ describe('charging session lifecycle (simulated OCPP)', () => {
     expect(sum).toBe(w.balance.amountMinor);
     const site = await h.req('GET', '/v1/sites/reap-grand-anse');
     expect(site.json.chargers[0].connectors[0].status).toBe('available');
+  });
+
+  it('a repeated stop is idempotent: same completed session, wallet debited once', async () => {
+    const w0 = (await h.req('GET', '/v1/wallet', { as: U.driver })).json.balance.amountMinor;
+    const again = await h.req('POST', `/v1/sessions/${sessionId}/stop`, { as: U.driver });
+    expect(again.status).toBe(200);
+    expect(again.json.state).toBe('completed');
+    expect(again.json.paymentStatus).toBe('captured');
+    expect((await h.req('GET', '/v1/wallet', { as: U.driver })).json.balance.amountMinor).toBe(w0);
+  });
+
+  it('refuses to start when the confirmed tariff is no longer the one in force', async () => {
+    const r = await start('tariff-0001', { connectorNo: 2, expectedTariffVersionId: 'trf_old_version' });
+    expect(r.status).toBe(409);
+    expect(r.json.error.details).toMatchObject({ reason: 'tariff_changed', tariffVersionId: 'trf_reap_grand_anse_v1' });
+  });
+
+  it('resolving a charger code returns that charger\'s own tariff and site', async () => {
+    const site = (await h.req('GET', '/v1/sites/reap-grand-anse')).json;
+    const ch = site.chargers[0];
+    const r = await h.req('GET', `/v1/chargers/resolve?code=${encodeURIComponent(`tropos:${ch.ocppId}:1`)}`);
+    expect(r.status).toBe(200);
+    expect(r.json).toMatchObject({ siteId: 'reap-grand-anse', chargerId: ch.id, connectorNo: 1 });
+    expect(r.json.tariff.id).toBe(site.tariff.id);
+    expect(site.tariff).toMatchObject({ currency: 'XCD' });
+    expect(site).toMatchObject({ territory: 'GD', timeZone: 'America/Grenada' });
   });
 
   it('rejects start on a faulted connector', async () => {

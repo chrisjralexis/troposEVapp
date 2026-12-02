@@ -1,11 +1,66 @@
-import React from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { api, describeError } from '../data/live';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors, fonts, radii } from '../theme';
 import { useApp } from '../state/AppState';
-import { LiveDeferred } from '../components/live';
 
 export default function DevicesScreen() {
+  const { live } = useApp();
+  return live ? <LiveDevices /> : <DemoDevices />;
+}
+
+type AuthSession = { id: string; method: string; mfa: boolean; userAgent: string | null; createdAt: string; lastUsedAt: string; expiresAt: string; current: boolean };
+const when = (iso: string) => new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+const deviceName = (ua: string | null) => !ua ? 'Unknown device' : /iPhone|iPad/.test(ua) ? 'iPhone or iPad' : /Android/.test(ua) ? 'Android device' : /Windows/.test(ua) ? 'Windows browser' : /Mac OS/.test(ua) ? 'Mac browser' : /Linux/.test(ua) ? 'Linux browser' : 'Browser or app';
+
+/** Live: the account's real sign-in sessions from Tropos Core; any of them can be signed out. */
+function LiveDevices() {
+  const { goPrivacy, goBack, logOut } = useApp();
+  const insets = useSafeAreaInsets();
+  const [rows, setRows] = useState<AuthSession[] | null>(null);
+  const [msg, setMsg] = useState<string | null>(null);
+  const load = useCallback(async () => { try { setRows((await api.authSessions()).data); } catch (e) { setMsg(describeError(e)); } }, []);
+  useEffect(() => { void load(); }, [load]);
+  const revoke = async (r: AuthSession) => {
+    if (r.current) { logOut(); return; }
+    try { await api.request('POST', `/v1/auth/sessions/${encodeURIComponent(r.id)}/revoke`, {}); setMsg(`Signed out ${deviceName(r.userAgent)}.`); await load(); }
+    catch (e) { setMsg(describeError(e)); }
+  };
+  return (
+    <ScrollView style={styles.container} contentContainerStyle={[styles.content, { paddingTop: insets.top + 22, paddingBottom: insets.bottom + 100 }]}>
+      <View style={styles.headerRow}>
+        <Pressable style={styles.backBtn} onPress={() => { if (!goBack()) goPrivacy(); }} hitSlop={6} accessibilityRole="button" accessibilityLabel="Back">
+          <Text style={styles.backChevron}>‹</Text>
+        </Pressable>
+        <Text style={styles.title} accessibilityRole="header">Devices &amp; sign-ins</Text>
+      </View>
+      {msg ? <Text style={styles.deviceMeta} accessibilityRole="alert">{msg}</Text> : null}
+      {rows == null && !msg ? <Text style={styles.deviceMeta}>Loading…</Text> : null}
+      <View style={styles.list}>
+        {(rows ?? []).map((r) => (
+          <View key={r.id} style={[styles.deviceCard, r.current && styles.deviceCardCurrent]}>
+            <View style={styles.deviceRow}>
+              <View style={{ flex: 1 }}>
+                <View style={styles.deviceNameRow}>
+                  <Text style={styles.deviceName}>{deviceName(r.userAgent)}</Text>
+                  {r.current ? <Text style={[styles.deviceTag, { color: colors.teal }]}>THIS DEVICE</Text> : null}
+                </View>
+                <Text style={styles.deviceMeta}>Signed in {when(r.createdAt)} · last used {when(r.lastUsedAt)}{r.mfa ? ' · 2-step' : ''}</Text>
+              </View>
+              <Pressable onPress={() => void revoke(r)} accessibilityRole="button" accessibilityLabel={`Sign out ${deviceName(r.userAgent)}`} style={{ minHeight: 44, justifyContent: 'center' }}>
+                <Text style={[styles.deviceAction, { color: colors.teal }]}>Sign out</Text>
+              </Pressable>
+            </View>
+          </View>
+        ))}
+      </View>
+      <Text style={[styles.deviceMeta, { marginTop: 12 }]}>Don't recognise a sign-in? Sign it out, then change the password of the account you use to sign in to Tropos.</Text>
+    </ScrollView>
+  );
+}
+
+function DemoDevices() {
   const { goPrivacy, devices, logOut } = useApp();
   const insets = useSafeAreaInsets();
 
@@ -15,7 +70,6 @@ export default function DevicesScreen() {
       contentContainerStyle={[styles.content, { paddingTop: insets.top + 22, paddingBottom: insets.bottom + 100 }]}
       showsVerticalScrollIndicator={false}
     >
-      <LiveDeferred what="The devices and sign-ins list" />
       <View style={styles.headerRow}>
         <Pressable style={styles.backBtn} onPress={goPrivacy} hitSlop={6}>
           <Text style={styles.backChevron}>‹</Text>

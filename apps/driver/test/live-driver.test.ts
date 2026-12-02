@@ -53,7 +53,7 @@ describe('privacy screen in live mode shows only what Core holds', () => {
 
 import { initialsOf, lastChargedLine, monthSummary, type LiveHistoryItem } from '../src/state/liveMapping';
 describe('home and history totals in live mode come from the driver\'s sessions', () => {
-  const h = (at: string, kwh: string, cost: number, state = 'completed'): LiveHistoryItem => ({ id: at, sessionId: at, siteId: 's', site: 'REAP Charge · Grand Anse', date: '', vehicle: 'Kona', kwh, costXcd: cost, receiptNumber: null, paymentStatus: null, state, at });
+  const h = (at: string, kwh: string, cost: number, state = 'completed'): LiveHistoryItem => ({ id: at, sessionId: at, siteId: 's', site: 'REAP Charge · Grand Anse', date: '', vehicle: 'Kona', kwh, costXcd: cost, receiptNumber: null, paymentStatus: null, state, at, vehicleId: null, currency: 'XCD', grossMinor: Math.round(cost * 100) });
   const now = new Date('2026-11-30T15:00:00Z');
   it('sums only completed sessions in the current Grenada month', () => {
     const m = monthSummary([h('2026-11-29T12:00:00Z', '20.5', 41), h('2026-11-02T12:00:00Z', '10', 20), h('2026-10-31T12:00:00Z', '99', 99), h('2026-11-10T12:00:00Z', '5', 9, 'failed')], now);

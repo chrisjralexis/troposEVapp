@@ -2,14 +2,18 @@ import React from 'react';
 import { Pressable, StyleProp, StyleSheet, Text, TextStyle, View, ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors, fonts, radii } from '../theme';
+import { useApp } from '../state/AppState';
 
+/** Back returns to the screen the driver came from (receipt, notification, garage…); `onBack` is the
+ *  fallback when there is no history, e.g. after a reload. */
 export function ScreenHeader({ title, onBack }: { title: string; onBack: () => void }) {
+  const { goBack } = useApp();
   return (
     <View style={styles.headerRow}>
-      <Pressable style={styles.backBtn} onPress={onBack} hitSlop={6}>
+      <Pressable style={styles.backBtn} onPress={() => { if (!goBack()) onBack(); }} hitSlop={6} accessibilityRole="button" accessibilityLabel="Back">
         <Text style={styles.backChevron}>‹</Text>
       </Pressable>
-      <Text style={styles.headerTitle}>{title}</Text>
+      <Text style={styles.headerTitle} accessibilityRole="header">{title}</Text>
     </View>
   );
 }
@@ -30,10 +34,13 @@ export function Toggle({
   value,
   onToggle,
   disabled = false,
+  label,
 }: {
   value: boolean;
   onToggle: () => void;
   disabled?: boolean;
+  /** Spoken name, e.g. the setting it controls. */
+  label?: string;
 }) {
   return (
     <Pressable
@@ -46,6 +53,8 @@ export function Toggle({
       disabled={disabled}
       accessibilityRole="switch"
       accessibilityState={{ checked: value, disabled }}
+      aria-checked={value}
+      accessibilityLabel={label}
     >
       <View style={[styles.toggleKnob, value ? styles.toggleKnobOn : styles.toggleKnobOff]} />
     </Pressable>

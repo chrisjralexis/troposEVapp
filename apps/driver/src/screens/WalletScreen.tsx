@@ -12,7 +12,7 @@ export default function WalletScreen() {
     goHistory,
     balance,
     balanceKwh,
-    currencyLabel,
+    walletCurrencyLabel: currencyLabel,
     autoTopUp,
     toggleAutoTopUp,
     autoAmount,
@@ -55,7 +55,7 @@ export default function WalletScreen() {
             Add {autoAmount} when balance drops below {autoThreshold}
           </Text>
         </View>
-        {live ? <Text style={styles.rowSub}>Not in the beta</Text> : <Toggle value={autoTopUp} onToggle={toggleAutoTopUp} />}
+        {live ? <Text style={styles.rowSub}>Not in the beta</Text> : <Toggle value={autoTopUp} onToggle={toggleAutoTopUp} label="Automatic top-up" />}
       </View>
 
       {live ? (
@@ -180,7 +180,7 @@ const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.screenBg },
   content: { paddingHorizontal: 20, gap: 16 },
   hero: { backgroundColor: colors.tealDeep, borderRadius: 16, padding: 18 },
-  heroEyebrow: { color: colors.textMuted },
+  heroEyebrow: { color: colors.textOnDarkMuted },
   heroBalanceRow: { marginTop: 12, flexDirection: 'row', alignItems: 'flex-end', gap: 8 },
   heroBalance: { fontFamily: fonts.mono.semibold, fontSize: 40, lineHeight: 42, color: colors.textOnDark },
   heroCurrency: { fontFamily: fonts.archivo.medium, fontSize: 13, color: colors.textOnDarkMuted, paddingBottom: 5 },

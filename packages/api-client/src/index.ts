@@ -3,8 +3,8 @@
 // idempotency keys so a caller may safely repeat them itself.
 
 import type {
-  ApiError, CommandDto, EnergySiteSummaryDto, ErrorCode, Me, Money, SessionDto, SiteDto, VehicleDto,
-  StartSessionRequest, ChargerCommandRequest, RefundRequest, ConsentGrantRequest, SupportCaseRequest,
+  ApiError, CommandDto, EnergySiteSummaryDto, ErrorCode, Me, Money, SessionDto, SiteDto, TariffSummary, VehicleDto,
+  StartSessionRequest, VehicleCreateRequest, ChargerCommandRequest, RefundRequest, ConsentGrantRequest, SupportCaseRequest,
 } from '@tropos/shared';
 
 export class TroposApiError extends Error {
@@ -38,7 +38,17 @@ export type SessionListItem = {
   paymentMethod?: string; paymentId?: string | null; paymentStatus?: string | null; receiptNumber?: string | null; tariffVersionId?: string | null; failureReason?: string | null; simulated: boolean;
 };
 export type LedgerEntry = { kind: string; amountMinor: number; currency: string; sessionId: string | null; paymentId: string | null; siteId: string | null; receiptNumber: string | null; createdAt: string };
-export type SessionView = SessionDto & { failureReason: string | null };
+export type SessionView = SessionDto & {
+  failureReason: string | null;
+  /** Payment for a completed session: captured (settled) | failed | declined | pending; null until priced. */
+  paymentId?: string | null; paymentStatus?: string | null; receiptNumber?: string | null; paymentMethod?: string | null;
+  stopRequestedAt?: string | null;
+  siteName?: string | null; chargerOcppId?: string | null; connectorStandard?: string | null; connectorPowerKw?: number | null;
+  vehicleLabel?: string | null; territory?: string | null; timeZone?: string | null;
+  tariff?: TariffSummary | null;
+};
+export type ResolvedCharger = { siteId: string; siteName: string; chargerId: string; ocppId: string; connectorNo: number; standard: string; powerKw: number | null;
+  status: string; statusObservedAt?: string | null; access: 'public' | 'restricted'; startable: boolean; tariff: TariffSummary | null };
 export interface EnergySiteDetail extends EnergySiteSummaryDto {
   bucket: 'day' | 'hour'; timezone: string;
   series: { t: string; generationKwh: number; consumptionKwh: number; gridImportKwh: number; gridExportKwh: number; batterySocPct: number | null; complete: boolean }[];
@@ -109,10 +119,13 @@ export function createTroposClient(opts: ClientOptions) {
       call<SessionView>('POST', '/v1/sessions', { paymentMethod: 'wallet', ...req, idempotencyKey: req.idempotencyKey ?? idempotencyKey('ses') }),
     session: (id: string) => call<SessionView>('GET', `/v1/sessions/${encodeURIComponent(id)}`),
     stopSession: (id: string) => call<SessionView>('POST', `/v1/sessions/${encodeURIComponent(id)}/stop`),
+    resolveCharger: (code: string) => call<ResolvedCharger>('GET', `/v1/chargers/resolve${qs({ code })}`),
     sessions: (scope: 'mine' | 'tenant' = 'mine') => call<{ data: SessionListItem[] }>('GET', `/v1/sessions${qs({ scope })}`),
     wallet: () => call<{ balance: Money; ledger: LedgerEntry[]; simulated: boolean }>('GET', '/v1/wallet'),
     topup: (amountMinor: number, key = idempotencyKey('top'), method?: 'card_sandbox' | 'card_sandbox_decline') => call<{ balance: Money; receiptNumber?: string }>('POST', '/v1/wallet/topups', { amountMinor, idempotencyKey: key, ...(method ? { method } : {}) }),
     vehicles: (scope: 'mine' | 'tenant' = 'mine') => call<{ data: VehicleDto[] }>('GET', `/v1/vehicles${qs({ scope })}`),
+    createVehicle: (req: VehicleCreateRequest) => call<{ id: string; make: string; model: string; plate: string; batteryKwh: number; inlet: string; kmPerKwh: number | null; ownership: 'personal' }>('POST', '/v1/vehicles', req),
+    archiveVehicle: (id: string) => call<{ id: string; archived: true }>('POST', `/v1/vehicles/${encodeURIComponent(id)}/archive`, {}),
     grantConsent: (req: ConsentGrantRequest) => call<{ id: string }>('POST', '/v1/consents', req),
     revokeConsent: (id: string) => call<{ id: string; revokedAt: string; telemetryRowsErased: number }>('POST', `/v1/consents/${encodeURIComponent(id)}/revoke`),
     chargerCommand: (chargerId: string, req: Omit<ChargerCommandRequest, 'idempotencyKey'> & { idempotencyKey?: string }) =>

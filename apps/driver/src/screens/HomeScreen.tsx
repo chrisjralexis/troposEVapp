@@ -3,12 +3,15 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors, fonts, radii } from '../theme';
 import { useApp } from '../state/AppState';
+import { distanceText } from '../data/sites';
+import { currencyLabel as curLabel } from '../state/chargingFlow';
 
 export default function HomeScreen() {
   const {
     goAccount,
     goSession,
     goMap,
+    goVehicle,
     openStation,
     nearestSite,
     goWallet,
@@ -33,7 +36,12 @@ export default function HomeScreen() {
     monthKwhTotal,
     monthSessions,
     live,
+    liveSessionView,
+    liveDriver,
   } = useApp();
+  const hour = new Date().getHours();
+  const greeting = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
+  const walletCur = live ? curLabel(liveDriver.walletCurrency) : 'EC$';
   const insets = useSafeAreaInsets();
 
   return (
@@ -44,11 +52,11 @@ export default function HomeScreen() {
     >
       <View style={styles.headerRow}>
         <View>
-          <Text style={styles.greeting}>Good afternoon</Text>
+          <Text style={styles.greeting}>{greeting}</Text>
           <Text style={styles.name}>{profile.firstName || profile.name}</Text>
         </View>
         <View style={styles.headerActions}>
-          <Pressable style={styles.bellBtn} onPress={goNotifications} accessibilityLabel="Notifications">
+          <Pressable style={styles.bellBtn} onPress={goNotifications} accessibilityRole="button" accessibilityLabel={hasUnread ? `Notifications, ${unreadCount} unread` : "Notifications"}>
             <View style={styles.bellGlyph} />
             {hasUnread && (
               <View style={styles.badge}>
@@ -68,21 +76,21 @@ export default function HomeScreen() {
           <View style={{ flex: 1 }}>
             <Text style={styles.offlineTitle}>No signal — showing your last update</Text>
             <Text style={styles.offlineBody}>
-              Cached 14 min ago. You can still start a charge by QR; the session syncs when signal returns.
+              Cached 14 min ago. Availability is not current, and starting or stopping a charge needs a connection.
             </Text>
           </View>
         </View>
       )}
 
       {charging && (
-        <Pressable style={styles.chargingBanner} onPress={goSession}>
-          <View>
+        <Pressable style={styles.chargingBanner} onPress={goSession} accessibilityRole="button" accessibilityLabel="Open your charging session">
+          <View style={{ flex: 1 }}>
             <View style={styles.chargingLabelRow}>
               <View style={styles.pulseDot} />
-              <Text style={styles.chargingLabel}>CHARGING NOW</Text>
+              <Text style={styles.chargingLabel}>{liveSessionView ? liveSessionView.label : 'CHARGING NOW'}</Text>
             </View>
             <Text style={styles.chargingStat}>
-              {soc}% · {kwh} kWh delivered
+              {liveSessionView ? `${liveSessionView.siteName} · ${liveSessionView.kwh} kWh delivered` : `${soc}% · ${kwh} kWh delivered`}
             </Text>
           </View>
           <Text style={styles.chevron}>›</Text>
@@ -109,6 +117,13 @@ export default function HomeScreen() {
         <Text style={styles.lastCharged}>{homeVehicle.lastCharged}</Text>
       </View>
 
+      {live && liveDriver.vehiclesLoaded && liveDriver.vehicles.length === 0 ? (
+        <Pressable style={styles.addVehicleBtn} onPress={goVehicle} accessibilityRole="button">
+          <Text style={styles.addVehicleText}>+ Add your vehicle</Text>
+          <Text style={styles.addVehicleSub}>So Tropos can show the connectors it can use</Text>
+        </Pressable>
+      ) : null}
+
       <Pressable style={styles.findBtn} onPress={goMap}>
         <Text style={styles.findBtnText}>Find a charger</Text>
         <Text style={styles.findBtnMap}>MAP ›</Text>
@@ -117,7 +132,7 @@ export default function HomeScreen() {
       <Pressable style={styles.walletStrip} onPress={goWallet}>
         <View style={styles.walletLeft}>
           <View style={styles.walletChip}>
-            <Text style={styles.walletChipText}>EC$</Text>
+            <Text style={styles.walletChipText}>{walletCur}</Text>
           </View>
           <View>
             <Text style={styles.walletTitle}>Wallet balance</Text>
@@ -126,7 +141,7 @@ export default function HomeScreen() {
         </View>
         <View style={{ alignItems: 'flex-end' }}>
           <Text style={styles.walletBalance}>{balance}</Text>
-          <Text style={styles.walletCurrency}>{currencyLabel}</Text>
+          <Text style={styles.walletCurrency}>{walletCur}</Text>
         </View>
       </Pressable>
 
@@ -152,13 +167,13 @@ export default function HomeScreen() {
       )}
 
       <View>
-        <Text style={styles.sectionLabel}>NEAREST AVAILABLE</Text>
+        <Text style={styles.sectionLabel}>{live ? 'CLOSEST TO GRAND ANSE' : 'NEAREST AVAILABLE'}</Text>
         <Pressable style={styles.nearestCard} onPress={() => openStation(nearestSite.id)}>
           <View style={styles.nearestTopRow}>
             <View style={{ flex: 1, paddingRight: 10 }}>
               <Text style={styles.nearestName}>{nearestSite.name}</Text>
               <Text style={styles.nearestSub}>
-                {nearestSite.address} · {nearestSite.crow.toFixed(1)} km away
+                {nearestSite.address} · {distanceText(nearestSite.crow, live)}
               </Text>
             </View>
             <View style={styles.freeBadge}>
@@ -175,7 +190,7 @@ export default function HomeScreen() {
               <Text style={styles.statValue}>
                 {nearestSite.price == null ? '—' : formatMoney(nearestSite.price)}
               </Text>
-              <Text style={styles.statLabel}>{currencyLabel} / kWh</Text>
+              <Text style={styles.statLabel}>{live ? curLabel(nearestSite.currency ?? null) : currencyLabel} / kWh</Text>
             </View>
             <View>
               <Text style={styles.statValue}>{nearestSite.hours.split(' ')[0]}</Text>
@@ -194,7 +209,7 @@ export default function HomeScreen() {
           </View>
           <View style={styles.statCard}>
             <Text style={styles.statCardValue}>{monthSpend}</Text>
-            <Text style={styles.statCardLabel}>{currencyLabel} spend</Text>
+            <Text style={styles.statCardLabel}>{walletCur} spend</Text>
           </View>
           <View style={styles.statCard}>
             <Text style={styles.statCardValue}>{monthSessions}</Text>
@@ -207,6 +222,9 @@ export default function HomeScreen() {
 }
 
 const styles = StyleSheet.create({
+  addVehicleBtn: { marginTop: 12, padding: 16, borderRadius: radii.lg, borderWidth: 1, borderStyle: 'dashed', borderColor: colors.teal, backgroundColor: colors.cardBg },
+  addVehicleText: { fontFamily: fonts.archivo.semibold, fontSize: 15.5, color: colors.teal },
+  addVehicleSub: { marginTop: 3, fontFamily: fonts.archivo.regular, fontSize: 13, color: colors.textMuted },
   container: { flex: 1, backgroundColor: colors.screenBg },
   content: { paddingHorizontal: 20, gap: 16 },
   headerRow: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between' },
@@ -286,13 +304,13 @@ const styles = StyleSheet.create({
   vehicleCard: { backgroundColor: colors.tealDeep, borderRadius: 16, padding: 18 },
   vehicleTopRow: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between' },
   vehicleName: { fontFamily: fonts.archivo.semibold, fontSize: 16, color: colors.textOnDark },
-  vehicleMeta: { marginTop: 4, fontFamily: fonts.mono.medium, fontSize: 10.5, letterSpacing: 1, color: colors.textMuted },
+  vehicleMeta: { marginTop: 4, fontFamily: fonts.mono.medium, fontSize: 10.5, letterSpacing: 1, color: colors.textOnDarkMuted },
   socBig: { fontFamily: fonts.mono.semibold, fontSize: 30, color: colors.textOnDark },
   socUnit: { fontSize: 15, color: colors.textOnDarkMuted },
   rangeText: { marginTop: 4, fontFamily: fonts.archivo.regular, fontSize: 11, color: colors.textOnDarkMuted },
   socTrack: { marginTop: 14, height: 6, borderRadius: 3, backgroundColor: colors.tealBorderDarker, overflow: 'hidden' },
   socFill: { height: 6, borderRadius: 3, backgroundColor: colors.lime },
-  lastCharged: { marginTop: 10, fontFamily: fonts.archivo.regular, fontSize: 11.5, color: colors.textMuted },
+  lastCharged: { marginTop: 10, fontFamily: fonts.archivo.regular, fontSize: 11.5, color: colors.textOnDarkMuted },
   findBtn: {
     height: 58,
     borderRadius: 14,

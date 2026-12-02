@@ -26,10 +26,10 @@ export const colors = {
   textPrimary: '#14151A',
   textSecondary: '#54576A',
   textMuted: '#5F6270',
-  textFaint: '#8C909E',
-  textFaintDark: '#55596A', // faint text on dark backgrounds
+  textFaint: '#666A77', // Phase 5.4: was #8C909E (2.9:1); now ≥ 4.6:1 on every light surface
+  textFaintDark: '#9DBAB9', // faint text on dark backgrounds (Phase 5.4: was #55596A, 2.1:1)
   textOnDark: '#F6F5F2',
-  textOnDarkMuted: '#8C909E',
+  textOnDarkMuted: '#A9C6C5', // Phase 5.4: was #8C909E (3.0:1 on teal); the A-25 teal sub-label tone
 
   // Borders / dividers
   border: '#E4E2DD',
@@ -38,14 +38,14 @@ export const colors = {
   divider: '#EFEDE8',
 
   // Status — success
-  success: '#0E8F6E',
+  success: '#0B7A5E', // Phase 5.4: was #0E8F6E (3.7:1 as text)
   successText: '#0A6E55',
   successBg: '#E6F4F0',
 
   // Status — warning / paused / offline
   amber: '#E8A93B',
   amberInk: '#7A5510',
-  amberInk2: '#9A7526',
+  amberInk2: '#85631C', // Phase 5.4: was #9A7526 (3.9:1)
   amberTint: '#FCF3E2',
   amberBorder: '#EBD9B4',
   amberDot: '#B4801C',
@@ -70,7 +70,7 @@ export const colors = {
   noticeBg: '#F1F0EB',
   avatarBg: '#E4E2DD',
   chipMuted: '#B0B2BA',
-  navOff: '#9A9DA8',
+  navOff: '#666A77', // Phase 5.4: was #9A9DA8 (2.5:1); the active tab is also marked as selected
   labelChipBg: '#F2EFE3',
   tagNeutralBg: '#F2F0EB',
 };

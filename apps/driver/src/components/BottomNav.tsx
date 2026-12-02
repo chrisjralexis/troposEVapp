@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors, fonts } from '../theme';
 import { Screen, useApp } from '../state/AppState';
+import { BoltIcon, HomeIcon, MapPinIcon, PersonIcon, QrIcon, ReceiptIcon } from './icons';
 
 const ON = colors.textPrimary;
 const OFF = colors.navOff;
@@ -25,7 +26,7 @@ const ACCOUNT_SCREENS: Screen[] = [
 ];
 
 export default function BottomNav() {
-  const { screen, goHome, goMap, goScan, goHistory, goAccount } = useApp();
+  const { screen, goHome, goMap, goScan, goSession, goHistory, goAccount, sessionOpen } = useApp();
   const insets = useSafeAreaInsets();
 
   const homeColor = screen === 'home' ? ON : OFF;
@@ -33,34 +34,25 @@ export default function BottomNav() {
   const historyColor = screen === 'history' ? ON : OFF;
   const accountColor = ACCOUNT_SCREENS.includes(screen) ? ON : OFF;
 
+  const tab = (label: string, active: boolean, onPress: () => void, Icon: React.ComponentType<{ color: string }>) => (
+    <Pressable style={styles.item} onPress={onPress} accessibilityRole="button" accessibilityLabel={active ? `${label}, current screen` : label}>
+      <Icon color={active ? ON : OFF} />
+      <Text style={[styles.label, { color: active ? ON : OFF }]}>{label}</Text>
+    </Pressable>
+  );
+
   return (
     <View style={[styles.bar, { height: 68 + insets.bottom, paddingBottom: insets.bottom }]}>
-      <Pressable style={styles.item} onPress={goHome}>
-        <View style={[styles.squareIcon, { borderColor: homeColor }]} />
-        <Text style={[styles.label, { color: homeColor }]}>Home</Text>
-      </Pressable>
-      <Pressable style={styles.item} onPress={goMap}>
-        <View style={[styles.circleIcon, { borderColor: mapColor }]} />
-        <Text style={[styles.label, { color: mapColor }]}>Map</Text>
-      </Pressable>
-      <Pressable style={styles.item} onPress={goScan}>
-        <View style={styles.qrButton}>
-          <Text style={styles.qrText}>QR</Text>
+      {tab('Home', homeColor === ON, goHome, HomeIcon)}
+      {tab('Map', mapColor === ON, goMap, MapPinIcon)}
+      <Pressable style={styles.item} onPress={sessionOpen ? goSession : goScan} accessibilityRole="button" accessibilityLabel={sessionOpen ? 'Open your charging session' : 'Charge: scan a charger'}>
+        <View style={[styles.qrButton, sessionOpen && styles.qrButtonLive]}>
+          {sessionOpen ? <BoltIcon color={colors.teal} size={22} /> : <QrIcon color="#fff" size={22} />}
         </View>
-        <Text style={[styles.label, { color: colors.teal }]}>Charge</Text>
+        <Text style={[styles.label, { color: colors.teal }]}>{sessionOpen ? 'Charging' : 'Charge'}</Text>
       </Pressable>
-      <Pressable style={styles.item} onPress={goHistory}>
-        <View style={styles.barsIcon}>
-          <View style={[styles.bar1, { backgroundColor: historyColor }]} />
-          <View style={[styles.bar1, { backgroundColor: historyColor }]} />
-          <View style={[styles.bar1, { backgroundColor: historyColor }]} />
-        </View>
-        <Text style={[styles.label, { color: historyColor }]}>History</Text>
-      </Pressable>
-      <Pressable style={styles.item} onPress={goAccount}>
-        <View style={[styles.circleIcon, { borderColor: accountColor }]} />
-        <Text style={[styles.label, { color: accountColor }]}>Account</Text>
-      </Pressable>
+      {tab('History', historyColor === ON, goHistory, ReceiptIcon)}
+      {tab('Account', accountColor === ON, goAccount, PersonIcon)}
     </View>
   );
 }
@@ -81,30 +73,8 @@ const styles = StyleSheet.create({
   item: {
     flex: 1,
     alignItems: 'center',
-    gap: 5,
-    minHeight: 44,
-  },
-  squareIcon: {
-    width: 17,
-    height: 17,
-    borderRadius: 4,
-    borderWidth: 2,
-  },
-  circleIcon: {
-    width: 17,
-    height: 17,
-    borderRadius: 9,
-    borderWidth: 2,
-  },
-  barsIcon: {
-    width: 17,
-    height: 17,
-    justifyContent: 'space-between',
-  },
-  bar1: {
-    width: 17,
-    height: 3,
-    borderRadius: 2,
+    gap: 4,
+    minHeight: 48,
   },
   qrButton: {
     width: 44,
@@ -115,13 +85,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  qrText: {
-    fontFamily: fonts.mono.semibold,
-    fontSize: 9,
-    color: '#fff',
-  },
+  qrButtonLive: { backgroundColor: colors.lime },
   label: {
     fontFamily: fonts.archivo.semibold,
-    fontSize: 10,
+    fontSize: 11,
   },
 });

@@ -178,7 +178,7 @@ const styles = StyleSheet.create({
     letterSpacing: 0.9,
     color: colors.textFaint,
   },
-  footnote: { marginTop: 5, fontFamily: fonts.archivo.regular, fontSize: 11.5, lineHeight: 16, color: colors.chipMuted },
+  footnote: { marginTop: 5, fontFamily: fonts.archivo.regular, fontSize: 11.5, lineHeight: 16, color: colors.textFaint },
   sectionLabel: {
     marginTop: 18,
     marginBottom: 9,

@@ -2,22 +2,28 @@
 import { fromMinor, type VehicleDto } from '@tropos/shared';
 import type { SessionListItem } from '@tropos/api-client';
 
-const dateLabel = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'America/Grenada' }) + ', ' + new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Grenada' }) : '—');
+/** Session times are shown in the charging site's own time zone (territory configuration); Grenada when unknown. */
+const dateLabel = (iso: string | null, timeZone = 'America/Grenada') => (iso ? new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone }) + ', ' + new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone }) : '—');
 
 export interface LiveHistoryItem {
   id: string; site: string; date: string; vehicle: string; kwh: string; costXcd: number;
   sessionId: string; siteId: string; receiptNumber: string | null; paymentStatus: string | null; state: string;
+  /** The vehicle the session was started with (by id, never by model name). */
+  vehicleId: string | null;
+  /** The session's own currency and gross in minor units (null = not priced). costXcd is kept for the design screens. */
+  currency: string | null; grossMinor: number | null;
   /** ISO end (or start) time — for month totals and "last charged". */
   at: string | null;
 }
 
 
-export function historyItem(s: SessionListItem, vehicles: VehicleDto[]): LiveHistoryItem {
+export function historyItem(s: SessionListItem, vehicles: VehicleDto[], timeZoneOf: (siteId: string) => string | null | undefined = () => null): LiveHistoryItem {
   const v = vehicles.find((x) => x.id === s.vehicleId);
   return {
-    id: s.receiptNumber ?? s.id, sessionId: s.id, siteId: s.siteId, site: s.siteName, date: dateLabel(s.endedAt ?? s.startedAt ?? s.requestedAt),
+    id: s.receiptNumber ?? s.id, sessionId: s.id, siteId: s.siteId, site: s.siteName, date: dateLabel(s.endedAt ?? s.startedAt ?? s.requestedAt, timeZoneOf(s.siteId) ?? undefined),
     vehicle: v ? `${v.model}` : s.vehiclePlate ?? '—', kwh: s.energyKwh == null ? '—' : s.energyKwh.toFixed(1), costXcd: s.gross ? fromMinor(s.gross) : 0,
     receiptNumber: s.receiptNumber ?? null, paymentStatus: s.paymentStatus ?? null, state: s.state,
+    vehicleId: s.vehicleId ?? null, currency: s.gross?.currency ?? null, grossMinor: s.gross?.amountMinor ?? null,
     at: s.endedAt ?? s.startedAt ?? s.requestedAt ?? null,
   };
 }
@@ -83,4 +89,16 @@ export function lastChargedLine(history: LiveHistoryItem[], now: Date): string {
 
 export function initialsOf(name: string): string {
   return name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join('') || '—';
+}
+
+/** Per-vehicle totals for the current month, matched on the vehicle id (two cars of the same model stay separate). */
+export function vehicleMonth(history: readonly LiveHistoryItem[], vehicleId: string, now: Date, timeZone = 'America/Grenada') {
+  const ym = (d: Date) => d.toLocaleDateString('en-CA', { year: 'numeric', month: '2-digit', timeZone });
+  const cur = ym(now);
+  const mine = history.filter((h) => h.vehicleId === vehicleId && h.state === 'completed' && h.at && ym(new Date(h.at)) === cur);
+  return {
+    kwh: mine.reduce((a, h) => a + (Number(h.kwh) || 0), 0),
+    grossMinor: mine.reduce((a, h) => a + (h.grossMinor ?? 0), 0),
+    sessions: mine.length,
+  };
 }

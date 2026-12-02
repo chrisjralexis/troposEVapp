@@ -4,6 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Defs, Pattern, Rect } from 'react-native-svg';
 import { colors, fonts, radii } from '../theme';
 import { useApp } from '../state/AppState';
+import { currencyLabel as curLabel } from '../state/chargingFlow';
 import { Connector, DerivedSite, NETWORKS } from '../data/sites';
 
 const SUPPORT_PHONE: Record<string, string> = {
@@ -39,7 +40,7 @@ function connectorStatus(k: Connector) {
 }
 
 export default function StationScreen() {
-  const { goMap, goScan, goDirections, selectedSite, favs, toggleFav, currencyLabel, formatMoney } = useApp();
+  const { goMap, goScan, goDirections, selectedSite, favs, toggleFav, currencyLabel, formatMoney, live } = useApp();
   const insets = useSafeAreaInsets();
 
   const s = selectedSite;
@@ -131,7 +132,7 @@ export default function StationScreen() {
         <View style={styles.statsGrid}>
           <StatCard
             value={s.price == null ? 'Fleet' : formatMoney(s.price)}
-            label={s.price == null ? 'No public tariff' : `${currencyLabel} per kWh`}
+            label={s.price == null ? 'No public tariff' : `${live ? curLabel(s.currency ?? null) : currencyLabel} per kWh`}
           />
           <StatCard value={`${s.maxKw} kW`} label={s.types.join(' / ')} />
           <StatCard value={s.hours} label="Operating hours" small />

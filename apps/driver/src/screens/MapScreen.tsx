@@ -1,11 +1,12 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors, fonts, radii } from '../theme';
 import { useApp } from '../state/AppState';
-import { DerivedSite, NETWORKS } from '../data/sites';
+import { DerivedSite, NETWORKS , distanceText } from '../data/sites';
 import TroposMapView from '../components/TroposMapView';
 import { StaleSitesBanner } from '../components/live';
+import { currencyLabel as curLabel } from '../state/chargingFlow';
 
 function statusLabel(s: DerivedSite) {
   if (s.status === 'planned') return { text: 'Planned', color: colors.textFaint, dot: colors.chipMuted };
@@ -54,8 +55,18 @@ export default function MapScreen() {
     goDirections,
     currencyLabel,
     formatMoney,
+    live,
+    liveDriver,
+    fitsOnly,
+    toggleFitsOnly,
+    vehicles,
+    activeVehicleIndex,
   } = useApp();
   const insets = useSafeAreaInsets();
+  const [overlayH, setOverlayH] = useState(108);
+  const inlet = (vehicles[activeVehicleIndex] ?? vehicles[0])?.connector ?? null;
+  const asOf = live && liveDriver.sitesFetchedAt && !liveDriver.sitesCachedAt ? new Date(liveDriver.sitesFetchedAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : null;
+  const priceOf = (s: { price: number | null; currency?: string | null }) => (s.price == null ? 'No public price' : `${formatMoney(s.price)} ${live ? curLabel(s.currency ?? null) : currencyLabel}/kWh`);
 
   const sheetSite = selectedId ? selectedSite : nearestSite;
   const publicCount = filteredSites.filter((s) => s.access === 'public').length;
@@ -71,7 +82,7 @@ export default function MapScreen() {
         onDirections={goDirections}
       />
 
-      <View style={[styles.topOverlay, { top: insets.top + 18 }]} pointerEvents="box-none">
+      <View style={[styles.topOverlay, { top: insets.top + 18 }]} pointerEvents="box-none" onLayout={(e) => setOverlayH(e.nativeEvent.layout.height)}>
         <View style={styles.staleWrap}><StaleSitesBanner /></View>
         <View style={styles.searchBar}>
           <View style={styles.searchIcon} />
@@ -81,9 +92,10 @@ export default function MapScreen() {
             onChangeText={setQuery}
             placeholder="Charger, town or parish"
             placeholderTextColor={colors.textFaint}
+            accessibilityLabel="Search chargers by name, town or parish"
           />
           {!!query && (
-            <Pressable style={styles.clearBtn} onPress={() => setQuery('')} hitSlop={6}>
+            <Pressable style={styles.clearBtn} onPress={() => setQuery('')} hitSlop={6} accessibilityRole="button" accessibilityLabel="Clear search">
               <Text style={styles.clearBtnText}>×</Text>
             </Pressable>
           )}
@@ -104,28 +116,34 @@ export default function MapScreen() {
               </Pressable>
             );
           })}
-          <Pressable style={[styles.chip, onlyAvail && styles.chipActive]} onPress={toggleOnlyAvail}>
+          {inlet ? (
+            <Pressable style={[styles.chip, fitsOnly && styles.chipActive]} onPress={toggleFitsOnly} accessibilityRole="switch" accessibilityState={{ checked: fitsOnly }} aria-checked={fitsOnly}>
+              <Text style={[styles.chipText, fitsOnly && styles.chipTextActive]}>Fits {inlet}</Text>
+            </Pressable>
+          ) : null}
+          <Pressable style={[styles.chip, onlyAvail && styles.chipActive]} onPress={toggleOnlyAvail} accessibilityRole="switch" accessibilityState={{ checked: onlyAvail }} aria-checked={onlyAvail}>
             <Text style={[styles.chipText, onlyAvail && styles.chipTextActive]}>Free now</Text>
           </Pressable>
-          <Pressable style={[styles.chip, dcOnly && styles.chipActive]} onPress={toggleDcOnly}>
+          <Pressable style={[styles.chip, dcOnly && styles.chipActive]} onPress={toggleDcOnly} accessibilityRole="switch" accessibilityState={{ checked: dcOnly }} aria-checked={dcOnly}>
             <Text style={[styles.chipText, dcOnly && styles.chipTextActive]}>DC fast</Text>
           </Pressable>
-          <Pressable style={[styles.chip, publicOnly && styles.chipActive]} onPress={togglePublicOnly}>
+          <Pressable style={[styles.chip, publicOnly && styles.chipActive]} onPress={togglePublicOnly} accessibilityRole="switch" accessibilityState={{ checked: publicOnly }} aria-checked={publicOnly}>
             <Text style={[styles.chipText, publicOnly && styles.chipTextActive]}>Public only</Text>
           </Pressable>
         </ScrollView>
       </View>
 
       {mapMode === 'list' && (
-        <View style={[styles.listPanel, { top: insets.top + 126 }]}>
+        <View style={[styles.listPanel, { top: insets.top + 18 + overlayH + 8 }]}>
           <ScrollView contentContainerStyle={styles.listContent} showsVerticalScrollIndicator={false}>
             <Text style={styles.resultLine}>
-              {filteredSites.length} CHARGERS · {publicCount} PUBLIC · {fleetCount} FLEET ONLY
+              {filteredSites.length} CHARGERS · {publicCount} PUBLIC · {fleetCount} FLEET ONLY{asOf ? ` · AVAILABILITY AS OF ${asOf}` : ''}
             </Text>
             {filteredSites.map((s) => {
               const st = statusLabel(s);
               return (
-                <Pressable key={s.id} style={styles.listCard} onPress={() => openStation(s.id)}>
+                <View key={s.id} style={styles.listCard}>
+                  <Pressable onPress={() => openStation(s.id)} accessibilityRole="button" accessibilityLabel={`${s.name}, ${s.parish}. ${st.text}. ${s.maxKw} kilowatts. ${priceOf(s)}. ${distanceText(s.crow, live)}. Open details`}>
                   <NetworkRow site={s} />
                   <View style={styles.listTop}>
                     <View style={{ flex: 1, paddingRight: 10 }}>
@@ -133,7 +151,7 @@ export default function MapScreen() {
                       <Text style={styles.listAddress}>{s.address}</Text>
                     </View>
                     <View style={{ alignItems: 'flex-end' }}>
-                      <Text style={styles.listKm}>{s.crow.toFixed(1)} km away</Text>
+                      <Text style={styles.listKm}>{distanceText(s.crow, live)}</Text>
                       <Text style={styles.listParish}>{s.parish}</Text>
                     </View>
                   </View>
@@ -141,19 +159,22 @@ export default function MapScreen() {
                     <View style={styles.listStatus}>
                       <View style={[styles.statusDot, { backgroundColor: st.dot }]} />
                       <Text style={[styles.statusText, { color: st.color }]}>{st.text}</Text>
-                      <Text style={styles.listKw}>· {s.maxKw} kW</Text>
+                      <Text style={styles.listKw}>· {s.maxKw} kW · {s.types.join(' / ')}</Text>
                     </View>
+                  </View>
+                  <Text style={styles.listPrice}>{priceOf(s)}</Text>
+                  </Pressable>
+                  <View style={styles.listActions}>
                     <Pressable
                       style={styles.listDirBtn}
-                      onPress={(e) => {
-                        e.stopPropagation();
-                        goDirections(s.id);
-                      }}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Directions to ${s.name}`}
+                      onPress={() => goDirections(s.id)}
                     >
                       <Text style={styles.listDirText}>Directions</Text>
                     </Pressable>
                   </View>
-                </Pressable>
+                </View>
               );
             })}
 
@@ -196,7 +217,7 @@ export default function MapScreen() {
             <NetworkRow site={sheetSite} />
             <Text style={styles.cardTitle}>{sheetSite.name}</Text>
             <Text style={styles.cardSub}>
-              {sheetSite.address} · {sheetSite.crow.toFixed(1)} km away
+              {sheetSite.address} · {distanceText(sheetSite.crow, live)}
             </Text>
             <View style={styles.cardStatusRow}>
               <View style={[styles.statusDot, { backgroundColor: statusLabel(sheetSite).dot }]} />
@@ -215,7 +236,7 @@ export default function MapScreen() {
                     {sheetSite.price == null ? '—' : formatMoney(sheetSite.price)}
                   </Text>
                   <Text style={styles.statLabel}>
-                    {sheetSite.price == null ? 'Fleet card' : `${currencyLabel}/kWh`}
+                    {sheetSite.price == null ? 'Fleet card' : `${live ? curLabel(sheetSite.currency ?? null) : currencyLabel}/kWh`}
                   </Text>
                 </View>
               </View>
@@ -242,6 +263,8 @@ export default function MapScreen() {
 }
 
 const styles = StyleSheet.create({
+  listPrice: { marginTop: 6, fontFamily: fonts.mono.medium, fontSize: 12.5, color: colors.textPrimary },
+  listActions: { marginTop: 8, flexDirection: 'row', justifyContent: 'flex-end' },
   staleWrap: { borderRadius: 10, overflow: 'hidden', marginBottom: 8 },
   container: { flex: 1, backgroundColor: '#E8E6E1' },
   topOverlay: { position: 'absolute', left: 0, right: 0, gap: 9 },
@@ -263,7 +286,7 @@ const styles = StyleSheet.create({
     elevation: 4,
   },
   searchIcon: { width: 13, height: 13, borderRadius: 8, borderWidth: 2, borderColor: colors.textFaint },
-  searchInput: { flex: 1, fontFamily: fonts.archivo.regular, fontSize: 15, color: colors.textPrimary },
+  searchInput: { flex: 1, minHeight: 44, fontFamily: fonts.archivo.regular, fontSize: 15, color: colors.textPrimary },
   clearBtn: {
     width: 32,
     height: 32,

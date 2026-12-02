@@ -1,5 +1,6 @@
 // Shared by the native WebView map and the web iframe map. Kept separate so platform files can import it.
 import { ALL_SITES, DRIVER, NETWORKS } from '../data/sites';
+import { currencyLabel } from '../state/chargingFlow';
 import type { RouteResult } from '../state/AppState';
 import { MAP_PROVIDERS } from '../config/mapProviders';
 import { CLUSTER_CSS, CLUSTER_JS, LEAFLET_CSS, LEAFLET_JS } from './vendor/leafletAssets';
@@ -31,6 +32,8 @@ export function buildHtml() {
       maxKw: s.maxKw,
       types: s.types,
       price: s.price,
+      // Live: the station tariff's own currency; the bundled reference list is Grenada (EC$).
+      cur: s.currency ? currencyLabel(s.currency) : 'EC$',
       hours: s.hours,
       avail: s.avail,
       km: s.km,
@@ -65,7 +68,7 @@ export function buildHtml() {
   .leaflet-popup-content{margin:14px 15px;width:232px!important;font-family:Archivo,system-ui,sans-serif;}
   .pop-h{display:flex;align-items:center;gap:6px;}
   .pop-name{margin-top:7px;font:600 15px/1.25 Archivo,sans-serif;color:#14151A;}
-  .pop-sub{margin-top:4px;font:400 12px/1.4 Archivo,sans-serif;color:#8C909E;}
+  .pop-sub{margin-top:4px;font:400 12px/1.4 Archivo,sans-serif;color:#666A77;}
   .pop-rule{margin:11px 0;height:1px;background:#EFEDE8;}
   .pop-row{display:flex;justify-content:space-between;font:500 11.5px Archivo,sans-serif;color:#54576A;}
   .pop-status{margin-top:9px;font:600 11.5px Archivo,sans-serif;}
@@ -99,12 +102,14 @@ export function buildHtml() {
   function pinHtml(s, selected) {
     var net = NETWORKS[s.network];
     var fleetOrPlanned = s.access === 'restricted' || s.status === 'planned';
-    var bg = net.color, fg = net.ink, border = net.color, dot = net.ink, pulse = '';
+    // Pin labels are small: Green Power's brand green is darkened slightly here so white text reaches 4.5:1.
+    var fill = net.id === 'green' ? '#0B7A5E' : net.color;
+    var bg = fill, fg = net.ink, border = fill, dot = net.ink, pulse = '';
     var dashed = fleetOrPlanned ? 'dashed' : 'solid';
     if (s.state === 'busy') { bg = net.deep; pulse = 'animation:tmpulse 1.6s infinite;'; }
     if (fleetOrPlanned) { bg = '#fff'; fg = net.deep; border = net.color; dot = net.color; }
     if (s.state === 'offline') { bg = '#fff'; fg = '#9A2D22'; border = '#E7C2BB'; dot = '#C13B2E'; }
-    if (s.state === 'unknown') { bg = '#fff'; fg = '#54576A'; border = '#D8D5CF'; dot = '#8C909E'; dashed = 'dashed'; }
+    if (s.state === 'unknown') { bg = '#fff'; fg = '#54576A'; border = '#D8D5CF'; dot = '#666A77'; dashed = 'dashed'; }
     return '<div class="tpin' + (selected ? ' sel' : '') + '" style="background:' + bg +
       ';border:1px ' + dashed + ' ' + border + ';color:' + fg + '">' +
       '<span class="tdot" style="background:' + dot + ';' + pulse + '"></span>' + s.pill + '</div>';
@@ -113,12 +118,12 @@ export function buildHtml() {
   function popupHtml(s) {
     var net = NETWORKS[s.network];
     var statusText, statusColor;
-    if (s.status === 'planned') { statusText = 'Planned'; statusColor = '#8C909E'; }
+    if (s.status === 'planned') { statusText = 'Planned'; statusColor = '#666A77'; }
     else if (s.state === 'offline') { statusText = 'Offline — not accepting sessions'; statusColor = '#C13B2E'; }
     else if (s.state === 'unknown') { statusText = 'Status unknown — not current'; statusColor = '#54576A'; }
     else if (s.state === 'busy') { statusText = 'All ' + s.total + ' in use'; statusColor = net.deep; }
     else { statusText = s.avail + ' of ' + s.total + ' free'; statusColor = '#0A6E55'; }
-    var priceLine = s.price == null ? 'Fleet card' : s.price.toFixed(2) + ' EC$/kWh';
+    var priceLine = s.price == null ? 'Fleet card' : s.price.toFixed(2) + ' ' + s.cur + '/kWh';
     var accessChip = s.access === 'restricted'
       ? '<span style="padding:2px 6px;border-radius:5px;background:#F2F0EB;font:600 8.5px \\'JetBrains Mono\\',monospace;color:#54576A">FLEET</span>' : '';
     return '<div>' +
@@ -126,7 +131,7 @@ export function buildHtml() {
         '<span style="font:600 9px \\'JetBrains Mono\\',monospace;letter-spacing:.1em;color:' + net.deep + '">' + net.name.toUpperCase() + '</span>' +
         accessChip + '</div>' +
       '<div class="pop-name">' + s.name + '</div>' +
-      '<div class="pop-sub">' + s.address + ' · ' + s.parish + '<br>' + s.crow.toFixed(1) + ' km away (straight line)</div>' +
+      '<div class="pop-sub">' + s.address + ' · ' + s.parish + '<br>' + s.crow.toFixed(1) + ' km from ' + DRIVER.label + ' (straight line)</div>' +
       '<div class="pop-rule"></div>' +
       '<div class="pop-row"><span>' + s.maxKw + ' kW · ' + s.types.join(' / ') + '</span><span>' + priceLine + '</span></div>' +
       '<div class="pop-row" style="margin-top:5px"><span>' + s.hours + '</span></div>' +

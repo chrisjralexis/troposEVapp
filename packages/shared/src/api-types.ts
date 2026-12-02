@@ -38,12 +38,20 @@ export interface SiteDto {
   hours: string;
   priceDisplay: Money | null;
   idleFeeDisplay: Money | null;
+  /** The tariff version in force now (null = not priced). Its id is sent back when starting so a price change is caught. */
+  tariff?: TariffSummary | null;
+  /** Territory code and IANA time zone from the territory configuration. */
+  territory?: string | null;
+  timeZone?: string | null;
   amenities: string[];
   why: string | null;
   accessNote: string | null;
-  chargers: { id: string; ocppId: string; protocol: string; lastSeenAt: string | null; connectors: ConnectorDto[] }[];
+  chargers: { id: string; ocppId: string; protocol: string; lastSeenAt: string | null; lifecycle?: 'live' | 'planned'; connectors: ConnectorDto[] }[];
   dataSource: ValueSource;
 }
+
+/** A tariff version as the driver sees it before and during charging. taxRate is the inclusive rate (0.15 = 15 %). */
+export interface TariffSummary { id: string; currency: string; energyPriceMinorPerKwh: number; idleFeeMinorPerMin: number; idleGraceMin: number; sessionFeeMinor: number; taxRate: number }
 
 export interface SessionDto {
   id: string;
@@ -63,7 +71,7 @@ export interface SessionDto {
 export interface CommandDto { id: string; chargerId: string; command: CommandType; state: CommandState; createdAt: string; updatedAt: string; detail: string | null }
 
 export interface VehicleDto {
-  id: string; make: string; model: string; plate: string; batteryKwh: number; inlet: string; kmPerKwh: number;
+  id: string; make: string; model: string; plate: string; batteryKwh: number; inlet: string; /** null = not known (driver-added vehicle). */ kmPerKwh: number | null;
   soc: DataPoint<number>;
   range: DataPoint<number>;
   telematics: { linked: boolean; provider: string | null; consentId: string | null; scopes: string[] };

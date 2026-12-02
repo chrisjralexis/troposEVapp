@@ -131,7 +131,7 @@ const styles = StyleSheet.create({
   chart: { marginTop: 16, flexDirection: 'row', alignItems: 'flex-end', gap: 6 },
   barColumn: { flex: 1, alignItems: 'center', gap: 7 },
   bar: { width: '100%', minHeight: 3, borderTopLeftRadius: 4, borderTopRightRadius: 4 },
-  barLabel: { fontFamily: fonts.mono.medium, fontSize: 9.5, color: colors.chipMuted },
+  barLabel: { fontFamily: fonts.mono.medium, fontSize: 9.5, color: colors.textFaint },
   splitList: { marginTop: 14, gap: 13 },
   splitHead: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: 12 },
   splitLabel: { fontFamily: fonts.archivo.medium, fontSize: 13, color: colors.textPrimary },

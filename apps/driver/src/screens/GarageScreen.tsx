@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors, fonts, radii } from '../theme';
@@ -21,7 +21,9 @@ function linkTextColor(link: string, active: boolean) {
 }
 
 export default function GarageScreen() {
-  const { goAccount, goVehicle, goConnect, goEv, vehicles, selectVehicle, currencyLabel, formatMoney } = useApp();
+  const { goAccount, goBack, goVehicle, goConnect, goEv, vehicles, selectVehicle, walletCurrencyLabel: currencyLabel, formatMoney, live, liveDriver } = useApp();
+  const [confirmId, setConfirmId] = useState<string | null>(null);
+  const [msg, setMsg] = useState<string | null>(null);
   const insets = useSafeAreaInsets();
 
   return (
@@ -30,20 +32,29 @@ export default function GarageScreen() {
       contentContainerStyle={[styles.content, { paddingTop: insets.top + 22, paddingBottom: insets.bottom + 100 }]}
       showsVerticalScrollIndicator={false}
     >
-      <ScreenHeader title="Garage" onBack={goAccount} />
+      <ScreenHeader title="Garage" onBack={() => { if (!goBack()) goAccount(); }} />
 
       <Text style={styles.intro}>
         The active vehicle sets connector filters, charge estimates and which receipts get tagged.
       </Text>
 
+      {live && liveDriver.vehiclesLoaded && vehicles.length === 0 ? (
+        <View style={styles.emptyCard}>
+          <Text style={styles.emptyTitle}>No vehicles yet</Text>
+          <Text style={styles.emptyBody}>Add your car so Tropos can show the connectors it can use. If you drive a fleet vehicle, it appears here once your fleet manager assigns it to you.</Text>
+        </View>
+      ) : null}
+      {msg ? <Text style={styles.msg} accessibilityRole="alert">{msg}</Text> : null}
+
       {vehicles.map((v, i) => {
         const fg = v.active ? colors.textOnDark : colors.textPrimary;
-        const muted = colors.textFaint;
+        const muted = v.active ? colors.textOnDarkMuted : colors.textFaint;
         return (
+          <View key={v.id ?? v.plate} style={[styles.vehicleCard, v.active ? styles.vehicleCardActive : styles.vehicleCardInactive]}>
           <Pressable
-            key={v.plate}
-            style={[styles.vehicleCard, v.active ? styles.vehicleCardActive : styles.vehicleCardInactive]}
             onPress={() => selectVehicle(i)}
+            accessibilityRole="button"
+            accessibilityLabel={`${v.name}, ${v.plate}, ${v.connector}. ${v.linkLabel}. ${v.active ? 'Active vehicle' : 'Use this vehicle'}`}
           >
             <View style={styles.vehicleTop}>
               <View style={{ flex: 1 }}>
@@ -62,6 +73,7 @@ export default function GarageScreen() {
                   <View style={[styles.linkDot, { backgroundColor: LINK_DOT[v.link] }]} />
                   <Text style={[styles.linkLabel, { color: linkTextColor(v.link, v.active) }]}>{v.linkLabel}</Text>
                 </View>
+                {v.assignment ? <Text style={[styles.vehicleMeta, { color: muted }]}>{v.assignment}</Text> : null}
               </View>
               <Text style={[styles.vehicleSoc, { color: fg }]}>
                 {v.soc == null ? '—' : v.soc}
@@ -103,26 +115,44 @@ export default function GarageScreen() {
               </View>
             </View>
           </Pressable>
+            {live && v.ownership === 'personal' && v.id ? (
+              confirmId === v.id ? (
+                <View style={styles.removeRow}>
+                  <Text style={[styles.removeText, { color: fg }]}>Remove {v.name} ({v.plate})? Past receipts keep it.</Text>
+                  <Pressable style={styles.removeBtn} accessibilityRole="button" onPress={async () => { const e = await liveDriver.archiveVehicle(v.id!); setConfirmId(null); setMsg(e); }}>
+                    <Text style={styles.removeBtnText}>Remove</Text>
+                  </Pressable>
+                  <Pressable style={styles.keepBtn} accessibilityRole="button" onPress={() => setConfirmId(null)}>
+                    <Text style={[styles.keepBtnText, { color: fg }]}>Keep</Text>
+                  </Pressable>
+                </View>
+              ) : (
+                <Pressable style={styles.removeLink} accessibilityRole="button" accessibilityLabel={`Remove ${v.name} ${v.plate}`} onPress={() => { setMsg(null); setConfirmId(v.id!); }}>
+                  <Text style={[styles.removeLinkText, { color: v.active ? '#A9C6C5' : colors.textMuted }]}>Remove vehicle</Text>
+                </Pressable>
+              )
+            ) : null}
+          </View>
         );
       })}
 
       <View style={styles.actionRow}>
-        <Pressable style={styles.connectBtn} onPress={goConnect}>
+        <Pressable style={styles.connectBtn} onPress={goConnect} accessibilityRole="button">
           <Text style={styles.connectBtnText}>Connect a vehicle</Text>
         </Pressable>
-        <Pressable style={styles.openEvBtn} onPress={goEv}>
+        <Pressable style={styles.openEvBtn} onPress={goEv} accessibilityRole="button">
           <Text style={styles.openEvBtnText}>Open my EV</Text>
         </Pressable>
       </View>
 
-      <Pressable style={styles.addBtn} onPress={goVehicle}>
-        <Text style={styles.addBtnText}>+ Add manually</Text>
+      <Pressable style={styles.addBtn} onPress={goVehicle} accessibilityRole="button">
+        <Text style={styles.addBtnText}>+ Add a vehicle</Text>
       </Pressable>
 
       <View style={styles.postMvpCard}>
         <View style={styles.postMvpHead}>
           <Text style={styles.postMvpTitle}>Plug &amp; charge</Text>
-          <LabelChip>POST-MVP</LabelChip>
+          <LabelChip>{live ? 'NOT AVAILABLE' : 'POST-MVP'}</LabelChip>
         </View>
         <Text style={styles.postMvpBody}>
           Authorise by vehicle ID so the charge starts without scanning. Requires an ISO 15118 capable vehicle.
@@ -133,6 +163,18 @@ export default function GarageScreen() {
 }
 
 const styles = StyleSheet.create({
+  emptyCard: { marginTop: 18, padding: 16, borderRadius: radii.lg, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.cardBg },
+  emptyTitle: { fontFamily: fonts.archivo.semibold, fontSize: 16, color: colors.textPrimary },
+  emptyBody: { marginTop: 6, fontFamily: fonts.archivo.regular, fontSize: 13.5, lineHeight: 19, color: colors.textMuted },
+  msg: { marginTop: 12, fontFamily: fonts.archivo.medium, fontSize: 13.5, lineHeight: 19, color: colors.dangerInk },
+  removeLink: { marginTop: 8, minHeight: 44, justifyContent: 'center', alignSelf: 'flex-start' },
+  removeLinkText: { fontFamily: fonts.archivo.semibold, fontSize: 13 },
+  removeRow: { marginTop: 10, gap: 8 },
+  removeText: { fontFamily: fonts.archivo.regular, fontSize: 13, lineHeight: 18 },
+  removeBtn: { minHeight: 44, borderRadius: 10, backgroundColor: colors.danger, alignItems: 'center', justifyContent: 'center' },
+  removeBtnText: { fontFamily: fonts.archivo.semibold, fontSize: 14, color: '#fff' },
+  keepBtn: { minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+  keepBtnText: { fontFamily: fonts.archivo.semibold, fontSize: 14 },
   container: { flex: 1, backgroundColor: colors.screenBg },
   content: { paddingHorizontal: 20, gap: 16 },
   intro: { fontFamily: fonts.archivo.regular, fontSize: 14, lineHeight: 21, color: colors.textMuted },

@@ -155,7 +155,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: 12,
   },
-  serviceMeta: { flex: 1, fontFamily: fonts.mono.regular, fontSize: 11.5, color: colors.chipMuted },
+  serviceMeta: { flex: 1, fontFamily: fonts.mono.regular, fontSize: 11.5, color: colors.textFaint },
   serviceAction: { fontFamily: fonts.archivo.semibold, fontSize: 12, color: colors.teal },
   retentionRow: {
     flexDirection: 'row',

@@ -37,10 +37,12 @@ describe('live mode mapping', () => {
     expect(s.photo).toBe('TEST');
     expect(s.connectors[1]!.note).toMatch(/Status unknown/);
   });
-  it('picks the first free compatible connector (1-based), skipping incompatible ones', () => {
+  it('picks the first free compatible connector, skipping incompatible ones', () => {
     const s = siteFromDto(dto);
-    expect(pickConnector(s, 'CCS2')).toBe(3); // CHAdeMO incompatible, CCS2 offline, Type 2 OK
-    expect(pickConnector(s, 'CHAdeMO+Type2')).toBe(1);
+    // Phase 5.4: the result is the physical charger and its own connector number (was a site-wide 1-based index).
+    const at = (i: number) => ({ chargerId: s.connectors[i]!.chargerId, connectorNo: s.connectors[i]!.connectorNo });
+    expect(pickConnector(s, 'CCS2')).toEqual(at(2)); // CHAdeMO incompatible, CCS2 offline, Type 2 OK
+    expect(pickConnector(s, 'CHAdeMO+Type2')).toEqual(at(0));
     expect(pickConnector({ ...s, connectors: [] }, 'CCS2')).toBeNull();
   });
   it('replacing the registry bumps the version and re-derives', () => {

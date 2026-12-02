@@ -29,7 +29,13 @@ export default function MyEvScreen() {
     scopeSummary,
     monthSpend,
     currencyLabel,
+    live,
+    liveDriver,
+    vehicles,
+    activeVehicleIndex,
+    goConnect,
   } = useApp();
+  const veh = vehicles[activeVehicleIndex] ?? vehicles[0] ?? null;
   const insets = useSafeAreaInsets();
 
   const freshDot = dataStale ? colors.amber : dataLost ? colors.danger : colors.success;
@@ -48,8 +54,8 @@ export default function MyEvScreen() {
           <Text style={styles.backChevron}>‹</Text>
         </Pressable>
         <View>
-          <Text style={styles.title}>Kona Electric</Text>
-          <Text style={styles.subtitle}>G 4182 · 64 KWH · CCS2</Text>
+          <Text style={styles.title}>{live ? veh?.name ?? 'No vehicle' : 'Kona Electric'}</Text>
+          <Text style={styles.subtitle}>{live ? (veh ? `${veh.plate} · ${veh.battery.toUpperCase()} · ${veh.connector}` : 'Add one in Garage') : 'G 4182 · 64 KWH · CCS2'}</Text>
         </View>
       </View>
 
@@ -60,11 +66,10 @@ export default function MyEvScreen() {
             <Text style={[styles.bannerLabel, { color: colors.amberInk }]}>DATA STALE</Text>
           </View>
           <Text style={[styles.bannerBody, { color: colors.amberInk2 }]}>
-            The car last reported 3 h 40 m ago, probably asleep. The battery level below is from then — do not plan a
-            trip on it.
+            {live ? `The data feed last reported at ${evUpdated}. The battery level below is from then — do not plan a trip on it.` : 'The car last reported 3 h 40 m ago, probably asleep. The battery level below is from then — do not plan a trip on it.'}
           </Text>
-          <Pressable style={[styles.bannerBtn, { backgroundColor: colors.amberInk }]} onPress={refreshVehicle}>
-            <Text style={styles.bannerBtnText}>Ask the car to report</Text>
+          <Pressable style={[styles.bannerBtn, { backgroundColor: colors.amberInk }]} onPress={live ? () => void liveDriver.refresh() : refreshVehicle} accessibilityRole="button">
+            <Text style={styles.bannerBtnText}>{live ? 'Check again' : 'Ask the car to report'}</Text>
           </Pressable>
         </View>
       )}
@@ -73,14 +78,15 @@ export default function MyEvScreen() {
         <View style={styles.lostBanner}>
           <View style={styles.bannerLabelRow}>
             <View style={[styles.bannerDot, { backgroundColor: colors.danger }]} />
-            <Text style={[styles.bannerLabel, { color: colors.dangerInk }]}>CONNECTION LOST</Text>
+            <Text style={[styles.bannerLabel, { color: colors.dangerInk }]}>{live ? 'NO BATTERY DATA' : 'CONNECTION LOST'}</Text>
           </View>
           <Text style={[styles.bannerBody, { color: colors.dangerBody }]}>
-            Hyundai rejected our token on 11 Sep — usually a password change on the carmaker account. Charging still
-            works; only the live readings stopped.
+            {live
+              ? veh?.link === 'manual' ? 'This vehicle has no data link to Tropos, so its battery level and range are not shown. Charging works normally.' : 'The vehicle data feed has not reported recently, so readings are withheld rather than shown out of date. Charging works normally.'
+              : 'Hyundai rejected our token on 11 Sep — usually a password change on the carmaker account. Charging still works; only the live readings stopped.'}
           </Text>
-          <Pressable style={[styles.bannerBtn, { backgroundColor: colors.dangerInk }]} onPress={goConsent}>
-            <Text style={styles.bannerBtnText}>Reconnect</Text>
+          <Pressable style={[styles.bannerBtn, { backgroundColor: colors.dangerInk }]} onPress={live && veh?.link === 'manual' ? goConnect : goConsent} accessibilityRole="button">
+            <Text style={styles.bannerBtnText}>{live && veh?.link === 'manual' ? 'Connect vehicle data' : 'Reconnect'}</Text>
           </Pressable>
         </View>
       )}
@@ -211,17 +217,17 @@ const styles = StyleSheet.create({
   freshRow: { flexDirection: 'row', alignItems: 'center', gap: 7, flexShrink: 1 },
   freshDot: { width: 7, height: 7, borderRadius: 4 },
   freshLabel: { fontFamily: fonts.mono.semibold, fontSize: 10, letterSpacing: 1.1 },
-  viaLabel: { fontFamily: fonts.mono.regular, fontSize: 10.5, color: colors.textMuted },
+  viaLabel: { fontFamily: fonts.mono.regular, fontSize: 10.5, color: colors.textOnDarkMuted },
   heroReadings: { marginTop: 16, flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', gap: 12 },
   heroSoc: { fontFamily: fonts.mono.semibold, fontSize: 48, lineHeight: 50, color: colors.textOnDark },
-  heroSocUnit: { fontSize: 20, color: colors.textMuted },
+  heroSocUnit: { fontSize: 20, color: colors.textOnDarkMuted },
   heroRange: { marginTop: 8, fontFamily: fonts.archivo.regular, fontSize: 12.5, color: colors.textOnDarkMuted },
   heroStatus: { fontFamily: fonts.mono.semibold, fontSize: 15, color: colors.textOnDark },
   heroPlug: { marginTop: 6, fontFamily: fonts.archivo.regular, fontSize: 11, color: colors.textOnDarkMuted },
   heroTrack: { marginTop: 14, height: 6, borderRadius: 3, backgroundColor: colors.tealBorderDarker, overflow: 'hidden' },
   heroBar: { height: 6, borderRadius: 3 },
   heroFooter: { marginTop: 10, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
-  heroFooterText: { fontFamily: fonts.archivo.regular, fontSize: 11.5, color: colors.textMuted },
+  heroFooterText: { fontFamily: fonts.archivo.regular, fontSize: 11.5, color: colors.textOnDarkMuted },
   tileRow: { flexDirection: 'row', gap: 8 },
   tile: {
     flex: 1,

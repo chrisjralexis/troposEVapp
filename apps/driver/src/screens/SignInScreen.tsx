@@ -83,7 +83,7 @@ export default function SignInScreen() {
           <Text style={styles.secondaryBtnText}>Continue as visitor</Text>
         </Pressable>
         <Text style={styles.caption}>
-          Visitors can charge with an international card. Receipts are emailed in EC$ and USD.
+          Visitors can browse chargers without an account. Charging needs an account; prices are shown in each station's own currency.
         </Text>
       </View>
     </View>

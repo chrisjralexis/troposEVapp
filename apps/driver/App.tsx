@@ -78,7 +78,7 @@ const NAV_SCREENS = new Set([
 const DARK_SCREENS = new Set(['welcome', 'scan', 'session']);
 
 function Root() {
-  const { screen, live } = useApp();
+  const { screen, live, liveDriver } = useApp();
 
   const ScreenComponent = {
     welcome: WelcomeScreen,
@@ -116,8 +116,10 @@ function Root() {
       {NAV_SCREENS.has(screen) && <BottomNav />}
       <ReceiptSheet />
       <DeclinedSheet />
-      {live && (
-        <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, bottom: NAV_SCREENS.has(screen) ? 84 : 0 }}>
+      {/* One connectivity notice, only above the tab bar: never over a task screen's primary action (Stop,
+          Start, Save). Task screens show their own connection state; the Map shows the offline list banner. */}
+      {live && NAV_SCREENS.has(screen) && !(screen === 'map' && (liveDriver.sitesCachedAt || liveDriver.sitesUnavailable)) && (
+        <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, bottom: 84 }}>
           <OfflineBanner />
         </View>
       )}

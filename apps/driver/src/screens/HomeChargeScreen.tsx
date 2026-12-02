@@ -62,7 +62,7 @@ export default function HomeChargeScreen() {
               <Text style={styles.rowTitle}>Off-peak only</Text>
               <Text style={styles.rowSub}>22:00 — 05:00, weekdays and weekends</Text>
             </View>
-            <Toggle value={schedule} onToggle={toggleSchedule} />
+            <Toggle value={schedule} onToggle={toggleSchedule} label="Off-peak schedule" />
           </View>
 
           <View style={[styles.row, styles.rowBorder]}>
@@ -81,7 +81,7 @@ export default function HomeChargeScreen() {
               </View>
               <Text style={styles.rowSub}>Use rooftop PV export before drawing from the grid</Text>
             </View>
-            <Toggle value={solar} onToggle={toggleSolar} />
+            <Toggle value={solar} onToggle={toggleSolar} label="Solar charging" />
           </View>
         </Card>
       </View>

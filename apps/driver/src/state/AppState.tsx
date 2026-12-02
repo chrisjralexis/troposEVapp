@@ -6,7 +6,8 @@ import { BackHandler, Platform } from 'react-native';
 import { backTarget, nextStack } from './navigation';
 import { IS_LIVE } from '../data/live';
 import { useLiveDriver, type LiveDriver, type LiveHistoryItem } from './useLiveDriver';
-import { initialsOf, lastChargedLine, liveRetention, liveServices, monthSummary } from './liveMapping';
+import { initialsOf, lastChargedLine, liveRetention, liveServices, monthSummary, vehicleMonth } from './liveMapping';
+import { amount, canStop, currencyLabel as curLabel, estimateMinor, isTerminal, paymentLine, PHASE_LABEL, phaseOf, settlementOf, SETTLEMENT_HEADLINE, taxLabel, type ChargingPhase } from './chargingFlow';
 import { useStationFilters } from './useStationFilters';
 import { useDemoCharging } from './useDemoCharging';
 import {
@@ -71,8 +72,8 @@ export type Scenario = 'normal' | 'offline' | 'declined' | 'fault' | 'interrupte
  */
 export type DataState = 'live' | 'stale' | 'unavailable';
 
+// Demo-mode design values only. Live mode uses the tariff, tax rate and currency Tropos Core returns.
 export const TARIFF_XCD = 1.85;
-const USD_PER_XCD = 1 / 2.7;
 const VAT_RATE = 0.15;
 
 export interface HistorySession {
@@ -87,6 +88,9 @@ export interface HistorySession {
   siteId?: string;
   receiptNumber?: string | null;
   paymentStatus?: string | null;
+  /** Live: the session's own currency and priced gross (minor units). */
+  currency?: string | null;
+  grossMinor?: number | null;
 }
 
 export interface Receipt extends HistorySession {}
@@ -109,6 +113,9 @@ export interface Vehicle {
   linkLabel: string;
   /** Fleet assignment set in Tropos Operations (live mode). */
   assignment?: string;
+  /** Live: Core vehicle id and whether the driver owns it or it is a fleet vehicle assigned to them. */
+  id?: string;
+  ownership?: 'personal' | 'fleet';
 }
 
 export interface Scope {
@@ -170,8 +177,31 @@ export interface IssueReason {
   selected: boolean;
 }
 
-function money(xcd: number, currency: Currency) {
-  return (currency === 'USD' ? xcd * USD_PER_XCD : xcd).toFixed(2);
+/** Amounts are shown in the transaction's own currency. There is no conversion: Tropos has no verified
+ *  exchange-rate source, so a second currency is never computed. */
+function money(value: number, _currency?: Currency) {
+  return value.toFixed(2);
+}
+
+/** Live Session screen: everything comes from the session Tropos Core returned. */
+export interface LiveSessionView {
+  phase: ChargingPhase; label: string; siteName: string; chargerLine: string;
+  kwh: string; power: string; elapsed: string;
+  /** Estimate from the session's tariff; null when the tariff or energy is unknown. */
+  costEstimate: string | null; currency: string;
+  canStop: boolean; stopping: boolean; stopError: string | null;
+  link: 'ok' | 'retrying'; lastSyncAt: string | null; failureReason: string | null; simulated: boolean;
+  /** The charging site's time zone, for every time shown on the screen. */
+  timeZone: string;
+}
+
+/** Live Complete screen: the priced session and what happened to the payment. */
+export interface LiveCompleteView {
+  headline: string; ended: boolean; failed: boolean; failureReason: string | null;
+  kwh: string; elapsed: string; window: string; siteName: string;
+  tariffLine: string; idle: string | null; sessionFee: string | null; net: string; tax: string; taxLabel: string; total: string; currency: string;
+  payment: { text: string; tag: string; tone: 'ok' | 'warn' | 'muted' };
+  receiptLine: string; receipt: HistorySession | null;
 }
 
 export interface TopupOption {
@@ -185,6 +215,8 @@ interface AppContextValue {
   screen: Screen;
   currency: Currency;
   currencyLabel: string;
+  /** Currency of the wallet (live) or the design's EC$ (demo). */
+  walletCurrencyLabel: string;
   charging: boolean;
   receipt: Receipt | null;
   sessions: HistorySession[];
@@ -307,6 +339,7 @@ interface AppContextValue {
   onlyAvail: boolean;
   dcOnly: boolean;
   publicOnly: boolean;
+  fitsOnly: boolean;
   mapMode: MapMode;
   routeId: string;
   route: RouteResult | null;
@@ -314,6 +347,8 @@ interface AppContextValue {
   nearestSite: DerivedSite;
 
   // nav
+  /** Previous screen (false when there is none, e.g. at Home). */
+  goBack: () => boolean;
   goWelcome: () => void;
   goSignIn: () => void;
   goVehicle: () => void;
@@ -351,6 +386,11 @@ interface AppContextValue {
   phase: string | null;
   liveError: string | null;
   dismissLiveError: () => void;
+  /** Live only (null in demo mode). */
+  liveSessionView: LiveSessionView | null;
+  liveCompleteView: LiveCompleteView | null;
+  /** Live: a charging session is open (not completed or failed). */
+  sessionOpen: boolean;
   /** Session/receipt display strings: prototype copy in demo mode, derived from the session in live mode. */
   sessionSoc: string;
   sessionChargerLine: string;
@@ -363,12 +403,11 @@ interface AppContextValue {
   // actions
   startSession: () => void;
   /** Live: start on the exact charger/connector resolved from a scanned or typed code. */
-  startScanned: (r: { siteId: string; chargerId: string; connectorNo: number }) => Promise<void>;
+  startScanned: (r: { siteId: string; chargerId: string; connectorNo: number; tariff: import('@tropos/api-client').ResolvedCharger['tariff'] }) => Promise<void>;
   stopSession: () => void;
   resumeSession: () => void;
   closeDeclined: () => void;
   payFromBalance: () => void;
-  toggleCurrency: () => void;
   openReceipt: (s: HistorySession) => void;
   closeReceipt: () => void;
   toggleAutoTopUp: () => void;
@@ -378,6 +417,8 @@ interface AppContextValue {
   resetUnread: () => void;
   copyCode: () => void;
   selectVehicle: (index: number) => void;
+  /** Live: make this vehicle active once it appears in the list (e.g. just registered). */
+  selectVehicleId: (id: string) => void;
   toggleSchedule: () => void;
   toggleSolar: () => void;
   toggleScope: (key: Scope['key']) => void;
@@ -395,6 +436,7 @@ interface AppContextValue {
   toggleOnlyAvail: () => void;
   toggleDcOnly: () => void;
   togglePublicOnly: () => void;
+  toggleFitsOnly: () => void;
   clearFilters: () => void;
   setMapMode: (m: MapMode) => void;
   setRoute: (r: RouteResult | null) => void;
@@ -408,13 +450,15 @@ const AppContext = createContext<AppContextValue | null>(null);
 export function AppStateProvider({ children }: { children: React.ReactNode }) {
   // Domain hooks: live Core data, station finder, demo charging simulation.
   const live = useLiveDriver();
-  const stations = useStationFilters(live.sitesV);
+  // Active vehicle's port for the "fits my vehicle" filter (live: the registered vehicle; demo: the design Kona).
+  const [inletForFilter, setInletForFilter] = useState<string | null>(IS_LIVE ? null : 'CCS2');
+  const stations = useStationFilters(live.sitesV, inletForFilter);
   const [scenario, setScenarioState] = useState<Scenario>('normal');
   const demo = useDemoCharging(scenario);
 
   // Navigation and UI state.
   const [screen, setScreen] = useState<Screen>('welcome');
-  const [currency, setCurrency] = useState<Currency>('XCD');
+  const currency: Currency = 'XCD';
   const [charging, setCharging] = useState(false);
   const [receipt, setReceipt] = useState<Receipt | null>(null);
   const [declined, setDeclined] = useState(false);
@@ -431,6 +475,14 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
 
   // Vehicle, consent and home-charging preferences.
   const [activeVehicle, setActiveVehicle] = useState(0);
+  const [wantVehicleId, setWantVehicleId] = useState<string | null>(null);
+  // Live: keep the active vehicle valid when the list changes (registered, removed, assignment ended).
+  useEffect(() => {
+    if (!IS_LIVE) return;
+    if (wantVehicleId) { const ix = live.vehicles.findIndex((v) => v.id === wantVehicleId); if (ix >= 0) { setActiveVehicle(ix); setWantVehicleId(null); return; } }
+    if (activeVehicle >= live.vehicles.length && activeVehicle !== 0) setActiveVehicle(0);
+    setInletForFilter((live.vehicles[activeVehicle] ?? live.vehicles[0])?.inlet ?? null);
+  }, [live.vehicles, wantVehicleId, activeVehicle]);
   const [schedule, setSchedule] = useState(true);
   const [solar, setSolar] = useState(false);
   const [perms, setPerms] = useState({ info: true, odo: true, loc: false, ctrl: false });
@@ -438,26 +490,30 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
   // Issue reporting: which session the report is about, and the case id once sent.
   const [issueIx, setIssueIx] = useState(0);
   const [issueSent, setIssueSent] = useState(false);
-  const [issueTarget, setIssueTarget] = useState<{ sessionId: string; siteId: string; costXcd: number } | null>(null);
+  const [issueTarget, setIssueTarget] = useState<{ sessionId: string; siteId: string; costMinor: number } | null>(null);
   const [issueRef, setIssueRef] = useState<string | null>(null);
 
   useEffect(() => () => { if (copyTimerRef.current) clearTimeout(copyTimerRef.current); }, []);
 
+  // Navigation history: forward navigation pushes, "back" pops (see navigation.ts for the rules).
+  const navStack = useRef<Screen[]>([]);
+  const go = useCallback((s: Screen) => setScreen((cur) => { navStack.current = nextStack(navStack.current, cur, s); return s; }), []);
+
   const { t, soc, resumed } = demo;
   const { selectedId } = stations.state;
   const liveSession = IS_LIVE ? live.session : null;
-  const balanceXcd = IS_LIVE ? live.balanceXcd ?? 0 : demoBalanceXcd;
+  const balanceXcd = IS_LIVE ? (live.balanceMinor == null ? 0 : live.balanceMinor / 100) : demoBalanceXcd;
 
   const startSession = useCallback(() => {
     if (IS_LIVE) {
-      void live.start(selectedId, activeVehicle).then((ok) => { if (ok) { setScreen('session'); setCharging(true); } });
+      void live.start(selectedId, activeVehicle).then((ok) => { if (ok) go('session'); });
       return;
     }
     if (scenario === 'declined' && !paidFromBalance) { setDeclined(true); return; }
     setScreen('session');
     setCharging(true);
     demo.begin();
-  }, [scenario, paidFromBalance, demo, live, selectedId, activeVehicle]);
+  }, [scenario, paidFromBalance, demo, live, selectedId, activeVehicle, go]);
 
   const payFromBalance = useCallback(() => {
     setDeclined(false);
@@ -468,8 +524,10 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
   }, [demo]);
 
   const stopSession = useCallback(() => {
-    if (IS_LIVE && live.session) {
-      void live.stop().then(() => { setCharging(false); setScreen('complete'); });
+    // Live: only ask. The Complete screen opens when Tropos reports the session ended (effect below);
+    // a failed or timed-out stop leaves the driver on the Session screen with the real state.
+    if (IS_LIVE) {
+      if (live.session) void live.stop();
       return;
     }
     demo.stop();
@@ -490,17 +548,32 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
   const logOut = useCallback(() => {
     if (IS_LIVE) void live.signOut();
     demo.reset();
+    navStack.current = [];
     setScreen('welcome');
     setCharging(false);
     setReceipt(null);
     setDeclined(false);
+    // Nothing of the previous person survives into the next sign-in.
+    setActiveVehicle(0); setIssueTarget(null); setIssueRef(null); setIssueSent(false); setTopupDone(false);
   }, [demo, live]);
 
-  // Live: a session still in progress (app restarted, connection dropped) reopens on the Session screen;
-  // a signed-out driver lands on Sign in rather than an empty account.
+  // Live: a session still in progress (app restarted, connection dropped, start retried) reopens on the
+  // Session screen; a signed-out driver lands on Sign in rather than an empty account.
+  // Shown once per recovery, as soon as the driver is past Welcome / Sign in (recovery often finishes during sign-in).
+  const recoveryShown = useRef(false);
   useEffect(() => {
-    if (IS_LIVE && live.recovered) { setScreen('session'); setCharging(true); }
-  }, [live.recovered]);
+    if (!IS_LIVE) return;
+    if (!live.recovered) { recoveryShown.current = false; return; }
+    if (recoveryShown.current || screen === 'welcome' || screen === 'signin') return;
+    recoveryShown.current = true;
+    if (screen !== 'session') go('session');
+  }, [live.recovered, screen, go]);
+  // Live: the Complete screen opens only when Tropos reports the session ended, and only from the Session screen.
+  const liveState = IS_LIVE ? live.session?.state ?? null : null;
+  useEffect(() => {
+    if (!IS_LIVE || !liveState) return;
+    if (isTerminal(phaseOf({ state: liveState as never }))) setScreen((cur) => (cur === 'session' ? 'complete' : cur));
+  }, [liveState]);
   useEffect(() => {
     if (IS_LIVE && live.auth === 'sign-in-required') setScreen((cur) => (cur === 'welcome' || cur === 'signin' ? cur : 'signin'));
   }, [live.auth]);
@@ -512,8 +585,6 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   // Navigation history: forward navigation pushes, "back" pops (see navigation.ts for the rules).
-  const navStack = useRef<Screen[]>([]);
-  const go = useCallback((s: Screen) => setScreen((cur) => { navStack.current = nextStack(navStack.current, cur, s); return s; }), []);
   const goBack = useCallback((): boolean => {
     const t = backTarget(navStack.current, screen);
     if (!t) return false;
@@ -549,12 +620,59 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     const lsSite = ls ? currentSite(ls.siteId) : null;
     const hhmm = (iso: string | null) => (iso ? new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Grenada' }) : '—');
     const day = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'America/Grenada' }) : '');
-    // Estimated: Kona 6.1 km/kWh vs 8.1 L/100 km petrol, grid factor gd-grid-cm-2014 (to verify).
-    const co2Kg = avoidedTransportKg(finalKwhNum, 6.1, 8.1, emissionFactor());
-    const phaseLabel = livePhase === 'authorising' ? 'AUTHORISING' : livePhase === 'handshake' ? 'CONNECTING TO VEHICLE' : null;
+    // Estimated vs 8.1 L/100 km petrol, grid factor gd-grid-cm-2014 (to verify). Demo: the design's Kona (6.1 km/kWh);
+    // live: the session vehicle's own efficiency, or no estimate when the session has no vehicle.
+    const lsVehicle = ls?.vehicleId ? live.vehicles.find((v) => v.id === ls.vehicleId) ?? null : null;
+    const co2Kg = ls ? (lsVehicle?.kmPerKwh != null ? avoidedTransportKg(finalKwhNum, lsVehicle.kmPerKwh, 8.1, emissionFactor()) : null) : avoidedTransportKg(finalKwhNum, 6.1, 8.1, emissionFactor());
+    const phaseLabel = ls ? PHASE_LABEL[phaseOf(ls)] : null;
 
-    const stale = scenario === 'stale';
-    const lost = scenario === 'lost';
+    // Live views: built from the session Tropos Core returned (never the design's sample values).
+    const sessCur = ls ? curLabel(ls.price?.gross.currency ?? ls.tariff?.currency ?? lsSite?.currency ?? null) : '—';
+    const tz = ls?.timeZone ?? lsSite?.timeZone ?? 'America/Grenada';
+    const at = (iso: string | null | undefined, o: Intl.DateTimeFormatOptions) => (iso ? new Date(iso).toLocaleString('en-GB', { ...o, timeZone: tz }) : '—');
+    const liveSessionView: LiveSessionView | null = ls ? (() => {
+      const ph = phaseOf(ls);
+      const est = estimateMinor(ls.energyKwh.value, ls.tariff);
+      return {
+        phase: ph, label: PHASE_LABEL[ph], siteName: ls.siteName ?? lsSite?.name ?? ls.siteId,
+        chargerLine: [ls.chargerOcppId, `connector ${ls.connectorNo}`, ls.connectorStandard, ls.vehicleLabel ?? 'no vehicle selected'].filter(Boolean).join(' · '),
+        kwh: ls.energyKwh.value == null ? '—' : ls.energyKwh.value.toFixed(1),
+        power: ls.powerKw.value == null ? '—' : ls.powerKw.value.toFixed(1),
+        elapsed: ls.startedAt ? `${mm}:${ss}` : '—',
+        costEstimate: est == null ? null : amount(est), currency: sessCur,
+        canStop: canStop(ph) && !live.busy.stop, stopping: live.busy.stop || ph === 'stopping' || ph === 'finalising',
+        stopError: live.stopError, link: live.link, lastSyncAt: live.lastSyncAt, failureReason: ls.failureReason, simulated: ls.simulated, timeZone: tz,
+      };
+    })() : null;
+    const liveCompleteView: LiveCompleteView | null = ls && isTerminal(phaseOf(ls)) ? (() => {
+      const p = ls.price;
+      const st = settlementOf(ls);
+      const fee = (m: { amountMinor: number } | undefined) => (m && m.amountMinor > 0 ? amount(m.amountMinor) : null);
+      const receiptNo = ls.receiptNumber ?? null;
+      return {
+        headline: SETTLEMENT_HEADLINE[st], ended: true, failed: ls.state === 'failed', failureReason: ls.failureReason,
+        kwh: ls.energyKwh.value == null ? (p ? p.energyKwh.toFixed(1) : '0.0') : (p?.energyKwh ?? ls.energyKwh.value).toFixed(1),
+        elapsed: ls.startedAt ? `${mm}:${ss}` : '—',
+        siteName: ls.siteName ?? lsSite?.name ?? ls.siteId,
+        window: `${ls.siteName ?? lsSite?.name ?? ls.siteId} · ${ls.chargerOcppId ?? 'charger'} · connector ${ls.connectorNo}\n${at(ls.startedAt ?? ls.endedAt, { day: 'numeric', month: 'short', year: 'numeric' })}, ${at(ls.startedAt, { hour: '2-digit', minute: '2-digit' })} — ${at(ls.endedAt, { hour: '2-digit', minute: '2-digit' })}`,
+        tariffLine: ls.tariff ? `${amount(ls.tariff.energyPriceMinorPerKwh)} ${sessCur} / kWh` : '—',
+        idle: fee(p?.idle), sessionFee: fee(p?.sessionFee),
+        net: p ? amount(p.net.amountMinor) : '0.00', tax: p ? amount(p.tax.amountMinor) : '0.00',
+        taxLabel: taxLabel(ls.tariff?.taxRate, ls.territory), total: p ? amount(p.gross.amountMinor) : '0.00', currency: sessCur,
+        payment: paymentLine(ls),
+        receiptLine: receiptNo ? `Sandbox receipt ${receiptNo} · tariff ${p?.tariffVersionId ?? ls.tariff?.id ?? '—'} · not a tax invoice` : st === 'not_charged' ? 'No receipt: nothing was charged.' : 'No receipt yet: the payment was not taken.',
+        receipt: p ? { id: receiptNo ?? ls.id, site: ls.siteName ?? ls.siteId, date: `${at(ls.endedAt, { day: 'numeric', month: 'short', year: 'numeric' })} · ${at(ls.startedAt, { hour: '2-digit', minute: '2-digit' })}`,
+          vehicle: ls.vehicleLabel ?? '—', kwh: p.energyKwh.toFixed(1), costXcd: p.gross.amountMinor / 100, sessionId: ls.id, siteId: ls.siteId,
+          receiptNumber: receiptNo, paymentStatus: ls.paymentStatus ?? null, currency: p.gross.currency, grossMinor: p.gross.amountMinor } : null,
+      };
+    })() : null;
+    const siteCur = curLabel(priceSite?.currency ?? live.walletCurrency ?? null);
+
+    // Live: the active vehicle's own data points. No telemetry link → unavailable (never a figure).
+    const liveVeh = IS_LIVE ? live.vehicles[activeVehicle] ?? live.vehicles[0] ?? null : null;
+    const liveFresh = liveVeh && liveVeh.telematics.linked ? freshness(liveVeh.soc.observedAt, 3600) : null;
+    const stale = IS_LIVE ? liveFresh === 'stale' : scenario === 'stale';
+    const lost = IS_LIVE ? liveFresh == null || liveFresh === 'unavailable' || liveVeh?.soc.value == null : scenario === 'lost';
     const dataState: DataState = lost ? 'unavailable' : stale ? 'stale' : 'live';
     const primaryLink: VehicleLink = lost ? 'lost' : stale ? 'stale' : 'live';
 
@@ -591,17 +709,21 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     const liveMonth = monthSummary(live.history, new Date());
     // Live: the driver's own and assigned fleet vehicles from Tropos Core. Battery level is shown only
     // when the vehicle reports it; otherwise "—" (never a guess).
-    const vehicles: Vehicle[] = IS_LIVE && live.vehicles.length
+    // Live: never the design's sample cars, even when the account has none (Garage shows an empty state).
+    const vehicles: Vehicle[] = IS_LIVE
       ? live.vehicles.map((v, i) => {
-          const mine = live.history.filter((h) => h.vehicle === v.model);
+          const mine = vehicleMonth(live.history, v.id, new Date());
           const fr = freshness(v.soc.observedAt, 3600);
           const link: VehicleLink = !v.telematics.linked ? 'manual' : fr === 'live' ? 'live' : fr === 'stale' ? 'stale' : 'lost';
+          const simulated = (v.telematics.provider ?? '').startsWith('sim.') || v.soc.quality === 'simulated';
+          const fresh = link === 'live' ? (simulated ? 'SIMULATED DATA' : 'CONNECTED') : link === 'stale' ? 'DATA STALE' : 'NO RECENT DATA';
           return {
+            id: v.id, ownership: v.ownership ?? 'personal',
             name: v.model, plate: v.plate, battery: `${v.batteryKwh} kWh`, connector: v.inlet,
             soc: v.soc.value == null || link === 'lost' ? null : Math.round(v.soc.value),
-            monthKwh: mine.reduce((acc, h) => acc + (Number(h.kwh) || 0), 0).toFixed(0), monthCostXcd: mine.reduce((acc, h) => acc + h.costXcd, 0), sessions: String(mine.length),
+            monthKwh: mine.kwh.toFixed(0), monthCostXcd: mine.grossMinor / 100, sessions: String(mine.sessions),
             active: activeVehicle === i, link,
-            linkLabel: link === 'manual' ? VEHICLE_LINK_LABEL.manual : `${link === 'live' ? 'LIVE' : link === 'stale' ? 'DATA STALE' : 'NO RECENT DATA'} · ${(v.telematics.provider ?? 'vehicle').toUpperCase()}${v.ownership === 'fleet' ? ' · FLEET' : ''}`,
+            linkLabel: link === 'manual' ? `${VEHICLE_LINK_LABEL.manual}${v.ownership === 'fleet' ? ' · FLEET' : ''}` : `${fresh}${simulated ? '' : ' · ' + (v.telematics.provider ?? 'vehicle').toUpperCase()}${v.ownership === 'fleet' ? ' · FLEET' : ''}`,
             assignment: v.assignment ? `Fleet vehicle · ${v.assignment.departureAt ? 'departs ' + hhmm(v.assignment.departureAt) : 'no departure set'}${v.assignment.requiredSocPct != null ? ' · needs ' + v.assignment.requiredSocPct + '%' : ''}` : undefined,
           };
         })
@@ -619,8 +741,10 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     return {
       screen,
       currency,
-      currencyLabel: currency === 'USD' ? 'USD' : 'EC$',
-      charging,
+      // Live: the currency of the selected station's tariff (or the wallet's); demo: the design's EC$.
+      currencyLabel: IS_LIVE ? siteCur : 'EC$',
+      walletCurrencyLabel: IS_LIVE ? curLabel(live.walletCurrency) : 'EC$',
+      charging: IS_LIVE ? !!ls && !isTerminal(phaseOf(ls)) : charging,
       receipt,
       sessions: IS_LIVE ? live.history : SESSIONS,
       scenario,
@@ -652,9 +776,10 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       finalVat: money(fromMinor(finalSplit.tax), currency),
       endMinute: t === 0 ? '25' : String(6 + Math.floor(secs / 60)).padStart(2, '0'),
 
-      priceKwh: money(tariffXcd, currency),
+      priceKwh: IS_LIVE ? (priceSite?.price == null ? '—' : money(priceSite.price)) : money(tariffXcd, currency),
       idleFee: money(IS_LIVE ? priceSite?.idle ?? 0 : 0.5, currency),
-      hold: money(150, currency),
+      // Live: the territory's minimum wallet balance from the refusal (no card hold exists in the sandbox).
+      hold: IS_LIVE ? (live.declined?.kind === 'insufficient_balance' && live.declined.minimumMinor != null ? amount(live.declined.minimumMinor) : '—') : money(150, currency),
       monthSpend: money(IS_LIVE ? liveMonth.spendXcd : 263, currency),
       monthLabel: IS_LIVE ? liveMonth.label : 'SEPTEMBER',
       monthKwhTotal: IS_LIVE ? liveMonth.kwh : '142',
@@ -675,10 +800,10 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
 
       isOffline: scenario === 'offline',
       faultActive: scenario === 'fault',
-      declinedOpen: declined || (IS_LIVE && live.declined),
+      declinedOpen: declined || (IS_LIVE && !!live.declined),
 
       balance: money(balanceXcd, currency),
-      balanceKwh: Math.round(balanceXcd / tariffXcd),
+      balanceKwh: IS_LIVE && (priceSite?.price == null || priceSite.currency !== live.walletCurrency) ? 0 : Math.round(balanceXcd / tariffXcd),
       autoTopUp,
       autoAmount: money(200, currency),
       autoThreshold: money(50, currency),
@@ -712,18 +837,21 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       dataState,
       dataStale: stale,
       dataLost: lost,
-      freshLabel: stale ? 'DATA STALE · 3 H 40 M OLD' : lost ? 'CONNECTION LOST · 11 SEP' : 'LIVE',
-      sourceLabel: 'Hyundai Bluelink',
+      freshLabel: IS_LIVE
+        ? (!liveVeh ? 'NO VEHICLE' : !liveVeh.telematics.linked ? 'NO DATA LINK' : lost ? 'NO RECENT DATA' : `${stale ? 'DATA STALE' : 'UPDATED'} · ${at(liveVeh.soc.observedAt, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).toUpperCase()}`)
+        : stale ? 'DATA STALE · 3 H 40 M OLD' : lost ? 'CONNECTION LOST · 11 SEP' : 'LIVE',
+      sourceLabel: IS_LIVE ? (!liveVeh?.telematics.linked ? 'NO PROVIDER' : (liveVeh.telematics.provider ?? '').startsWith('sim.') ? 'SIMULATED DATA FEED' : (liveVeh.telematics.provider ?? '—').toUpperCase()) : 'Hyundai Bluelink',
       // When the connection is lost the readings are withheld, never shown as a
       // last-known number. This is a hard requirement of the design.
-      evSoc: lost ? '—' : String(roundedSoc),
-      evSocPct: lost ? '0%' : `${roundedSoc}%`,
-      evRange: lost ? '—' : String(Math.round(roundedSoc * 3.9)),
-      evStatus: lost ? 'Unknown' : charging ? 'Charging' : 'Not charging',
-      evPlug: lost ? 'No data from the car' : charging ? 'Plugged in · 57.2 kW' : 'Unplugged',
-      evLimit: '80',
-      evUpdated: stale ? '3 h 40 m ago' : lost ? '11 Sep, 08:14' : '2 minutes ago',
-      evOdo: '18 412',
+      evSoc: IS_LIVE ? (lost || liveVeh?.soc.value == null ? '—' : String(Math.round(liveVeh.soc.value))) : lost ? '—' : String(roundedSoc),
+      evSocPct: IS_LIVE ? (lost || liveVeh?.soc.value == null ? '0%' : `${Math.round(liveVeh.soc.value)}%`) : lost ? '0%' : `${roundedSoc}%`,
+      evRange: IS_LIVE ? (lost || liveVeh?.range.value == null ? '—' : String(Math.round(liveVeh.range.value))) : lost ? '—' : String(Math.round(roundedSoc * 3.9)),
+      // Live: a Tropos session for this vehicle is the only charging status Tropos knows; the car's own plug state is not read.
+      evStatus: IS_LIVE ? (ls && !isTerminal(phaseOf(ls)) && ls.vehicleId === liveVeh?.id ? 'Charging at a Tropos charger' : 'Not reported') : lost ? 'Unknown' : charging ? 'Charging' : 'Not charging',
+      evPlug: IS_LIVE ? 'Not reported by the vehicle' : lost ? 'No data from the car' : charging ? 'Plugged in · 57.2 kW' : 'Unplugged',
+      evLimit: IS_LIVE ? '—' : '80',
+      evUpdated: IS_LIVE ? (liveVeh?.soc.observedAt ? at(liveVeh.soc.observedAt, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—') : stale ? '3 h 40 m ago' : lost ? '11 Sep, 08:14' : '2 minutes ago',
+      evOdo: IS_LIVE ? '—' : '18 412',
       scopes,
       scopeSummary: `${scopes.filter((s) => s.on).length} of ${scopes.length}`,
 
@@ -739,19 +867,19 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         {
           label: 'CHARGING COST',
           value: money(263, currency),
-          note: `${currency === 'USD' ? 'USD' : 'EC$'} paid, including VAT`,
+          note: `EC$ paid, including VAT`,
           measured: true,
         },
         {
           label: 'COST / KM',
           value: money(0.28, currency),
-          note: `${currency === 'USD' ? 'USD' : 'EC$'} — charging cost over odometer distance`,
+          note: `EC$ — charging cost over odometer distance`,
           measured: false,
         },
         {
           label: 'FUEL NOT BOUGHT',
           value: money(384, currency),
-          note: `${currency === 'USD' ? 'USD' : 'EC$'} — petrol at 8.1 l/100 km and 8.50 a litre`,
+          note: `EC$ — petrol at 8.1 l/100 km and 8.50 a litre`,
           measured: false,
         },
         { label: 'SESSIONS', value: '6', note: 'completed charging sessions', measured: true },
@@ -810,8 +938,8 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       goIssue: () => {
         // From a receipt, the report is about that session; from Complete, about the live session just ended.
         const target = receipt?.sessionId
-          ? { sessionId: receipt.sessionId, siteId: receipt.siteId ?? '', costXcd: receipt.costXcd }
-          : liveSession ? { sessionId: liveSession.id, siteId: liveSession.siteId, costXcd: liveSession.price ? fromMinor(liveSession.price.gross) : 0 } : null;
+          ? { sessionId: receipt.sessionId, siteId: receipt.siteId ?? '', costMinor: receipt.grossMinor ?? Math.round(receipt.costXcd * 100) }
+          : liveSession ? { sessionId: liveSession.id, siteId: liveSession.siteId, costMinor: liveSession.price?.gross.amountMinor ?? 0 } : null;
         setIssueTarget(target);
         setReceipt(null);
         setIssueSent(false);
@@ -834,25 +962,25 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       liveDriver: live,
       activeVehicleIndex: activeVehicle,
       sessionSoc: ls ? '—' : String(roundedSoc),
-      sessionChargerLine: ls ? `Connector ${ls.connectorNo} · CCS2 · Kona Electric` : 'GND-GA-01 · CCS2 · Kona Electric',
+      sessionChargerLine: liveSessionView ? liveSessionView.chargerLine : 'GND-GA-01 · CCS2 · Kona Electric',
+      liveSessionView, liveCompleteView, sessionOpen: !!ls && !isTerminal(phaseOf(ls)),
       sessionWindow: ls ? `${lsSite?.name ?? ls.siteId} · connector ${ls.connectorNo}\n${day(ls.startedAt)}, ${hhmm(ls.startedAt)} — ${hhmm(ls.endedAt)}` : '',
       invoiceLine: ls ? `Sandbox receipt ${(ls as { receiptNumber?: string | null }).receiptNumber ?? ls.id} · tariff ${ls.price?.tariffVersionId ?? '—'} · not a tax invoice` : 'Tax invoice INV-90418 · REAP Charge Ltd. · TIN 473-00-1182',
-      co2Line: `≈ ${Math.round(ls ? co2Kg : 18)} kg CO₂ avoided vs petrol`,
-      paidLine: ls ? 'Paid from Tropos wallet (sandbox)' : 'Paid with Visa ···· 4417',
-      settledLabel: ls ? (ls.state === 'completed' ? 'SETTLED' : 'PENDING') : 'SETTLED',
+      co2Line: ls ? (co2Kg == null ? 'No CO₂ estimate: the vehicle or its efficiency is not known' : `≈ ${Math.round(co2Kg)} kg CO₂ avoided vs petrol`) : `≈ 18 kg CO₂ avoided vs petrol`,
+      paidLine: liveCompleteView ? liveCompleteView.payment.text : 'Paid with Visa ···· 4417',
+      settledLabel: liveCompleteView ? liveCompleteView.payment.tag : 'SETTLED',
       phase: livePhase,
       liveError: live.error,
       dismissLiveError: live.dismissError,
 
       startSession,
-      startScanned: async (r: { siteId: string; chargerId: string; connectorNo: number }) => {
-        if (await live.startScanned(r, activeVehicle)) { setScreen('session'); setCharging(true); }
+      startScanned: async (r) => {
+        if (await live.startScanned(r, activeVehicle)) go('session');
       },
       stopSession,
       resumeSession: demo.resume,
       closeDeclined: () => { setDeclined(false); live.closeDeclined(); },
       payFromBalance,
-      toggleCurrency: () => setCurrency((c) => (c === 'USD' ? 'XCD' : 'USD')),
       openReceipt: (s: HistorySession) => setReceipt({ ...s }),
       closeReceipt: () => setReceipt(null),
       toggleAutoTopUp: () => setAutoTopUp((v) => !v),
@@ -861,7 +989,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         setTopupDone(false);
       },
       confirmTopup: () => {
-        if (IS_LIVE) { void live.topup(topupPick).then((ok) => setTopupDone(ok)); return; }
+        if (IS_LIVE) { if (live.busy.topup) return; void live.topup(topupPick).then((ok) => setTopupDone(ok)); return; }
         setDemoBalanceXcd((b) => b + topupPick);
         setTopupDone(true);
       },
@@ -869,6 +997,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       resetUnread: () => setUnread(2),
       copyCode,
       selectVehicle: setActiveVehicle,
+      selectVehicleId: setWantVehicleId,
       toggleSchedule: () => setSchedule((v) => !v),
       toggleSolar: () => setSolar((v) => !v),
       toggleScope: (key: Scope['key']) => {
@@ -906,6 +1035,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       toggleOnlyAvail: stations.actions.toggleOnlyAvail,
       toggleDcOnly: stations.actions.toggleDcOnly,
       togglePublicOnly: stations.actions.togglePublicOnly,
+      toggleFitsOnly: stations.actions.toggleFitsOnly,
       clearFilters: stations.actions.clearFilters,
       setMapMode: stations.actions.setMapMode,
       setRoute: stations.actions.setRoute,

@@ -60,7 +60,7 @@ paths:
   /v1/me:
     get: { summary: Caller identity, memberships and effective permissions, responses: { '200': { description: ok }, '401': { description: unauthenticated } } }
   /v1/sites:
-    get: { summary: Charging sites visible to the caller (public sites for anonymous; restricted sites for members), security: [{}, { bearer: [] }], responses: { '200': { description: ok } } }
+    get: { summary: Charging sites visible to the caller (public sites for anonymous; restricted sites for members). Each site carries tariff (version in force: id, currency, prices, taxRate), territory and timeZone, and per-charger lifecycle, security: [{}, { bearer: [] }], responses: { '200': { description: ok } } }
     post: { summary: Create a planned charging site (sites.write on the operator tenant; parish must be canonical), responses: { '201': { description: created }, '409': { description: id exists } } }
   /v1/sites/{id}:
     get: { summary: One site with chargers, connectors (status + freshness) and current tariff, security: [{}, { bearer: [] }], parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: ok }, '404': { description: not found or not visible } } }
@@ -81,17 +81,19 @@ paths:
               properties:
                 siteId: { type: string }
                 connectorNo: { type: integer, minimum: 1, maximum: 16 }
+                chargerId: { type: string, description: 'With chargerId, connectorNo is that charger''s own connector (QR scan)' }
                 vehicleId: { type: string }
                 paymentMethod: { type: string, enum: [wallet, card_sandbox, fleet_account], default: wallet }
+                expectedTariffVersionId: { type: string, description: 'Tariff version the driver confirmed; a different version in force gives 409 tariff_changed' }
                 idempotencyKey: { type: string }
       responses:
         '201': { description: 'Session created; state is authorising, or failed with failureReason (charger rejected / timed out)' }
-        '409': { description: idempotency key reused with different body }
+        '409': { description: 'idempotency key reused with different body; active_session (details.sessionId: the driver already has a session in progress); tariff_changed (details.tariffVersionId)' }
         '422': { description: 'incompatible connector, site not live, or payment_declined' }
   /v1/sessions/{id}:
-    get: { summary: Session with live meter data (DataPoint) and price when completed, parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: ok }, '404': { description: not found } } }
+    get: { summary: 'Session with live meter data (DataPoint), price and payment status when completed, and its context: siteName, chargerOcppId, connectorStandard, connectorPowerKw, vehicleLabel, territory, timeZone, tariff (the version priced for this session), paymentMethod, stopRequestedAt', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: ok }, '404': { description: not found } } }
   /v1/sessions/{id}/stop:
-    post: { summary: Stop (driver or operator). Prices from tariff version; captures payment, parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: completed session }, '409': { description: not stoppable }, '503': { description: charger unreachable } } }
+    post: { summary: 'Stop (driver or operator). Prices from tariff version; captures payment. Idempotent: a repeated stop, or a stop of a finishing or finished session, returns the session as it is now (state tells the outcome; never assume completed)', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: 'session (charging with stopRequestedAt, finishing, completed or failed)' }, '409': { description: 'not stoppable (e.g. interrupted: awaiting reconciliation)' }, '503': { description: charger unreachable } } }
   /v1/chargers:
     get: { summary: Operator charger list with heartbeat freshness (chargers.read), responses: { '200': { description: ok } } }
   /v1/chargers/{id}/commands:
@@ -112,7 +114,13 @@ paths:
     get: { summary: Support inbox (support.manage), responses: { '200': { description: ok } } }
     post: { summary: Report an issue — routed to the site operator, responses: { '201': { description: created } } }
   /v1/vehicles:
-    get: { summary: Vehicles — scope=mine (owned/assigned) or scope=tenant (vehicles.read). SoC/range are DataPoints gated by active consent, parameters: [{ name: scope, in: query, schema: { type: string, enum: [mine, tenant] } }], responses: { '200': { description: ok } } }
+    get: { summary: Vehicles — scope=mine (owned/assigned) or scope=tenant (vehicles.read). SoC/range are DataPoints gated by active consent. Archived vehicles are not listed; kmPerKwh is null when unknown, parameters: [{ name: scope, in: query, schema: { type: string, enum: [mine, tenant] } }], responses: { '200': { description: ok } } }
+    post:
+      summary: The caller registers their own vehicle (personal, no telematics). Fleet vehicles are created in Operations
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [make, model, plate, batteryKwh, inlet], properties: { make: { type: string }, model: { type: string }, plate: { type: string }, batteryKwh: { type: number }, inlet: { type: string, enum: [CCS2, CCS1, Type 2, CHAdeMO, CHAdeMO+Type2, GBT, NACS] }, kmPerKwh: { type: number, description: optional; unknown is stored as unknown } } } } } }
+      responses: { '201': { description: registered }, '400': { description: invalid }, '409': { description: plate_registered } }
+  /v1/vehicles/{id}/archive:
+    post: { summary: Remove one of the caller's own vehicles (archived; receipts keep it). Refused while charging or while its data sharing is active, parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: archived }, '404': { description: not found, not yours, or a fleet vehicle }, '409': { description: active_session or consent_active } } }
   /v1/consents:
     get: { summary: Caller's consents, responses: { '200': { description: ok } } }
     post: { summary: Grant vehicle-data consent (scoped), responses: { '201': { description: granted } } }
@@ -310,7 +318,7 @@ paths:
   /v1/me/push-tokens/revoke:
     post: { summary: Stop push delivery to all of the caller's devices, responses: { '200': { description: revoked } } }
   /v1/chargers/resolve:
-    get: { summary: Resolve a scanned charger code (tropos:OCPPID:n, https://…/c/OCPPID/n or EVSE id) to site, charger and connector, security: [{}], parameters: [{ name: code, in: query, required: true, schema: { type: string } }], responses: { '200': { description: resolved }, '400': { description: not a Tropos code }, '404': { description: unknown charger } } }
+    get: { summary: Resolve a scanned charger code (tropos:OCPPID:n, https://…/c/OCPPID/n or EVSE id) to site, charger and connector, with that site's tariff in force (tariff null = not priced, not startable), security: [{}], parameters: [{ name: code, in: query, required: true, schema: { type: string } }], responses: { '200': { description: resolved }, '400': { description: not a Tropos code }, '404': { description: unknown charger } } }
   /v1/sessions/{id}/receipt:
     get: { summary: Printable receipt for a completed session (payer or operator; audited). Sandbox receipts are not tax invoices, parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: HTML receipt }, '404': { description: not found or not permitted } } }
   /v1/client-errors:

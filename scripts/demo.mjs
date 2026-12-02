@@ -115,6 +115,6 @@ if (SMOKE && !stopping) {
   }
   for (const p of ['/', '/api/v1/sites']) { const r = await fetch(`http://127.0.0.1:8081${p}`); if (!r.ok) fails.push(`Driver ${p} → ${r.status}`); }
   if ((await fetch('http://127.0.0.1:8081/..%2f..%2fpackage.json')).status === 200 && (await (await fetch('http://127.0.0.1:8081/..%2f..%2fpackage.json')).text()).includes('"workspaces"')) fails.push('Driver server served a file outside its build directory');
-  console.log(`\n  Experience Centre links checked: ${ops.length} Operations roles, ${asLinks.length} Energy personas, ${apiLinks.length} API, Driver`);
+  console.log(`\n  Experience Centre links checked: ${ops.length} Operations roles, ${new Set(asLinks).size} Energy and Driver personas, ${apiLinks.length} API, Driver`);
   if (fails.length) { console.error('  ✗ ' + fails.join('\n  ✗ ')); stop(1); } else { console.log('  ✓ all links resolve; shutting down\n'); stop(0); }
 }
