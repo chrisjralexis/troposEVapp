@@ -63,7 +63,7 @@ export function Portfolio({ v }: { v: V }) {
                   ENERGY MTD
                 </th>
                 <th style={{ "textAlign": "right", "padding": "11px 16px", "font": "600 10px 'JetBrains Mono',monospace", "letterSpacing": ".1em", "color": "#5F6270", "borderBottom": "1px solid #EFEDE8" }}>
-                  UPTIME
+                  UTILISATION MTD
                 </th>
               </tr>
             </thead>

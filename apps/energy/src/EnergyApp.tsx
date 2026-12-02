@@ -69,8 +69,19 @@ export function status(s: EnergySiteSummaryDto) {
   return { status: `${label} · ${pct(u.ratio)}`, stBg: c[0]!, stFg: c[1]! };
 }
 
-type Route = { name: 'portfolio' } | { name: 'site'; id: string };
-const parseRoute = (): Route => { const m = location.hash.match(/^#\/site\/([a-z0-9_]+)$/); return m ? { name: 'site', id: m[1]! } : { name: 'portfolio' }; };
+// Site sections (Phase 5.3). The tab is part of the URL (#/site/<id>/<tab>) so links, reload and Back keep it.
+export const SITE_TABS = [
+  ['overview', 'Overview'], ['performance', 'Performance'], ['equipment', 'Equipment'], ['maintenance', 'Alarms & maintenance'],
+  ['inspections', 'Inspections'], ['documents', 'Documents & warranty'], ['reports', 'Reports'], ['data', 'Data & integrations'],
+] as const;
+type SiteTab = (typeof SITE_TABS)[number][0];
+type Route = { name: 'portfolio' } | { name: 'site'; id: string; tab: SiteTab };
+const parseRoute = (): Route => {
+  const m = location.hash.match(/^#\/site\/([a-z0-9_]+)(?:\/([a-z]+))?$/);
+  if (!m) return { name: 'portfolio' };
+  const tab = (SITE_TABS.find(([id]) => id === m[2])?.[0] ?? 'overview') as SiteTab;
+  return { name: 'site', id: m[1]!, tab };
+};
 const errText = (e: unknown) => (e instanceof TroposApiError ? `${e.status === 404 ? 'Not found or not shared with your account.' : e.message}${e.correlationId ? ` (ref ${e.correlationId.slice(0, 8)})` : ''}` : 'Tropos Core could not be reached.');
 
 function useLoad<T>(fn: (() => Promise<T>) | null, deps: unknown[]) {
@@ -121,6 +132,7 @@ export function EnergyApp() {
 
   const portfolio = useLoad(token ? () => client.energySites() : null, [token]);
   const siteId = route.name === 'site' ? route.id : null;
+  const tab: SiteTab = route.name === 'site' ? route.tab : 'overview';
   const periodFrom = (b: string) => new Date(Date.now() - (b === 'hour' ? 2 : b === 'day' ? 30 : b === 'month' ? 365 : 3 * 365) * 86_400_000).toISOString().slice(0, 10);
   const site = useLoad<EnergySiteDetail>(token && siteId ? () => client.energySite(siteId, { bucket: bucket as 'day', from: periodFrom(bucket) }) : null, [token, siteId, bucket]);
 
@@ -316,6 +328,12 @@ export function EnergyApp() {
     portfolioSub: pf ? `Last 30 days · ${operating.length} operating site${operating.length === 1 ? '' : 's'}${sites.length > operating.length ? ` + ${sites.length - operating.length} planned` : ''} · ${pf.dcKwp.toFixed(1)} kWp DC` : '',
     portfolioTiles, siteRows,
     backToPortfolio: () => { location.hash = ''; },
+    tabs: d ? SITE_TABS.map(([id, label]) => ({ id, label, href: `#/site/${d.id}/${id}`, current: id === tab, count: id === 'maintenance' ? (d.alarms ?? []).filter((a) => !a.clearedAt).length || null : null })) : null,
+    show: {
+      tiles: tab === 'overview' || tab === 'performance', chart: tab === 'overview' || tab === 'performance', recommendation: tab === 'overview' || tab === 'performance',
+      equipment: tab === 'equipment', alarms: tab === 'overview' || tab === 'maintenance', workOrders: tab === 'overview' || tab === 'maintenance',
+      clientReport: tab === 'reports', ingestion: tab === 'data',
+    },
     site: d ? { name: d.name, sub: `${d.portfolio} · ${d.segment} · ${d.parish} · ${d.dcKwp.toFixed(1)} kWp · telemetry ${(d as any).telemetryFreshness === 'live' ? 'live' : (d as any).telemetryFreshness === 'stale' ? `stale (latest ${String((d as any).latestIntervalAt).slice(0, 16).replace('T', ' ')} UTC)` : 'not available'}${isPlanned ? ` · planned${d.commissionedOn ? ', target commissioning ' + d.commissionedOn : ', not yet commissioned'}` : d.commissionedOn ? ' · commissioned ' + d.commissionedOn : ''} · times in ${d.timezone}` } : { name: '', sub: '' },
     siteTiles, days, ticks, readout, chartLabel,
     showChart: !ui.asTable && days.length > 0, showTable: ui.asTable && days.length > 0,
@@ -364,21 +382,21 @@ export function EnergyApp() {
           onSave={(f) => void act('site', () => client.request('POST', '/v1/energy/sites', { tenantId: f.tenantId, portfolio: f.portfolio, id: f.id, name: f.name, segment: f.segment, parish: f.parish, lat: Number(f.lat), lng: Number(f.lng), dcKwp: Number(f.dcKwp), refYieldPerDay: Number(f.refYieldPerDay || 4.4), ...(f.commissionedOn ? { commissionedOn: f.commissionedOn } : {}) }), 'Site registered.')} />
       : <button onClick={() => setUi((u) => ({ ...u, form: 'site-new' }))} style={{ marginTop: '16px', minHeight: '34px', padding: '0 13px', border: '1px solid #174C4F', borderRadius: '8px', background: '#174C4F', color: '#F6F5F2', font: '600 12.5px Archivo,sans-serif', cursor: 'pointer' }}>Register a client site</button>) : null,
     siteExtras: d ? (<>
-      {can('energy.write') ? (ui.form === 'site-edit'
+      {tab === 'overview' && can('energy.write') ? (ui.form === 'site-edit'
         ? <SiteForm mode="edit" initial={{ name: d.name, dcKwp: String(d.dcKwp), refYieldPerDay: '' }} onCancel={() => setUi((u) => ({ ...u, form: null }))}
             onSave={(f) => void act('site-edit', () => client.request('POST', `/v1/energy/sites/${d.id}/update`, { name: f.name, dcKwp: Number(f.dcKwp), ...(f.refYieldPerDay ? { refYieldPerDay: Number(f.refYieldPerDay) } : {}) }), 'Site updated.')} />
         : <button onClick={() => setUi((u) => ({ ...u, form: 'site-edit' }))} style={{ marginTop: '12px', minHeight: '30px', padding: '0 11px', border: '1px solid #D8D5CF', borderRadius: '8px', background: '#fff', font: '600 12px Archivo,sans-serif', cursor: 'pointer' }}>Edit site details</button>) : null}
       <Stack>
-        <EnergyDataCard siteId={d.id} siteName={d.name} canWrite={writeEnergy} fetcher={fetcher} onImported={() => { site.reload(); portfolio.reload(); }} />
-        <ReportAcknowledgementCard siteId={d.id} fetcher={fetcher} canAcknowledge={!!me?.tenants.some((t) => t.role === 'energy_owner' || t.role === 'site_owner')} />
-        <DocumentsCard client={client} siteId={d.id} canWrite={writeEnergy || writeWo} act={act} download={downloadDoc} upload={(file, kind) => uploadFile('energy_site', d.id, file, kind)} />
-        <MaintenanceCard client={client} siteId={d.id} canWrite={writeWo} act={act} devices={devList.map((x) => ({ id: x.id, label: `${x.kind} · ${x.make} ${x.model}` }))} workOrders={workOrders.map((w) => ({ id: w.id, title: w.title, state: w.state }))} />
-        <AlarmActions client={client} siteId={d.id} canWrite={writeWo} act={act} alarms={(d.alarms ?? []).map((a) => ({ id: a.id, message: a.message, severity: a.severity, open: !a.clearedAt, deviceId: a.deviceId }))} />
-        <InspectionsCard client={client} siteId={d.id} canRecord={writeWo} canDecide={writeEnergy} act={act} devices={devList.map((x) => ({ id: x.id, label: `${x.kind} · ${x.make} ${x.model}` }))} upload={(findingId, file) => uploadFile('finding', findingId, file, 'closure_evidence')} />
-        {devList.length ? <WarrantyCard client={client} siteId={d.id} canWrite={writeEnergy} act={act} devices={devList.map((x) => ({ id: x.id, label: `${x.kind} · ${x.make} ${x.model}` }))} /> : null}
-        {devList.length ? <HistoryCard client={client} devices={devList.map((x) => ({ id: x.id, label: `${x.kind} · ${x.make} ${x.model}` }))} /> : null}
+        {tab === 'data' ? <EnergyDataCard siteId={d.id} siteName={d.name} canWrite={writeEnergy} fetcher={fetcher} onImported={() => { site.reload(); portfolio.reload(); }} /> : null}
+        {tab === 'reports' ? <ReportAcknowledgementCard siteId={d.id} fetcher={fetcher} canAcknowledge={!!me?.tenants.some((t) => t.role === 'energy_owner' || t.role === 'site_owner')} /> : null}
+        {tab === 'documents' ? <DocumentsCard client={client} siteId={d.id} canWrite={writeEnergy || writeWo} act={act} download={downloadDoc} upload={(file, kind) => uploadFile('energy_site', d.id, file, kind)} /> : null}
+        {tab === 'maintenance' ? <MaintenanceCard client={client} siteId={d.id} canWrite={writeWo} act={act} devices={devList.map((x) => ({ id: x.id, label: `${x.kind} · ${x.make} ${x.model}` }))} workOrders={workOrders.map((w) => ({ id: w.id, title: w.title, state: w.state }))} /> : null}
+        {tab === 'maintenance' ? <AlarmActions client={client} siteId={d.id} canWrite={writeWo} act={act} alarms={(d.alarms ?? []).map((a) => ({ id: a.id, message: a.message, severity: a.severity, open: !a.clearedAt, deviceId: a.deviceId }))} /> : null}
+        {tab === 'inspections' ? <InspectionsCard client={client} siteId={d.id} canRecord={writeWo} canDecide={writeEnergy} act={act} devices={devList.map((x) => ({ id: x.id, label: `${x.kind} · ${x.make} ${x.model}` }))} upload={(findingId, file) => uploadFile('finding', findingId, file, 'closure_evidence')} /> : null}
+        {tab === 'documents' ? (devList.length ? <WarrantyCard client={client} siteId={d.id} canWrite={writeEnergy} act={act} devices={devList.map((x) => ({ id: x.id, label: `${x.kind} · ${x.make} ${x.model}` }))} /> : null) : null}
+        {tab === 'equipment' ? (devList.length ? <HistoryCard client={client} devices={devList.map((x) => ({ id: x.id, label: `${x.kind} · ${x.make} ${x.model}` }))} /> : null) : null}
       </Stack>
-      <ScheduleReport client={client} siteId={d.id} canWrite={writeEnergy} act={act} />
+      {tab === 'reports' ? <ScheduleReport client={client} siteId={d.id} canWrite={writeEnergy} act={act} /> : null}
     </>) : null,
   };
   return <Template v={v} />;

@@ -1,6 +1,12 @@
 import { test, expect } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 
+/** Open a section of the site page (Phase 5.3 tabs; the tab is part of the URL). */
+const tab = async (page: import('@playwright/test').Page, name: string) => {
+  await page.getByRole('navigation', { name: 'Site sections' }).getByRole('link', { name: new RegExp(`^${name}`) }).click();
+  await expect(page.getByRole('navigation', { name: 'Site sections' }).getByRole('link', { name: new RegExp(`^${name}`) })).toHaveAttribute('aria-current', 'page');
+};
+
 const signIn = async (page: import('@playwright/test').Page, label: string) => {
   await page.goto('http://127.0.0.1:5174/');
   await page.getByRole('button', { name: new RegExp(label) }).click();
@@ -33,6 +39,7 @@ test('planned facility shows no data rather than invented figures', async ({ pag
 test('asset manager registers equipment, runs a work order to closure and ingests a vendor payload once', async ({ page }) => {
   await signIn(page, 'REAP asset manager');
   await page.getByRole('button', { name: /Harbour Foods/ }).click();
+  await tab(page, 'Equipment');
   await page.getByRole('button', { name: 'Add equipment' }).click();
   await page.getByRole('textbox', { name: 'Manufacturer' }).fill('GoodWe');
   await page.getByRole('textbox', { name: 'Model', exact: true }).fill('GW50K-SMT');
@@ -41,6 +48,7 @@ test('asset manager registers equipment, runs a work order to closure and ingest
   await expect(page.getByText('Equipment added to the asset register.')).toBeVisible();
   await expect(page.getByText('GW50K-SMT').first()).toBeVisible();
 
+  await tab(page, 'Alarms & maintenance');
   await page.getByRole('button', { name: 'New work order' }).click();
   await page.getByRole('textbox', { name: 'Title' }).fill('E2E thermal drone inspection');
   await page.getByRole('button', { name: 'Raise work order' }).last().click();
@@ -56,6 +64,7 @@ test('asset manager registers equipment, runs a work order to closure and ingest
   await page.getByRole('button', { name: 'Close work order' }).click();
   await expect(page.getByText(/Findings: Thermal scan clean/)).toBeVisible();
 
+  await tab(page, 'Data & integrations');
   await page.getByRole('button', { name: 'Simulate payload' }).click();
   await expect(page.getByText(/stored raw and normalised/)).toBeVisible();
   await expect(page.getByText('NORMALISED').first()).toBeVisible();
@@ -66,6 +75,7 @@ test('asset manager registers equipment, runs a work order to closure and ingest
 test('client report opens with provenance and methodology', async ({ page, context }) => {
   await signIn(page, 'REAP asset manager');
   await page.getByRole('button', { name: /Coral Cove/ }).click();
+  await tab(page, 'Reports');
   const [report] = await Promise.all([context.waitForEvent('page'), page.getByRole('button', { name: /Open report/ }).click()]);
   await report.waitForLoadState();
   await expect(report.locator('body')).toContainText(/Methodology/i);
@@ -78,7 +88,9 @@ test('technician only sees the granted site and no financial figures', async ({ 
   await expect(page.locator('tbody')).toContainText('Harbour Foods');
   await expect(page.getByText('Financial figures are not shared with your role')).toBeVisible();
   await page.getByRole('button', { name: /Harbour Foods/ }).click();
+  await tab(page, 'Equipment');
   await expect(page.getByText('Add equipment')).toHaveCount(0);
+  await tab(page, 'Alarms & maintenance');
   await expect(page.getByRole('button', { name: 'New work order' })).toBeVisible();
 });
 
@@ -96,6 +108,7 @@ test('asset manager switches resolution, uploads a document and downloads it, an
   await page.getByRole('button', { name: '12 months' }).click();
   await expect(page.getByRole('heading', { name: 'Monthly generation and consumption' })).toBeVisible();
   await expect(page.getByText('GENERATION (12 M)')).toBeVisible();
+  await tab(page, 'Documents & warranty');
   await page.getByTestId('document-file').setInputFiles({ name: 'e2e-sld.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 e2e single-line diagram') });
   await expect(page.getByText('e2e-sld.pdf').first()).toBeVisible();
   const [dl] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Download', exact: true }).first().click()]);
@@ -103,6 +116,7 @@ test('asset manager switches resolution, uploads a document and downloads it, an
   // A file whose bytes are not a PDF is refused.
   await page.getByTestId('document-file').setInputFiles({ name: 'fake.pdf', mimeType: 'application/pdf', buffer: Buffer.from('not a pdf') });
   await expect(page.getByText(/does not match its declared type/)).toBeVisible();
+  await tab(page, 'Alarms & maintenance');
   await page.getByRole('button', { name: 'New maintenance plan' }).click();
   await page.getByRole('textbox', { name: 'Title' }).last().fill('E2E quarterly inspection');
   await page.getByRole('button', { name: 'Create plan' }).click();
@@ -113,12 +127,14 @@ test('the planned facility can hold documents but shows no telemetry', async ({ 
   await signIn(page, 'REAP asset manager');
   await page.getByRole('button', { name: /200 kWac/ }).click();
   await expect(page.getByText(/telemetry not available/)).toBeVisible();
+  await tab(page, 'Documents & warranty');
   await expect(page.getByRole('heading', { name: 'Documents' })).toBeVisible();
 });
 
 test('asset manager records an inspection with a finding and accepts a minor risk; low irradiance is flagged', async ({ page }) => {
   await signIn(page, 'REAP asset manager');
   await page.getByRole('button', { name: /Harbour Foods/ }).click();
+  await tab(page, 'Inspections');
   await page.getByRole('button', { name: 'Record inspection' }).click();
   const ins = page.locator('form', { has: page.getByRole('button', { name: 'Save inspection' }) });
   await ins.getByLabel('Type').selectOption('thermal_drone');
@@ -154,6 +170,7 @@ test('workflow 6: the customer confirms completed maintenance raised from an ala
 test('asset manager checks and imports a CSV energy file; changing settings invalidates the check', async ({ page }) => {
   await signIn(page, 'REAP asset manager');
   await page.getByRole('button', { name: /Harbour Foods/ }).click();
+  await tab(page, 'Data & integrations');
   const csv = 'timestamp,generation_kwh,consumption_kwh,vendor_note\n2026-10-03 08:00,2.5,1.1,x\n2026-10-03 08:15,,1.2,y\n2026-10-03 08:30,3.1,1.0,z\n';
   await page.getByLabel(/^CSV file/).setInputFiles({ name: 'portal-export.csv', mimeType: 'text/csv', buffer: Buffer.from(csv) });
   await page.getByRole('button', { name: 'Check file' }).click();
@@ -172,6 +189,7 @@ test('asset manager checks and imports a CSV energy file; changing settings inva
 test('invalid CSV: line-numbered problems and nothing is written', async ({ page }) => {
   await signIn(page, 'REAP asset manager');
   await page.getByRole('button', { name: /Harbour Foods/ }).click();
+  await tab(page, 'Data & integrations');
   await page.getByLabel(/^CSV file/).setInputFiles({ name: 'bad.csv', mimeType: 'text/csv', buffer: Buffer.from('timestamp,generation_kwh\n2026-10-03 08:07,1\n2026-10-03 08:15,-2\n') });
   await page.getByRole('button', { name: 'Check file' }).click();
   await expect(page.getByText(/2 problems found; nothing was written/)).toBeVisible();
@@ -184,6 +202,7 @@ test('report sign-off: dispute via the production server, data changes, old sign
   await page.goto('http://127.0.0.1:5175/');
   await page.getByRole('button', { name: /Harbour Foods facilities/ }).click();
   await page.getByRole('button', { name: /Harbour Foods/ }).click();
+  await tab(page, 'Reports');
   const card = page.getByRole('region', { name: 'Monthly report sign-off' });
   await expect(card.getByRole('button', { name: 'Accept' })).toBeDisabled();
   const [p1] = await Promise.all([page.waitForEvent('popup'), card.getByRole('button', { name: /^Review .* report$/ }).click()]);
@@ -209,4 +228,27 @@ test('report sign-off: dispute via the production server, data changes, old sign
   await card.getByRole('button', { name: 'Accept' }).click();
   await expect(card.getByText(/report accepted\./)).toBeVisible();
   await expect(card.getByText(/accepted.*This is the current version/)).toBeVisible();
+});
+
+test('site sections: deep links, Back, tablet width, and the planned facility shows no telemetry on any tab', async ({ page }) => {
+  await signIn(page, 'REAP asset manager');
+  await page.getByRole('button', { name: /Coral Cove/ }).click();
+  await tab(page, 'Equipment');
+  await expect(page).toHaveURL(/#\/site\/esite_coral_resort\/equipment$/);
+  await expect(page.getByRole('heading', { name: 'Equipment & integrations' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Daily generation and consumption' })).toBeHidden();
+  await tab(page, 'Reports');
+  await page.goBack();
+  await expect(page.getByRole('heading', { name: 'Equipment & integrations' })).toBeVisible();
+  // Tablet (portrait): no horizontal page scroll on any section.
+  await page.setViewportSize({ width: 768, height: 1024 });
+  for (const name of ['Overview', 'Performance', 'Equipment', 'Alarms & maintenance', 'Inspections', 'Documents & warranty', 'Reports', 'Data & integrations']) {
+    await tab(page, name);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), name).toBe(true);
+  }
+  // REAP's planned 200 kWac facility: no invented figures anywhere.
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('http://127.0.0.1:5174/#/site/esite_reap_200kwac/performance');
+  await expect(page.getByText(/Planned facility — no telemetry until commissioning/)).toBeVisible();
+  await expect(page.locator('main')).not.toContainText(/\d+(\.\d+)? (MWh|kWh)\b(?! ·)/);
 });
