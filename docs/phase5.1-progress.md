@@ -82,4 +82,5 @@ development sign-in, and the Experience Centre returns 404 outside development (
 
 ## Final commit and pull request
 
-See the pull request for the final head SHA. The link is in the PR description.
+- Code commit: `060708f8a6b4135543268ffe02cd42cad056cf48` (this checkpoint file is updated in the next commit).
+- Draft PR: https://github.com/chrisjralexis/troposEVapp/pull/6
