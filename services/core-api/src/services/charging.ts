@@ -12,6 +12,10 @@ import { allocateReceipt } from './payments';
 
 type Row = Record<string, unknown>;
 export const ACTIVE_STATES: SessionState[] = ['requested', 'authorising', 'handshake', 'charging', 'suspended', 'finishing'];
+/** States in which a driver occupies a charger (one at a time; database index sessions_active_user_uq). */
+export const DRIVER_BUSY_STATES: SessionState[] = ['requested', 'authorising', 'handshake', 'charging', 'suspended'];
+/** How long a start reservation may wait for its dispatch outcome before it is failed as unconfirmed. */
+export const START_UNCONFIRMED_MS = 2 * 60_000;
 
 export async function chargerRef(q: Queryable, chargerId: string, connectorNo: number): Promise<ChargerRef & { tenantId: string; siteId: string; standard: string; lifecycle: string }> {
   const r = (await q.query<Row>(`SELECT c.id, c.ocpp_id, c.last_seen_at, c.tenant_id, c.site_id, c.lifecycle, k.status, k.power_kw, k.mode, k.standard
@@ -47,7 +51,7 @@ import { notify } from '../modules/driver';
 export function createChargingService(deps: Deps) {
   const sysFor = (tenantId: string) => ({ tenantIds: [tenantId], userId: null });
 
-  async function applyEvents(s: Row, events: ChargingEvent[]): Promise<Row> {
+  async function applyEvents(s: Row, events: ChargingEvent[], tx?: Queryable): Promise<Row> {
     if (!events.length) return s;
     let state = s.state as SessionState;
     const patch: Row = {};
@@ -58,9 +62,10 @@ export function createChargingService(deps: Deps) {
       if (e.type === 'transaction_stopped') { patch.meter_stop_wh = e.meterStopWh; patch.ended_at = e.at; }
     }
     const next: Row = { ...s, ...patch, state };
-    await deps.db.tx(sysFor(s.tenant_id as string), (q) => q.query(
+    const write = (q: Queryable) => q.query(
       `UPDATE charging_sessions SET state=$2, started_at=$3, meter_start_wh=$4, last_meter_wh=$5, last_power_w=$6, last_meter_at=$7, meter_stop_wh=$8, ended_at=$9 WHERE id=$1`,
-      [s.id, state, next.started_at ?? null, next.meter_start_wh ?? null, next.last_meter_wh ?? null, next.last_power_w ?? null, next.last_meter_at ?? null, next.meter_stop_wh ?? null, next.ended_at ?? null]));
+      [s.id, state, next.started_at ?? null, next.meter_start_wh ?? null, next.last_meter_wh ?? null, next.last_power_w ?? null, next.last_meter_at ?? null, next.meter_stop_wh ?? null, next.ended_at ?? null]);
+    if (tx) await write(tx); else await deps.db.tx(sysFor(s.tenant_id as string), write);
     return next;
   }
 
@@ -106,23 +111,46 @@ export function createChargingService(deps: Deps) {
     return result;
   }
 
-  /** Pull simulated events (or, for real adapters, nothing — events arrive by webhook) and apply them. */
+  /** Pull simulated events (or, for real adapters, nothing — events arrive by webhook) and apply them.
+   *  The session is re-read under a row lock, so concurrent polls, the engine tick and a stop request (on any
+   *  instance) apply each event once and never overwrite newer progress with an older read. */
   async function advance(s: Row, actor: Actor): Promise<Row> {
-    if (!deps.charging.pollEvents || !ACTIVE_STATES.includes(s.state as SessionState)) return s;
+    if (!ACTIVE_STATES.includes(s.state as SessionState)) return s;
+    if (s.state === 'finishing') return finalise(s, actor); // e.g. a process ended between "finishing" and payment
+    if (!deps.charging.pollEvents) return s;
     const ref = await deps.db.sys((q) => chargerRef(q, s.charger_id as string, num(s.connector_no)));
-    const ev = deps.charging.pollEvents({ id: s.id as string, startedAt: iso(s.started_at), requestedAt: iso(s.requested_at)!, meterStartWh: s.meter_start_wh == null ? null : num(s.meter_start_wh),
-      lastMeterWh: s.last_meter_wh == null ? null : num(s.last_meter_wh), state: s.state as string, stopRequestedAt: iso(s.stop_requested_at) }, ref, deps.now());
-    let next = await applyEvents(s, ev);
-    if (ev.some((e) => e.type === 'transaction_stopped')) {
-      assertTransition(next.state as SessionState, 'finishing');
-      await deps.db.tx(sysFor(s.tenant_id as string), (q) => q.query(`UPDATE charging_sessions SET state='finishing' WHERE id=$1 AND state=$2`, [s.id, next.state]));
-      next = await finalise({ ...next, state: 'finishing' }, actor);
-    }
-    return next;
+    const next = await deps.db.tx(sysFor(s.tenant_id as string), async (q) => {
+      const cur = (await q.query<Row>('SELECT * FROM charging_sessions WHERE id=$1 FOR UPDATE', [s.id])).rows[0];
+      if (!cur || !ACTIVE_STATES.includes(cur.state as SessionState) || cur.state === 'finishing') return cur ?? s;
+      const ev = deps.charging.pollEvents!({ id: cur.id as string, startedAt: iso(cur.started_at), requestedAt: iso(cur.requested_at)!, meterStartWh: cur.meter_start_wh == null ? null : num(cur.meter_start_wh),
+        lastMeterWh: cur.last_meter_wh == null ? null : num(cur.last_meter_wh), state: cur.state as string, stopRequestedAt: iso(cur.stop_requested_at) }, ref, deps.now());
+      let n = await applyEvents(cur, ev, q);
+      if (ev.some((e) => e.type === 'transaction_stopped')) {
+        assertTransition(n.state as SessionState, 'finishing');
+        await q.query(`UPDATE charging_sessions SET state='finishing' WHERE id=$1`, [cur.id]);
+        n = { ...n, state: 'finishing' };
+      }
+      return n;
+    });
+    return next.state === 'finishing' ? finalise({ ...s, ...next }, actor) : { ...s, ...next };
+  }
+
+  /** A start reservation whose dispatch outcome was never recorded (the process ended mid-request). It is failed
+   *  as "not confirmed" and NEVER re-sent: re-sending could start a charger twice. An operator reconciles any
+   *  CSMS transaction that arrives for it (csms_transactions). */
+  async function failUnconfirmedStarts(): Promise<number> {
+    const cut = new Date(deps.now().getTime() - START_UNCONFIRMED_MS).toISOString();
+    return deps.db.sys(async (q) => {
+      const rows = (await q.query<Row>(`UPDATE charging_sessions SET state='failed', ended_at=$2, failure_reason='start not confirmed by the charger (outcome unknown; not retried)'
+        WHERE state='requested' AND requested_at < $1 RETURNING id, tenant_id`, [cut, deps.now().toISOString()])).rows;
+      for (const r of rows) await audit(q, systemActor('engine-tick'), { tenantId: r.tenant_id as string, action: 'session.start.unconfirmed', category: 'charger', targetType: 'session', targetId: r.id as string });
+      return rows.length;
+    });
   }
 
   /** Engine tick: progress every active session. */
   async function tick(): Promise<number> {
+    await failUnconfirmedStarts();
     const active = (await deps.db.sys((q) => q.query<Row>(`SELECT * FROM charging_sessions WHERE state = ANY($1)`, [ACTIVE_STATES]))).rows;
     const actor = systemActor('engine-tick');
     for (const s of active) {
@@ -137,6 +165,6 @@ export function createChargingService(deps: Deps) {
       LEFT JOIN LATERAL (SELECT id, receipt_number, status FROM payments WHERE session_id=s.id ORDER BY created_at DESC LIMIT 1) p ON true WHERE s.id=$1`, [id])).rows[0];
   }
 
-  return { applyEvents, finalise, advance, tick, loadWithPayment, sysFor };
+  return { applyEvents, finalise, advance, tick, failUnconfirmedStarts, loadWithPayment, sysFor };
 }
 export type ChargingService = ReturnType<typeof createChargingService>;

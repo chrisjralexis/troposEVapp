@@ -94,20 +94,50 @@ export async function audit(q: Queryable, who: Context<Env> | Actor, e: { tenant
  * Idempotent mutation: the same (user, route, key) returns the stored response;
  * reusing a key with a different body is a 409.
  */
+/** A claimed key with no outcome after this long belongs to an attempt that never finished (process ended).
+ *  Its side effects are unknown, so it is NOT re-executed automatically; the client must check and use a new key. */
+export const IDEMPOTENCY_ABANDONED_MS = 10 * 60_000;
+
+/**
+ * Run a mutation at most once per (user, route, key), across concurrent requests and API instances.
+ * Claim → execute → record:
+ *  1. The key is claimed with an INSERT (primary key user_id, route, key). Only one request can claim it.
+ *  2. A concurrent duplicate sees the claim: same payload → 409 request_in_progress (retry shortly);
+ *     different payload → 409 key reused. A completed claim replays the stored response.
+ *  3. If the mutation throws, the claim is marked failed and the same key may be used again (the mutation's own
+ *     guards — database constraints, conditional updates — decide whether anything had already happened).
+ * This does not make an external provider call exactly-once; it prevents Tropos itself from repeating it.
+ */
 export async function idempotent<T>(deps: Deps, p: Principal, route: string, key: string, payload: unknown, fn: () => Promise<{ status: number; body: T }>): Promise<{ status: number; body: T; replayed: boolean }> {
   const hash = createHash('sha256').update(JSON.stringify(payload)).digest('hex');
   const ctx = { tenantIds: [] as string[], userId: p.userId };
-  const prior = await deps.db.tx(ctx, (q) => q.query<{ request_hash: string; response: T; status_code: number }>(
-    'SELECT request_hash, response, status_code FROM idempotency_keys WHERE user_id=$1 AND route=$2 AND key=$3', [p.userId, route, key]));
-  const row = prior.rows[0];
-  if (row) {
-    if (row.request_hash !== hash) throw new ApiError('conflict', 'idempotency key reused with a different request');
+  const claimed = (await deps.db.tx(ctx, (q) => q.query<{ key: string }>(
+    `INSERT INTO idempotency_keys (key,user_id,route,request_hash,state,updated_at) VALUES ($1,$2,$3,$4,'pending',now())
+     ON CONFLICT (user_id, route, key) DO UPDATE SET state='pending', request_hash=EXCLUDED.request_hash, response=NULL, status_code=NULL, updated_at=now()
+       WHERE idempotency_keys.state='failed'
+     RETURNING key`, [key, p.userId, route, hash]))).rows.length > 0;
+  if (!claimed) {
+    const row = (await deps.db.tx(ctx, (q) => q.query<{ request_hash: string; response: T; status_code: number; state: string; updated_at: string }>(
+      'SELECT request_hash, response, status_code, state, updated_at FROM idempotency_keys WHERE user_id=$1 AND route=$2 AND key=$3', [p.userId, route, key]))).rows[0];
+    if (!row) throw new ApiError('conflict', 'request in progress; retry shortly', { reason: 'request_in_progress' });
+    if (row.request_hash !== hash) throw new ApiError('conflict', 'idempotency key reused with a different request', { reason: 'key_reused' });
+    if (row.state === 'pending') {
+      const abandoned = deps.now().getTime() - new Date(row.updated_at).getTime() > IDEMPOTENCY_ABANDONED_MS;
+      throw new ApiError('conflict', abandoned ? 'an earlier attempt with this key did not finish; check the outcome, then use a new key' : 'request in progress; retry shortly',
+        { reason: abandoned ? 'previous_attempt_unknown' : 'request_in_progress' });
+    }
     return { status: row.status_code, body: row.response, replayed: true };
   }
-  const out = await fn();
+  let out: { status: number; body: T };
+  try {
+    out = await fn();
+  } catch (e) {
+    await deps.db.tx(ctx, (q) => q.query(`UPDATE idempotency_keys SET state='failed', updated_at=now() WHERE user_id=$1 AND route=$2 AND key=$3 AND state='pending'`, [p.userId, route, key])).catch(() => { /* original error wins */ });
+    throw e;
+  }
   await deps.db.tx(ctx, (q) => q.query(
-    'INSERT INTO idempotency_keys (key,user_id,route,request_hash,response,status_code) VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT DO NOTHING',
-    [key, p.userId, route, hash, JSON.stringify(out.body), out.status]));
+    `UPDATE idempotency_keys SET state='completed', response=$4, status_code=$5, updated_at=now() WHERE user_id=$1 AND route=$2 AND key=$3`,
+    [p.userId, route, key, JSON.stringify(out.body), out.status]));
   return { ...out, replayed: false };
 }
 

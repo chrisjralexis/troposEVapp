@@ -1,0 +1,82 @@
+# Phase 5.5 · Progress checkpoint
+
+- **Branch:** `feature/tropos-phase5.5-ecosystem-acceptance`, from Phase 5.4 `e3576aea0533f227b3e1ecfc600070197812d794` (verified as the head of `feature/tropos-phase5.4-driver-experience`, PR #9, CI green).
+- **Resume rule:** take the first row that is not Done. Each row is committed and pushed when verified. Local PostgreSQL for RLS tests: see "How to resume" at the end.
+
+## Prioritised checklist
+
+| # | Workstream (priority) | State |
+|---|---|---|
+| 1 | P0 Charging and transaction integrity: idempotency, session reservation, stop claim, engine locking, CSMS multi-instance (R-01), financial backstops | **Done** |
+| 2 | P0 Security and access integrity audit, with regression tests | Next |
+| 3 | P1 Financial accuracy: server-side spending summaries (currency-grouped, local periods, personal vs fleet) | Pending |
+| 4 | P1 Energy readiness: site-local reporting periods, provenance, operational workflows | Pending |
+| 5 | P1 Cross-platform workflow tests (session → Operations, receipt ↔ ledger, alarm → work order → technician, assignments, access changes) | Pending |
+| 6 | P2 UX polish: Driver favourites, notification navigation, history paging; Operations and Energy targeted fixes | Pending |
+| 7 | Experience Centre and demonstrations | Pending |
+| 8 | Acceptance run: all suites, Docker, backup and restore, load baseline | Pending |
+| 9 | Developer handover index, readiness matrix, merge sequence, risk register | Pending |
+| 10 | Phase 6 roadmap; completion report; PR | Pending |
+
+## 1 · Charging and transaction integrity (P0)
+
+### Reproduced first
+
+`services/core-api/test/concurrency.test.ts` was run on PostgreSQL 16 with **two independent API instances** (`secondInstance()` in `test/helpers.ts`) **before** any fix:
+
+| Scenario | Result before | Cause |
+|---|---|---|
+| 6 identical concurrent top-ups, one idempotency key | Wallet credited **6 times** (+30,000 instead of +5,000) | `idempotent()` was check → execute → record; all requests passed the check |
+| Same key, different payloads, concurrently | **Both executed** | Same |
+| One driver, 3 concurrent starts with different keys | **2 active sessions** | Only an application-level check; no database constraint per driver |
+| Two drivers racing for one connector | Remote start sent **before** the session row was inserted; the loser got a 500 after the charger had been asked to start | Dispatch before reservation |
+| Two concurrent stops | Both could call `remoteStop` | No claim |
+| Concurrent polls on two instances | Read-modify-write of meter and state without a lock (lost updates possible) | `advance()` read outside the update transaction |
+| CSMS frames for one charger on two instances (R-01) | Errors and inconsistent outcomes (shown by disabling the new lock and rerunning `csms-multi-instance.test.ts`) | Serialisation was an in-process promise chain only |
+
+### Fixes
+
+| Area | Change | Files |
+|---|---|---|
+| Idempotency | Claim first: `INSERT … ON CONFLICT DO UPDATE … WHERE state='failed' RETURNING`, then execute, then complete. A concurrent duplicate → 409 `request_in_progress`. Different payload → 409 `key_reused`. Failed attempt → marked `failed` and re-claimable. A claim left `pending` for over 10 minutes (process died) → 409 `previous_attempt_unknown`: never re-executed blindly | `src/modules/common.ts`, migration 0021 |
+| Session start | **Reserve, then dispatch**: the session row is inserted as `requested` first. Database indexes enforce one session per driver that occupies a charger, and one per connector. A connector conflict is recorded as a failed session; nothing is sent to the charger. The dispatch outcome is written with a conditional update. A dispatch exception is recorded as failed ("start not confirmed"), not retried | `src/modules/charging.ts` |
+| Unconfirmed starts | Engine tick fails `requested` reservations older than 2 minutes as "start not confirmed by the charger (outcome unknown; not retried)" and audits them | `src/services/charging.ts` (`failUnconfirmedStarts`) |
+| Stop | Claimed with `UPDATE … SET stop_requested_at WHERE stop_requested_at IS NULL AND state=… RETURNING`: exactly one request, on any instance, sends `remoteStop`. A rejected or failed stop releases the claim; it is never retried automatically | `src/modules/charging.ts` |
+| Engine | `advance()` re-reads the session `FOR UPDATE` and applies simulated events in the same transaction. A session left `finishing` (process died) is finalised on the next tick | `src/services/charging.ts` |
+| CSMS (R-01) | Each frame is processed in one transaction holding `pg_advisory_xact_lock(hashtext('tropos.csms:<source>:<station>'))`. Events are applied inside a savepoint so a failing event still records the frame. The in-process chain is kept as a cheap first layer. **R-01 is resolved for multiple API instances on one PostgreSQL database** | `src/services/csms.ts` |
+| Financial backstops | Unique indexes: one payment per session; one `charge` ledger entry per session; one `topup` ledger entry per payment | migration 0021 |
+| Finishing vs active | `DRIVER_BUSY_STATES` (requested … suspended) is used for "one session per driver". `finishing` no longer blocks a new start | `src/services/charging.ts`, migration 0021 |
+
+**Unchanged and documented:**
+- Finalisation was already exactly-once (row lock, plus a `state='finishing'` guard) and keeps wallet debit, payment and receipt in one transaction.
+- External providers are not claimed to be exactly-once. An ambiguous outcome is recorded as such for an operator.
+
+**Not changed:**
+- Idle fees are published in tariffs but not billed: `priceSession(..., idleMinutes = 0)`. Billing them needs plug-out time from the charger, which the simulator does not provide. This is to be shown to drivers (workstream 6) and is listed as technical debt.
+
+### Tests
+- New `test/concurrency.test.ts` (8, with two instances on PostgreSQL):
+  - top-up key race;
+  - payload mismatch race;
+  - failed-then-retried key;
+  - one driver racing starts;
+  - two drivers racing for one connector;
+  - concurrent stops (one payment, one debit);
+  - concurrent polls on two instances (one payment, one debit);
+  - unconfirmed start recovery.
+- New `test/csms-multi-instance.test.ts` (2, PostgreSQL only):
+  - split burst and redeliveries give one transaction row;
+  - StopTransaction delivered to both instances bills once.
+- Existing tests unchanged.
+- **Results:** Core API 339/339 on PostgreSQL 16 with RLS (two instances) and on PGlite (2 PostgreSQL-only tests skipped there).
+
+## How to resume
+- Local PostgreSQL 16 for RLS tests:
+
+  ```
+  su postgres -c "/usr/lib/postgresql/16/bin/pg_ctl -D /var/lib/postgresql/tropos-test2 -l /var/lib/postgresql/pg.log -o '-p 55432 -k /tmp' -w start"
+  ```
+
+  (remove a stale `postmaster.pid` first if needed). Then run `TEST_DATABASE_URL=postgres://tropos_owner:devpass@127.0.0.1:55432/tropos_test npx vitest run --no-file-parallelism` in `services/core-api`.
+- Before each commit: `git add -A && npm run check`, then read the result.
+- Browser tests: `npm run e2e:prepare && npx playwright test --trace off`. Stop any running `npm run demo` first (ports).

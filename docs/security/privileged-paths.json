@@ -122,11 +122,11 @@
       "pattern": "CitrineOS adapter lookups (charger protocol, CSMS transaction id) by internal ids; no user input"
     },
     "src/services/charging.ts": {
-      "count": 3,
-      "pattern": "engine (system actor): session finalisation, pricing, payments"
+      "count": 4,
+      "pattern": "engine: fail start reservations never confirmed by a charger (no data returned); engine (system actor): session finalisation, pricing, payments"
     },
     "src/services/csms.ts": {
-      "count": 23,
+      "count": 5,
       "pattern": "CSMS ingestion (no user session; secret URL token + private network): reads/writes only rows of the tenant that owns the station resolved from chargers.ocpp_id; csms_messages/csms_transactions have no app-role write grant; command acknowledgement timeout job (system, all tenants, audited)"
     },
     "src/services/energy-connectors.ts": {

@@ -5,7 +5,7 @@ import type { Deps, Env } from './common';
 import { actorOf, audit, body, idempotent, iso, newId, num, requireAuth } from './common';
 import { ctxFor, hasPerm, siteAllowed, tenantsWith } from '../auth/principal';
 import { ApiError, notFound } from '../http/errors';
-import { ACTIVE_STATES, chargerRef, sessionDto, tariffOf, type ChargingService } from '../services/charging';
+import { ACTIVE_STATES, DRIVER_BUSY_STATES, chargerRef, sessionDto, tariffOf, type ChargingService } from '../services/charging';
 import { allocateReceipt, decideRefund, processOutbox } from '../services/payments';
 
 type Row = Record<string, unknown>;
@@ -73,7 +73,7 @@ export function registerCharging(app: Hono<Env>, deps: Deps, svc: ChargingServic
       if (target.lifecycle !== 'live') throw new ApiError('unprocessable', 'this charger is not commissioned yet');
       // One active session per driver: a repeated tap, a retry with a new key or a second device must not start
       // a second session. The existing one is returned in the details so the app can reopen it.
-      const mine = (await deps.db.tx(ctx, (q) => q.query<Row>(`SELECT id FROM charging_sessions WHERE user_id=$1 AND state = ANY($2) ORDER BY requested_at DESC LIMIT 1`, [p.userId, ACTIVE_STATES]))).rows[0];
+      const mine = (await deps.db.tx(ctx, (q) => q.query<Row>(`SELECT id FROM charging_sessions WHERE user_id=$1 AND state = ANY($2) ORDER BY requested_at DESC LIMIT 1`, [p.userId, DRIVER_BUSY_STATES]))).rows[0];
       if (mine) throw new ApiError('conflict', 'you already have a charging session in progress', { reason: 'active_session', sessionId: mine.id });
       // Connector status is NOT pre-checked here: the charger is the authority (a stored status can be stale),
       // and its refusal is recorded as a failed session with the charger's reason.
@@ -109,14 +109,37 @@ export function registerCharging(app: Hono<Env>, deps: Deps, svc: ChargingServic
         throw new ApiError('conflict', 'the price at this station has changed; review it before charging', { reason: 'tariff_changed', tariffVersionId: tariff.id });
 
       const id = newId('ses'); // before dispatch: a CSMS adapter derives the session's OCPP id token from it
-      const result = await deps.charging.remoteStart(ref, id);
+      const row = [id, site.tenant_id, vehicleTenant ?? 'ten_public', p.userId, req.vehicleId ?? null, req.siteId, ref.chargerId, chargerConnector, tariff.id, req.paymentMethod, now, deps.charging.simulated];
+      // 1. Reserve: the session row exists BEFORE anything is sent to a charger. The unique indexes (one active
+      //    session per driver, one per connector) make this the single point of truth across API instances.
+      try {
+        await deps.db.tx(ctxFor(p), (q) => q.query(
+          `INSERT INTO charging_sessions (id,tenant_id,driver_tenant_id,user_id,vehicle_id,site_id,charger_id,connector_no,state,tariff_version_id,payment_method,requested_at,simulated)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'requested',$9,$10,$11,$12)`, row));
+      } catch (e) {
+        const msg = (e as Error).message;
+        if (/sessions_active_user_uq/.test(msg)) {
+          const mine2 = (await deps.db.tx(ctx, (q) => q.query<Row>(`SELECT id FROM charging_sessions WHERE user_id=$1 AND state = ANY($2) LIMIT 1`, [p.userId, DRIVER_BUSY_STATES]))).rows[0];
+          throw new ApiError('conflict', 'you already have a charging session in progress', { reason: 'active_session', sessionId: mine2?.id ?? null });
+        }
+        if (/sessions_active_connector_uq/.test(msg)) {
+          // Another session holds this connector. Nothing is sent to the charger; the attempt is recorded as failed.
+          await deps.db.tx(ctxFor(p), (q) => q.query(
+            `INSERT INTO charging_sessions (id,tenant_id,driver_tenant_id,user_id,vehicle_id,site_id,charger_id,connector_no,state,tariff_version_id,payment_method,requested_at,simulated,failure_reason,ended_at)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'failed',$9,$10,$11,$12,'Connector occupied: another session is in progress on this connector',$11)`, row));
+          return { status: 201, body: await respond({ id }) };
+        }
+        throw e;
+      }
+      // 2. Dispatch. The outcome is recorded with a conditional update; if this process dies before it, the engine
+      //    fails the reservation after START_UNCONFIRMED_MS ("start not confirmed") — it never re-sends the start.
+      let result: Awaited<ReturnType<typeof deps.charging.remoteStart>>;
+      try { result = await deps.charging.remoteStart(ref, id); }
+      catch (e) { result = { state: 'rejected', detail: `start not confirmed: ${(e as Error).message}`.slice(0, 300) } as typeof result; }
       const state: SessionState = result.state === 'accepted' ? 'authorising' : 'failed';
-      await deps.db.tx(ctxFor(p), (q) => q.query(
-        `INSERT INTO charging_sessions (id,tenant_id,driver_tenant_id,user_id,vehicle_id,site_id,charger_id,connector_no,state,tariff_version_id,payment_method,requested_at,failure_reason,simulated)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
-        [id, site.tenant_id, vehicleTenant ?? 'ten_public', p.userId, req.vehicleId ?? null, req.siteId, ref.chargerId, chargerConnector, state, tariff.id, req.paymentMethod, now, state === 'failed' ? result.detail : null, deps.charging.simulated]));
       await deps.db.tx(sysFor(site.tenant_id as string), async (q) => {
-        if (state === 'failed') await q.query(`UPDATE charging_sessions SET ended_at=$2 WHERE id=$1`, [id, now]);
+        await q.query(`UPDATE charging_sessions SET state=$2, failure_reason=$3, ended_at=CASE WHEN $2='failed' THEN $4::timestamptz ELSE ended_at END WHERE id=$1 AND state='requested'`,
+          [id, state, state === 'failed' ? result.detail : null, now]);
         if (state === 'authorising') await q.query(`UPDATE connectors SET status='inuse', status_observed_at=$3 WHERE charger_id=$1 AND connector_no=$2`, [ref.chargerId, chargerConnector, now]);
         await audit(q, c, { tenantId: site.tenant_id as string, action: `session.start.${result.state}`, category: 'charger', targetType: 'session', targetId: id, detail: { charger: ref.ocppId, connector: chargerConnector } });
       });
@@ -177,22 +200,33 @@ export function registerCharging(app: Hono<Env>, deps: Deps, svc: ChargingServic
     // the first request reaches the charger. Terminal sessions are returned unchanged; the state tells the app.
     if (s.state === 'finishing' || s.state === 'completed' || s.state === 'failed' || (s.stop_requested_at && s.state !== 'authorising' && s.state !== 'handshake')) return c.json(await respond(s));
     if (!['charging', 'suspended', 'handshake', 'authorising'].includes(s.state as string)) throw new ApiError('conflict', `session is ${s.state}`);
+    // Claim the stop with a conditional update: exactly one request (on any instance) sends it to the charger.
+    const at = deps.now().toISOString();
+    const pre = s.state === 'authorising' || s.state === 'handshake';
+    const claim = (await deps.db.tx(sysFor(s.tenant_id as string), (q) => q.query<Row>(
+      `UPDATE charging_sessions SET stop_requested_at=$2 WHERE id=$1 AND stop_requested_at IS NULL AND state = ANY($3) RETURNING id`,
+      [s.id, at, pre ? ['authorising', 'handshake'] : ['charging', 'suspended']]))).rows[0];
+    if (!claim) return c.json(await respond(s)); // another request already sent the stop: report the session as it is
     const ref = await deps.db.sys((q) => chargerRef(q, s.charger_id as string, num(s.connector_no)));
-    const r = await deps.charging.remoteStop(ref, s.id as string);
+    let r: Awaited<ReturnType<typeof deps.charging.remoteStop>>;
+    try { r = await deps.charging.remoteStop(ref, s.id as string); }
+    catch (e) { r = { state: 'timeout', detail: `stop not confirmed: ${(e as Error).message}`.slice(0, 300) } as typeof r; }
     if (r.state !== 'accepted') {
-      await deps.db.tx(sysFor(s.tenant_id as string), (q) => audit(q, c, { tenantId: s.tenant_id as string, action: `session.stop.${r.state}`, category: 'charger', targetType: 'session', targetId: s.id as string }));
+      // Not accepted: release the claim so the driver (or operator) can try again. Never retried automatically.
+      await deps.db.tx(sysFor(s.tenant_id as string), async (q) => {
+        await q.query('UPDATE charging_sessions SET stop_requested_at=NULL WHERE id=$1 AND stop_requested_at=$2', [s.id, at]);
+        await audit(q, c, { tenantId: s.tenant_id as string, action: `session.stop.${r.state}`, category: 'charger', targetType: 'session', targetId: s.id as string });
+      });
       throw new ApiError('upstream_unavailable', r.detail);
     }
-    if (s.state === 'authorising' || s.state === 'handshake') {
+    if (pre) {
       await deps.db.tx(sysFor(s.tenant_id as string), async (q) => {
-        await q.query(`UPDATE charging_sessions SET state='failed', failure_reason='cancelled by driver', ended_at=$2 WHERE id=$1`, [s.id, deps.now().toISOString()]);
+        await q.query(`UPDATE charging_sessions SET state='failed', failure_reason='cancelled by driver', ended_at=$2 WHERE id=$1 AND state IN ('authorising','handshake')`, [s.id, at]);
         await q.query(`UPDATE connectors SET status='available' WHERE charger_id=$1 AND connector_no=$2 AND status='inuse'`, [s.charger_id, s.connector_no]);
         await audit(q, c, { tenantId: s.tenant_id as string, action: 'session.cancelled', category: 'charger', targetType: 'session', targetId: s.id as string });
       });
       return c.json(await respond(s));
     }
-    const at = deps.now().toISOString();
-    await deps.db.tx(sysFor(s.tenant_id as string), (q) => q.query('UPDATE charging_sessions SET stop_requested_at=$2 WHERE id=$1', [s.id, at]));
     s = await svc.advance({ ...s, stop_requested_at: at }, actorOf(c));
     return c.json(await respond(s));
   });
