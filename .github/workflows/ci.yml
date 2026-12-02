@@ -29,6 +29,12 @@ jobs:
         run: npm run build -w tropos-operations -w @tropos/energy
       - name: Driver native configuration (expo prebuild; permission allow-list; no binary built)
         run: node scripts/verify-native-config.mjs
+      - name: Software bill of materials (CycloneDX) and licence check
+        run: |
+          npm sbom --sbom-format cyclonedx --omit dev > sbom.cdx.json
+          node scripts/license-inventory.mjs --check
+      - uses: actions/upload-artifact@v4
+        with: { name: sbom, path: sbom.cdx.json, retention-days: 30 }
       - name: Dependency audit (high and critical)
         run: npm audit --omit=dev --audit-level=high
 
@@ -63,6 +69,15 @@ jobs:
           DATABASE_URL=postgres://tropos_owner:devpass@localhost:5432/tropos_test scripts/db-backup.sh /tmp/backups
           TARGET_DATABASE_URL=postgres://tropos_owner:devpass@localhost:5432/tropos_restore scripts/db-restore.sh "$(ls -t /tmp/backups/*.dump | head -1)"
           SOURCE_DATABASE_URL=postgres://tropos_owner:devpass@localhost:5432/tropos_test TARGET_DATABASE_URL=postgres://tropos_owner:devpass@localhost:5432/tropos_restore scripts/db-verify.sh
+      - name: Backup drill — database AND uploaded files restored and verified (scripts/backup-drill.mjs)
+        env: { PG_DOCKER_IMAGE: 'postgres:16' }
+        run: |
+          PGPASSWORD=postgres psql -h localhost -U postgres -c "CREATE DATABASE tropos_drill_src OWNER tropos_owner;" -c "CREATE DATABASE tropos_drill_dst OWNER tropos_owner;"
+          node scripts/backup-drill.mjs postgres://tropos_owner:devpass@localhost:5432/tropos_drill_src postgres://tropos_owner:devpass@localhost:5432/tropos_drill_dst
+      - name: Energy-only production profile starts (simulation off; charging and payments refused)
+        run: |
+          PGPASSWORD=postgres psql -h localhost -U postgres -c "CREATE DATABASE tropos_profile OWNER tropos_owner;"
+          node scripts/profile-smoke.mjs postgres://tropos_owner:devpass@localhost:5432/tropos_profile
       - name: Staging-profile smoke test (mock IdP, PostgreSQL, Operations server)
         run: |
           PGPASSWORD=postgres psql -h localhost -U postgres -c "CREATE DATABASE tropos_smoke OWNER tropos_owner;"

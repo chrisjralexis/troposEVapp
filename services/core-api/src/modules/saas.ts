@@ -26,17 +26,49 @@ export const countUnit = async (q: Queryable, tenantId: string, unit: Unit) => n
 export async function currentSubscription(q: Queryable, tenantId: string) {
   const s = (await q.query<Row>(`SELECT * FROM subscriptions WHERE tenant_id=$1 AND status <> 'cancelled'`, [tenantId])).rows[0];
   if (!s) return null;
-  const limits = (await q.query<Row>('SELECT unit, quantity FROM subscription_limits WHERE subscription_id=$1', [s.id])).rows;
-  return { s, limits: Object.fromEntries(limits.map((l) => [l.unit as string, l.quantity == null ? null : num(l.quantity)])) as Partial<Record<Unit, number | null>> };
+  const limits = (await q.query<Row>('SELECT unit, quantity, unlimited FROM subscription_limits WHERE subscription_id=$1', [s.id])).rows;
+  return { s, limits: Object.fromEntries(limits.map((l) => [l.unit as string, l.unlimited ? 'unlimited' : num(l.quantity)])) as Partial<Record<Unit, number | 'unlimited'>> };
 }
 
-/** Enforce a licensed quantity before creating one more unit. No subscription or no limit = not enforced. */
-export async function assertWithinLimit(q: Queryable, tenantId: string, unit: Unit) {
-  const sub = await currentSubscription(q, tenantId);
-  const limit = sub?.limits[unit];
-  if (limit == null) return;
-  const used = await countUnit(q, tenantId, unit);
-  if (used >= limit) throw new ApiError('conflict', `licensed ${unit} limit reached (${used} of ${limit}); contact REAP to extend the subscription`, { reason: 'limit_reached', unit, used, limit });
+export type EntitlementReason = 'internal' | 'licensed' | 'unlimited' | 'no_subscription' | 'not_licensed' | 'limit_reached' | 'past_due_grace_ended';
+export interface EntitlementDecision { allowed: boolean; reason: EntitlementReason; used?: number; limit?: number | null }
+
+/**
+ * Explicit entitlement policy for adding ONE more licensed unit (docs/49). Existing units and historical
+ * records are never affected. Must run inside the transaction that creates the unit: a per-tenant/unit
+ * transaction-scoped advisory lock serialises concurrent creations so a licence cannot be exceeded.
+ */
+export async function decideEntitlement(q: Queryable, tenantId: string, unit: Unit, now: Date, graceDays: number): Promise<EntitlementDecision> {
+  await q.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`entitlement:${tenantId}:${unit}`]);
+  const t = (await q.query<Row>('SELECT billing_class FROM tenants WHERE id=$1', [tenantId])).rows[0];
+  if (t?.billing_class === 'internal') return { allowed: true, reason: 'internal' };
+  const sub = (await q.query<Row>(`SELECT * FROM subscriptions WHERE tenant_id=$1 AND status <> 'cancelled'`, [tenantId])).rows[0];
+  if (!sub) return { allowed: false, reason: 'no_subscription' };
+  if (sub.status === 'past_due') {
+    const end = new Date(String(iso(sub.current_period_end))).getTime() + graceDays * 86_400_000;
+    if (now.getTime() > end) return { allowed: false, reason: 'past_due_grace_ended' };
+  }
+  const lim = (await q.query<Row>('SELECT quantity, unlimited FROM subscription_limits WHERE subscription_id=$1 AND unit=$2', [sub.id, unit])).rows[0];
+  if (!lim) return { allowed: false, reason: 'not_licensed', limit: 0 };
+  if (lim.unlimited) return { allowed: true, reason: 'unlimited', limit: null };
+  const used = await countUnit(q, tenantId, unit), limit = num(lim.quantity);
+  return used < limit ? { allowed: true, reason: 'licensed', used, limit } : { allowed: false, reason: 'limit_reached', used, limit };
+}
+
+const REASON_TEXT: Record<EntitlementReason, string> = {
+  internal: 'internal organisation', licensed: 'within licence', unlimited: 'unlimited licence',
+  no_subscription: 'the organisation has no active subscription', not_licensed: 'the subscription does not include this unit',
+  limit_reached: 'licensed limit reached', past_due_grace_ended: 'the subscription is past due and the grace period has ended',
+};
+
+/** Apply the policy: enforce → refuse (409); report → allow and alert. Never touches existing units. */
+export async function assertWithinLimit(deps: Pick<Deps, 'cfg' | 'now' | 'alerts'>, q: Queryable, tenantId: string, unit: Unit) {
+  const d = await decideEntitlement(q, tenantId, unit, deps.now(), deps.cfg.ENTITLEMENT_GRACE_DAYS);
+  if (d.allowed) return d;
+  const msg = `cannot add a ${unit}: ${REASON_TEXT[d.reason]}${d.reason === 'limit_reached' ? ` (${d.used} of ${d.limit})` : ''}; contact REAP to extend the subscription`;
+  if (deps.cfg.ENTITLEMENT_MODE === 'enforce') throw new ApiError('conflict', msg, { reason: d.reason, unit, used: d.used ?? null, limit: d.limit ?? null });
+  deps.alerts.alert(`saas.entitlement.${tenantId}.${unit}`, `[report mode] ${tenantId}: ${msg}`, { reason: d.reason });
+  return d;
 }
 
 /** Daily job: measure usage per tenant; alert on over-limit and ended trials (no automatic suspension). */
@@ -57,7 +89,7 @@ export async function measureUsage(deps: Deps): Promise<number> {
       if (!sub) return;
       for (const u of UNITS) {
         const lim = sub.limits[u];
-        if (lim != null) { const used = await countUnit(q, tid, u); if (used > lim) deps.alerts.alert(`saas.over_limit.${tid}.${u}`, `${tid} uses ${used} ${u}s against a licence of ${lim}`); }
+        if (typeof lim === 'number') { const used = await countUnit(q, tid, u); if (used > lim) deps.alerts.alert(`saas.over_limit.${tid}.${u}`, `${tid} uses ${used} ${u}s against a licence of ${lim}`); }
       }
       if (sub.s.status === 'trial' && String(iso(sub.s.trial_ends_on)).slice(0, 10) < day) deps.alerts.alert(`saas.trial_ended.${tid}`, `Trial for ${tid} ended on ${String(iso(sub.s.trial_ends_on)).slice(0, 10)}; REAP to convert or cancel`);
     });
@@ -68,7 +100,7 @@ export async function measureUsage(deps: Deps): Promise<number> {
 const isPlatform = (p: Principal) => p.memberships.some((m) => m.role === 'platform_admin');
 const features = (planIds: string[]) => [...new Set(planIds.flatMap((id) => planById(id)?.features ?? []))] as Feature[];
 
-function view(sub: { s: Row; limits: Partial<Record<Unit, number | null>> } | null, planId: string, usage: Record<string, number>, today: string) {
+function view(sub: { s: Row; limits: Partial<Record<Unit, number | 'unlimited'>> } | null, billingClass: string, planId: string, usage: Record<string, number>, today: string) {
   const plans = [sub ? (sub.s.plan_id as string) : planId, ...((sub?.s.bundle as string[]) ?? [])];
   return {
     plan: planById(plans[0]!) ?? null, bundle: plans.slice(1).map((id) => planById(id)).filter(Boolean), features: features(plans),
@@ -79,7 +111,9 @@ function view(sub: { s: Row; limits: Partial<Record<Unit, number | null>> } | nu
       currentPeriod: { start: String(iso(sub.s.current_period_start)).slice(0, 10), end: String(iso(sub.s.current_period_end)).slice(0, 10) },
       agreementRef: sub.s.agreement_ref ?? null, priced: sub.s.price_ref != null,
     } : null,
-    usage: UNITS.map((u) => ({ unit: u, used: usage[u] ?? 0, licensed: sub?.limits[u] ?? null })),
+    billingClass,
+    // licensed: a number, 'unlimited' (explicitly authorised), or null = not licensed (new units refused when enforcing).
+    usage: UNITS.map((u) => ({ unit: u, used: usage[u] ?? 0, licensed: billingClass === 'internal' ? 'unlimited' : (sub?.limits[u] ?? null) })),
     note: 'Commercial terms and prices are held in REAP agreements, not in Tropos. Usage figures are measurements for invoicing, not invoices.',
   };
 }
@@ -94,24 +128,24 @@ export function registerSaas(app: Hono<Env>, deps: Deps) {
     if (!tid || !p.memberships.some((m) => m.tenantId === tid)) throw notFound('organisation');
     // Membership verified above; counts include users (identity table, no app-role grant), so read via the reviewed path.
     const r = await deps.db.sys(async (q) => {
-      const t = (await q.query<Row>('SELECT plan_id FROM tenants WHERE id=$1', [tid])).rows[0];
+      const t = (await q.query<Row>('SELECT plan_id, billing_class FROM tenants WHERE id=$1', [tid])).rows[0];
       const usage: Record<string, number> = {};
       for (const u of UNITS) usage[u] = await countUnit(q, tid, u);
       return { t, sub: await currentSubscription(q, tid), usage };
     });
-    return c.json({ tenantId: tid, ...view(r.sub, (r.t?.plan_id as string) ?? 'consumer', r.usage, deps.now().toISOString().slice(0, 10)) });
+    return c.json({ tenantId: tid, ...view(r.sub, String(r.t?.billing_class ?? 'customer'), (r.t?.plan_id as string) ?? 'consumer', r.usage, deps.now().toISOString().slice(0, 10)) });
   });
 
   app.get('/v1/platform/subscriptions', async (c) => {
     const p = requireAuth(c);
     if (!isPlatform(p)) throw new ApiError('forbidden', 'platform admin only');
     const rows = await deps.db.sys(async (q) => {
-      const ts = (await q.query<Row>(`SELECT id, name, plan_id, status FROM tenants WHERE kind <> 'platform' ORDER BY id`)).rows;
+      const ts = (await q.query<Row>(`SELECT id, name, plan_id, status, billing_class FROM tenants WHERE kind <> 'platform' ORDER BY id`)).rows;
       const out = [];
       for (const t of ts) {
         const usage: Record<string, number> = {};
         for (const u of UNITS) usage[u] = await countUnit(q, t.id as string, u);
-        out.push({ tenantId: t.id, name: t.name, tenantStatus: t.status, ...view(await currentSubscription(q, t.id as string), t.plan_id as string, usage, deps.now().toISOString().slice(0, 10)) });
+        out.push({ tenantId: t.id, name: t.name, tenantStatus: t.status, ...view(await currentSubscription(q, t.id as string), String(t.billing_class), t.plan_id as string, usage, deps.now().toISOString().slice(0, 10)) });
       }
       return out;
     });
@@ -122,7 +156,7 @@ export function registerSaas(app: Hono<Env>, deps: Deps) {
     tenantId: z.string().regex(/^ten_[a-z0-9_]+$/), planId: z.string().max(40), bundle: z.array(z.string().max(40)).max(5).default([]),
     billingPeriod: z.enum(['monthly', 'quarterly', 'annual', 'agreement']), trialDays: z.number().int().min(1).max(90).optional(),
     agreementRef: z.string().max(80).optional(), priceRef: z.string().max(80).optional(),
-    limits: z.partialRecord(z.enum(UNITS), z.number().int().min(0).max(100_000).nullable()).default({}), reason: z.string().min(10).max(500),
+    limits: z.partialRecord(z.enum(UNITS), z.union([z.number().int().min(0).max(100_000), z.literal('unlimited')])).default({}), reason: z.string().min(10).max(500),
   });
   // Create or replace the current subscription (the previous one is cancelled, kept for history).
   app.post('/v1/platform/subscriptions', async (c) => {
@@ -142,7 +176,7 @@ export function registerSaas(app: Hono<Env>, deps: Deps) {
       await q.query(`INSERT INTO subscriptions (id,tenant_id,plan_id,bundle,status,billing_period,started_on,trial_ends_on,current_period_start,current_period_end,agreement_ref,price_ref,notes,created_by,created_at,updated_at)
         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$7,$9,$10,$11,$12,$13,$14,$14)`,
         [id, req.tenantId, req.planId, req.bundle, trialEnd ? 'trial' : 'active', req.billingPeriod, today, trialEnd, end, req.agreementRef ?? null, req.priceRef ?? null, req.reason, p.userId, now.toISOString()]);
-      for (const [unit, qty] of Object.entries(req.limits)) await q.query('INSERT INTO subscription_limits (subscription_id,unit,quantity) VALUES ($1,$2,$3)', [id, unit, qty]);
+      for (const [unit, qty] of Object.entries(req.limits)) await q.query('INSERT INTO subscription_limits (subscription_id,unit,quantity,unlimited) VALUES ($1,$2,$3,$4)', [id, unit, qty === 'unlimited' ? null : qty, qty === 'unlimited']);
       await q.query('UPDATE tenants SET plan_id=$2 WHERE id=$1', [req.tenantId, req.planId]);
       await audit(q, c, { tenantId: req.tenantId, action: 'saas.subscription.set', category: 'config', targetType: 'subscription', targetId: id, detail: { plan: req.planId, bundle: req.bundle, limits: req.limits, trialDays: req.trialDays ?? null, reason: req.reason } });
     });

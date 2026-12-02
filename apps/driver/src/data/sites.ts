@@ -22,7 +22,7 @@ export interface DerivedSite extends Site {
   state: SiteState;
   /** Great-circle km from the driver. */
   crow: number;
-  /** Estimated road km — crow × 1.42 until a real route is fetched. */
+  /** Rough road km (crow × 1.42), for sorting only. Never shown as a distance or used for a drive time. */
   km: number;
   pill: string;
 }
@@ -52,8 +52,11 @@ function derive(s: Site): DerivedSite {
   const maxKw = Math.max(...s.connectors.map((k) => k.kw));
   const dc = s.connectors.some((k) => k.mode === 'DC');
 
+  const unknown = s.connectors.filter((k) => k.state === 'unknown').length;
+
   let state: SiteState = 'available';
   if (!live) state = 'planned';
+  else if (unknown > 0 && avail === 0) state = 'unknown';
   else if (bad === s.connectors.length) state = 'offline';
   else if (avail === 0) state = 'busy';
 
@@ -70,7 +73,7 @@ function derive(s: Site): DerivedSite {
     state,
     crow,
     km: crow * ROAD_FACTOR,
-    pill: !live ? 'SOON' : state === 'offline' ? 'OFFLINE' : state === 'busy' ? 'IN USE' : `${maxKw}kW`,
+    pill: !live ? 'SOON' : state === 'offline' ? 'OFFLINE' : state === 'unknown' ? 'STATUS ?' : state === 'busy' ? 'IN USE' : `${maxKw}kW`,
   };
 }
 

@@ -1,8 +1,9 @@
 {
   "name": "@tropos/energy",
   "version": "0.1.0",
+  "license": "UNLICENSED",
   "private": true,
-  "description": "Tropos Energy \u2014 renewable asset monitoring and management (web), from the Tropos Energy design.",
+  "description": "Tropos Energy — renewable asset monitoring and management (web), from the Tropos Energy design.",
   "type": "module",
   "scripts": {
     "dev": "vite --host 0.0.0.0 --port 5174",

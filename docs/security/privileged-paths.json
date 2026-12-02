@@ -30,16 +30,16 @@
       "pattern": "platform health/jobs/onboarding behind platform-admin or users.manage checks"
     },
     "src/modules/assets.ts": {
-      "count": 13,
-      "pattern": "load owner row → ownerTenant() → canRead/canWriteOwner() before use; audit writes; scan state updates"
+      "count": 15,
+      "pattern": "load owner row → ownerTenant() → canRead/canWriteOwner() before use; audit writes; scan state updates; report and work-order acknowledgement load the site or work order then check siteAllowed() (Phase 5)"
     },
     "src/modules/auth.ts": {
       "count": 8,
       "pattern": "sign-in, refresh, logout audit; caller's own sessions"
     },
     "src/modules/charging.ts": {
-      "count": 13,
-      "pattern": "charger/tariff lookups for the caller's own session; wallet of the caller; refund after payments.refund check on the payment's tenant"
+      "count": 14,
+      "pattern": "charger/tariff lookups for the caller's own session; wallet of the caller; refund after payments.refund check on the payment's tenant; walletCurrency() reads the caller's own wallet currency or the public tenant's configured currency (Phase 5)"
     },
     "src/modules/csms.ts": {
       "count": 2,
@@ -48,6 +48,10 @@
     "src/modules/driver.ts": {
       "count": 7,
       "pattern": "notifications after commit (recipient = target user); public charger code resolution; receipt after payer/operator check; push tokens of the caller"
+    },
+    "src/modules/energy-import.ts": {
+      "count": 1,
+      "pattern": "audit record of an interval export, after the site was read through RLS and siteAllowed(energy.read)"
     },
     "src/modules/energy.ts": {
       "count": 3,
@@ -122,8 +126,8 @@
       "pattern": "engine (system actor): session finalisation, pricing, payments"
     },
     "src/services/csms.ts": {
-      "count": 22,
-      "pattern": "CSMS ingestion (no user session; secret URL token + private network): reads/writes only rows of the tenant that owns the station resolved from chargers.ocpp_id; csms_messages/csms_transactions have no app-role write grant"
+      "count": 23,
+      "pattern": "CSMS ingestion (no user session; secret URL token + private network): reads/writes only rows of the tenant that owns the station resolved from chargers.ocpp_id; csms_messages/csms_transactions have no app-role write grant; command acknowledgement timeout job (system, all tenants, audited)"
     },
     "src/services/energy-connectors.ts": {
       "count": 5,

@@ -1,5 +1,10 @@
 # 51 · Closed-beta package (Phase 4)
 
+> **Status (Phase 5 reconciliation):** this document gives instructions for tests that are still to be run.
+> **None of the manual or device tests described here have been performed**, and no external tester has
+> taken part. Automated results are the only test evidence so far (docs/phase5-completion-report.md §14).
+> The beta phases are kept separate in docs/60-beta-programme.md.
+
 This complements `docs/27-beta-handbook.md` (participants, onboarding, accessibility procedure, exit criteria).
 
 **Preconditions before inviting any external tester:**

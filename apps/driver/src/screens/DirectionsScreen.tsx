@@ -7,9 +7,8 @@ import { DRIVER, NETWORKS } from '../data/sites';
 import TroposMapView from '../components/TroposMapView';
 
 const MAX_STEPS = 7;
-/** Outer guard: if the map never reports a route, fall back rather than spin forever. */
+/** Outer guard: if the map never reports a route, say so rather than spin forever. */
 const ROUTE_GUARD_MS = 6000;
-const FALLBACK_SPEED_KMH = 34;
 
 export default function DirectionsScreen() {
   const { goMap, openStation, selectedSite, routeId, route, setRoute, soc } = useApp();
@@ -19,24 +18,22 @@ export default function DirectionsScreen() {
   useEffect(() => {
     if (route) return;
     const timer = setTimeout(() => {
-      setRoute({
-        km: selectedSite.km,
-        mins: Math.max(1, Math.round((selectedSite.km / FALLBACK_SPEED_KMH) * 60)),
-        source: 'estimated',
-        steps: [],
-      });
+      setRoute({ km: selectedSite.crow, mins: null, source: 'unavailable', reason: 'failed', provider: null, steps: [] });
     }, ROUTE_GUARD_MS);
     return () => clearTimeout(timer);
   }, [route, selectedSite, setRoute]);
 
-  // Arrival charge is always an estimate, whatever the route source.
-  const arrival = route ? Math.max(0, Math.round(soc - route.km / 3.9)) : null;
+  const road = route?.source === 'road';
+  // Arrival charge is always an estimate, and only offered against a real road distance.
+  const arrival = route && road ? Math.max(0, Math.round(soc - route.km / 3.9)) : null;
 
   const provenance = !route
     ? 'CALCULATING ROUTE…'
-    : route.source === 'measured'
-      ? 'MEASURED · ROAD ROUTE FROM OPENSTREETMAP'
-      : 'ESTIMATED · STRAIGHT LINE × 1.42 AT 34 KM/H';
+    : road
+      ? `ROAD ROUTE · ${(route.provider ?? 'routing service').toUpperCase()}`
+      : route.reason === 'not_configured'
+        ? 'NO ROUTING SERVICE CONFIGURED · STRAIGHT-LINE DISTANCE ONLY'
+        : 'ROUTE UNAVAILABLE · STRAIGHT-LINE DISTANCE ONLY';
 
   const shown = route?.steps.slice(0, MAX_STEPS) ?? [];
   const remaining = (route?.steps.length ?? 0) - shown.length;
@@ -73,12 +70,12 @@ export default function DirectionsScreen() {
 
           <View style={styles.tiles}>
             <View style={styles.tile}>
-              <Text style={styles.tileValue}>{route ? route.mins : '—'}</Text>
+              <Text style={styles.tileValue}>{route?.mins ?? '—'}</Text>
               <Text style={styles.tileLabel}>min drive</Text>
             </View>
             <View style={styles.tile}>
               <Text style={styles.tileValue}>{route ? route.km.toFixed(1) : '—'}</Text>
-              <Text style={styles.tileLabel}>km by road</Text>
+              <Text style={styles.tileLabel}>{route && !road ? 'km straight line' : 'km by road'}</Text>
             </View>
             <View style={styles.tile}>
               <Text style={styles.tileValue}>{arrival === null ? '—' : `${arrival}%`}</Text>
@@ -87,7 +84,11 @@ export default function DirectionsScreen() {
           </View>
 
           <Text style={styles.provenance}>{provenance}</Text>
-          <Text style={styles.footnote}>Arrival charge is an estimate from your current battery level.</Text>
+          <Text style={styles.footnote}>
+            {route && !road
+              ? 'No drive time or arrival charge without a road route. Open in Maps for directions.'
+              : 'Arrival charge is an estimate from your current battery level.'}
+          </Text>
 
           {shown.length > 0 && (
             <>

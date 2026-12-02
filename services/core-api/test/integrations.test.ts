@@ -135,3 +135,27 @@ describe('read-only vendor connections', () => {
     } finally { await off.close(); }
   });
 });
+
+describe('integration verification register (docs/54)', () => {
+  it('lists every integration with level, evidence and blocker; only approved ones may run in production', async () => {
+    const r = await h.req('GET', '/v1/integrations/register', { as: U.energyMgr });
+    expect(r.json.levels.map((l: any) => l.id)).toEqual(['planned', 'synthetic_contract_tested', 'official_spec_reviewed', 'vendor_sandbox_tested', 'real_equipment_verified', 'approved_for_production']);
+    const by = Object.fromEntries(r.json.data.map((x: any) => [x.key, x]));
+    expect(by['huawei.fusionsolar']).toMatchObject({ level: 'synthetic_contract_tested', productionAllowed: false });
+    expect(by['huawei.fusionsolar'].blocker).toMatch(/Northbound account/);
+    expect(by['citrineos'].level).toBe('official_spec_reviewed');
+    expect(by['wipay'].level).toBe('planned');
+    expect(r.json.data.filter((x: any) => x.productionAllowed).map((x: any) => x.key)).toEqual(['energy.csv_import']);
+    expect((await h.req('GET', '/v1/integrations/register')).status).toBe(401);
+  });
+  it('refuses to enable a connector below approved_for_production in a production deployment', async () => {
+    const c = await create('REG-PROD-1', 'env://SOLAREDGE_KEY_REG');
+    const prev = h.deps.cfg.TROPOS_ENV;
+    (h.deps.cfg as any).TROPOS_ENV = 'production';
+    try {
+      const r = await h.req('POST', `/v1/energy/connections/${c.json.id}/enable`, { as: U.energyMgr, body: { enabled: true, reason: 'Production enablement attempt' } });
+      expect(r.status).toBe(409);
+      expect(r.json.error.message).toMatch(/Official specification reviewed.*only integrations approved for production/);
+    } finally { (h.deps.cfg as any).TROPOS_ENV = prev; }
+  });
+});

@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { GRENADA_PARISHES, VENDORS } from '@tropos/shared';
 import { ENERGY_SITES } from '@tropos/shared/fixtures';
 import type { Deps, Env } from './common';
-import { audit, body, iso, newId, num, queryParams, requireAuth, systemActor } from './common';
+import { audit, body, encodeCursor, iso, newId, num, pageParams, queryParams, requireAuth, systemActor } from './common';
 import { recordSecurityEvent } from '../services/security';
 import { ctxFor, hasPerm, siteAllowed, type Principal } from '../auth/principal';
 import { ApiError, notFound } from '../http/errors';
@@ -87,7 +87,7 @@ export function registerAssets(app: Hono<Env>, deps: Deps) {
     if (!hasPerm(p, 'energy.write', req.tenantId)) throw new ApiError('forbidden', 'energy.write required for this organisation');
     await deps.db.tx({ tenantIds: [req.tenantId], userId: p.userId }, async (q) => {
       if ((await q.query<Row>('SELECT 1 FROM energy_sites WHERE id=$1', [req.id])).rows[0]) throw new ApiError('conflict', 'site id already exists');
-      await assertWithinLimit(q, req.tenantId, 'site');
+      await assertWithinLimit(deps, q, req.tenantId, 'site');
       let pf = (await q.query<Row>('SELECT id FROM portfolios WHERE tenant_id=$1 AND name=$2', [req.tenantId, req.portfolio])).rows[0]?.id as string | undefined;
       if (!pf) { pf = newId('pf'); await q.query('INSERT INTO portfolios (id,tenant_id,name) VALUES ($1,$2,$3)', [pf, req.tenantId, req.portfolio]); }
       await q.query(`INSERT INTO energy_sites (id,tenant_id,portfolio_id,name,segment,parish,lat,lng,dc_kwp,commissioned_on,ref_yield_kwh_per_kwp_day) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
@@ -148,10 +148,16 @@ export function registerAssets(app: Hono<Env>, deps: Deps) {
   app.get('/v1/energy/devices', async (c) => {
     const p = requireAuth(c);
     if (!hasPerm(p, 'energy.read')) throw new ApiError('forbidden', 'energy.read required');
-    const rows = (await deps.db.tx(ctxFor(p, 'energy.read'), (q) => q.query<Row>(`SELECT d.*, e.name AS site_name FROM energy_devices d JOIN energy_sites e ON e.id=d.energy_site_id WHERE ($1::text IS NULL OR d.energy_site_id=$1) ORDER BY d.energy_site_id, d.kind, d.id`, [c.req.query('energySiteId') ?? null]))).rows
-      .filter((d) => siteAllowed(p, 'energy.read', d.tenant_id as string, d.energy_site_id as string));
+    const pg = pageParams(c, 500, 1000);
+    const a = pg.after ?? [null, null, null];
+    const raw = (await deps.db.tx(ctxFor(p, 'energy.read'), (q) => q.query<Row>(`SELECT d.*, e.name AS site_name FROM energy_devices d JOIN energy_sites e ON e.id=d.energy_site_id
+      WHERE ($1::text IS NULL OR d.energy_site_id=$1) AND ($2::text IS NULL OR (d.energy_site_id, d.kind, d.id) > ($2, $3, $4))
+      ORDER BY d.energy_site_id, d.kind, d.id LIMIT $5`, [c.req.query('energySiteId') ?? null, a[0], a[1], a[2], pg.limit]))).rows;
+    const rows = raw.filter((d) => siteAllowed(p, 'energy.read', d.tenant_id as string, d.energy_site_id as string));
+    const last = raw[raw.length - 1];
+    const nextCursor = raw.length === pg.limit && last ? encodeCursor([last.energy_site_id as string, last.kind as string, last.id as string]) : null;
     const today = deps.now().toISOString().slice(0, 10);
-    return c.json({ data: rows.map((d) => {
+    return c.json({ nextCursor, data: rows.map((d) => {
       const w = d.warranty_until instanceof Date ? d.warranty_until.toISOString().slice(0, 10) : (d.warranty_until as string | null);
       return { id: d.id, energySiteId: d.energy_site_id, siteName: d.site_name, kind: d.kind, manufacturer: d.manufacturer, model: d.model, serial: d.serial, status: d.status,
         ratedKw: d.rated_kw == null ? null : num(d.rated_kw), capacityKwh: d.capacity_kwh == null ? null : num(d.capacity_kwh), dcKwp: d.dc_kwp == null ? null : num(d.dc_kwp),
@@ -213,8 +219,12 @@ export function registerAssets(app: Hono<Env>, deps: Deps) {
     const ownerType = c.req.query('ownerType') ?? '', ownerId = c.req.query('ownerId') ?? '';
     const o = await ownerTenant(ownerType, ownerId);
     if (!o || !canReadOwner(p, o)) throw notFound('owner');
-    const rows = (await deps.db.sys((q) => q.query<Row>('SELECT * FROM documents WHERE owner_type=$1 AND owner_id=$2 AND deleted_at IS NULL ORDER BY created_at DESC', [ownerType, ownerId]))).rows;
-    return c.json({ data: rows.map(docDto) });
+    const pg = pageParams(c, 100, 500);
+    const a = pg.after ?? [null, null];
+    const rows = (await deps.db.sys((q) => q.query<Row>(`SELECT *, created_at::text AS ckey FROM documents WHERE owner_type=$1 AND owner_id=$2 AND deleted_at IS NULL
+      AND ($3::timestamptz IS NULL OR (created_at, id) < ($3::timestamptz, $4)) ORDER BY created_at DESC, id DESC LIMIT $5`, [ownerType, ownerId, a[0], a[1], pg.limit]))).rows;
+    const last = rows[rows.length - 1];
+    return c.json({ data: rows.map(docDto), nextCursor: rows.length === pg.limit && last ? encodeCursor([last.ckey as string, last.id as string]) /* full microsecond precision */ : null });
   });
 
   // Secure upload: raw body (≤15 MB), declared type must match the bytes, server computes SHA-256,
@@ -275,26 +285,84 @@ export function registerAssets(app: Hono<Env>, deps: Deps) {
     return c.json({ id: d.id, deleted: true, note: 'Removed from listings; the stored object is retained until the retention sweep.' });
   });
 
-  // Client performance report — HTML (print to PDF) or CSV.
+  // Client performance report — HTML (print to PDF) or CSV. The x-report-sha256 header is the digest of the
+  // CSV form for the same site, kind and period: the customer acknowledges exactly that content.
   const ReportQ = z.object({ from: z.iso.date().optional(), to: z.iso.date().optional(), format: z.enum(['html', 'csv']).default('html'), kind: z.enum(['performance', 'annual', 'maintenance', 'inspection']).default('performance') });
-  app.get('/v1/energy/sites/:id/report', async (c) => {
-    const p = requireAuth(c);
-    if (!hasPerm(p, 'energy.read')) throw new ApiError('forbidden', 'energy.read required');
-    const rq = queryParams(c, ReportQ);
+  type ReportReq = { from?: string; to?: string; kind: ReportKind };
+  async function buildReport(p: Principal, siteId: string, rq: ReportReq) {
     const to = rq.to ? new Date(`${rq.to}T00:00:00Z`) : new Date(Math.floor(deps.now().getTime() / 86_400_000) * 86_400_000);
     const from = rq.from ? new Date(`${rq.from}T00:00:00Z`) : new Date(to.getTime() - (rq.kind === 'annual' ? 365 : 30) * 86_400_000);
     if (!(from < to)) throw new ApiError('bad_request', 'from must be before to');
     if (to.getTime() - from.getTime() > 400 * 86_400_000) throw new ApiError('bad_request', 'period too long (max 400 days)');
-    const site = (await deps.db.sys((q) => q.query<Row>('SELECT id, tenant_id FROM energy_sites WHERE id=$1', [c.req.param('id')]))).rows[0];
+    const site = (await deps.db.sys((q) => q.query<Row>('SELECT id, tenant_id FROM energy_sites WHERE id=$1', [siteId]))).rows[0];
     if (!site || !siteAllowed(p, 'energy.read', site.tenant_id as string, site.id as string)) throw notFound('energy site');
     const built = await buildReportInput(deps, ctxFor(p, 'energy.read'), site.id as string, from, to, canSeeMoney(p), rq.kind);
     if (!built) throw notFound('energy site');
-    const { input, s: siteRow } = built;
-    const out = { s: siteRow };
-    await deps.db.sys((q) => audit(q, c, { tenantId: out.s.tenant_id as string, action: `energy.report.${rq.format}`, detail: { kind: rq.kind }, category: 'data_access', targetType: 'energy_site', targetId: out.s.id as string }));
-    const fname = `tropos-${rq.kind}-${out.s.id}-${from.toISOString().slice(0, 10)}_${to.toISOString().slice(0, 10)}`;
-    if (rq.format === 'csv') return c.body(reportCsv(input), 200, { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': `attachment; filename="${fname}.csv"` });
-    return c.body(reportHtml(input), 200, { 'content-type': 'text/html; charset=utf-8', 'content-disposition': `inline; filename="${fname}.html"`, 'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; img-src data:" });
+    const csv = reportCsv(built.input);
+    return { ...built, from, to, csv, sha256: createHash('sha256').update(csv).digest('hex') };
+  }
+  app.get('/v1/energy/sites/:id/report', async (c) => {
+    const p = requireAuth(c);
+    if (!hasPerm(p, 'energy.read')) throw new ApiError('forbidden', 'energy.read required');
+    const rq = queryParams(c, ReportQ);
+    const { input, s: siteRow, from, to, csv, sha256 } = await buildReport(p, c.req.param('id'), rq);
+    await deps.db.sys((q) => audit(q, c, { tenantId: siteRow.tenant_id as string, action: `energy.report.${rq.format}`, detail: { kind: rq.kind }, category: 'data_access', targetType: 'energy_site', targetId: siteRow.id as string }));
+    const fname = `tropos-${rq.kind}-${siteRow.id}-${from.toISOString().slice(0, 10)}_${to.toISOString().slice(0, 10)}`;
+    if (rq.format === 'csv') return c.body(csv, 200, { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': `attachment; filename="${fname}.csv"`, 'x-report-sha256': sha256 });
+    return c.body(reportHtml(input), 200, { 'content-type': 'text/html; charset=utf-8', 'content-disposition': `inline; filename="${fname}.html"`, 'x-report-sha256': sha256, 'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; img-src data:" });
+  });
+
+  // Customer acknowledgement of a report. The digest the customer saw must still match the current content,
+  // so an acknowledgement can never attach to figures that changed after they were reviewed.
+  const ReportAck = z.object({ from: z.iso.date(), to: z.iso.date(), kind: z.enum(['performance', 'annual', 'maintenance', 'inspection']).default('performance'),
+    status: z.enum(['accepted', 'disputed']), note: z.string().max(2000).optional(), reportSha256: z.string().regex(/^[a-f0-9]{64}$/) });
+  app.post('/v1/energy/sites/:id/report/acknowledgements', async (c) => {
+    const p = requireAuth(c);
+    if (!hasPerm(p, 'energy.read')) throw new ApiError('forbidden', 'energy.read required');
+    const req = await body(c, ReportAck);
+    if (req.status === 'disputed' && !req.note?.trim()) throw new ApiError('unprocessable', 'say what is disputed');
+    const r = await buildReport(p, c.req.param('id'), req);
+    if (r.sha256 !== req.reportSha256) throw new ApiError('conflict', 'the report has changed since it was viewed; open it again before acknowledging');
+    const id = newId('rack');
+    const tenantId = r.s.tenant_id as string;
+    await deps.db.tx({ tenantIds: [tenantId], userId: p.userId }, async (q) => {
+      await q.query(`INSERT INTO report_acknowledgements (id,tenant_id,energy_site_id,kind,period_from,period_to,status,note,report_sha256,acknowledged_by,acknowledged_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+        [id, tenantId, r.s.id, req.kind, req.from, req.to, req.status, req.note ?? null, r.sha256, p.userId, deps.now().toISOString()]);
+      await audit(q, c, { tenantId, action: `energy.report.${req.status}`, category: 'energy', targetType: 'energy_site', targetId: r.s.id as string, detail: { kind: req.kind, from: req.from, to: req.to, sha256: r.sha256 } });
+    });
+    if (req.status === 'disputed') deps.alerts.alert(`energy.report_disputed.${id}`, `Customer disputed the ${req.kind} report for ${r.s.id} (${req.from} to ${req.to})`, { site: r.s.id as string, ack: id });
+    return c.json({ id, status: req.status, reportSha256: r.sha256 }, 201);
+  });
+  app.get('/v1/energy/sites/:id/report/acknowledgements', async (c) => {
+    const p = requireAuth(c);
+    if (!hasPerm(p, 'energy.read')) throw new ApiError('forbidden', 'energy.read required');
+    const site = (await deps.db.sys((q) => q.query<Row>('SELECT id, tenant_id FROM energy_sites WHERE id=$1', [c.req.param('id')]))).rows[0];
+    if (!site || !siteAllowed(p, 'energy.read', site.tenant_id as string, site.id as string)) throw notFound('energy site');
+    const rows = (await deps.db.tx(ctxFor(p, 'energy.read'), (q) => q.query<Row>(`SELECT a.* FROM report_acknowledgements a
+      WHERE a.energy_site_id=$1 ORDER BY a.acknowledged_at DESC LIMIT 200`, [site.id]))).rows;
+    const d = (v: unknown) => (v instanceof Date ? v.toISOString().slice(0, 10) : v);
+    return c.json({ data: rows.map((a) => ({ id: a.id, kind: a.kind, from: d(a.period_from), to: d(a.period_to), status: a.status, note: a.note ?? null,
+      reportSha256: a.report_sha256, acknowledgedByUserId: a.acknowledged_by, acknowledgedAt: iso(a.acknowledged_at) })) });
+  });
+
+  // Customer acknowledgement of completed maintenance. Read access to the site's work orders is enough:
+  // the customer confirms or disputes; a dispute alerts REAP and does not change the technician's record.
+  const WoAck = z.object({ status: z.enum(['accepted', 'disputed']), note: z.string().max(2000).optional() });
+  app.post('/v1/work-orders/:id/customer-acknowledgement', async (c) => {
+    const p = requireAuth(c);
+    const req = await body(c, WoAck);
+    if (req.status === 'disputed' && !req.note?.trim()) throw new ApiError('unprocessable', 'say what is disputed');
+    const w = (await deps.db.sys((q) => q.query<Row>('SELECT * FROM work_orders WHERE id=$1', [c.req.param('id')]))).rows[0];
+    if (!w || !siteAllowed(p, 'workorders.read', w.tenant_id as string, (w.energy_site_id ?? w.site_id) as string)) throw notFound('work order');
+    if (w.state !== 'done') throw new ApiError('conflict', 'only completed work can be acknowledged');
+    if (w.customer_ack_status) throw new ApiError('conflict', `already ${w.customer_ack_status}`);
+    await deps.db.tx({ tenantIds: [w.tenant_id as string], userId: p.userId }, async (q) => {
+      await q.query(`UPDATE work_orders SET customer_ack_status=$2, customer_ack_by=$3, customer_ack_at=$4, customer_ack_note=$5 WHERE id=$1 AND customer_ack_status IS NULL`,
+        [w.id, req.status, p.userId, deps.now().toISOString(), req.note ?? null]);
+      await audit(q, c, { tenantId: w.tenant_id as string, action: `workorder.customer_${req.status}`, category: w.charger_id ? 'charger' : 'energy', targetType: 'work_order', targetId: w.id as string });
+    });
+    if (req.status === 'disputed') deps.alerts.alert(`workorder.disputed.${w.id}`, `Customer disputed completed work order ${w.id}: ${w.title}`, { workOrder: w.id as string });
+    return c.json({ id: w.id, customerAck: req.status });
   });
 
   // ── Multi-brand ingestion (simulated vendor payloads → raw → normalised) ──

@@ -1,6 +1,7 @@
 // Read-only vendor connections for energy sites: register, enable/disable, inspect health, poll now.
 // No endpoint here can send anything to equipment; connectors expose read methods only.
 import type { Hono } from 'hono';
+import { integration, INTEGRATION_REGISTER, LEVEL_LABEL, VERIFICATION_LEVELS } from '@tropos/shared';
 import { z } from 'zod';
 import type { Deps, Env } from './common';
 import { audit, body, iso, newId, num, requireAuth } from './common';
@@ -21,7 +22,12 @@ const view = (r: Row, write: boolean) => ({
   secretRef: write ? r.secret_ref ?? null : r.secret_ref ? 'configured' : null,
 });
 
+/** Connector keys → integration register keys. */
+const REGISTER_KEY: Record<string, string> = { 'huawei.fusionsolar': 'huawei.fusionsolar', 'solaredge.monitoring': 'solaredge.monitoring', solaredge: 'solaredge.monitoring' };
+
 export function registerIntegrations(app: Hono<Env>, deps: Deps) {
+  // Verification register (docs/54): every integration's level, evidence and blocker.
+  app.get('/v1/integrations/register', (c) => { requireAuth(c); return c.json({ levels: VERIFICATION_LEVELS.map((l) => ({ id: l, label: LEVEL_LABEL[l] })), data: INTEGRATION_REGISTER.map((x) => ({ ...x, levelLabel: LEVEL_LABEL[x.level], productionAllowed: x.level === 'approved_for_production' })) }); });
   const site = async (id: string) => (await deps.db.sys((q) => q.query<Row>('SELECT id, tenant_id FROM energy_sites WHERE id=$1', [id]))).rows[0];
   const conn = async (id: string) => (await deps.db.sys((q) => q.query<Row>(`SELECT * FROM integration_connections WHERE id=$1 AND mode='live_readonly'`, [id]))).rows[0];
 
@@ -78,6 +84,10 @@ export function registerIntegrations(app: Hono<Env>, deps: Deps) {
     if (!siteAllowed(p, 'energy.write', r.tenant_id as string, r.energy_site_id as string)) throw new ApiError('forbidden', 'energy.write required');
     if (req.enabled && connector(r.adapter as string)?.verification === 'pending_official_spec' && deps.cfg.ALLOW_UNVERIFIED_CONNECTORS !== 'on')
       throw new ApiError('conflict', 'this connector is built to an unconfirmed vendor specification and cannot be enabled until the specification is confirmed (docs/45-huawei-fusionsolar.md)');
+    // Production runs only integrations whose register level is approved_for_production (docs/54).
+    const reg = integration(REGISTER_KEY[r.adapter as string] ?? (r.adapter as string));
+    if (req.enabled && deps.cfg.TROPOS_ENV === 'production' && (!reg || reg.level !== 'approved_for_production'))
+      throw new ApiError('conflict', `${reg?.name ?? r.adapter} is at verification level "${reg ? LEVEL_LABEL[reg.level] : 'unknown'}"; only integrations approved for production can be enabled in production`);
     await deps.db.sys(async (q) => {
       await q.query(`UPDATE integration_connections SET enabled=$2, poll_state=$3, status=$4, next_attempt_at=$5, consecutive_failures=0 WHERE id=$1`,
         [r.id, req.enabled, req.enabled ? 'pending' : 'disabled', req.enabled ? 'active' : 'pending_authorisation', deps.now().toISOString()]);

@@ -27,7 +27,7 @@ import { Readiness } from './views/Readiness';
 import { FleetAccess } from './views/FleetAccess';
 import { Notice } from './views/Notice';
 import { Audit } from './views/Audit';
-import { PaymentReconciliation, PlatformApprovals, PlatformIncidents, PlatformIntegrations, PlatformTerritories } from './PlatformConsole';
+import { CsmsReview, PaymentReconciliation, PlatformApprovals, PlatformIncidents, PlatformIntegrations, PlatformSubscriptions, PlatformTerritories } from './PlatformConsole';
 import { Disputes } from './views/Disputes';
 import { Support } from './views/Support';
 import { National } from './views/National';
@@ -239,7 +239,9 @@ export function Template({ v }: { v: V }) {
             {v.vIntegrations && v.console ? <PlatformIntegrations {...v.console} /> : null}
             {v.vTerritories && v.console ? <PlatformTerritories {...v.console} /> : null}
             {v.vReconciliation && v.console ? <PaymentReconciliation {...v.console} /> : null}
-            {(v.vApprovals || v.vIncidents || v.vIntegrations || v.vTerritories || v.vReconciliation) && !v.console ? <div style={{ maxWidth: '860px', padding: '18px', background: '#fff', border: '1px solid #D8D5CF', borderRadius: '12px', font: '400 13px/1.5 Archivo,sans-serif', color: '#6B6E7A' }}>This screen works only when connected to Tropos Core. Sign in to load live data; it has no design sample.</div> : null}
+            {v.vSubscriptions && v.console ? <PlatformSubscriptions {...v.console} /> : null}
+            {v.vCsmsReview && v.console ? <CsmsReview {...v.console} /> : null}
+            {(v.vApprovals || v.vIncidents || v.vIntegrations || v.vTerritories || v.vReconciliation || v.vSubscriptions || v.vCsmsReview) && !v.console ? <div style={{ maxWidth: '860px', padding: '18px', background: '#fff', border: '1px solid #D8D5CF', borderRadius: '12px', font: '400 13px/1.5 Archivo,sans-serif', color: '#6B6E7A' }}>This screen works only when connected to Tropos Core. Sign in to load live data; it has no design sample.</div> : null}
             {v.vDisputes ? <Disputes v={v} /> : null}
             {v.vSupport ? <Support v={v} /> : null}
             {v.vNational ? <National v={v} /> : null}

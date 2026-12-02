@@ -9,7 +9,7 @@ import { reconcile } from '../modules/payments';
 import { pollConnections } from './energy-connectors';
 import { sealAudit } from './security';
 import { scanDocument } from '../modules/assets';
-import { flagStaleCsmsTransactions } from './csms';
+import { flagStaleCsmsTransactions, timeOutCommands } from './csms';
 import { measureUsage } from '../modules/saas';
 
 export function jobHandlers(deps: Deps, extra: Record<string, JobHandler> = {}): Record<string, JobHandler> {
@@ -27,6 +27,7 @@ export function jobHandlers(deps: Deps, extra: Record<string, JobHandler> = {}):
     'energy.poll': async () => { await pollConnections(deps); },
     'audit.seal': async () => { await sealAudit(deps); },
     'saas.usage': async () => { await measureUsage(deps); },
+    'commands.timeout': async () => { const n = await timeOutCommands(deps); if (n) deps.alerts.alert('commands.timeout', `${n} charger command(s) timed out without acknowledgement (not retried)`, { count: n }); },
     'csms.stale': async () => { const n = await flagStaleCsmsTransactions(deps); if (n) deps.alerts.alert('csms.stale', `${n} open charger transaction(s) silent for 6 h`, { count: n }); },
     'documents.scan': async (payload) => { const r = await scanDocument(deps, String((payload as { id: string }).id)); if (r.state === 'quarantined') throw new Error('scanner still unavailable'); },
     'notify.push': async (payload) => { await deliverPush(deps, payload); },

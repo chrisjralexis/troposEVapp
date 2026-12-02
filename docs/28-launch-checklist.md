@@ -1,5 +1,10 @@
 # 28 · Production launch checklist
 
+> **Status (Phase 5 reconciliation):** this document gives instructions for tests that are still to be run.
+> **None of the manual or device tests described here have been performed**, and no external tester has
+> taken part. Automated results are the only test evidence so far (docs/phase5-completion-report.md §14).
+> The beta phases are kept separate in docs/60-beta-programme.md.
+
 Production stays **disabled** until every item is ticked and REAP signs off. Items marked ⛔ are
 owner decisions or external work this repository cannot complete.
 

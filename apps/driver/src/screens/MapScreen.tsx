@@ -5,10 +5,12 @@ import { colors, fonts, radii } from '../theme';
 import { useApp } from '../state/AppState';
 import { DerivedSite, NETWORKS } from '../data/sites';
 import TroposMapView from '../components/TroposMapView';
+import { StaleSitesBanner } from '../components/live';
 
 function statusLabel(s: DerivedSite) {
   if (s.status === 'planned') return { text: 'Planned', color: colors.textFaint, dot: colors.chipMuted };
   if (s.state === 'offline') return { text: 'Offline', color: colors.danger, dot: colors.danger };
+  if (s.state === 'unknown') return { text: 'Status unknown', color: colors.textMuted, dot: colors.chipMuted };
   if (s.state === 'busy') return { text: `All ${s.connectors.length} in use`, color: NETWORKS[s.network].deep, dot: NETWORKS[s.network].color };
   return { text: `${s.avail} of ${s.connectors.length} free`, color: colors.successText, dot: colors.success };
 }
@@ -70,6 +72,7 @@ export default function MapScreen() {
       />
 
       <View style={[styles.topOverlay, { top: insets.top + 18 }]} pointerEvents="box-none">
+        <View style={styles.staleWrap}><StaleSitesBanner /></View>
         <View style={styles.searchBar}>
           <View style={styles.searchIcon} />
           <TextInput
@@ -130,7 +133,7 @@ export default function MapScreen() {
                       <Text style={styles.listAddress}>{s.address}</Text>
                     </View>
                     <View style={{ alignItems: 'flex-end' }}>
-                      <Text style={styles.listKm}>{s.km.toFixed(1)} km</Text>
+                      <Text style={styles.listKm}>{s.crow.toFixed(1)} km away</Text>
                       <Text style={styles.listParish}>{s.parish}</Text>
                     </View>
                   </View>
@@ -193,7 +196,7 @@ export default function MapScreen() {
             <NetworkRow site={sheetSite} />
             <Text style={styles.cardTitle}>{sheetSite.name}</Text>
             <Text style={styles.cardSub}>
-              {sheetSite.address} · {sheetSite.km.toFixed(1)} km
+              {sheetSite.address} · {sheetSite.crow.toFixed(1)} km away
             </Text>
             <View style={styles.cardStatusRow}>
               <View style={[styles.statusDot, { backgroundColor: statusLabel(sheetSite).dot }]} />
@@ -239,6 +242,7 @@ export default function MapScreen() {
 }
 
 const styles = StyleSheet.create({
+  staleWrap: { borderRadius: 10, overflow: 'hidden', marginBottom: 8 },
   container: { flex: 1, backgroundColor: '#E8E6E1' },
   topOverlay: { position: 'absolute', left: 0, right: 0, gap: 9 },
   searchBar: {

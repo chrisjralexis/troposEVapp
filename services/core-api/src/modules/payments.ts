@@ -7,6 +7,7 @@ import type { Hono } from 'hono';
 import { z } from 'zod';
 import type { Deps, Env } from './common';
 import { idempotencyKey } from '@tropos/shared';
+import { walletCurrency } from './charging';
 import { audit, body, idempotent, newId, num, requireAuth, systemActor } from './common';
 import { hasPerm } from '../auth/principal';
 import { ApiError } from '../http/errors';
@@ -158,9 +159,10 @@ export function registerPayments(app: Hono<Env>, deps: Deps) {
     const req = await body(c, Checkout);
     const out = await idempotent(deps, p, 'POST /v1/wallet/topups/checkout', req.idempotencyKey, req, async () => {
       const payId = newId('pay');
-      const co = await deps.payments.createCheckout({ amountMinor: req.amountMinor, currency: 'XCD', reference: payId, returnUrl: req.returnUrl ?? 'tropos://wallet', description: 'Tropos wallet top-up' });
+      const cur = await walletCurrency(deps, p.userId);
+      const co = await deps.payments.createCheckout({ amountMinor: req.amountMinor, currency: cur, reference: payId, returnUrl: req.returnUrl ?? 'tropos://wallet', description: 'Tropos wallet top-up' });
       await deps.db.sys(async (q) => {
-        await q.query(`INSERT INTO payments (id,tenant_id,user_id,provider,provider_ref,amount_minor,currency,status,created_at) VALUES ($1,'ten_public',$2,$3,$4,$5,'XCD','authorised',$6)`, [payId, p.userId, deps.payments.key, co.providerRef, req.amountMinor, deps.now().toISOString()]);
+        await q.query(`INSERT INTO payments (id,tenant_id,user_id,provider,provider_ref,amount_minor,currency,status,created_at) VALUES ($1,'ten_public',$2,$3,$4,$5,$7,'authorised',$6)`, [payId, p.userId, deps.payments.key, co.providerRef, req.amountMinor, deps.now().toISOString(), cur]);
         await audit(q, c, { tenantId: 'ten_public', action: 'wallet.topup.checkout', category: 'money', targetType: 'payment', targetId: payId, detail: { amountMinor: req.amountMinor } });
       });
       return { status: 201, body: { paymentId: payId, checkoutUrl: co.checkoutUrl, expiresAt: co.expiresAt, status: 'pending', simulated: deps.payments.simulated } as unknown };

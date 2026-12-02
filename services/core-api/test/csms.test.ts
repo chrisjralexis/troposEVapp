@@ -173,8 +173,27 @@ describe('CitrineOS adapter (built to source; fake HTTP server)', () => {
     expect((await down.a.remoteStart(ref, 'ses_abc')).state).toBe('timeout');
   });
   it('the CitrineOS adapter cannot be enabled without an explicit unverified opt-in, and never in production', () => {
-    expect(() => loadConfig({ TROPOS_ENV: 'test', CHARGING_ADAPTER: 'citrineos' } as any)).toThrow(/ALLOW_UNVERIFIED_CSMS/);
-    expect(() => loadConfig({ TROPOS_ENV: 'test', CHARGING_ADAPTER: 'citrineos', ALLOW_UNVERIFIED_CSMS: 'on' } as any)).not.toThrow();
-    expect(() => loadConfig({ TROPOS_ENV: 'production', CHARGING_ADAPTER: 'citrineos', ALLOW_UNVERIFIED_CSMS: 'on' } as any)).toThrow();
+    expect(() => loadConfig({ TROPOS_ENV: 'test', CHARGING_ADAPTER: 'citrineos', CAP_CHARGING: 'live' } as any)).toThrow(/ALLOW_UNVERIFIED_CSMS/);
+    expect(() => loadConfig({ TROPOS_ENV: 'test', CHARGING_ADAPTER: 'citrineos', CAP_CHARGING: 'live', ALLOW_UNVERIFIED_CSMS: 'on' } as any)).not.toThrow();
+    expect(() => loadConfig({ TROPOS_ENV: 'test', CHARGING_ADAPTER: 'citrineos', ALLOW_UNVERIFIED_CSMS: 'on' } as any)).toThrow(/charging=simulated requires CHARGING_ADAPTER=sim/);
+    expect(() => loadConfig({ TROPOS_ENV: 'production', DEPLOYMENT_PROFILE: 'operations_production', CHARGING_ADAPTER: 'citrineos', CAP_CHARGING: 'live', ALLOW_UNVERIFIED_CSMS: 'on' } as any)).toThrow();
+  });
+});
+
+describe('command acknowledgement timeouts', () => {
+  it('unacknowledged commands time out, are audited, and are never re-sent', async () => {
+    const { timeOutCommands } = await import('../src/services/csms');
+    await h.deps.db.sys((q) => q.query(`INSERT INTO charger_commands (id,tenant_id,charger_id,connector_no,command,state,requested_by,created_at) SELECT 'cmd_tout0000000001', tenant_id, id, 1, 'unlock_connector', 'submitted', 'usr_operator', $2 FROM chargers WHERE id=$1`,
+      [charger.id, new Date(h.deps.now().getTime() - 10 * 60_000).toISOString()]));
+    const sent: string[] = [];
+    const orig = h.deps.charging.command;
+    h.deps.charging.command = (async (...a: Parameters<typeof orig>) => { sent.push(String(a[1])); return orig(...a); }) as typeof orig;
+    expect(await timeOutCommands(h.deps)).toBeGreaterThanOrEqual(1);
+    h.deps.charging.command = orig;
+    const row = (await h.deps.db.sys((q) => q.query<any>(`SELECT state, detail FROM charger_commands WHERE id='cmd_tout0000000001'`))).rows[0];
+    expect(row.state).toBe('timeout');
+    expect(row.detail).toMatch(/not retried automatically/);
+    expect(sent).toEqual([]);
+    expect(await timeOutCommands(h.deps)).toBe(0); // idempotent
   });
 });

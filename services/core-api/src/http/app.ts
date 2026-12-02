@@ -33,6 +33,10 @@ import { registerRegional } from '../modules/regional';
 import { registerCsms } from '../modules/csms';
 import { registerAccounting } from '../modules/accounting';
 import { registerSaas } from '../modules/saas';
+import { registerEnergyImport } from '../modules/energy-import';
+import { redactPath } from './redact';
+import { CapabilityDisabledError } from '../integrations/disabled';
+import { CAPABILITY_LABELS, capabilityFor } from '@tropos/shared';
 import { createCsmsIngest } from '../services/csms';
 import { clientIp } from './client-ip';
 import { recordSecurityEvent } from '../services/security';
@@ -55,14 +59,22 @@ export function createApp(deps: Deps, svc: ChargingService = createChargingServi
     c.header('x-correlation-id', c.get('cid'));
     c.header('x-tropos-api-version', '1');
     // Access log: method, route path, status, duration, correlation id, pseudonymous user id. No bodies, no query strings.
-    if (c.req.path !== '/healthz') deps.log.info('request', { cid: c.get('cid'), method: c.req.method, path: c.req.path.replace(/\/[A-Za-z0-9_-]{16,}/g, '/:id'), status: c.res.status, ms: Date.now() - t0, user: c.get('principal')?.userId ?? null });
+    if (c.req.path !== '/healthz') deps.log.info('request', { cid: c.get('cid'), method: c.req.method, path: redactPath(c.req.path), status: c.res.status, ms: Date.now() - t0, user: c.get('principal')?.userId ?? null });
   });
   app.use('*', secureHeaders({ crossOriginResourcePolicy: 'same-site' }));
+  // Capability enforcement: subsystems switched off in this deployment are refused server-side (docs/52).
+  app.use('/v1/*', async (c, next) => {
+    const cap = capabilityFor(c.req.method, c.req.path);
+    if (cap && deps.cfg.CAPS[cap] === 'off') {
+      return c.json({ error: { code: 'capability_disabled', message: `${CAPABILITY_LABELS[cap]} is not enabled in this deployment`, correlationId: c.get('cid'), details: { capability: cap } } }, 503);
+    }
+    await next();
+  });
   app.use('*', cors({ origin: (o) => (origins.includes(o) ? o : null), allowHeaders: ['authorization', 'content-type', 'x-correlation-id', 'x-tropos-tenant'], allowMethods: ['GET', 'POST', 'OPTIONS'], maxAge: 600 }));
   // 64 KB for JSON APIs; 15 MB only on the document upload route (validated and sniffed there).
   const smallBody = bodyLimit({ maxSize: 64 * 1024, onError: () => { throw new ApiError('bad_request', 'request body too large'); } });
   const uploadBody = bodyLimit({ maxSize: 15 * 1024 * 1024, onError: () => { throw new ApiError('unprocessable', 'file larger than 15 MB'); } });
-  app.use('/v1/*', (c, next) => (c.req.path === '/v1/documents/upload' ? uploadBody(c, next) : smallBody(c, next)));
+  app.use('/v1/*', (c, next) => (c.req.path === '/v1/documents/upload' || /^\/v1\/energy\/sites\/[^/]+\/import$/.test(c.req.path) ? uploadBody(c, next) : smallBody(c, next)));
   app.use('/v1/*', async (c, next) => {
     const ip = clientIp(c, deps.cfg.TRUSTED_PROXY_HOPS);
     // Credential-presenting endpoints get a strict per-IP limit; refresh/logout use the general limit.
@@ -70,7 +82,7 @@ export function createApp(deps: Deps, svc: ChargingService = createChargingServi
     const r = await (group === 'auth' ? authLimiter : limiter)(`${group}:${ip}`);
     c.header('x-ratelimit-remaining', String(r.remaining));
     if (!r.ok) {
-      if (group === 'auth') await recordSecurityEvent(deps, { kind: 'auth.rate_limited', ip, detail: { path: c.req.path } });
+      if (group === 'auth') await recordSecurityEvent(deps, { kind: 'auth.rate_limited', ip, detail: { path: redactPath(c.req.path) } });
       throw new ApiError('rate_limited', 'too many requests');
     }
     await next();
@@ -98,7 +110,7 @@ export function createApp(deps: Deps, svc: ChargingService = createChargingServi
         // 2) Identity-provider token (OIDC) or a demo dev token, verified directly.
         let tok: VerifiedToken;
         try { tok = await deps.auth.verify(raw); } catch {
-          await recordSecurityEvent(deps, { kind: 'auth.token_rejected', ip: clientIp(c, deps.cfg.TRUSTED_PROXY_HOPS), detail: { path: c.req.path } });
+          await recordSecurityEvent(deps, { kind: 'auth.token_rejected', ip: clientIp(c, deps.cfg.TRUSTED_PROXY_HOPS), detail: { path: redactPath(c.req.path) } });
           throw new ApiError('unauthenticated', 'invalid or expired token');
         }
         p = await loadPrincipal(deps.db, tok.sub, tok.kind, tok.epoch, deps.now());
@@ -152,14 +164,16 @@ export function createApp(deps: Deps, svc: ChargingService = createChargingServi
   registerCsms(app, deps, createCsmsIngest(deps, svc));
   registerAccounting(app, deps);
   registerSaas(app, deps);
+  registerEnergyImport(app, deps);
 
   app.notFound((c) => c.json({ error: { code: 'not_found', message: 'route not found', correlationId: c.get('cid') } }, 404));
   app.onError((err, c) => {
     const cid = c.get('cid') ?? 'n/a';
+    if (err instanceof CapabilityDisabledError) return c.json({ error: { code: 'capability_disabled', message: err.message, correlationId: cid, details: { capability: err.capability } } }, 503);
     if (err instanceof ApiError) return c.json({ error: { code: err.code, message: err.message, correlationId: cid, details: err.details } }, err.status as 400);
     // Unique-violation on active connector → conflict, not 500.
     if ((err as { code?: string }).code === '23505') return c.json({ error: { code: 'conflict', message: 'conflicting state (already in use)', correlationId: cid } }, 409);
-    deps.errors.capture(err, { cid, path: c.req.path, method: c.req.method });
+    deps.errors.capture(err, { cid, path: redactPath(c.req.path), method: c.req.method });
     return c.json({ error: { code: 'internal', message: 'internal error', correlationId: cid } }, 500);
   });
   return app;

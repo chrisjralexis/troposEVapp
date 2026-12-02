@@ -64,7 +64,7 @@ export function registerNetwork(app: Hono<Env>, deps: Deps) {
     const id = `chg_${newId('x').slice(2, 14)}`;
     await deps.db.tx({ tenantIds: [site.tenant_id as string], userId: p.userId }, async (q) => {
       if ((await q.query<Row>('SELECT 1 FROM chargers WHERE ocpp_id=$1', [req.ocppId])).rows[0]) throw new ApiError('conflict', 'OCPP id already registered');
-      await assertWithinLimit(q, site.tenant_id as string, 'charger');
+      await assertWithinLimit(deps, q, site.tenant_id as string, 'charger');
       await q.query(`INSERT INTO chargers (id,tenant_id,site_id,ocpp_id,protocol,adapter,vendor,model,lifecycle) VALUES ($1,$2,$3,$4,$5,'sim.ocpp16',$6,$7,'registered')`,
         [id, site.tenant_id, site.id, req.ocppId, req.protocol, req.vendor ?? null, req.model ?? null]);
       for (const [i, k] of req.connectors.entries())

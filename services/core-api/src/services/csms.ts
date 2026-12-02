@@ -204,3 +204,18 @@ export async function flagStaleCsmsTransactions(deps: Deps, maxSilentHours = 6):
     WHERE state='open' AND reconciliation IN ('pending','matched','unmatched') AND last_event_at < $1 RETURNING id`, [cut])).rows.length);
 }
 
+
+/**
+ * Scheduled: a command dispatched to a CSMS that has had no station acknowledgement within the window is marked
+ * "timeout". It is NEVER re-sent automatically — an operator decides (a reset or unlock repeated blindly could act
+ * twice on hardware). Commands stay "submitted" until then; the UI never shows them as executed.
+ */
+export async function timeOutCommands(deps: Deps, windowMinutes = 5): Promise<number> {
+  const cut = new Date(deps.now().getTime() - windowMinutes * 60_000).toISOString();
+  return deps.db.sys(async (q) => {
+    const rows = (await q.query<Row>(`UPDATE charger_commands SET state='timeout', detail=coalesce(detail || ' · ', '') || $2, updated_at=$3
+      WHERE state='submitted' AND created_at < $1 RETURNING id, tenant_id, charger_id, command`, [cut, `no station acknowledgement within ${windowMinutes} min — not retried automatically`, deps.now().toISOString()])).rows;
+    for (const r of rows) await audit(q, systemActor('command-timeout'), { tenantId: r.tenant_id as string, action: `charger.command.${r.command}.timeout`, category: 'charger', targetType: 'charger', targetId: r.charger_id as string, detail: { command: r.id } });
+    return rows.length;
+  });
+}

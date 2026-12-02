@@ -113,3 +113,27 @@ Categories:
 | SaaS subscriptions, bundles, trials, licensed quantities, usage | IT | No prices and no billing (OWN) |
 | Performance indexes from scale tests | IT | Synthetic tiers; no capacity claims |
 | Design-shell colour contrast (A-25) | OWN | Needs designer sign-off |
+
+## Phase 5 additions (2 Dec 2026)
+
+| Function | Status | Notes |
+|---|---|---|
+| Capability model and deployment profiles (energy-only production) | IT | `capabilities.test.ts`; real bundle started as `energy_production` in CI (`profile-smoke.mjs`) |
+| Integration verification register and production gate | IT | Only CSV import approved; every other integration EXT (docs/54) |
+| Backup and restore including files, with verification | IT | `backup-drill.mjs` in CI (PostgreSQL 16). Real provider drill **OWN** |
+| Graceful shutdown, pool limits, migration lock | IT | |
+| Wallet floor and currency from territory; unpaid-session alert | IT | PostgreSQL 16 concurrency test |
+| Explicit entitlements with grace period | IT | Grace period and enforced units **OWN** |
+| Subscriptions admin screen; charger-transaction review screen | IT | e2e workflows 9 and 10 |
+| Charger command timeout (no auto-retry) | IT | Real charger acknowledgement **EXT** (HIL) |
+| Energy CSV import/export with provenance | IT | |
+| Customer acknowledgement of work orders and reports | IT | e2e workflow 6 |
+| Huawei facility pilot (northbound, SmartLogger gateway, ±2 % parallel run) | EXT / OUT | Procedure written (docs/56); **not performed**; gateway not built |
+| Driver map: bundled Leaflet, configurable tiles and routing, no fabricated routes | IT | Provider contracts **OWN** |
+| Driver offline charger list with age, status unknown | IT | e2e offline scenario |
+| Currency derived from data and territory in the Core API | IT | App copy still says EC$ (Grenada pilot) |
+| Keyset pagination (devices, documents) | IT | |
+| SBOM and licence inventory | IT | 528 packages, 0 flagged; not legal advice |
+| Generated reference matrices (roles, capabilities, register, settings) | IT | docs/57, checked in CI |
+| Design-shell colour contrast (A-25) | OWN | Unchanged; needs designer sign-off |
+| Native store builds, physical-device testing | EXT / OWN | No Expo account; no devices tested |

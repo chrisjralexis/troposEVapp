@@ -32,6 +32,7 @@ export async function seed(db: Db, opts: SeedOptions = {}) {
 
     await insertMany(q, 'tenants', ['id', 'slug', 'name', 'kind', 'territory', 'plan_id', 'products'],
       TENANTS.map((t) => [t.id, t.slug, t.name, t.kind, t.territory, t.plan, t.products]));
+    await q.query(`UPDATE tenants SET billing_class='internal' WHERE plan_id='internal'`);
     await insertMany(q, 'users', ['id', 'email', 'display_name', 'mfa_enrolled'],
       USERS.map((u) => [u.id, u.email, u.displayName, u.memberships.some((m) => m.role === 'platform_admin')]));
     await insertMany(q, 'memberships', ['tenant_id', 'user_id', 'role', 'site_ids'],

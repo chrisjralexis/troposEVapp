@@ -18,7 +18,7 @@ x-api-env: &api-env
   SESSION_SECRET_PREVIOUS: ${SESSION_SECRET_PREVIOUS:-}
   RATE_LIMIT_STORE: postgres                # shared across instances
   TRUSTED_PROXY_HOPS: ${TRUSTED_PROXY_HOPS:-2}    # load balancer + web server (BFF) in front of the API
-  SIMULATION: "on"                          # chargers, payments, telematics stay simulated
+  DEPLOYMENT_PROFILE: "${DEPLOYMENT_PROFILE:-beta_staging}"   # docs/52: beta_staging simulates chargers/payments/telematics
   AUTO_SEED: "off"                          # no synthetic accounts; synthetic users are locked at start
   CORS_ORIGINS: ${CORS_ORIGINS:-}
   OBJECT_STORAGE: ${OBJECT_STORAGE:-s3}

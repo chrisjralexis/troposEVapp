@@ -22,7 +22,7 @@ export const ROLE_ACCOUNTS: Record<Role, string> = {
 };
 export const CONNECTED_VIEWS = new Set(['op-overview', 'chargers', 'sessions', 'disputes', 'support', 'tariffs', 'revenue', 'fleet-overview', 'vehicles', 'readiness', 'costs',
   'portfolio', 'departments', 'access', 'national', 'host-site', 'admin', 'health', 'audit', 'driver', 'energy',
-  'schedule', 'depot', 'fleet-access', 'notice', 'emissions', 'grid', 'approvals', 'incidents', 'integrations', 'territories', 'reconciliation']);
+  'schedule', 'depot', 'fleet-access', 'notice', 'emissions', 'grid', 'approvals', 'incidents', 'integrations', 'territories', 'reconciliation', 'subscriptions', 'csms-review']);
 
 const API = (import.meta.env.VITE_TROPOS_API_URL as string | undefined) ?? '/api';
 const tokens = new Map<string, string>();
@@ -72,7 +72,15 @@ export const ROLE_OF: Record<string, Role[]> = {
   charge_operator: ['operator'], fleet_manager: ['fleet'], org_admin: ['orgrole'], gov_analyst: ['ministry'], utility_analyst: ['ministry'],
   site_host: ['host'], platform_admin: ['admin'], fleet_driver: ['driver'], energy_manager: ['energy'], energy_owner: ['energy'],
 };
-export function rolesFor(me: any): Role[] { return [...new Set((me?.memberships ?? []).flatMap((m: any) => ROLE_OF[m.role] ?? []))] as Role[]; }
+/** Subsystem each Operations role depends on; roles whose subsystem is off in this deployment are not offered. */
+export const ROLE_CAPABILITY: Partial<Record<Role, string>> = { operator: 'charging', fleet: 'fleet', driver: 'fleet', host: 'charging', ministry: 'reporting', admin: 'platform_admin', energy: 'energy_monitoring', orgrole: 'fleet' };
+export async function fetchCapabilities(): Promise<Record<string, { mode: string; label: string }> | null> {
+  try { const r = await fetch(`${API}/v1/capabilities`); return r.ok ? ((await r.json()) as { capabilities: Record<string, { mode: string; label: string }> }).capabilities : null; } catch { return null; }
+}
+export function rolesFor(me: any, caps: Record<string, { mode: string }> | null = null): Role[] {
+  const all = [...new Set((me?.memberships ?? []).flatMap((m: any) => ROLE_OF[m.role] ?? []))] as Role[];
+  return caps ? all.filter((r) => !ROLE_CAPABILITY[r] || caps[ROLE_CAPABILITY[r]!]?.mode !== 'off') : all;
+}
 
 export function clientFor(email: string, tenant: string | null) {
   if (AUTH.mode === 'oidc') return createTroposClient({ baseUrl: API, getToken: () => holder.accessToken(), onUnauthorized: () => holder.refresh(), getTenant: () => tenant, timeoutMs: 15_000 });
@@ -457,9 +465,10 @@ export function applyLive(out: any, live: Live, h: Helpers): any {
     o.readyScope = `${ready.length} vehicles · ${ready.filter((r) => r.soc.value == null).length} have no telematics integration and show no battery figure.`;
 
     // Costs
-    const rows = (d.costs.data as any[]).filter((r) => r.sessions > 0).sort((a, b) => b.cost.amountMinor - a.cost.amountMinor);
-    const maxC = Math.max(1, ...rows.map((r) => r.cost.amountMinor));
-    o.costRows = rows.slice(0, 10).map((r) => ({ name: `${r.plate} · ${r.model}`, w: Math.round((r.cost.amountMinor / maxC) * 100) + '%', value: money(xcd(r.cost)), perKm: r.costPerKm ? money(xcd(r.costPerKm), 2) : '—' }));
+    // A vehicle charged in more than one currency has no single cost (cost = null): shown as "—", never summed.
+    const rows = (d.costs.data as any[]).filter((r) => r.sessions > 0).sort((a, b) => (b.cost?.amountMinor ?? 0) - (a.cost?.amountMinor ?? 0));
+    const maxC = Math.max(1, ...rows.map((r) => r.cost?.amountMinor ?? 0));
+    o.costRows = rows.slice(0, 10).map((r) => ({ name: `${r.plate} · ${r.model}`, w: Math.round(((r.cost?.amountMinor ?? 0) / maxC) * 100) + '%', value: r.cost ? money(xcd(r.cost)) : '— (mixed currency)', perKm: r.costPerKm ? money(xcd(r.costPerKm), 2) : '—' }));
     const t = d.costsMtd.totals;
     const km = (d.costsMtd.data as any[]).reduce((a, r) => a + r.estKm, 0);
     o.costKpis = out.costKpis.map((k: any) => ({ ...k, ...({ 'ENERGY MTD': { value: Math.round(t.energyKwh).toLocaleString('en-GB').replace(/,/g, ' '), note: 'kWh' }, 'COST MTD': { value: money(xcd(t.cost)), note: cur }, 'COST / VEHICLE': { value: money(xcd(t.cost) / Math.max(1, ready.length)), note: cur + ' · average' }, 'COST / KM': { value: km ? money(xcd(t.cost) / km, 2) : '—', note: cur + ' · estimated km' } } as any)[k.label] }));

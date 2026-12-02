@@ -17,6 +17,7 @@ const PATTERNS: [RegExp, string][] = [
   [/eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g, '[jwt]'],
   [/\bBearer\s+[A-Za-z0-9._~+/=-]{8,}/gi, 'Bearer [redacted]'],
   [/\brt_[A-Za-z0-9_-]{16,}/g, '[refresh-token]'],
+  [/(\/v1\/csms\/[^/\s]+\/(?:frames|callback)\/)[^/?\s"']+/g, '$1[token]'],
   // Credentials passed as URL query parameters (some vendor APIs, e.g. SolarEdge api_key).
   [/([?&](?:api_?key|apikey|key|token|access_token|client_secret|signature|sig|password)=)[^&#\s"']+/gi, '$1[redacted]'],
   [/\bt=\d{9,},v1=[0-9a-f]{64}\b/g, '[webhook-signature]'],

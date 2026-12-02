@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { CAPABILITIES, DEPLOYMENT_PROFILES, PROFILE_DEFAULTS, type Capability, type CapabilityMode, type DeploymentProfile } from '@tropos/shared';
 
 // Environments (docs/20-environments.md):
 //   development / test → DEMO: synthetic users and data, simulated equipment, dev sign-in allowed.
@@ -29,8 +30,10 @@ const Env = z.object({
   ACCESS_TOKEN_TTL_S: z.coerce.number().int().min(60).max(3600).default(900),
   REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().min(1).max(90).default(30),
   CORS_ORIGINS: z.string().default('http://localhost:8081,http://localhost:5174,http://localhost:3000,http://localhost:19006,http://127.0.0.1:8081,http://127.0.0.1:19006,http://127.0.0.1:5174'),
-  /** Simulated adapters (charging, payments, vehicle). Refused in production. */
-  SIMULATION: z.enum(['on', 'off']).default('on'),
+  /** Simulated adapters and sandbox endpoints. Derived from the capability modes when unset; refused in production. */
+  SIMULATION: z.enum(['on', 'off']).optional(),
+  /** Deployment profile (docs/52-capabilities.md). Required in production; defaults to sandbox (dev/test) or beta_staging (staging). */
+  DEPLOYMENT_PROFILE: z.enum(DEPLOYMENT_PROFILES).optional(),
   RATE_LIMIT_PER_MIN: z.coerce.number().int().default(300),
   /** Site-host views: below this many sessions in a period, counts/energy/utilisation are suppressed
    *  (provisional default 5 — REAP to approve; docs/19-privacy.md §5). Money owed to the host is not suppressed. */
@@ -78,16 +81,68 @@ const Env = z.object({
   /** Base URL CitrineOS uses to reach Tropos for command callbacks (private network). */
   CSMS_CALLBACK_BASE_URL: z.string().url().optional(),
   ALLOW_UNVERIFIED_CSMS: z.enum(['off', 'on']).default('off'),
+  /** Entitlements (docs/49): enforce refuses unlicensed new units; report allows them and alerts. Default: enforce in production. */
+  ENTITLEMENT_MODE: z.enum(['enforce', 'report']).optional(),
+  /** Days after a past-due period end during which new licensed units may still be added (REAP to approve). */
+  ENTITLEMENT_GRACE_DAYS: z.coerce.number().int().min(0).max(90).default(14),
+  /** PostgreSQL pool size per process and per-statement timeout. */
+  DB_POOL_MAX: z.coerce.number().int().min(1).max(100).default(10),
+  DB_STATEMENT_TIMEOUT_MS: z.coerce.number().int().min(1000).max(600_000).default(30_000),
+  /** Graceful shutdown: time allowed for in-flight requests after readiness turns 503. */
+  SHUTDOWN_GRACE_MS: z.coerce.number().int().min(0).max(120_000).default(10_000),
+  /** Run migrations when the API starts (demo convenience). In staging/production the migrate job does it. */
+  MIGRATE_ON_START: z.enum(['on', 'off']).optional(),
 });
 
-export type Config = z.infer<typeof Env>;
+type RawConfig = z.infer<typeof Env>;
+export type Config = Omit<RawConfig, 'SIMULATION' | 'DEPLOYMENT_PROFILE' | 'ENTITLEMENT_MODE'> & {
+  ENTITLEMENT_MODE: 'enforce' | 'report';
+  SIMULATION: 'on' | 'off';
+  DEPLOYMENT_PROFILE: DeploymentProfile;
+  /** Resolved mode of every subsystem (profile defaults + CAP_<NAME> overrides), validated. */
+  CAPS: Record<Capability, CapabilityMode>;
+};
+
+const MODES = ['off', 'simulated', 'live'] as const;
+
+/** Resolve capability modes for an environment and refuse unsafe combinations. Exported for tests and docs. */
+export function resolveCapabilities(env: NodeJS.ProcessEnv, c: RawConfig): { profile: DeploymentProfile; caps: Record<Capability, CapabilityMode>; simulation: 'on' | 'off' } {
+  if (c.TROPOS_ENV === 'production' && !c.DEPLOYMENT_PROFILE) throw new Error('DEPLOYMENT_PROFILE is required in production (energy_production, operations_production or full_production)');
+  const profile: DeploymentProfile = c.DEPLOYMENT_PROFILE ?? (c.TROPOS_ENV === 'staging' ? 'beta_staging' : 'sandbox');
+  if (c.TROPOS_ENV === 'production' && !profile.endsWith('_production')) throw new Error(`DEPLOYMENT_PROFILE=${profile} is not a production profile`);
+  const caps = { ...PROFILE_DEFAULTS[profile] };
+  for (const cap of CAPABILITIES) {
+    const v = env[`CAP_${cap.toUpperCase()}`];
+    if (v == null || v === '') continue;
+    if (!(MODES as readonly string[]).includes(v)) throw new Error(`CAP_${cap.toUpperCase()} must be off, simulated or live`);
+    caps[cap] = v as CapabilityMode;
+  }
+  const internal: Capability[] = ['energy_services', 'fleet', 'wallets', 'subscriptions', 'notifications', 'reporting', 'platform_admin'];
+  for (const cap of internal) if (caps[cap] === 'simulated') throw new Error(`${cap} has no simulated mode (off or live)`);
+  const prod = c.TROPOS_ENV === 'production';
+  const simulated = CAPABILITIES.filter((k) => caps[k] === 'simulated');
+  if (prod && simulated.length) throw new Error(`simulated capabilities are not allowed in production: ${simulated.join(', ')}`);
+  // Live integrations exist only where a verified adapter does. Never fall back to simulation.
+  if (caps.payments === 'live') throw new Error('payments=live: no payment provider has been verified and certified yet (docs/21); use off (or simulated outside production)');
+  if (caps.telematics === 'live') throw new Error('telematics=live: no telematics provider is implemented yet (docs/23); use off (or simulated outside production)');
+  if (caps.charging === 'live' && c.CHARGING_ADAPTER !== 'citrineos') throw new Error('charging=live requires CHARGING_ADAPTER=citrineos (and a verified CSMS)');
+  if (caps.charging === 'simulated' && c.CHARGING_ADAPTER !== 'sim') throw new Error('charging=simulated requires CHARGING_ADAPTER=sim');
+  if (caps.charging === 'off' && c.CHARGING_ADAPTER !== 'sim') throw new Error('CHARGING_ADAPTER is set but charging is off');
+  if (caps.wallets !== 'off' && caps.payments === 'off') throw new Error('wallets require payments (wallet top-ups go through the payment provider)');
+  if (caps.subscriptions !== 'off' && caps.platform_admin === 'off') throw new Error('subscriptions are administered by platform administrators: platform_admin must be live');
+  const simulation = c.SIMULATION ?? (simulated.length ? 'on' : 'off');
+  if (simulation === 'off' && simulated.length) throw new Error(`SIMULATION=off conflicts with simulated capabilities: ${simulated.join(', ')}`);
+  return { profile, caps, simulation };
+}
 export type Profile = 'demo' | 'staging' | 'production';
 export const profileOf = (c: Pick<Config, 'TROPOS_ENV'>): Profile => (c.TROPOS_ENV === 'staging' ? 'staging' : c.TROPOS_ENV === 'production' ? 'production' : 'demo');
 
 const weak = (s: string) => s.length < 32 || s.startsWith('dev-only');
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
-  const c = Env.parse(env);
+  const raw = Env.parse(env);
+  const r = resolveCapabilities(env, raw);
+  const c: Config = { ...raw, SIMULATION: r.simulation, DEPLOYMENT_PROFILE: r.profile, CAPS: r.caps, ENTITLEMENT_MODE: raw.ENTITLEMENT_MODE ?? (raw.TROPOS_ENV === 'production' ? 'enforce' : 'report') };
   const profile = profileOf(c);
   if (profile !== 'demo') {
     // Development sign-in, automatic demo accounts and role switching are demo-only.
@@ -106,7 +161,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     if (c.ALLOW_UNVERIFIED_CSMS === 'on') throw new Error('ALLOW_UNVERIFIED_CSMS is not allowed in production');
     if (c.UPLOAD_SCANNER === 'none') throw new Error('UPLOAD_SCANNER=clamav is required in production (uploads must be malware-scanned)');
     if (c.AUTO_SEED === 'on') throw new Error('AUTO_SEED=on is not allowed in production');
-    if (weak(c.PAYMENT_WEBHOOK_SECRET)) throw new Error('Set PAYMENT_WEBHOOK_SECRET in production');
+    if (c.CAPS.payments !== 'off' && weak(c.PAYMENT_WEBHOOK_SECRET)) throw new Error('Set PAYMENT_WEBHOOK_SECRET in production');
   }
   if (c.AUTH_MODE === 'oidc' && (!c.OIDC_ISSUER || !c.OIDC_JWKS_URL)) throw new Error('OIDC_ISSUER and OIDC_JWKS_URL required for AUTH_MODE=oidc');
   return c;

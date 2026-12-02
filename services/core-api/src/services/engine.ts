@@ -22,16 +22,17 @@ export function startEngine(deps: Deps, svc: ChargingService, opts: { sessionMs?
     const day = t.toISOString().slice(0, 10);
     await deps.jobs.enqueue('monitor.check', {}, { dedupeKey: `monitor:${minute}`, maxAttempts: 1 });
     if (handlers['retention.sweep']) await deps.jobs.enqueue('retention.sweep', {}, { dedupeKey: `retention:${day}` });
-    if (handlers['maintenance.generate']) await deps.jobs.enqueue('maintenance.generate', {}, { dedupeKey: `maintenance:${day}` });
-    if (handlers['energy.poll'] && deps.cfg.ENERGY_CONNECTORS === 'on') await deps.jobs.enqueue('energy.poll', {}, { dedupeKey: `energy-poll:${minute}`, maxAttempts: 1 });
+    if (handlers['maintenance.generate'] && deps.cfg.CAPS.energy_services !== 'off') await deps.jobs.enqueue('maintenance.generate', {}, { dedupeKey: `maintenance:${day}` });
+    if (handlers['energy.poll'] && deps.cfg.ENERGY_CONNECTORS === 'on' && deps.cfg.CAPS.energy_monitoring !== 'off') await deps.jobs.enqueue('energy.poll', {}, { dedupeKey: `energy-poll:${minute}`, maxAttempts: 1 });
     if (handlers['audit.seal']) await deps.jobs.enqueue('audit.seal', {}, { dedupeKey: `audit-seal:${t.toISOString().slice(0, 13)}` });
-    if (handlers['csms.stale']) await deps.jobs.enqueue('csms.stale', {}, { dedupeKey: `csms-stale:${t.toISOString().slice(0, 13)}` });
-    if (handlers['payments.reconcile']) await deps.jobs.enqueue('payments.reconcile', {}, { dedupeKey: `reconcile:${day}` });
-    if (handlers['saas.usage']) await deps.jobs.enqueue('saas.usage', {}, { dedupeKey: `saas-usage:${day}` });
-    if (handlers['reports.scheduled']) await deps.jobs.enqueue('reports.scheduled', {}, { dedupeKey: `reports:${day}` });
+    if (handlers['commands.timeout'] && deps.cfg.CAPS.charging !== 'off') await deps.jobs.enqueue('commands.timeout', {}, { dedupeKey: `cmd-timeout:${minute}`, maxAttempts: 1 });
+    if (handlers['csms.stale'] && deps.cfg.CAPS.charging !== 'off') await deps.jobs.enqueue('csms.stale', {}, { dedupeKey: `csms-stale:${t.toISOString().slice(0, 13)}` });
+    if (handlers['payments.reconcile'] && deps.cfg.CAPS.payments !== 'off') await deps.jobs.enqueue('payments.reconcile', {}, { dedupeKey: `reconcile:${day}` });
+    if (handlers['saas.usage'] && deps.cfg.CAPS.subscriptions !== 'off') await deps.jobs.enqueue('saas.usage', {}, { dedupeKey: `saas-usage:${day}` });
+    if (handlers['reports.scheduled'] && deps.cfg.CAPS.reporting !== 'off') await deps.jobs.enqueue('reports.scheduled', {}, { dedupeKey: `reports:${day}` });
   };
   const timers = [
-    setInterval(guard('sessions', () => svc.tick()), opts.sessionMs ?? 2_000),
+    setInterval(guard('sessions', () => (deps.cfg.CAPS.charging === 'off' ? Promise.resolve(0) : svc.tick())), opts.sessionMs ?? 2_000),
     setInterval(guard('outbox', () => processOutbox(deps)), opts.outboxMs ?? 3_000),
     setInterval(guard('heartbeat', () => simulatorHeartbeat(deps)), opts.heartbeatMs ?? 60_000),
     setInterval(guard('jobs', async () => { await schedule(); await deps.jobs.runDue(handlers); }), opts.jobsMs ?? 5_000),

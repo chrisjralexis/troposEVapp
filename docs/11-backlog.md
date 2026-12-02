@@ -142,3 +142,36 @@ P0 = needed for a controlled external beta (Phase 2) · P1 = Phase 3 integration
 10. Pen test, legal and accessibility audit.
 
 Estimates are in docs/12 ("Revised work breakdown after Phase 4").
+
+
+## Phase 5 status (2 Dec 2026)
+
+**Done in Phase 5:**
+- Capability profiles: energy-only production starts.
+- Integration register and production gate.
+- Backup including files, with RPO/RTO and a runbook.
+- Financial integrity fixes.
+- Explicit entitlements.
+- Subscriptions admin and CSMS review UIs (items 8 and 9 above).
+- Command timeouts.
+- CSV energy import/export.
+- Customer acknowledgement.
+- Driver maps without third-party CDNs, plus an honest offline list.
+- Keyset pagination.
+- SBOM and licences.
+- Generated reference docs.
+
+**Open, in priority order:**
+1. REAP provisions energy-pilot hosting and a managed IdP (docs/59) (OWN).
+2. Huawei northbound account, interface reference, then the parallel run (docs/56) (EXT/OWN).
+3. Design sign-off for the contrast fix (A-25) (OWN).
+4. Tile and routing provider agreements for the Driver (docs/55) (OWN).
+5. CitrineOS staging and HIL charger test (docs/48) (EXT).
+6. Payment provider documentation and sandbox; move card capture out of the DB transaction (P5-10) (EXT).
+7. Accountant: VAT treatment, tax-invoice rules, account codes (OWN).
+8. SmartLogger edge gateway, once the Modbus definitions are available (EXT).
+9. EC$ wording in app copy before a second territory (A-17 remainder).
+10. Independent penetration test, legal review, WCAG 2.2 AA audit on devices (EXT).
+11. Expo account, EAS internal builds, physical-device testing (EXT/OWN).
+
+Estimates: docs/phase5-completion-report.md §18.

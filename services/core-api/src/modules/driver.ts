@@ -3,7 +3,7 @@
 import type { Hono } from 'hono';
 import { z } from 'zod';
 import { createHash } from 'node:crypto';
-import { fromMinor } from '@tropos/shared';
+import { formatMoney, money, type CurrencyCode } from '@tropos/shared';
 import type { Deps, Env } from './common';
 import { audit, body, iso, newId, num, requireAuth } from './common';
 import { ApiError, notFound } from '../http/errors';
@@ -116,7 +116,7 @@ export function registerDriverServices(app: Hono<Env>, deps: Deps) {
     if (!s || !(own || operator)) throw notFound('session');
     if (s.state !== 'completed' || s.gross_minor == null) throw new ApiError('unprocessable', 'receipt available after the session is completed and priced');
     const kwh = (num(s.meter_stop_wh) - num(s.meter_start_wh)) / 1000;
-    const m = (v: unknown) => `EC$ ${fromMinor({ amountMinor: num(v), currency: 'XCD' }).toFixed(2)}`;
+    const m = (v: unknown) => formatMoney(money(num(v), s.currency as CurrencyCode)); // the session's own currency
     const esc = (x: unknown) => String(x ?? '—').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]!);
     const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Receipt ${esc(s.receipt_number)}</title><style>body{font-family:Archivo,system-ui,sans-serif;color:#14151A;max-width:520px;margin:32px auto;padding:0 16px}h1{font-size:20px}table{width:100%;border-collapse:collapse}td{padding:6px 0;border-bottom:1px solid #EFEDE8}td:last-child{text-align:right;font-family:monospace}.n{color:#7A4E06;background:#FDF6E7;padding:10px;border-radius:8px;font-size:12px}</style></head><body>
 <h1>Tropos charging receipt</h1><p>${esc(s.operator)}<br>Receipt ${esc(s.receipt_number)}</p>

@@ -1,7 +1,9 @@
 // Tropos Driver sign-in and token storage.
 //
 // • Tokens: Tropos session (15-min access + rotating refresh). On iOS/Android they are kept in the
-//   platform keystore via expo-secure-store; on web in sessionStorage (cleared when the tab closes).
+//   platform keystore via expo-secure-store. On web they are held in memory only: no refresh token is ever
+//   written to browser storage where injected script could read it; a reload signs in again (the web build is a
+//   preview channel — a hosted web Driver would use the same cookie BFF as Operations and Energy).
 // • Demo profile (API in dev auth mode): synthetic sandbox account, exchanged for a Tropos session.
 // • Staging/production (API in oidc mode): managed identity provider, authorization code + PKCE via
 //   expo-auth-session; the IdP token is exchanged at POST /v1/auth/session.
@@ -17,11 +19,9 @@ import { setTokenProvider } from './live';
 WebBrowser.maybeCompleteAuthSession();
 
 const web = Platform.OS === 'web';
+const memory = new Map<string, string>();
 export const tokenStore: KeyValueStore = web
-  ? {
-      get: (k) => { try { return sessionStorage.getItem(k); } catch { return null; } },
-      set: (k, v) => { try { if (v == null) sessionStorage.removeItem(k); else sessionStorage.setItem(k, v); } catch { /* storage unavailable */ } },
-    }
+  ? { get: (k) => memory.get(k) ?? null, set: (k, v) => { if (v == null) memory.delete(k); else memory.set(k, v); } }
   : {
       get: (k) => SecureStore.getItemAsync(k.replace(/[^A-Za-z0-9._-]/g, '_')),
       set: async (k, v) => { const key = k.replace(/[^A-Za-z0-9._-]/g, '_'); if (v == null) await SecureStore.deleteItemAsync(key); else await SecureStore.setItemAsync(key, v, { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY }); },
