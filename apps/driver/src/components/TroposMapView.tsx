@@ -3,10 +3,13 @@ import { StyleSheet } from 'react-native';
 import { WebView } from 'react-native-webview';
 import { ALL_SITES, DRIVER, NETWORKS, sitesVersion } from '../data/sites';
 import { RouteResult } from '../state/AppState';
+import { MAP_PROVIDERS } from '../config/mapProviders';
+import { CLUSTER_CSS, CLUSTER_JS, LEAFLET_CSS, LEAFLET_JS } from './vendor/leafletAssets';
 
 // Leaflet map hosted in a WebView — React Native has no native Leaflet, and the
-// design's pin/popup treatment is specified in CSS. Swap for the app's licensed
-// map SDK in production; keep the desaturated tiles so pins stay dominant.
+// design's pin/popup treatment is specified in CSS. Leaflet is bundled (no CDN);
+// tiles and routing come only from providers REAP configures (config/mapProviders).
+// Keep the desaturated tiles so pins stay dominant.
 
 interface Props {
   ids?: string[];
@@ -38,6 +41,7 @@ function buildHtml() {
       hours: s.hours,
       avail: s.avail,
       km: s.km,
+      crow: s.crow,
       total: s.connectors.length,
     })),
   );
@@ -47,8 +51,8 @@ function buildHtml() {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
-<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-<link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css" />
+<style>${LEAFLET_CSS}</style>
+<style>${CLUSTER_CSS}</style>
 <style>
   html,body,#map{margin:0;padding:0;width:100%;height:100%;background:#E8E6E1;}
   .leaflet-tile-pane{filter:saturate(0.32) contrast(0.95) brightness(1.05);}
@@ -72,18 +76,20 @@ function buildHtml() {
   .pop-rule{margin:11px 0;height:1px;background:#EFEDE8;}
   .pop-row{display:flex;justify-content:space-between;font:500 11.5px Archivo,sans-serif;color:#54576A;}
   .pop-status{margin-top:9px;font:600 11.5px Archivo,sans-serif;}
+  .nobase{font:500 10px/1.3 system-ui,sans-serif;color:#54576A;background:rgba(255,255,255,.85);padding:4px 7px;border-radius:6px;}
   .pop-btns{margin-top:12px;display:flex;gap:7px;}
   .pop-btn{flex:1;height:34px;border:0;border-radius:9px;font:600 12.5px Archivo,sans-serif;cursor:pointer;}
 </style>
 </head>
 <body>
 <div id="map"></div>
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
+<script>${LEAFLET_JS}</script>
+<script>${CLUSTER_JS}</script>
 <script>
   var SITES = ${payload};
   var NETWORKS = ${JSON.stringify(NETWORKS)};
   var DRIVER = ${JSON.stringify(DRIVER)};
+  var PROVIDERS = ${JSON.stringify(MAP_PROVIDERS)};
   var map, markers = {}, routeLayer = null, mounted = false, cluster = null;
 
   // 15 of the 22 sites sit within ~6 km of St George's and 16 pairs are under
@@ -99,10 +105,11 @@ function buildHtml() {
     var net = NETWORKS[s.network];
     var fleetOrPlanned = s.access === 'restricted' || s.status === 'planned';
     var bg = net.color, fg = net.ink, border = net.color, dot = net.ink, pulse = '';
+    var dashed = fleetOrPlanned ? 'dashed' : 'solid';
     if (s.state === 'busy') { bg = net.deep; pulse = 'animation:tmpulse 1.6s infinite;'; }
     if (fleetOrPlanned) { bg = '#fff'; fg = net.deep; border = net.color; dot = net.color; }
     if (s.state === 'offline') { bg = '#fff'; fg = '#9A2D22'; border = '#E7C2BB'; dot = '#C13B2E'; }
-    var dashed = fleetOrPlanned ? 'dashed' : 'solid';
+    if (s.state === 'unknown') { bg = '#fff'; fg = '#54576A'; border = '#D8D5CF'; dot = '#8C909E'; dashed = 'dashed'; }
     return '<div class="tpin' + (selected ? ' sel' : '') + '" style="background:' + bg +
       ';border:1px ' + dashed + ' ' + border + ';color:' + fg + '">' +
       '<span class="tdot" style="background:' + dot + ';' + pulse + '"></span>' + s.pill + '</div>';
@@ -113,6 +120,7 @@ function buildHtml() {
     var statusText, statusColor;
     if (s.status === 'planned') { statusText = 'Planned'; statusColor = '#8C909E'; }
     else if (s.state === 'offline') { statusText = 'Offline — not accepting sessions'; statusColor = '#C13B2E'; }
+    else if (s.state === 'unknown') { statusText = 'Status unknown — not current'; statusColor = '#54576A'; }
     else if (s.state === 'busy') { statusText = 'All ' + s.total + ' in use'; statusColor = net.deep; }
     else { statusText = s.avail + ' of ' + s.total + ' free'; statusColor = '#0A6E55'; }
     var priceLine = s.price == null ? 'Fleet card' : s.price.toFixed(2) + ' EC$/kWh';
@@ -123,7 +131,7 @@ function buildHtml() {
         '<span style="font:600 9px \\'JetBrains Mono\\',monospace;letter-spacing:.1em;color:' + net.deep + '">' + net.name.toUpperCase() + '</span>' +
         accessChip + '</div>' +
       '<div class="pop-name">' + s.name + '</div>' +
-      '<div class="pop-sub">' + s.address + ' · ' + s.parish + '<br>' + s.km.toFixed(1) + ' km away</div>' +
+      '<div class="pop-sub">' + s.address + ' · ' + s.parish + '<br>' + s.crow.toFixed(1) + ' km away (straight line)</div>' +
       '<div class="pop-rule"></div>' +
       '<div class="pop-row"><span>' + s.maxKw + ' kW · ' + s.types.join(' / ') + '</span><span>' + priceLine + '</span></div>' +
       '<div class="pop-row" style="margin-top:5px"><span>' + s.hours + '</span></div>' +
@@ -192,19 +200,21 @@ function buildHtml() {
       { padding: [100, 180], maxZoom: 12.4 });
   }
 
+  // Routes come only from the configured routing service. Without one, or when it
+  // fails, nothing is drawn and no arrival time is given: never a fabricated route.
   function drawRoute(id) {
     if (routeLayer) { map.removeLayer(routeLayer); routeLayer = null; }
     var s = SITES.filter(function (x) { return x.id === id; })[0];
     if (!s) return;
+    if (!PROVIDERS.routingUrl) return unavailable(s, 'not_configured');
     var from = DRIVER.lng + ',' + DRIVER.lat, to = s.lng + ',' + s.lat;
-    var url = 'https://router.project-osrm.org/route/v1/driving/' + from + ';' + to +
-      '?overview=full&geometries=geojson&steps=true';
+    var url = PROVIDERS.routingUrl + from + ';' + to + '?overview=full&geometries=geojson&steps=true';
     var done = false;
-    var timer = setTimeout(function () { if (!done) { done = true; fallback(s); } }, 4000);
+    var timer = setTimeout(function () { if (!done) { done = true; unavailable(s, 'failed'); } }, 4000);
     fetch(url).then(function (r) { return r.json(); }).then(function (j) {
       if (done) return; done = true; clearTimeout(timer);
       var route = j && j.routes && j.routes[0];
-      if (!route) return fallback(s);
+      if (!route || !route.geometry || !route.legs) return unavailable(s, 'failed');
       var coords = route.geometry.coordinates.map(function (p) { return [p[1], p[0]]; });
       routeLayer = L.layerGroup([
         L.polyline(coords, { color: '#fff', weight: 8 }),
@@ -213,17 +223,15 @@ function buildHtml() {
       map.fitBounds(L.latLngBounds(coords), { padding: [60, 200] });
       post('route', { id: id, route: {
         km: route.distance / 1000, mins: Math.round(route.duration / 60),
-        source: 'measured', steps: buildSteps(route.legs[0].steps),
+        source: 'road', provider: PROVIDERS.routingLabel, steps: buildSteps(route.legs[0].steps),
       }});
-    }).catch(function () { if (!done) { done = true; clearTimeout(timer); fallback(s); } });
+    }).catch(function () { if (!done) { done = true; clearTimeout(timer); unavailable(s, 'failed'); } });
   }
 
-  function fallback(s) {
-    var pts = [[DRIVER.lat, DRIVER.lng], [s.lat, s.lng]];
-    routeLayer = L.polyline(pts, { color: '#174C4F', weight: 4.5, opacity: .75, dashArray: '8 8' }).addTo(map);
-    map.fitBounds(L.latLngBounds(pts), { padding: [60, 200] });
+  function unavailable(s, reason) {
+    map.fitBounds(L.latLngBounds([[DRIVER.lat, DRIVER.lng], [s.lat, s.lng]]), { padding: [60, 200] });
     post('route', { id: s.id, route: {
-      km: s.km, mins: Math.max(1, Math.round((s.km / 34) * 60)), source: 'estimated', steps: [],
+      km: s.crow, mins: null, source: 'unavailable', reason: reason, provider: null, steps: [],
     }});
   }
 
@@ -249,9 +257,13 @@ function buildHtml() {
   }
 
   map = L.map('map', { center: [12.09, -61.71], zoom: 11, zoomControl: false, attributionControl: true });
-  L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {
-    attribution: 'Esri, HERE, Garmin, OpenStreetMap contributors', maxZoom: 19,
-  }).addTo(map);
+  if (PROVIDERS.tileUrl) {
+    L.tileLayer(PROVIDERS.tileUrl, { attribution: PROVIDERS.tileAttribution, maxZoom: 19 }).addTo(map);
+  } else {
+    var note = L.control({ position: 'bottomleft' });
+    note.onAdd = function () { var d = L.DomUtil.create('div', 'nobase'); d.textContent = 'Base map not configured'; return d; };
+    note.addTo(map);
+  }
   L.circleMarker([DRIVER.lat, DRIVER.lng], { radius: 7, color: '#fff', weight: 3, fillColor: '#174C4F', fillOpacity: 1 })
     .addTo(map).bindTooltip('You are here');
 

@@ -15,6 +15,7 @@ const SUPPORT_PHONE: Record<string, string> = {
 function rollup(s: DerivedSite) {
   if (s.status === 'planned') return { text: 'PLANNED', bg: colors.tagNeutralBg, fg: colors.textSecondary, dot: colors.chipMuted };
   if (s.state === 'offline') return { text: 'OFFLINE', bg: colors.dangerTint, fg: colors.dangerInk, dot: colors.danger };
+  if (s.state === 'unknown') return { text: 'STATUS UNKNOWN', bg: colors.tagNeutralBg, fg: colors.textSecondary, dot: colors.chipMuted };
   if (s.access === 'restricted') return { text: 'FLEET', bg: colors.govTint, fg: colors.govInk, dot: colors.gov };
   if (s.state === 'busy') return { text: 'ALL IN USE', bg: NETWORKS[s.network].tint, fg: NETWORKS[s.network].deep, dot: NETWORKS[s.network].color };
   return { text: 'OPEN', bg: colors.successBg, fg: colors.successText, dot: colors.success };
@@ -30,6 +31,8 @@ function connectorStatus(k: Connector) {
       return { text: 'FAULTED', color: colors.dangerInk, dot: colors.danger };
     case 'offline':
       return { text: 'NOT REPORTING', color: colors.textFaint, dot: colors.chipMuted };
+    case 'unknown':
+      return { text: 'STATUS UNKNOWN', color: colors.textFaint, dot: colors.chipMuted };
     default:
       return { text: 'PLANNED', color: colors.textFaint, dot: colors.chipMuted };
   }

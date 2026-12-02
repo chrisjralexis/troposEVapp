@@ -11,9 +11,10 @@
 export type NetworkId = 'reap' | 'green' | 'gog';
 export type SiteAccess = 'public' | 'restricted';
 export type SiteStatus = 'live' | 'planned';
-export type ConnectorState = 'available' | 'inuse' | 'faulted' | 'offline' | 'planned';
+/** `unknown` = no current report (e.g. a cached registry shown offline). Never treated as available. */
+export type ConnectorState = 'available' | 'inuse' | 'faulted' | 'offline' | 'planned' | 'unknown';
 /** Rollup state used by the pin label and status chips. */
-export type SiteState = 'available' | 'busy' | 'offline' | 'planned';
+export type SiteState = 'available' | 'busy' | 'offline' | 'planned' | 'unknown';
 
 export interface Connector {
   type: string;

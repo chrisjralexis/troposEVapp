@@ -10,6 +10,8 @@ import { oidcSignIn, signInSandbox, signOut as authSignOut } from '../data/auth'
 import { deliverFile } from '../data/files';
 import { registerForPush } from '../data/device';
 import { replaceSites, siteById, type Site } from '../data/sites';
+import { CHARGING_SITES } from '@tropos/shared/fixtures';
+import { loadSiteCache, saveSiteCache, toCachedSites } from '../data/siteCache';
 
 export { historyItem, ISSUE_ROUTING, type LiveHistoryItem } from './liveMapping';
 import { historyItem, ISSUE_ROUTING, type LiveHistoryItem } from './liveMapping';
@@ -18,6 +20,10 @@ export function useLiveDriver() {
   const [ready, setReady] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [sitesV, setSitesV] = useState(0);
+  // When the registry on screen is an offline copy: when it was saved (null = registry is current).
+  const [sitesCachedAt, setSitesCachedAt] = useState<string | null>(null);
+  // Live mode could not load any registry: the bundled reference list is on screen with status unknown.
+  const [sitesUnavailable, setSitesUnavailable] = useState(false);
   const [balanceMinor, setBalanceMinor] = useState<number | null>(null);
   const [ledger, setLedger] = useState<LedgerEntry[]>([]);
   const [history, setHistory] = useState<LiveHistoryItem[]>([]);
@@ -71,14 +77,28 @@ export function useLiveDriver() {
     return true;
   }, [pollSession]);
 
+  // Current registry from Tropos; on failure the offline copy (status unknown, age shown), else the
+  // bundled reference list marked unknown. The error is rethrown so the caller reports it.
+  const loadSites = useCallback(async () => {
+    try {
+      const sites = await fetchSites();
+      setSitesV(replaceSites(sites)); setSitesCachedAt(null); setSitesUnavailable(false);
+      saveSiteCache(sites).catch(() => { /* cache is a convenience */ });
+    } catch (e) {
+      const c = await loadSiteCache();
+      if (c) { setSitesV(replaceSites(toCachedSites(c.sites, c.savedAt))); setSitesCachedAt(c.savedAt); }
+      else { setSitesV(replaceSites(toCachedSites(CHARGING_SITES, null))); setSitesUnavailable(true); }
+      throw e;
+    }
+  }, []);
+
   const load = useCallback(async () => {
-    const sites = await fetchSites();
-    setSitesV(replaceSites(sites));
+    await loadSites();
     await refresh();
     await recover();
     setReady(true);
     registerForPush().catch(() => { /* push is optional; notifications remain in-app */ });
-  }, [refresh, recover]);
+  }, [refresh, recover, loadSites]);
 
   useEffect(() => {
     if (!IS_LIVE) return;
@@ -90,18 +110,21 @@ export function useLiveDriver() {
         if (cancelled) return;
         setAuth(state);
         if (state === 'signed-in') await load();
-        else setSitesV(replaceSites(await fetchSites())); // public registry is visible before sign-in
+        else await loadSites(); // public registry is visible before sign-in
       } catch (e) {
-        if (!cancelled) setError(`Live data unavailable — showing bundled demo registry. ${describeError(e)}`);
+        if (!cancelled) {
+          setError(`Live data unavailable. ${describeError(e)}`);
+          await loadSites().catch(() => { /* offline copy or reference list now on screen */ });
+        }
       }
     })();
     return () => { cancelled = true; stopPolling(); };
-  }, [load, stopPolling]);
+  }, [load, loadSites, stopPolling]);
 
   /** Re-read the registry so a tariff published in Operations shows up here. */
   const refreshSites = useCallback(async () => {
-    try { setSitesV(replaceSites(await fetchSites())); } catch (e) { setError(describeError(e)); }
-  }, []);
+    try { await loadSites(); } catch (e) { setError(describeError(e)); }
+  }, [loadSites]);
 
   const activeVehicle = (ix: number) => vehiclesRef.current[ix] ?? vehiclesRef.current[0] ?? null;
 
@@ -163,7 +186,7 @@ export function useLiveDriver() {
   }, [refresh]);
 
   return {
-    ready, error, dismissError: () => setError(null), sitesV, refreshSites, capabilities,
+    ready, error, dismissError: () => setError(null), sitesV, sitesCachedAt, sitesUnavailable, refreshSites, capabilities,
     balanceXcd: balanceMinor == null ? null : balanceMinor / 100, ledger, history, vehicles, cases,
     session, setSession, declined, closeDeclined: () => setDeclined(false),
     start, stop, topup, reportIssue, refresh,

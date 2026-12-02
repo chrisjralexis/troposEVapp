@@ -158,7 +158,7 @@ export default function HomeScreen() {
             <View style={{ flex: 1, paddingRight: 10 }}>
               <Text style={styles.nearestName}>{nearestSite.name}</Text>
               <Text style={styles.nearestSub}>
-                {nearestSite.address} · {nearestSite.km.toFixed(1)} km
+                {nearestSite.address} · {nearestSite.crow.toFixed(1)} km away
               </Text>
             </View>
             <View style={styles.freeBadge}>

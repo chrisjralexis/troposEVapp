@@ -45,10 +45,14 @@ export type NetFilter = 'all' | NetworkId;
 export type MapMode = 'map' | 'list';
 
 export interface RouteResult {
+  /** Road km when `source = road`; straight-line km when `unavailable`. */
   km: number;
-  mins: number;
-  /** `measured` = real road route; `estimated` = crow-flies fallback. */
-  source: 'measured' | 'estimated';
+  /** Drive time from the routing service. `null` when there is no road route: never estimated. */
+  mins: number | null;
+  /** `road` = route from the configured routing service; `unavailable` = none configured or it failed. */
+  source: 'road' | 'unavailable';
+  reason?: 'not_configured' | 'failed';
+  provider?: string | null;
   steps: { text: string; distance: string }[];
 }
 

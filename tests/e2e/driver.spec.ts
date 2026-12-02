@@ -155,3 +155,18 @@ test('live build: deferred features are labelled as not available in the beta', 
   await page.getByText('Refer & earn', { exact: true }).click();
   await expect(page.getByText('NOT AVAILABLE IN THE BETA')).toBeVisible();
 });
+
+test('live build offline: the saved charger list shows its age and never current availability', async ({ page }) => {
+  await signIn(page, 'http://127.0.0.1:8081/');
+  await expect(page.getByText('SANDBOX', { exact: true })).toBeVisible();
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('tropos.driver.sites.v1')?.length ?? 0)).toBeGreaterThan(100);
+  // Tropos becomes unreachable for the charger registry.
+  await page.route('**/v1/sites**', (r) => r.abort('internetdisconnected'));
+  await page.reload();
+  await page.getByText('Sign in', { exact: true }).click().catch(() => {});
+  await page.getByText('Continue', { exact: true }).click().catch(() => {});
+  await page.getByText('Map', { exact: true }).last().click();
+  await expect(page.getByText(/Showing chargers saved \d+ min ago\. Availability is not current\./)).toBeVisible();
+  await expect(page.getByText(/\d+ of \d+ free/)).toHaveCount(0);
+  await expect(page.getByText('Status unknown').first()).toBeVisible();
+});

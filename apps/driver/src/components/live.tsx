@@ -6,6 +6,7 @@ import { useNetworkState } from 'expo-network';
 import { colors, fonts } from '../theme';
 import { Card, Toggle } from './ui';
 import { useApp } from '../state/AppState';
+import { cacheAge } from '../data/siteCache';
 
 export function DeferredBanner({ what }: { what: string }) {
   return (
@@ -29,6 +30,20 @@ export function OfflineBanner() {
     <View style={s.offline} accessibilityRole="alert">
       <Text style={s.offlineText}>You're offline. Showing the last data received; charging actions need a connection.</Text>
     </View>
+  );
+}
+
+/** Shown whenever the charger list on screen is not current. */
+export function StaleSitesBanner() {
+  const { live, liveDriver } = useApp();
+  if (!live || (!liveDriver.sitesCachedAt && !liveDriver.sitesUnavailable)) return null;
+  const text = liveDriver.sitesCachedAt
+    ? `Showing chargers saved ${cacheAge(liveDriver.sitesCachedAt)} ago. Availability is not current.`
+    : 'Charger list could not be loaded. Showing the bundled reference list; availability unknown.';
+  return (
+    <Pressable style={s.offline} onPress={() => { void liveDriver.refreshSites(); }} accessibilityRole="button" accessibilityLabel={`${text} Tap to retry.`}>
+      <Text style={s.offlineText}>{text} Tap to retry.</Text>
+    </Pressable>
   );
 }
 
