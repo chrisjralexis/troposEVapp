@@ -10,8 +10,8 @@
 | 1 | Energy data accuracy and integrity | **Done** (commit below) |
 | 2 | CSV import and customer reporting (UI, proxy limits, report digest and versions, dispute form) | **Done** |
 | 3 | `npm run demo` reliability, Driver server and map security, demo smoke test | **Done** |
-| 4 | Institutional reporting and privacy (suppression, territories) | Next |
-| 5 | Targeted polish; charger-message concurrency register entry | Pending |
+| 4 | Institutional reporting and privacy (suppression, territories) | **Done** |
+| 5 | Targeted polish; charger-message concurrency register entry | Next |
 | 6 | Completion report, PR against 5.1 | Pending |
 
 ## 1 · Energy integrity: confirmed defects and fixes
@@ -91,3 +91,20 @@ A row is replaced only by equal or higher rank.
 - Driver and Operations e2e: 30/30.
 
 **Not verified:** a real Replit workspace (recorded in docs/08).
+
+**Error recorded:** commit `5e7fd47` was pushed with a failing Driver typecheck (an unused `@ts-expect-error` in the new test). I committed before reading the check result. It was fixed in `412736f`.
+
+## 4 · Institutional reporting and privacy
+
+| Defect (confirmed) | Fix |
+|---|---|
+| The national load profile returned `avgKw` for hours flagged `suppressed` | Withheld hours return `null` |
+| With one small parish, network or hour withheld, its value could be recovered by subtracting the other groups from the published total | Secondary suppression (`services/aggregate.ts`): when exactly one group is withheld, the next smallest is withheld too. Withheld totals also withhold the derived CO₂ figure |
+| The grid report's hourly charging profile published hours built from 1–4 sessions | Per-hour session counts, with primary and secondary suppression |
+| The national, grid and emissions reports mixed every territory, used a fixed UTC−4 or `America/Grenada`, and called themselves Grenada-wide | Territory scope: analysts are limited to their own organisations' territories (403 otherwise); platform staff choose one. Hours use the territory's IANA zone. Scope text names the territory and says it is Tropos network data, **not** national or utility data |
+| Solar generation used `coalesce(sum, 0)` and was labelled "measured" even when synthetic; utilisation was hard-coded `simulated: true` | No data is null; the source reflects the data (`simulated` / `reported`); the simulated flag is computed |
+| Operations: the national and grid views assumed numbers (`toFixed` on a possibly null value) and labelled withheld groups "suppressed <5", which is wrong with secondary suppression | Null-safe; labelled "withheld (privacy)" |
+
+**Tests:**
+- `test/reports-privacy.test.ts`: 6 tests on PGlite and PostgreSQL 16, covering the suppression rule, withheld hours and groups, a forced small parish, cross-territory refusal, organisations without rights, and the grid wording.
+- Operations e2e: 19/19.
