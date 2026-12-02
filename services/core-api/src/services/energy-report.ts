@@ -18,7 +18,7 @@ export interface ReportInput {
   dataBasis?: DataBasis;
   site: EnergySiteSummaryDto & { commissionedOn: string | null };
   kpis?: KpiValue[];
-  daily: { day: string; generationKwh: number; consumptionKwh: number; complete: boolean }[];
+  daily: { day: string; generationKwh: number | null; consumptionKwh: number | null; complete: boolean }[];
   monthly?: { month: string; generationKwh: number; completeness: number }[];
   alarms: { severity: string; message: string; raisedAt: string; clearedAt: string | null }[];
   workOrders: { kind: string; title: string; state: string; dueOn: string | null; findings: string | null }[];
@@ -32,24 +32,26 @@ export interface ReportInput {
 
 const TITLES: Record<ReportKind, string> = { performance: 'Performance report', annual: 'Annual performance review', maintenance: 'Maintenance and reliability report', inspection: 'Inspection report' };
 const BASIS_CHIP: Record<DataBasis, string> = { none: 'NO TELEMETRY IN PERIOD', synthetic: 'SYNTHETIC DATA · SANDBOX REPORT', mixed: 'PARTLY SYNTHETIC DATA', measured: 'RECEIVED TELEMETRY' };
-const PROV: Record<string, string> = { measured: 'Measured', calculated: 'Calculated', estimated: 'Estimated', unavailable: 'Not available' };
+const PROV: Record<string, string> = { measured: 'Measured', reported: 'Reported', calculated: 'Calculated', estimated: 'Estimated', unavailable: 'Not available' };
 
 const esc = (s: unknown) => String(s ?? '—').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
+/** Empty cell for missing data (never 0). */
+const f3 = (v: number | null) => (v == null ? '' : v.toFixed(3));
 const kwh = (v: number | null) => (v == null ? '—' : v >= 10_000 ? `${(v / 1000).toFixed(1)} MWh` : `${Math.round(v).toLocaleString('en-GB')} kWh`);
 const pct = (v: number | null) => (v == null ? '—' : `${(v * 100).toFixed(1)}%`);
 
-function chart(daily: { label: string; a: number; b: number | null; complete: boolean }[], aria: string): string {
+function chart(daily: { label: string; a: number | null; b: number | null; complete: boolean }[], aria: string): string {
   if (!daily.length) return '<p class="sub">No data in this period.</p>';
   const W = 680, H = 180, P = 28;
-  const max = Math.max(1, ...daily.flatMap((d) => [d.a, d.b ?? 0]));
+  const max = Math.max(1, ...daily.flatMap((d) => [d.a ?? 0, d.b ?? 0]));
   const per = (W - P) / daily.length;
   const bw = Math.max(2, daily[0]!.b == null ? per - 2 : per / 2 - 1);
   const bars = daily.map((d, i) => {
     const x = P + i * per;
-    const g = (d.a / max) * (H - 20), c = ((d.b ?? 0) / max) * (H - 20);
+    const g = ((d.a ?? 0) / max) * (H - 20), c = ((d.b ?? 0) / max) * (H - 20); // no bar for a missing day; the ◌ marker flags it
     return `<rect x="${x}" y="${H - g}" width="${bw}" height="${g}" fill="#00918A"/>${d.b == null ? '' : `<rect x="${x + bw + 1}" y="${H - c}" width="${bw}" height="${c}" fill="#B5650A"/>`}${d.complete ? '' : `<text x="${x + bw / 2}" y="${H + 12}" font-size="9" text-anchor="middle" fill="#7A4E06">◌</text>`}`;
   }).join('');
-  return `<svg viewBox="0 0 ${W} ${H + 16}" width="100%" role="img" aria-label="${esc(aria)}"><line x1="${P}" x2="${W}" y1="${H}" y2="${H}" stroke="#D8D5CF"/>${bars}<text x="0" y="12" font-size="9" fill="#6B6E7A">${Math.round(max).toLocaleString('en-GB')} kWh</text></svg>`;
+  return `<svg viewBox="0 0 ${W} ${H + 16}" width="100%" role="img" aria-label="${esc(aria)}"><line x1="${P}" x2="${W}" y1="${H}" y2="${H}" stroke="#D8D5CF"/>${bars}<text x="0" y="12" font-size="9" fill="#5F6270">${Math.round(max).toLocaleString('en-GB')} kWh</text></svg>`;
 }
 
 function kpiValue(k: KpiValue, r: ReportInput): string {
@@ -72,7 +74,7 @@ function kpiRows(r: ReportInput): [string, string, string, string][] {
     });
   }
   return [
-    ['Generation', kwh(s.generationKwh), 'Measured', 'Sum of 15-min interval energy'],
+    ['Generation', kwh(s.generationKwh), PROV[s.provenance.generation]!, 'Sum of 15-min interval energy; missing intervals are not counted as zero'],
     ['Expected generation', kwh(s.expectedKwh), 'Estimated', 'kWp × reference yield × days with data'],
     ['Performance ratio', pct(s.performanceRatio), s.performanceRatio == null ? 'Not available' : 'Calculated', s.performanceRatio == null ? 'No plane-of-array irradiance measured on site — not estimated' : 'IEC 61724-1 simplified'],
     ['Self-consumption', pct(s.selfConsumption), 'Calculated', '(generation − export) ÷ generation'],
@@ -200,7 +202,7 @@ export function reportCsv(r: ReportInput): string {
   const lines: unknown[][] = [
     [`# Tropos Energy ${TITLES[r.kind ?? 'performance'].toLowerCase()} (data basis: ${r.dataBasis ?? 'synthetic'})`],
     ['site_id', s.id], ['site', s.name], ['period_from', s.period.from], ['period_to', s.period.to], ['timezone', r.timezone ?? 'America/Grenada'], ['dc_kwp', s.dcKwp],
-    ['generation_kwh', s.generationKwh.toFixed(3)], ['consumption_kwh', s.consumptionKwh.toFixed(3)], ['grid_import_kwh', s.gridImportKwh.toFixed(3)], ['grid_export_kwh', s.gridExportKwh.toFixed(3)],
+    ['generation_kwh', f3(s.generationKwh)], ['generation_provenance', s.provenance.generation], ['consumption_kwh', f3(s.consumptionKwh)], ['grid_import_kwh', f3(s.gridImportKwh)], ['grid_export_kwh', f3(s.gridExportKwh)], ['grid_export_provenance', s.provenance.gridExport],
     ['performance_ratio', s.performanceRatio == null ? '' : s.performanceRatio.toFixed(4)], ['self_consumption', s.selfConsumption?.toFixed(4) ?? ''], ['self_sufficiency', s.selfSufficiency?.toFixed(4) ?? ''],
     ['data_completeness', s.dataCompleteness.toFixed(4)], ['emission_factor_id', s.emissionFactorId], ['methodology', 'tropos.energy.v1'],
   ];
@@ -208,6 +210,6 @@ export function reportCsv(r: ReportInput): string {
     lines.push([], ['kpi', 'value', 'unit', 'provenance', 'note']);
     for (const k of r.kpis) if (k.id !== 'estimated_savings' || r.showMoney) lines.push([k.id, k.value ?? '', k.unit, k.provenance, k.note ?? '']);
   }
-  lines.push([], ['day_local', 'generation_kwh', 'consumption_kwh', 'complete'], ...r.daily.map((d) => [d.day, d.generationKwh.toFixed(3), d.consumptionKwh.toFixed(3), d.complete ? 'yes' : 'no']));
+  lines.push([], ['day_local', 'generation_kwh', 'consumption_kwh', 'complete'], ...r.daily.map((d) => [d.day, f3(d.generationKwh), f3(d.consumptionKwh), d.complete ? 'yes' : 'no']));
   return '﻿' + lines.map((l) => l.map(q).join(',')).join('\r\n') + '\r\n';
 }

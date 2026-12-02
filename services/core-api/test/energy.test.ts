@@ -31,7 +31,7 @@ describe('Tropos Energy API', () => {
     expect(r.json.data.map((s: any) => s.id).sort()).toEqual(['esite_coral_resort', 'esite_harbour_cold', 'esite_reap_200kwac', 'esite_reap_office', 'esite_res_morne']);
     // The planned 200 kWac facility has no telemetry: no data, never a fabricated value.
     const planned = r.json.data.find((s: any) => s.id === 'esite_reap_200kwac');
-    expect(planned.generationKwh).toBe(0);
+    expect(planned.generationKwh).toBeNull(); // Phase 5.2: no data is null, never 0 (was toBe(0), which encoded the defect)
     expect(planned.lifecycle).toBe('planned');
     expect(planned.commissionedOn).toBe('2027-06-30');
     expect(r.json.data.find((s: any) => s.id === 'esite_coral_resort').lifecycle).toBe('operating');

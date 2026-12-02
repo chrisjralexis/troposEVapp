@@ -78,7 +78,12 @@ export interface EnergySiteSummaryDto {
   /** 'planned' until commissioned (commissionedOn on or before the period end); planned sites have no telemetry. commissionedOn may be a target date. */
   lifecycle: 'operating' | 'planned'; commissionedOn: string | null;
   period: { from: string; to: string };
-  generationKwh: number; consumptionKwh: number; gridImportKwh: number; gridExportKwh: number;
+  /** null = no data for that channel in the period (never 0). Each channel is independent. */
+  generationKwh: number | null; consumptionKwh: number | null; gridImportKwh: number | null; gridExportKwh: number | null;
+  /** Weakest provenance among the intervals behind each total (docs/53 §1). */
+  provenance: Record<'generation' | 'consumption' | 'gridImport' | 'gridExport', 'measured' | 'reported' | 'calculated' | 'estimated' | 'unavailable'>;
+  /** Site time zone (IANA). */
+  timezone: string;
   selfConsumption: number | null; selfSufficiency: number | null; specificYield: number | null; performanceRatio: number | null;
   expectedKwh: number; underperformance: { ratio: number; severity: string; basis: string } | null;
   avoidedKgCo2: number; emissionFactorId: string;

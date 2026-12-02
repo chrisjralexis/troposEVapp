@@ -2,7 +2,7 @@
 import type { Context, Hono } from 'hono';
 import { z } from 'zod';
 import { createHash } from 'node:crypto';
-import { GRENADA_PARISHES, VENDORS } from '@tropos/shared';
+import { GRENADA_PARISHES, VENDORS, zoneOffsetHours } from '@tropos/shared';
 import { ENERGY_SITES } from '@tropos/shared/fixtures';
 import type { Deps, Env } from './common';
 import { audit, body, encodeCursor, iso, newId, num, pageParams, queryParams, requireAuth, systemActor } from './common';
@@ -52,7 +52,7 @@ export async function buildReportInput(deps: Deps, ctx: import('../db/db').DbCon
     kind, clientName: (out.tenant?.name as string) ?? null, timezone: out.tz, dataBasis: out.perf.dataBasis,
     site: { ...out.summary, commissionedOn: day(out.s.commissioned_on) },
     kpis: out.perf.kpis,
-    daily: out.daily.map((d) => ({ day: day(d.d)!, generationKwh: num(d.g), consumptionKwh: num(d.c), complete: num(d.m) === 0 && num(d.n) === 96 })),
+    daily: out.daily.map((d) => ({ day: day(d.d)!, generationKwh: d.g == null ? null : num(d.g), consumptionKwh: d.c == null ? null : num(d.c), complete: num(d.m) === 0 && num(d.n) === 96 })),
     monthly: out.monthly.map((m) => ({ month: String(m.m), generationKwh: num(m.g), completeness: Math.min(1, num(m.ok) / (daysIn(String(m.m)) * 96)) })),
     alarms: out.alarms.map((a) => ({ severity: a.severity as string, message: a.message as string, raisedAt: iso(a.raised_at)!, clearedAt: iso(a.cleared_at) })),
     workOrders: out.wos.map((w) => ({ kind: w.kind as string, title: w.title as string, state: w.state as string, dueOn: day(w.due_on), findings: (w.findings as string) ?? null })),
@@ -69,7 +69,7 @@ export async function buildReportInput(deps: Deps, ctx: import('../db/db').DbCon
 
 export function registerAssets(app: Hono<Env>, deps: Deps) {
   const writable = async (p: Principal, siteId: string) => {
-    const s = (await deps.db.sys((q) => q.query<Row>('SELECT id, tenant_id FROM energy_sites WHERE id=$1', [siteId]))).rows[0];
+    const s = (await deps.db.sys((q) => q.query<Row>('SELECT id, tenant_id, timezone FROM energy_sites WHERE id=$1', [siteId]))).rows[0];
     if (!s || !hasPerm(p, 'energy.write', s.tenant_id as string) || !siteAllowed(p, 'energy.write', s.tenant_id as string, s.id as string)) throw notFound('energy site');
     return s;
   };
@@ -377,9 +377,11 @@ export function registerAssets(app: Hono<Env>, deps: Deps) {
     const req = await body(c, Sim);
     const s = await writable(p, req.energySiteId);
     const fx = ENERGY_SITES.find((x) => x.id === s.id) ?? { ...ENERGY_SITES[1]!, id: s.id as string, tenantId: s.tenant_id as string };
-    const dayStart = Date.parse(`${req.date}T04:00:00Z`); // 00:00 AST
+    // Local midnight in the site's own time zone (no fixed offset).
+    const off = zoneOffsetHours(String(s.timezone ?? 'UTC'), new Date(`${req.date}T12:00:00Z`));
+    const dayStart = Date.parse(`${req.date}T00:00:00Z`) - off * 3_600_000;
     const truth = generateIntervals(fx, { days: 1, end: new Date(dayStart + 86_400_000), scenarios: false }).map((r) => ({ t: Date.parse(r.interval_start), genKwh: r.generation_kwh }));
-    const payload = a.simulate(truth, { tzOffsetH: -4, sourceRef: `SIM-${s.id}` });
+    const payload = a.simulate(truth, { tzOffsetH: off, sourceRef: `SIM-${s.id}` });
     return c.json(await ingest(c, p, a.key, s, payload, `SIM-${s.id}`), 201);
   });
 
@@ -389,9 +391,10 @@ export function registerAssets(app: Hono<Env>, deps: Deps) {
     const sha = createHash('sha256').update(raw).digest('hex');
     let rows: ReturnType<typeof a.normalise> = [];
     let error: string | null = null;
-    try { rows = a.normalise(payload, { tzOffsetH: -4 }); } catch (e) { error = (e as Error).message; }
+    try { rows = a.normalise(payload, { tzOffsetH: zoneOffsetHours(String(s.timezone ?? 'UTC')) }); } catch (e) { error = (e as Error).message; }
     return deps.db.tx({ tenantIds: [s.tenant_id as string], userId: p.userId }, async (q) => {
-      const dup = (await q.query<Row>('SELECT id FROM telemetry_raw WHERE adapter=$1 AND sha256=$2', [a.key, sha])).rows[0];
+      // Duplicates are per source and site: the same bytes for another customer's plant are that plant's data.
+      const dup = (await q.query<Row>('SELECT id FROM telemetry_raw WHERE adapter=$1 AND source_ref=$2 AND energy_site_id=$3 AND sha256=$4', [a.key, sourceRef, s.id, sha])).rows[0];
       if (dup) return { rawId: num(dup.id), duplicate: true, normalisedRows: 0, error: null };
       const ins = (await q.query<Row>(`INSERT INTO telemetry_raw (tenant_id,adapter,source_ref,energy_site_id,observed_from,observed_to,payload,sha256,normalised_rows,normalise_error,received_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id`,
         [s.tenant_id, a.key, sourceRef, s.id, rows[0]?.intervalStart ?? null, rows.at(-1)?.intervalStart ?? null, raw, sha, rows.length, error, deps.now().toISOString()])).rows[0]!;
@@ -399,7 +402,8 @@ export function registerAssets(app: Hono<Env>, deps: Deps) {
         // Vendor-reported generation fills/overrides the interval; other channels are kept.
         await q.query(`INSERT INTO energy_intervals (tenant_id,energy_site_id,interval_start,generation_kwh,source,quality,provider,received_at) VALUES ($1,$2,$3,$4,'reported',$5,$6,$7)
           ON CONFLICT (energy_site_id, interval_start) DO UPDATE SET generation_kwh=EXCLUDED.generation_kwh, source='reported', provider=EXCLUDED.provider, received_at=EXCLUDED.received_at,
-          quality=CASE WHEN EXCLUDED.quality='missing' THEN 'missing' ELSE 'simulated' END`,
+          quality=CASE WHEN EXCLUDED.quality='missing' THEN 'missing' ELSE 'simulated' END
+          WHERE tropos_interval_rank(energy_intervals.source, energy_intervals.quality, energy_intervals.provider) = 0 -- simulated data never displaces real data`,
           [s.tenant_id, s.id, r.intervalStart, r.generationKwh, r.quality === 'missing' ? 'missing' : 'simulated', `sim.${a.key}`, deps.now().toISOString()]);
       }
       await audit(q, c, { tenantId: s.tenant_id as string, action: error ? 'telemetry.ingest.rejected' : 'telemetry.ingest', category: 'energy', targetType: 'energy_site', targetId: s.id as string, detail: { adapter: a.key, rows: rows.length, rawId: num(ins.id) } });

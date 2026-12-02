@@ -23,7 +23,7 @@ const Period = z.object({ from: z.iso.date().optional(), to: z.iso.date().option
 const THERMOGRAPHY_MIN_WM2 = 600; // IEC TS 62446-3 minimum irradiance for PV thermography
 
 
-export const PERF_SITE_SQL = `SELECT e.*, t.currency, t.utc_offset_hours, t.emission_factor_id, t.name AS territory_name FROM energy_sites e LEFT JOIN territories t ON t.code=e.territory WHERE e.id=$1`;
+export const PERF_SITE_SQL = `SELECT e.*, t.currency, t.timezone AS territory_timezone, t.emission_factor_id, t.name AS territory_name FROM energy_sites e LEFT JOIN territories t ON t.code=e.territory WHERE e.id=$1`;
 
 export type DataBasis = 'none' | 'synthetic' | 'mixed' | 'measured';
 export const DATA_BASIS_NOTE: Record<DataBasis, string> = {
@@ -37,7 +37,7 @@ export const DATA_BASIS_NOTE: Record<DataBasis, string> = {
 export async function sitePerformance(q: Queryable, s: Row, from: Date, to: Date) {
   const days = (to.getTime() - from.getTime()) / 86_400_000;
   const data = {
-    iv: (await q.query<Row>(`SELECT interval_start, generation_kwh, consumption_kwh, grid_import_kwh, grid_export_kwh, battery_charge_kwh, battery_discharge_kwh, poa_irradiation_kwh_m2, quality
+    iv: (await q.query<Row>(`SELECT interval_start, generation_kwh, consumption_kwh, grid_import_kwh, grid_export_kwh, battery_charge_kwh, battery_discharge_kwh, poa_irradiation_kwh_m2, source, quality
       FROM energy_intervals WHERE energy_site_id=$1 AND interval_start >= $2 AND interval_start < $3`, [s.id, from.toISOString(), to.toISOString()])).rows,
     devices: (await q.query<Row>(`SELECT id, kind, capacity_kwh FROM energy_devices WHERE energy_site_id=$1 AND decommissioned_on IS NULL`, [s.id])).rows,
     alarms: (await q.query<Row>(`SELECT device_id, severity, raised_at, cleared_at FROM alarms WHERE energy_site_id=$1 AND raised_at < $3 AND (cleared_at IS NULL OR cleared_at >= $2)`, [s.id, from.toISOString(), to.toISOString()])).rows,
@@ -48,9 +48,9 @@ export async function sitePerformance(q: Queryable, s: Row, from: Date, to: Date
   const factor = (() => { try { return emissionFactor((s.emission_factor_id as string) ?? undefined); } catch { return null; } })();
   const n = (v: unknown) => (v == null ? null : Number(v));
   const kpis = planned ? [] : computePerformance({
-    dcKwp: num(s.dc_kwp), days, refYieldPerDay: num(s.ref_yield_kwh_per_kwp_day), utcOffsetHours: s.utc_offset_hours == null ? -4 : Number(s.utc_offset_hours),
+    dcKwp: num(s.dc_kwp), days, refYieldPerDay: num(s.ref_yield_kwh_per_kwp_day), timeZone: String(s.timezone ?? s.territory_timezone ?? 'UTC'),
     intervals: data.iv.map((r) => ({ t: new Date(r.interval_start as string).getTime(), gen: n(r.generation_kwh), cons: n(r.consumption_kwh), imp: n(r.grid_import_kwh), exp: n(r.grid_export_kwh),
-      bch: n(r.battery_charge_kwh), bdis: n(r.battery_discharge_kwh), poa: n(r.poa_irradiation_kwh_m2), missing: r.quality === 'missing' || r.quality === 'suspect' || r.generation_kwh == null })),
+      bch: n(r.battery_charge_kwh), bdis: n(r.battery_discharge_kwh), poa: n(r.poa_irradiation_kwh_m2), source: r.source as 'measured', missing: r.quality === 'missing' || r.quality === 'suspect' })),
     inverterCount: inverters.size, batteryUsableKwh: battery || null,
     inverterFaults: data.alarms.filter((a) => inverters.has(a.device_id as string) && (a.severity === 'major' || a.severity === 'critical'))
       .map((a) => ({ raisedAt: new Date(a.raised_at as string).getTime(), clearedAt: a.cleared_at ? new Date(a.cleared_at as string).getTime() : null })),
