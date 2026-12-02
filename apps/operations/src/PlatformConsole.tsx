@@ -195,8 +195,15 @@ export function PlatformTerritories({ client, toast }: ConsoleProps) {
 export function PlatformIntegrations({ client }: ConsoleProps) {
   const [ints, , iErr] = useLoad<{ data: any[] }>(client, '/v1/platform/integrations');
   const [jobs, reloadJobs, jErr] = useLoad<{ data: any[] }>(client, '/v1/platform/jobs?state=dead,queued');
+  const [reg, , rErr] = useLoad<{ data: any[] }>(client, '/v1/integrations/register');
   return (
     <Wrap>
+      <div style={card}>
+        <div style={h}>Integration verification register</div>
+        <div style={sub}>Levels: planned → synthetic contract tested → official specification reviewed → vendor sandbox tested → real equipment verified → approved for production. Production deployments enable only approved integrations.</div>
+        {!reg ? <Loading err={rErr} /> : <Table label="Integration verification register" cols={['Integration', 'Method', 'Level', 'Evidence', 'Blocker']} empty="No integrations registered."
+          rows={reg.data.map((x) => [<b>{x.name}</b>, <span style={sub}>{x.method}{x.readOnly ? ' · read-only' : ''}</span>, <Pill k={x.productionAllowed ? 'approved' : x.level === 'planned' ? 'planned' : 'pending'}>{String(x.levelLabel).toUpperCase()}</Pill>, <span style={sub}>{x.evidence}</span>, <span style={sub}>{x.blocker ?? '—'}</span>])} />}
+      </div>
       <div style={card}>
         <div style={h}>Vendor connections</div>
         <div style={sub}>Read-only energy connectors across organisations. Credentials are referenced by name and never shown. Connectors waiting for an official specification cannot be enabled in production.</div>
@@ -238,6 +245,94 @@ export function PaymentReconciliation({ client, tenants = [] }: ConsoleProps) {
               rows={ex.map(([kind, x]: any) => [kind, <span style={mono}>{x.paymentId ?? x.providerRef ?? '—'}</span>, x.troposMinor != null ? (x.troposMinor / 100).toFixed(2) : '—', x.providerMinor != null ? (x.providerMinor / 100).toFixed(2) : '—'])} />
           </>
         )}
+      </div>
+    </Wrap>
+  );
+}
+
+// ── Subscriptions and licensed quantities (platform admin) ─────────────────────────────────
+const UNITS = ['site', 'charger', 'vehicle', 'asset', 'user'] as const;
+export function PlatformSubscriptions({ client, toast }: ConsoleProps) {
+  const [list, reload, err] = useLoad<{ data: any[] }>(client, '/v1/platform/subscriptions');
+  const [plans] = useLoad<{ data: any[] }>(client, '/v1/plans/catalogue');
+  const [edit, setEdit] = useState<string | null>(null);
+  const [f, setF] = useState<Record<string, string>>({ planId: '', billingPeriod: 'monthly', trialDays: '', agreementRef: '', reason: '' });
+  const [lim, setLim] = useState<Record<string, string>>({});
+  const open = (row: any) => {
+    setEdit(row.tenantId);
+    setF({ planId: row.plan?.id ?? '', billingPeriod: row.subscription?.billingPeriod ?? 'monthly', trialDays: '', agreementRef: row.subscription?.agreementRef ?? '', reason: '' });
+    setLim(Object.fromEntries(row.usage.map((u: any) => [u.unit, u.licensed == null ? '' : String(u.licensed)])));
+  };
+  const save = async () => {
+    const limits = Object.fromEntries(Object.entries(lim).filter(([, v]) => v.trim() !== '').map(([k, v]) => [k, v.trim() === 'unlimited' ? 'unlimited' : Number(v)]));
+    if (Object.values(limits).some((v) => v !== 'unlimited' && (!Number.isInteger(v) || (v as number) < 0))) { toast('Licensed quantities must be whole numbers or "unlimited".', 'warn'); return; }
+    if (!window.confirm(`Replace the current subscription of ${edit}? The previous one is kept as history.`)) return;
+    try {
+      await client.request('POST', '/v1/platform/subscriptions', { tenantId: edit, planId: f.planId, billingPeriod: f.billingPeriod, ...(f.trialDays ? { trialDays: Number(f.trialDays) } : {}), ...(f.agreementRef ? { agreementRef: f.agreementRef } : {}), limits, reason: f.reason });
+      toast('Subscription saved.'); setEdit(null); reload();
+    } catch (e) { toast(errText(e), 'warn'); }
+  };
+  const status = async (id: string, to: string) => {
+    const reason = window.prompt(`Reason for setting the subscription to "${to}":`);
+    if (!reason || reason.trim().length < 10) return;
+    try { await client.request('POST', `/v1/platform/subscriptions/${id}/status`, { status: to, reason }); toast('Subscription updated.'); reload(); } catch (e) { toast(errText(e), 'warn'); }
+  };
+  return (
+    <Wrap>
+      <div style={card}>
+        <div style={h}>Subscriptions and licensed quantities</div>
+        <div style={sub}>No prices are held in Tropos; commercial terms live in REAP agreements. New sites and chargers beyond a licence are refused in production; existing operations and records are never suspended by this screen.</div>
+        {!list ? <Loading err={err} /> : <Table label="Subscriptions" cols={['Organisation', 'Plan', 'Status', 'Usage / licensed', '']} empty="No customer organisations."
+          rows={list.data.map((r) => [<span><b>{r.name}</b><span style={{ ...sub, display: 'block' }}>{r.billingClass === 'internal' ? 'Internal (unlimited)' : r.tenantId}</span></span>,
+            r.plan?.name ?? '—',
+            r.subscription ? <span><Pill k={r.subscription.status === 'active' ? 'active' : r.subscription.status === 'trial' ? 'planned' : 'pending'}>{String(r.subscription.status).toUpperCase()}</Pill>{r.subscription.trialDaysLeft != null ? <span style={{ ...sub, display: 'block' }}>{r.subscription.trialDaysLeft} trial days left</span> : null}</span> : <span style={sub}>{r.billingClass === 'internal' ? '—' : 'No subscription'}</span>,
+            <span style={mono}>{r.usage.map((u: any) => `${u.unit} ${u.used}/${u.licensed ?? '—'}`).join(' · ')}</span>,
+            r.billingClass === 'internal' ? null : <span style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}><button style={btn} onClick={() => open(r)}>{r.subscription ? 'Change' : 'Create'}</button>
+              {r.subscription && r.subscription.status !== 'active' ? <button style={btn} onClick={() => void status(r.subscription.id, 'active')}>Activate</button> : null}
+              {r.subscription && r.subscription.status === 'active' ? <button style={btn} onClick={() => void status(r.subscription.id, 'past_due')}>Mark past due</button> : null}</span>])} />}
+      </div>
+      {edit ? (
+        <div style={card}>
+          <div style={h}>{edit} · subscription</div>
+          <form onSubmit={(e) => { e.preventDefault(); void save(); }} style={{ marginTop: '12px', display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(180px,1fr))', gap: '10px', alignItems: 'end' }}>
+            <label style={lbl}>Plan<select style={input} required value={f.planId} onChange={(e) => setF({ ...f, planId: e.target.value })}><option value="">Choose…</option>{(plans?.data ?? []).filter((p) => p.id !== 'internal').map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
+            <label style={lbl}>Billing period<select style={input} value={f.billingPeriod} onChange={(e) => setF({ ...f, billingPeriod: e.target.value })}>{['monthly', 'quarterly', 'annual', 'agreement'].map((x) => <option key={x}>{x}</option>)}</select></label>
+            <label style={lbl}>Trial days (optional)<input style={input} type="number" min={1} max={90} value={f.trialDays} onChange={(e) => setF({ ...f, trialDays: e.target.value })} /></label>
+            <label style={lbl}>Agreement reference<input style={input} value={f.agreementRef} onChange={(e) => setF({ ...f, agreementRef: e.target.value })} /></label>
+            {UNITS.map((u) => <label key={u} style={lbl}>Licensed {u}s<input style={input} placeholder="number or unlimited" value={lim[u] ?? ''} onChange={(e) => setLim({ ...lim, [u]: e.target.value })} /></label>)}
+            <label style={{ ...lbl, gridColumn: '1 / -1' }}>Reason (order form, agreement or change request)<input style={input} required minLength={10} value={f.reason} onChange={(e) => setF({ ...f, reason: e.target.value })} /></label>
+            <div style={{ display: 'flex', gap: '6px' }}><button type="submit" style={dark}>Save subscription</button><button type="button" style={btn} onClick={() => setEdit(null)}>Cancel</button></div>
+          </form>
+        </div>
+      ) : null}
+    </Wrap>
+  );
+}
+
+// ── Charger transactions needing review (operator) ─────────────────────────────────────────
+export function CsmsReview({ client, toast }: ConsoleProps) {
+  const [all, setAll] = useState(false);
+  const [list, reload, err] = useLoad<{ data: any[] }>(client, `/v1/csms/transactions?status=${all ? 'all' : 'review'}`);
+  const resolve = async (id: string) => {
+    const note = window.prompt('Resolution (what was checked and decided — audited):');
+    if (!note || note.trim().length < 10) return;
+    try { await client.request('POST', `/v1/csms/transactions/${id}/resolve`, { note }); toast('Resolved.'); reload(); } catch (e) { toast(errText(e), 'warn'); }
+  };
+  const REASON: Record<string, string> = { unmatched: 'No Tropos session (local start or missed start) — not billed', energy_mismatch: 'Billed energy differs from the charger meter', stale: 'Open transaction silent for 6 h', recovered: 'Completed from charger meter values after reconnecting', matched: 'Matched', resolved: 'Resolved', pending: 'Pending' };
+  return (
+    <Wrap>
+      <div style={card}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', gap: '10px', alignItems: 'baseline' }}>
+          <div style={h}>Charger transactions</div>
+          <label style={{ ...sub, display: 'flex', gap: '6px', alignItems: 'center' }}><input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} /> Show all, not only those needing review</label>
+        </div>
+        <div style={sub}>Transactions reported by the charging system. Nothing here is billed or corrected automatically; resolving records your decision in the audit log.</div>
+        {!list ? <Loading err={err} /> : <Table label="Charger transactions" cols={['Last event', 'Charger / connector', 'Transaction', 'Energy', 'Reconciliation', '']} empty={all ? 'No transactions.' : 'Nothing needs review.'}
+          rows={list.data.map((t) => [<span style={mono}>{t16(t.lastEventAt)}</span>, <span>{t.chargerId}<span style={{ ...sub, display: 'block' }}>connector {t.connectorNo ?? '—'}</span></span>,
+            <span style={mono}>{t.csmsTxId ?? 'awaiting id'}{t.sessionId ? <span style={{ ...sub, display: 'block' }}>session {t.sessionId}</span> : null}</span>,
+            t.energyWh == null ? '—' : `${(t.energyWh / 1000).toFixed(2)} kWh`,
+            <span><Pill k={['unmatched', 'energy_mismatch', 'stale'].includes(t.reconciliation) ? 'pending' : 'approved'}>{String(t.reconciliation).replace('_', ' ').toUpperCase()}</Pill><span style={{ ...sub, display: 'block' }}>{t.note ?? REASON[t.reconciliation] ?? ''}</span></span>,
+            ['unmatched', 'energy_mismatch', 'stale'].includes(t.reconciliation) ? <button style={btn} onClick={() => void resolve(t.id)}>Resolve</button> : null])} />}
       </div>
     </Wrap>
   );

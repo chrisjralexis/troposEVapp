@@ -290,7 +290,7 @@ export class OpsApp extends Component<OpsProps, any> {
     if (role === 'operator') return [
       ['op-overview', 'Overview', M], ['chargers', 'Chargers', M], ['sessions', 'Sessions', M],
       ['disputes', 'Refunds & disputes', M], ['support', 'Support inbox', M],
-      ['tariffs', 'Tariffs', M], ['revenue', 'Revenue', M], ['reconciliation', 'Payment reconciliation', M],
+      ['tariffs', 'Tariffs', M], ['revenue', 'Revenue', M], ['reconciliation', 'Payment reconciliation', M], ['csms-review', 'Charger transactions', M],
     ];
     if (role === 'orgrole') return [
       ['portfolio', 'Portfolio', M], ['departments', 'Departments & budget', P], ['access', 'Users & access', M],
@@ -299,7 +299,7 @@ export class OpsApp extends Component<OpsProps, any> {
       ['national', 'National overview', M], ['emissions', 'Decarbonisation report', M], ['grid', 'Grid impact', P],
     ];
     if (role === 'host') return [['host-site', 'Site performance', M]];
-    if (role === 'admin') return [['admin', 'Organisations', M], ['approvals', 'Approvals & access', M], ['incidents', 'Incidents & security', M], ['integrations', 'Integrations & jobs', M], ['territories', 'Territories', M], ['health', 'System health', M], ['audit', 'Audit log', M]];
+    if (role === 'admin') return [['admin', 'Organisations', M], ['approvals', 'Approvals & access', M], ['incidents', 'Incidents & security', M], ['integrations', 'Integrations & jobs', M], ['subscriptions', 'Subscriptions', M], ['territories', 'Territories', M], ['health', 'System health', M], ['audit', 'Audit log', M]];
     if (role === 'driver') return [['driver', 'My vehicle', M], ['notice', 'Privacy notice', M]];
     return [['energy', 'Energy flow', F]];
   }
@@ -483,6 +483,8 @@ export class OpsApp extends Component<OpsProps, any> {
       'incidents': ['Incidents & security', 'Incident timelines, security events and audit-chain verification.', 'MVP'],
       'integrations': ['Integrations & jobs', 'Vendor connections across organisations and background jobs that need a person.', 'MVP'],
       'territories': ['Territories', 'Versioned regional configuration: currency, time zone, tax and emission factor.', 'MVP'],
+      'subscriptions': ['Subscriptions', 'Plans, licensed quantities and usage per organisation. No prices are held in Tropos.', 'MVP'],
+      'csms-review': ['Charger transactions', 'Transactions reported by the charging system that need a decision: unmatched, energy mismatch or silent.', 'MVP'],
       'reconciliation': ['Payment reconciliation', 'Daily comparison of Tropos payments and refunds with provider settlement.', 'MVP'],
       'audit': ['Audit log', 'Who looked at what, who changed what, and when. Telemetry access is logged like any other action.', 'MVP'],
       'depot': ['Depot', 'Physical view of a charging site: bays, connector state, vehicles plugged in and the site load limit.', 'POST-MVP'],
@@ -608,7 +610,7 @@ export class OpsApp extends Component<OpsProps, any> {
       vDisputes: s.view === 'disputes', vSupport: s.view === 'support',
       vReadiness: s.view === 'readiness', vFleetAccess: s.view === 'fleet-access',
       vNotice: s.view === 'notice', vAudit: s.view === 'audit',
-      vApprovals: s.view === 'approvals', vIncidents: s.view === 'incidents', vIntegrations: s.view === 'integrations', vTerritories: s.view === 'territories', vReconciliation: s.view === 'reconciliation',
+      vApprovals: s.view === 'approvals', vIncidents: s.view === 'incidents', vIntegrations: s.view === 'integrations', vTerritories: s.view === 'territories', vReconciliation: s.view === 'reconciliation', vSubscriptions: s.view === 'subscriptions', vCsmsReview: s.view === 'csms-review',
       fleetVehicles, fv,
       readyKpis: [
         { label: 'IN THIS WINDOW', value: String(rawFleet.length) + ' / 28', note: 'departures before 09:00', color: '#14151A' },

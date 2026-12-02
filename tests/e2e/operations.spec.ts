@@ -178,3 +178,40 @@ test('operator reconciles a settlement day; exceptions are listed, nothing is au
   await expect(page.getByText(/matched ·/)).toBeVisible();
   await expect(page.getByRole('table', { name: 'Reconciliation exceptions' })).toBeVisible();
 });
+
+test('workflow 9: an unmatched charger transaction is reviewed and resolved by the operator', async ({ page, request }) => {
+  const frame = { ocppConnectionName: 'GND-REAP-GRANDA-01', event: 'message', origin: 'cs', message: JSON.stringify([2, `e2e-${Date.now()}`, 'StopTransaction', { transactionId: 4242, meterStop: 9000, timestamp: new Date().toISOString() }]) };
+  const r = await request.post(`${API}/v1/csms/citrineos/frames/e2e-csms-token-0123456789abcdefghijklmn`, { data: frame });
+  expect((await r.json()).outcome).toBe('applied');
+  await page.goto(`${OPS}/?role=operator`);
+  await signedIn(page);
+  await page.getByRole('button', { name: /^Charger transactions/ }).first().click();
+  const table = page.getByRole('table', { name: 'Charger transactions' });
+  await expect(table).toContainText('4242');
+  await expect(table).toContainText('start of transaction not received');
+  page.once('dialog', (d) => d.accept('Technician RFID test on bay 1; nothing to bill'));
+  await table.getByRole('row', { name: /4242/ }).getByRole('button', { name: 'Resolve' }).click();
+  await expect(page.getByText('Resolved.')).toBeVisible();
+  await expect(table).not.toContainText('4242');
+});
+
+test('workflow 10: a customer subscription is created and licensed usage is visible', async ({ page }) => {
+  await page.goto(`${OPS}/?role=admin`);
+  await signedIn(page);
+  await page.getByRole('button', { name: /^Subscriptions/ }).first().click();
+  const table = page.getByRole('table', { name: 'Subscriptions' });
+  await expect(table).toContainText('Internal (unlimited)');
+  await table.getByRole('row', { name: /Harbour Foods/ }).getByRole('button', { name: /Create|Change/ }).click();
+  await page.getByLabel('Plan').selectOption('energy_per_site');
+  await page.getByLabel('Trial days (optional)').fill('30');
+  await page.getByLabel('Licensed sites').fill('5');
+  await page.getByLabel('Licensed chargers').fill('unlimited');
+  await page.getByLabel(/^Reason/).fill('E2E pilot subscription (fictional)');
+  page.once('dialog', (d) => d.accept());
+  await page.getByRole('button', { name: 'Save subscription' }).click();
+  await expect(page.getByText('Subscription saved.')).toBeVisible();
+  const row = table.getByRole('row', { name: /Harbour Foods/ });
+  await expect(row).toContainText('TRIAL');
+  await expect(row).toContainText('site 1/5');
+  await expect(row).toContainText('charger 0/unlimited');
+});

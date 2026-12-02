@@ -20,7 +20,7 @@ billing waits for an approved payment provider and approved commercial terms (do
 **Remaining before commercial launch (estimates):**
 - Usage export per billing period for REAP's invoicing (CSV): about 4 h.
 - An enforcement policy for vehicles, assets and users (soft or hard), once REAP decides: about 4 h.
-- Admin UI for subscriptions in the platform console: about 8 h.
+- ~~Admin UI for subscriptions in the platform console~~: done in Phase 5 (Operations → Subscriptions; e2e workflow 10).
 - Recurring billing, only after provider and terms are approved: 40–80 h.
 
 

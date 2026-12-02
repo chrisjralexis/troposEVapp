@@ -392,6 +392,8 @@ paths:
     post: { summary: 'Validated CSV import of interval energy (text/csv): ISO or site-local timestamps, interval or cumulative registers (resets → missing), hourly rows split and labelled calculated, empty cells missing (never zero); dryRun returns the report; measured connector data never overwritten; energy.write', parameters: [{ name: id, in: path, required: true, schema: { type: string } }, { name: interval, in: query, schema: { type: string, enum: ['15', '60'] } }, { name: mode, in: query, schema: { type: string, enum: [interval, cumulative] } }, { name: dryRun, in: query, schema: { type: string } }], responses: { '200': { description: report and counts }, '422': { description: line-numbered validation errors; nothing written } } }
   /v1/energy/sites/{id}/intervals.csv:
     get: { summary: 'Interval export with provenance (source, quality, provider); missing values stay empty', parameters: [{ name: id, in: path, required: true, schema: { type: string } }, { name: from, in: query, required: true, schema: { type: string, format: date } }, { name: to, in: query, required: true, schema: { type: string, format: date } }], responses: { '200': { description: CSV } } }
+  /v1/integrations/register:
+    get: { summary: 'Integration verification register: level (planned → approved_for_production), evidence, blocker per integration; production enables only approved ones', responses: { '200': { description: ok } } }
   /v1/energy/kpi-methods:
     get: { summary: 'Energy KPI methodology registry (unit, formula, period, provenance) and versioned emission factors', responses: { '200': { description: ok } } }
   /v1/energy/sites/{id}/performance:
