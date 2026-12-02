@@ -12,7 +12,7 @@
 | 3 | `npm run demo` reliability, Driver server and map security, demo smoke test | **Done** |
 | 4 | Institutional reporting and privacy (suppression, territories) | **Done** |
 | 5 | Targeted polish; charger-message concurrency register entry | **Done** |
-| 6 | Completion report, PR against 5.1 | Next |
+| 6 | Completion report, PR against 5.1 | **Done**: `docs/phase5.2-completion-report.md`, PR #7 |
 
 ## 1 · Energy integrity: confirmed defects and fixes
 
@@ -120,3 +120,5 @@ A row is replaced only by equal or higher rank.
 **Polish:**
 - Correct plurals in the import summary.
 - Before and after screenshots in `docs/screenshots/phase5.2/`. The "before" set is in `phase5.1/`.
+
+**Next task for a new session:** Phase 5.3 (Operations polish). See completion report §9. R-01 stays release-blocking.
