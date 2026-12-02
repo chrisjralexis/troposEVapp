@@ -151,23 +151,62 @@ test('workflow 6: the customer confirms completed maintenance raised from an ala
   await expect(page.getByText(/^Customer accepted \d{4}-\d{2}-\d{2}$/).first()).toBeVisible();
 });
 
-test('asset manager checks and imports a CSV energy file; the client signs off a monthly report', async ({ page }) => {
+test('asset manager checks and imports a CSV energy file; changing settings invalidates the check', async ({ page }) => {
   await signIn(page, 'REAP asset manager');
   await page.getByRole('button', { name: /Harbour Foods/ }).click();
-  const csv = 'timestamp,generation_kwh,consumption_kwh\n2026-10-03 08:00,2.5,1.1\n2026-10-03 08:15,,1.2\n2026-10-03 08:30,3.1,1.0\n';
-  await page.getByLabel('CSV file').setInputFiles({ name: 'portal-export.csv', mimeType: 'text/csv', buffer: Buffer.from(csv) });
-  await expect(page.getByRole('button', { name: 'Import', exact: true })).toBeDisabled();
+  const csv = 'timestamp,generation_kwh,consumption_kwh,vendor_note\n2026-10-03 08:00,2.5,1.1,x\n2026-10-03 08:15,,1.2,y\n2026-10-03 08:30,3.1,1.0,z\n';
+  await page.getByLabel(/^CSV file/).setInputFiles({ name: 'portal-export.csv', mimeType: 'text/csv', buffer: Buffer.from(csv) });
   await page.getByRole('button', { name: 'Check file' }).click();
-  await expect(page.getByText(/File is valid: 3 rows → 3 intervals.*1 empty cells kept as missing/)).toBeVisible();
-  await page.getByRole('button', { name: 'Import', exact: true }).click();
-  await expect(page.getByText(/Imported 3 intervals/)).toBeVisible();
+  await expect(page.getByText(/Ready to import into Harbour Foods/)).toBeVisible();
+  await expect(page.getByText(/Channels: generation, consumption\. Ignored columns: vendor_note/)).toBeVisible();
+  await expect(page.getByText(/1 empty cells kept as missing/)).toBeVisible();
+  // Changing the interval after the check invalidates it: nothing can be imported until the file is checked again.
+  await page.getByRole('combobox', { name: 'Interval', exact: true }).selectOption('60');
+  await expect(page.getByRole('button', { name: /^Import \d+ intervals$/ })).toHaveCount(0);
+  await page.getByRole('combobox', { name: 'Interval', exact: true }).selectOption('15');
+  await page.getByRole('button', { name: 'Check file' }).click();
+  await page.getByRole('button', { name: 'Import 3 intervals' }).click();
+  await expect(page.getByText(/Imported 3 new intervals|Imported 0 new intervals, 3 updated/)).toBeVisible();
+});
 
-  await page.getByRole('button', { name: 'Sign out' }).click();
+test('invalid CSV: line-numbered problems and nothing is written', async ({ page }) => {
+  await signIn(page, 'REAP asset manager');
+  await page.getByRole('button', { name: /Harbour Foods/ }).click();
+  await page.getByLabel(/^CSV file/).setInputFiles({ name: 'bad.csv', mimeType: 'text/csv', buffer: Buffer.from('timestamp,generation_kwh\n2026-10-03 08:07,1\n2026-10-03 08:15,-2\n') });
+  await page.getByRole('button', { name: 'Check file' }).click();
+  await expect(page.getByText(/2 problems found; nothing was written/)).toBeVisible();
+  await expect(page.getByText(/Line 2: .*boundary/)).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Import/ })).toHaveCount(0);
+});
+
+test('report sign-off: dispute via the production server, data changes, old sign-off is superseded, new version accepted', async ({ page, request }) => {
+  // Production-style server (built app, same-origin proxy): the digest header must survive the proxy.
+  await page.goto('http://127.0.0.1:5175/');
   await page.getByRole('button', { name: /Harbour Foods facilities/ }).click();
   await page.getByRole('button', { name: /Harbour Foods/ }).click();
-  await expect(page.getByRole('button', { name: 'Accept' })).toBeDisabled();
-  const [popup] = await Promise.all([page.waitForEvent('popup'), page.getByRole('button', { name: /^Review .* report$/ }).click()]);
-  await popup.close();
-  await page.getByRole('button', { name: 'Accept' }).click();
-  await expect(page.getByText(/report accepted\./)).toBeVisible();
+  const card = page.getByRole('region', { name: 'Monthly report sign-off' });
+  await expect(card.getByRole('button', { name: 'Accept' })).toBeDisabled();
+  const [p1] = await Promise.all([page.waitForEvent('popup'), card.getByRole('button', { name: /^Review .* report$/ }).click()]);
+  await p1.close();
+  await card.getByRole('button', { name: 'Dispute…' }).click();
+  await card.getByLabel(/What is wrong with the/).fill('Export figures look low for the second week');
+  await card.getByRole('button', { name: 'Send dispute' }).click();
+  await expect(card.getByText('Dispute sent to REAP.')).toBeVisible();
+  await expect(card.getByText(/disputed.*This is the current version/)).toBeVisible();
+
+  // REAP corrects last month's data: the report's material content changes.
+  const now = new Date();
+  const day = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 5)).toISOString().slice(0, 10);
+  const { token } = await (await request.post('http://127.0.0.1:4000/v1/auth/dev-login', { data: { email: 'energy.manager@example.invalid' } })).json();
+  const imp = await request.post('http://127.0.0.1:4000/v1/energy/sites/esite_harbour_cold/import', { headers: { authorization: `Bearer ${token}`, 'content-type': 'text/csv' }, data: `timestamp,generation_kwh\n${day} 10:00,9.75\n` });
+  expect(imp.ok()).toBeTruthy();
+
+  await page.reload(); // stays on the site page (hash route)
+  await expect(card.getByText(/the report has changed since it was disputed/)).toBeVisible();
+  await expect(card.getByText(/History: .*disputed.*earlier version/)).toBeVisible();
+  const [p2] = await Promise.all([page.waitForEvent('popup'), card.getByRole('button', { name: /^Review .* report$/ }).click()]);
+  await p2.close();
+  await card.getByRole('button', { name: 'Accept' }).click();
+  await expect(card.getByText(/report accepted\./)).toBeVisible();
+  await expect(card.getByText(/accepted.*This is the current version/)).toBeVisible();
 });

@@ -53,6 +53,16 @@ describe('customer acknowledgement of energy reports', () => {
     expect(list.data[0]).toMatchObject({ status: 'disputed', from: '2026-10-01', reportSha256: sha, acknowledgedByUserId: 'usr_harbour' });
   });
 
+  it('the digest is the same for every viewer (material content, not role-dependent rendering)', async () => {
+    const a = await call(U.harbour, 'GET', `/v1/energy/sites/esite_harbour_cold/report?${q}&format=csv`);
+    const b = await call(U.energyMgr, 'GET', `/v1/energy/sites/esite_harbour_cold/report?${q}&format=csv`);
+    const t = await call(U.tech, 'GET', `/v1/energy/sites/esite_harbour_cold/report?${q}&format=csv`);
+    expect(b.headers.get('x-report-sha256')).toBe(a.headers.get('x-report-sha256'));
+    expect(t.status).toBe(200);
+    expect(t.headers.get('x-report-sha256')).toBe(a.headers.get('x-report-sha256'));
+    expect(t.text).not.toMatch(/estimated_savings/); // the technician still does not see money
+  });
+
   it('cross-tenant: another organisation cannot read or acknowledge a site\'s reports', async () => {
     expect((await call(U.harbour, 'GET', '/v1/energy/sites/esite_coral_resort/report/acknowledgements')).status).toBe(404);
     expect((await call(U.harbour, 'POST', '/v1/energy/sites/esite_coral_resort/report/acknowledgements', { from: '2026-10-01', to: '2026-11-01', status: 'accepted', reportSha256: 'a'.repeat(64) })).status).toBe(404);

@@ -296,10 +296,13 @@ export function registerAssets(app: Hono<Env>, deps: Deps) {
     if (to.getTime() - from.getTime() > 400 * 86_400_000) throw new ApiError('bad_request', 'period too long (max 400 days)');
     const site = (await deps.db.sys((q) => q.query<Row>('SELECT id, tenant_id FROM energy_sites WHERE id=$1', [siteId]))).rows[0];
     if (!site || !siteAllowed(p, 'energy.read', site.tenant_id as string, site.id as string)) throw notFound('energy site');
-    const built = await buildReportInput(deps, ctxFor(p, 'energy.read'), site.id as string, from, to, canSeeMoney(p), rq.kind);
+    // The digest covers the report's full material content, independent of who views it, so every viewer
+    // acknowledges the same version. What a viewer sees is then reduced to what their role may see.
+    const built = await buildReportInput(deps, ctxFor(p, 'energy.read'), site.id as string, from, to, true, rq.kind);
     if (!built) throw notFound('energy site');
-    const csv = reportCsv(built.input);
-    return { ...built, from, to, csv, sha256: createHash('sha256').update(csv).digest('hex') };
+    const sha256 = createHash('sha256').update(reportCsv(built.input)).digest('hex');
+    const input = canSeeMoney(p) ? built.input : { ...built.input, showMoney: false, site: { ...built.input.site, estimatedSavings: null } };
+    return { ...built, input, from, to, csv: reportCsv(input), sha256 };
   }
   app.get('/v1/energy/sites/:id/report', async (c) => {
     const p = requireAuth(c);

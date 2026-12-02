@@ -8,8 +8,8 @@
 | # | Workstream | State |
 |---|---|---|
 | 1 | Energy data accuracy and integrity | **Done** (commit below) |
-| 2 | CSV import and customer reporting (UI, proxy limits, report digest and versions, dispute form) | Next |
-| 3 | `npm run demo` reliability, Driver server and map security, demo smoke test | Pending |
+| 2 | CSV import and customer reporting (UI, proxy limits, report digest and versions, dispute form) | **Done** |
+| 3 | `npm run demo` reliability, Driver server and map security, demo smoke test | Next |
 | 4 | Institutional reporting and privacy (suppression, territories) | Pending |
 | 5 | Targeted polish; charger-message concurrency register entry | Pending |
 | 6 | Completion report, PR against 5.1 | Pending |
@@ -54,3 +54,23 @@ A row is replaced only by equal or higher rank.
 - `test/energy-integrity.test.ts`: 15 tests, passing on PGlite and on PostgreSQL 16 with RLS.
 - Full `npm run check`: 306 Core API, 23 shared, 4 API client and 21 Driver tests.
 - Energy and Operations e2e: 30 passing.
+
+## 2 · CSV import and customer reporting: confirmed defects and fixes
+
+| Defect (confirmed) | Fix |
+|---|---|
+| The production web proxy (`tools/bff.mjs`, used by the Energy and Operations servers) limited every API body to 64 KB. Any realistic CSV failed outside Vite, while Core allowed 15 MB | One 8 MB import limit in the proxy and in Core, with a clear message. A year of 15-minute data is about 3 MB |
+| On a 413 the proxy answered while the client was still uploading, then reused the socket; the next request on that connection failed (found by the new test) | The 413 response is JSON with `Connection: close` |
+| The proxy dropped `x-report-sha256`, so report sign-off could not work through the production server | The header is forwarded. Tested in the proxy tests and in e2e through the built Energy server |
+| The report digest depended on the viewer's role (savings rows), so two people acknowledged different versions of the same report | The digest is computed over the full material content. Each viewer still sees only what their role allows. Tested: client, manager and technician get the same digest |
+| The import UI kept a validation after the file, interval, mode or site changed, and imported without binding to what was checked | Any change clears the check. The import sends the server's `validationToken`, bound to the bytes, settings and site (409 on mismatch). A confirmation summary lists channels, ignored columns, missing cells and hourly handling |
+| The sign-off card showed an old acceptance as current even after the data changed. It used `window.prompt` for disputes and ignored blocked pop-ups and load errors | The card compares against the current digest on load: a superseded sign-off is shown as history and the new version can be signed off. An inline, labelled dispute form replaces the prompt. The tab opens before the fetch, and a blocked tab falls back to a download. Errors are shown |
+
+**Tests:**
+- Proxy tests: 14/14, including two new ones.
+- Core: `acknowledgement.test.ts`, with a new test for the role-independent digest.
+- Energy e2e: 13/13. New scenarios:
+  - an invalid CSV;
+  - changing the settings invalidates the check;
+  - import confirmation;
+  - the full sign-off lifecycle through the **production** Energy server (dispute, then data change, then superseded, then accept).
