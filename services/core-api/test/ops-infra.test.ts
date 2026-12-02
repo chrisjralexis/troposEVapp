@@ -81,3 +81,14 @@ describe('background jobs', () => {
     expect(sink.sent.filter((a) => a.key === 'health.jobs')).toHaveLength(1);
   });
 });
+
+describe('secret-bearing paths are redacted (Phase 5, audit P5-02)', async () => {
+  const { redactPath, redactObject } = await import('../src/http/redact');
+  it('CSMS ingest tokens never reach access logs, error reports or free text', () => {
+    const tok = 'e2e-csms-token-0123456789abcdefghijklmn';
+    expect(redactPath(`/v1/csms/citrineos/frames/${tok}`)).toBe('/v1/csms/citrineos/frames/:token');
+    expect(redactPath(`/v1/csms/citrineos/callback/${tok}?x=1`)).toBe('/v1/csms/citrineos/callback/:token?x=1');
+    expect(JSON.stringify(redactObject({ path: `/v1/csms/citrineos/frames/${tok}`, apiKey: 'k', nested: { authorization: 'Bearer x' } }))).not.toMatch(/0123456789|"k"|Bearer/);
+    expect(redactString(`POST /v1/csms/citrineos/frames/${tok} failed`)).not.toContain(tok);
+  });
+});
