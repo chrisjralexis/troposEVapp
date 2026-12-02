@@ -109,3 +109,7 @@ The largest remaining risks are external dependencies:
 - payment-provider onboarding;
 - vendor API access;
 - legal review.
+
+### Revised work breakdown after Phase 5 (2 Dec 2026)
+
+See `docs/phase5-completion-report.md` §18–19: remaining engineering 912–1,680 h (≈ 23–42 pw), US$53.6k–162.4k (XCD 144.7k–438.5k); the energy-only pilot path is 88–192 h.

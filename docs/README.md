@@ -49,6 +49,17 @@ Read in order. Each document states what is **implemented**, **simulated**,
 | Phase 4 | Performance scale tests and indexes | [50-performance.md](50-performance.md) |
 | Phase 4 | Closed-beta package (test cases, severity, escalation) | [51-beta-package.md](51-beta-package.md) |
 | Phase 4 | Payments additions, provider assessment · revised work breakdown · feature matrix · backlog | [21-payments.md](21-payments.md), [12-plan.md](12-plan.md), [26-feature-status.md](26-feature-status.md), [11-backlog.md](11-backlog.md) |
+| **Phase 5** | **Completion report (20 sections, readiness gates, USD/XCD)** | [phase5-completion-report.md](phase5-completion-report.md) |
+| Phase 5 | Capabilities and deployment profiles (energy-only production) | [52-capabilities.md](52-capabilities.md) |
+| Phase 5 | Energy data integrity, CSV import/export, maintenance acknowledgement | [53-energy-data.md](53-energy-data.md) |
+| Phase 5 | Integration verification register and levels | [54-integration-register.md](54-integration-register.md) |
+| Phase 5 | Driver maps, routing providers and offline behaviour | [55-driver-maps-offline.md](55-driver-maps-offline.md) |
+| Phase 5 | Huawei facility pilot preparation and ±2 % parallel-validation procedure (not performed) | [56-huawei-pilot-plan.md](56-huawei-pilot-plan.md) |
+| Phase 5 | **Reference matrices (generated):** roles × permissions, profiles × capabilities, register, settings | [57-reference.md](57-reference.md) |
+| Phase 5 | Operations runbook: backup, RPO/RTO, alert thresholds, incident response | [58-operations-runbook.md](58-operations-runbook.md) |
+| Phase 5 | Hosting architecture: Grenada pilot and regional growth | [59-hosting-architecture.md](59-hosting-architecture.md) |
+| Phase 5 | Pilot and beta programme: separate phases | [60-beta-programme.md](60-beta-programme.md) |
+| Phase 5 | Audit (P5-01–P5-11) · feature matrix · backlog · SBOM and licences | [41-engineering-audit.md](41-engineering-audit.md), [26-feature-status.md](26-feature-status.md), [11-backlog.md](11-backlog.md), [sbom/licences.md](sbom/licences.md) |
 
 Operations-specific prototype documentation from the original handoff remains in
 [`apps/operations/docs/`](../apps/operations/docs/).
