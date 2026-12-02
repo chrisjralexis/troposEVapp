@@ -71,6 +71,8 @@ describe('import API → data appears in client reports (workflow 5)', () => {
     expect(perf.json.dataBasis).toBe('measured');
   });
   it('never overwrites connector-measured intervals', async () => {
+    // A genuinely measured row (the synthetic seed is quality "simulated", which real data may replace — docs/53 §1).
+    await h.deps.db.sys((q) => q.query(`UPDATE energy_intervals SET source='measured', quality='good', provider='edge.gateway' WHERE energy_site_id='esite_harbour_cold' AND interval_start='2026-11-10T14:00:00Z'`));
     const r = await post(U.energyMgr, 'esite_harbour_cold', 'timestamp,generation\n2026-11-10 10:00,999\n');
     expect(r.json).toMatchObject({ written: 0, keptMeasured: 1 });
   });

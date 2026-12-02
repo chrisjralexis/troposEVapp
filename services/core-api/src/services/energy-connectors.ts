@@ -11,12 +11,12 @@
 //  • Failures: exponential backoff (interval × 2^n, capped at 6 h); auth failures stop polling
 //    until an operator re-enables; stale data (no success for 3 intervals) raises an alert.
 import { createHash } from 'node:crypto';
+import { zoneOffsetHours } from '@tropos/shared';
 import type { Deps } from '../modules/common';
 import { audit, num, systemActor } from '../modules/common';
 import { connector, ConnectorError } from '../integrations/energy/connectors';
 
 type Row = Record<string, unknown>;
-const TZ = -4; // Grenada, AST (no DST)
 const MAX_BACKOFF_S = 6 * 3600;
 
 export interface PollOptions { fetchImpl?: typeof fetch; env?: NodeJS.ProcessEnv; force?: string }
@@ -69,6 +69,9 @@ async function pollOne(deps: Deps, c: Row, env: NodeJS.ProcessEnv, fetchImpl: ty
     c.cursor_at ? new Date(c.cursor_at as string).getTime() - 3_600_000 : now.getTime() - 86_400_000,
     now.getTime() - conn.maxWindowDays * 86_400_000));
   let requests = 0;
+  // The site's own time zone (vendors take a fixed offset per request; computed for this window).
+  const siteRow = (await deps.db.sys((q) => q.query<Row>('SELECT dc_kwp, timezone FROM energy_sites WHERE id=$1', [c.energy_site_id]))).rows[0];
+  const TZ = zoneOffsetHours(String(siteRow?.timezone ?? 'UTC'), from);
   const attempt = async (credential: string) => { requests++; return conn.fetchWindow({ sourceRef: c.scope_ref as string, from, to: now, credential, tzOffsetH: TZ, baseUrl: conn.key === 'huawei.fusionsolar' ? deps.cfg.HUAWEI_BASE_URL : deps.cfg.SOLAREDGE_BASE_URL }, fetchImpl); };
 
   let payload: unknown;
@@ -94,13 +97,13 @@ async function pollOne(deps: Deps, c: Row, env: NodeJS.ProcessEnv, fetchImpl: ty
 
   let rows: ReturnType<typeof conn.normalise> = [];
   let normaliseError: string | null = null;
-  const capacityKwp = Number((await deps.db.sys((q) => q.query<Row>('SELECT dc_kwp FROM energy_sites WHERE id=$1', [c.energy_site_id]))).rows[0]?.dc_kwp ?? NaN);
+  const capacityKwp = Number(siteRow?.dc_kwp ?? NaN);
   try { rows = conn.normalise(payload, TZ, { capacityKwp: Number.isFinite(capacityKwp) ? capacityKwp : null }); } catch (e) { normaliseError = (e as Error).message; }
   const raw = JSON.stringify(payload);
   const sha = createHash('sha256').update(raw).digest('hex');
   const res = await deps.db.sys(async (q) => {
     const ins = (await q.query<Row>(`INSERT INTO telemetry_raw (tenant_id,adapter,source_ref,energy_site_id,observed_from,observed_to,payload,sha256,normalised_rows,normalise_error,received_at)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) ON CONFLICT (adapter, sha256) DO NOTHING RETURNING id`,
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) ON CONFLICT DO NOTHING RETURNING id`, // unique per adapter, source, site and payload (0019)
       [c.tenant_id, conn.key, c.scope_ref, c.energy_site_id, rows[0]?.intervalStart ?? null, rows.at(-1)?.intervalStart ?? null, raw, sha, rows.length, normaliseError, now.toISOString()])).rows[0];
     if (!ins) return { duplicate: true, stored: 0 };
     let stored = 0;
@@ -112,7 +115,8 @@ async function pollOne(deps: Deps, c: Row, env: NodeJS.ProcessEnv, fetchImpl: ty
             [c.tenant_id, c.energy_site_id, r.intervalStart, conn.key, now.toISOString()]);
         } else {
           await q.query(`INSERT INTO energy_intervals (tenant_id,energy_site_id,interval_start,generation_kwh,source,quality,provider,received_at) VALUES ($1,$2,$3,$4,'reported',$5,$6,$7)
-            ON CONFLICT (energy_site_id, interval_start) DO UPDATE SET generation_kwh=EXCLUDED.generation_kwh, source='reported', quality=EXCLUDED.quality, provider=EXCLUDED.provider, received_at=EXCLUDED.received_at`,
+            ON CONFLICT (energy_site_id, interval_start) DO UPDATE SET generation_kwh=EXCLUDED.generation_kwh, source='reported', quality=EXCLUDED.quality, provider=EXCLUDED.provider, received_at=EXCLUDED.received_at
+            WHERE tropos_interval_rank(energy_intervals.source, energy_intervals.quality, energy_intervals.provider) <= tropos_interval_rank('reported', EXCLUDED.quality, EXCLUDED.provider)`,
             [c.tenant_id, c.energy_site_id, r.intervalStart, r.generationKwh, r.quality, conn.key, now.toISOString()]);
         }
         stored++;

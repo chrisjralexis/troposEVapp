@@ -31,7 +31,7 @@
     },
     "src/modules/assets.ts": {
       "count": 15,
-      "pattern": "load owner row → ownerTenant() → canRead/canWriteOwner() before use; audit writes; scan state updates; report and work-order acknowledgement load the site or work order then check siteAllowed() (Phase 5)"
+      "pattern": "load owner row \u2192 ownerTenant() \u2192 canRead/canWriteOwner() before use; audit writes; scan state updates; report and work-order acknowledgement load the site or work order then check siteAllowed() (Phase 5)"
     },
     "src/modules/auth.ts": {
       "count": 8,
@@ -67,11 +67,11 @@
     },
     "src/modules/integrations.ts": {
       "count": 6,
-      "pattern": "connection lookup → siteAllowed(energy.read/write) before use"
+      "pattern": "connection lookup \u2192 siteAllowed(energy.read/write) before use"
     },
     "src/modules/maintenance.ts": {
       "count": 12,
-      "pattern": "eligible assignees and plan/WO/alarm lookups → siteAllowed() before use; scheduled jobs (system actor)"
+      "pattern": "eligible assignees and plan/WO/alarm lookups \u2192 siteAllowed() before use; scheduled jobs (system actor)"
     },
     "src/modules/network.ts": {
       "count": 5,
@@ -148,6 +148,10 @@
     "src/services/security.ts": {
       "count": 4,
       "pattern": "security events and audit seals (revoked from app role)"
+    },
+    "src/services/aggregate.ts": {
+      "count": 2,
+      "pattern": "territoryScope(): the caller's own tenants' territories and the territory row (no customer data); aggregate reports only"
     }
   }
 }

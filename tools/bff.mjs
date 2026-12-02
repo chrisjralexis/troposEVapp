@@ -11,11 +11,14 @@
 //     without a CORS preflight, which this server never grants) and, when present, an Origin equal
 //     to the request host. SameSite=Strict is the second layer.
 //   • /api/* is a same-origin proxy to Core (bearer token from memory); bodies ≤ 64 KB, except the
-//     document upload route (15 MB).
+//     document upload route (15 MB) and the energy CSV import (8 MB, the Core API's limit).
 const MAX_BODY = 64 * 1024;
 /** Append this hop to X-Forwarded-For (Core trusts the rightmost TRUSTED_PROXY_HOPS entries). */
 const forwardedFor = (req) => [req.headers['x-forwarded-for'], req.socket.remoteAddress].filter(Boolean).join(', ');
 const MAX_UPLOAD = 15 * 1024 * 1024;
+/** Energy CSV import: a year of 15-minute data with all channels is ~3 MB; 8 MB covers MAX_IMPORT_ROWS. Same limit as the Core API. */
+const MAX_IMPORT = 8 * 1024 * 1024;
+const IMPORT_PATH = /^\/api\/v1\/energy\/sites\/[^/]+\/import$/;
 
 export const securityHeaders = { 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'Permissions-Policy': 'camera=(), microphone=(), geolocation=()', 'X-Frame-Options': 'DENY', 'Cross-Origin-Opener-Policy': 'same-origin' };
 
@@ -32,14 +35,19 @@ async function readBody(req, limit) {
 export async function proxyApi(req, res, pathname, apiBase) {
   const qs = req.url.includes('?') ? req.url.slice(req.url.indexOf('?')) : '';
   const target = new URL(pathname.replace(/^\/api/, '') + qs, apiBase);
-  const body = await readBody(req, pathname === '/api/v1/documents/upload' ? MAX_UPLOAD : MAX_BODY);
-  if (body === null) { res.writeHead(413, securityHeaders); return res.end(); }
+  const body = await readBody(req, pathname === '/api/v1/documents/upload' ? MAX_UPLOAD : IMPORT_PATH.test(pathname) ? MAX_IMPORT : MAX_BODY);
+  if (body === null) {
+    // Close the connection: the client may still be sending, so this socket cannot be reused for keep-alive.
+    res.writeHead(413, { ...securityHeaders, 'Content-Type': 'application/json', Connection: 'close' });
+    return res.end(JSON.stringify({ error: { code: 'payload_too_large', message: IMPORT_PATH.test(pathname) ? 'CSV file larger than 8 MB; split it by period' : 'request body too large', correlationId: 'proxy' } }));
+  }
   const fwd = { 'content-type': req.headers['content-type'] || 'application/json', 'x-forwarded-for': forwardedFor(req) };
   for (const h of ['authorization', 'x-tropos-tenant', 'x-correlation-id', 'accept', 'x-filename']) if (req.headers[h]) fwd[h] = req.headers[h];
   try {
     const r = await fetch(target, { method: req.method, headers: fwd, body: ['GET', 'HEAD'].includes(req.method) ? undefined : body });
     const out = { ...securityHeaders, ...hsts(), 'Content-Type': r.headers.get('content-type') || 'application/json', 'Cache-Control': 'no-store' };
-    for (const h of ['x-correlation-id', 'content-disposition', 'content-security-policy']) { const v = r.headers.get(h); if (v) out[h] = v; }
+    // x-report-sha256: the digest a client acknowledges a report against (must survive the proxy).
+    for (const h of ['x-correlation-id', 'content-disposition', 'content-security-policy', 'x-report-sha256']) { const v = r.headers.get(h); if (v) out[h] = v; }
     res.writeHead(r.status, out);
     res.end(Buffer.from(await r.arrayBuffer()));
   } catch {

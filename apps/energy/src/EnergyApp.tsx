@@ -41,6 +41,13 @@ const P = {
 } as const;
 type Src = keyof typeof P;
 
+/** Weakest provenance of several totals (docs/53 §1); unavailable when none has data. */
+const SRC_ORDER = ['measured', 'reported', 'calculated', 'estimated'] as const;
+export const weakestSrc = (xs: (string | undefined)[]): Src => {
+  const have = xs.filter((x): x is string => !!x && x !== 'unavailable');
+  if (!have.length) return 'unavailable';
+  return SRC_ORDER[Math.max(...have.map((x) => Math.max(0, SRC_ORDER.indexOf(x as 'measured'))))]!;
+};
 export const fmtKwh = (v: number | null | undefined) => (v == null ? '—' : v >= 10000 ? (v / 1000).toFixed(1) + ' MWh' : Math.round(v).toLocaleString('en-GB') + ' kWh');
 export const pct = (v: number | null | undefined) => (v == null ? '—' : (v * 100).toFixed(1) + '%');
 const tile = (label: string, value: string, src: Src, note = '', opts: Record<string, string> = {}) => {
@@ -172,8 +179,8 @@ export function EnergyApp() {
   const operating = sites.filter((s) => s.lifecycle !== 'planned');
   const money = sites.some((s) => s.estimatedSavings != null) || sites.length === 0;
   const portfolioTiles = pf ? [
-    tile('GENERATION', fmtKwh(pf.generationKwh), 'measured', 'Synthetic meter data'),
-    tile('AVOIDED CO₂', (pf.avoidedKgCo2 / 1000).toFixed(1) + ' t', 'estimated', 'Grid factor 0.634 kg/kWh — gd-grid-cm-2014, to verify'),
+    tile('GENERATION', fmtKwh(pf.generationKwh), weakestSrc(operating.map((x) => x.provenance?.generation)), 'Across operating sites; missing intervals are not counted as zero'),
+    tile('AVOIDED CO₂', (pf.avoidedKgCo2 / 1000).toFixed(1) + ' t', 'estimated', `Each site's territory grid factor (${[...new Set(operating.map((x) => x.emissionFactorId))].join(', ') || '—'}), to verify`),
     money && pf.estimatedSavings ? tile('EST. SAVINGS', 'EC$ ' + Math.round(pf.estimatedSavings.amountMinor / 100).toLocaleString('en-GB').replace(/,/g, ' '), 'estimated', 'Placeholder tariffs')
       : tile('EST. SAVINGS', '—', 'unavailable', 'Financial figures are not shared with your role'),
     tile('OPEN ALARMS', String(pf.openAlarms), 'reported', pf.openAlarms ? 'Across your sites' : 'None open'),
@@ -195,11 +202,11 @@ export function EnergyApp() {
   let siteTiles: any[] = [], days: any[] = [], ticks: any[] = [], readout = { date: '', gen: '', con: '', state: '' }, chartLabel = '';
   if (d) {
     siteTiles = [
-      isPlanned ? tile(`GENERATION (${PERIOD_LABEL[bucket]})`, '—', 'unavailable', 'Planned facility — no telemetry until commissioning') : tile(`GENERATION (${PERIOD_LABEL[bucket]})`, fmtKwh(d.generationKwh), 'measured', `Expected ${fmtKwh(d.expectedKwh)} (estimated)`),
+      isPlanned ? tile(`GENERATION (${PERIOD_LABEL[bucket]})`, '—', 'unavailable', 'Planned facility — no telemetry until commissioning') : tile(`GENERATION (${PERIOD_LABEL[bucket]})`, fmtKwh(d.generationKwh), weakestSrc([d.provenance?.generation]), `Expected ${fmtKwh(d.expectedKwh)} (estimated)`),
       d.performanceRatio == null ? tile('PERFORMANCE RATIO', '—', 'unavailable', isPlanned ? 'Not commissioned' : 'No irradiance sensor on site') : tile('PERFORMANCE RATIO', pct(d.performanceRatio), 'calculated', 'IEC 61724-1 simplified'),
       tile('SELF-CONSUMPTION', pct(isPlanned ? null : d.selfConsumption), isPlanned || d.selfConsumption == null ? 'unavailable' : 'calculated', 'Share of generation used on site'),
       tile('SELF-SUFFICIENCY', pct(isPlanned ? null : d.selfSufficiency), isPlanned || d.selfSufficiency == null ? 'unavailable' : 'calculated', 'Share of load met without the grid'),
-      isPlanned ? tile('GRID IMPORT / EXPORT', '—', 'unavailable', 'No interface meter data yet', { size: '18px' }) : tile('GRID IMPORT / EXPORT', `${fmtKwh(d.gridImportKwh)} / ${fmtKwh(d.gridExportKwh)}`, 'measured', 'Site interface meter', { size: '18px' }),
+      isPlanned ? tile('GRID IMPORT / EXPORT', '—', 'unavailable', 'No interface meter data yet', { size: '18px' }) : tile('GRID IMPORT / EXPORT', `${fmtKwh(d.gridImportKwh)} / ${fmtKwh(d.gridExportKwh)}`, weakestSrc([d.provenance?.gridImport, d.provenance?.gridExport]), d.gridImportKwh == null || d.gridExportKwh == null ? 'One direction has no meter data — shown as —' : 'Site interface meter', { size: '18px' }),
       tile('DATA COMPLETENESS', isPlanned ? '—' : pct(d.dataCompleteness), isPlanned ? 'unavailable' : 'calculated', 'Share of expected 15-min intervals'),
     ];
     const series = d.series;
@@ -362,7 +369,7 @@ export function EnergyApp() {
             onSave={(f) => void act('site-edit', () => client.request('POST', `/v1/energy/sites/${d.id}/update`, { name: f.name, dcKwp: Number(f.dcKwp), ...(f.refYieldPerDay ? { refYieldPerDay: Number(f.refYieldPerDay) } : {}) }), 'Site updated.')} />
         : <button onClick={() => setUi((u) => ({ ...u, form: 'site-edit' }))} style={{ marginTop: '12px', minHeight: '30px', padding: '0 11px', border: '1px solid #D8D5CF', borderRadius: '8px', background: '#fff', font: '600 12px Archivo,sans-serif', cursor: 'pointer' }}>Edit site details</button>) : null}
       <Stack>
-        <EnergyDataCard siteId={d.id} canWrite={writeEnergy} fetcher={fetcher} onImported={() => { site.reload(); portfolio.reload(); }} />
+        <EnergyDataCard siteId={d.id} siteName={d.name} canWrite={writeEnergy} fetcher={fetcher} onImported={() => { site.reload(); portfolio.reload(); }} />
         <ReportAcknowledgementCard siteId={d.id} fetcher={fetcher} canAcknowledge={!!me?.tenants.some((t) => t.role === 'energy_owner' || t.role === 'site_owner')} />
         <DocumentsCard client={client} siteId={d.id} canWrite={writeEnergy || writeWo} act={act} download={downloadDoc} upload={(file, kind) => uploadFile('energy_site', d.id, file, kind)} />
         <MaintenanceCard client={client} siteId={d.id} canWrite={writeWo} act={act} devices={devList.map((x) => ({ id: x.id, label: `${x.kind} · ${x.make} ${x.model}` }))} workOrders={workOrders.map((w) => ({ id: w.id, title: w.title, state: w.state }))} />

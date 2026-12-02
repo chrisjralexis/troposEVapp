@@ -12,6 +12,8 @@ export const btn = { minHeight: '30px', padding: '0 11px', border: '1px solid #D
 export const dark = { ...btn, minHeight: '34px', background: '#174C4F', border: '1px solid #174C4F', color: '#F6F5F2', fontSize: '12.5px' } as const;
 export const input = { minHeight: '34px', padding: '0 10px', border: '1px solid #D8D5CF', borderRadius: '8px', font: '400 13px Archivo,sans-serif', background: '#fff', minWidth: 0 } as const;
 export const lbl = { display: 'grid', gap: '4px', font: '500 12px Archivo,sans-serif', color: '#54576A' } as const;
+/** "1 interval", "3 intervals" */
+export const plural = (n: number, word: string) => `${n.toLocaleString('en-GB')} ${word}${n === 1 ? '' : 's'}`;
 export const meta = { marginTop: '2px', font: '400 12px Archivo,sans-serif', color: '#5F6270' } as const;
 export const pill = (bg: string, fg: string) => ({ flex: 'none' as const, padding: '2px 8px', borderRadius: '999px', background: bg, color: fg, font: "500 11px 'JetBrains Mono',monospace" });
 export const row = { display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '10px', padding: '8px 0', borderTop: '1px solid #F3F1EC' } as const;
@@ -210,26 +212,32 @@ export function Stack({ children }: { children: ReactNode }) { return <div style
 
 // ── Energy data and customer acknowledgement (Phase 5 endpoints, docs/53) ──
 type Fetcher = (path: string, init?: RequestInit) => Promise<Response>;
-type ImportReport = { rows: number; intervals: number; firstInterval: string | null; lastInterval: string | null; errors: { line: number; message: string }[]; resets: number; missingCells: number; hourly: boolean };
+type ImportReport = { rows: number; intervals: number; firstInterval: string | null; lastInterval: string | null; errors: { line: number; message: string }[]; resets: number; missingCells: number; hourly: boolean; columns?: string[]; ignoredColumns?: string[] };
 
-/** CSV import (validate first, then import) and interval export. Hourly files are stored as calculated quarters. */
-export function EnergyDataCard({ siteId, canWrite, fetcher, onImported }: { siteId: string; canWrite: boolean; fetcher: Fetcher; onImported: () => void }) {
+/** CSV import: check first (the check is bound to this exact file, settings and site), confirm, then import. */
+export function EnergyDataCard({ siteId, siteName, canWrite, fetcher, onImported }: { siteId: string; siteName: string; canWrite: boolean; fetcher: Fetcher; onImported: () => void }) {
   const [file, setFile] = useState<File | null>(null);
   const [interval, setInterval] = useState<'15' | '60'>('15');
   const [mode, setMode] = useState<'interval' | 'cumulative'>('interval');
   const [busy, setBusy] = useState('');
-  const [out, setOut] = useState<{ dry: boolean; written?: number; corrected?: number; keptMeasured?: number; report: ImportReport } | null>(null);
+  type Result = { dry: boolean; written?: number; corrected?: number; keptMeasured?: number; report: ImportReport; token?: string | null };
+  const [out, setOut] = useState<Result | null>(null);
   const [err, setErr] = useState('');
+  // Any change to what would be imported invalidates the previous check.
+  useEffect(() => { setOut(null); setErr(''); }, [file, interval, mode, siteId]);
+  const MAX_BYTES = 8 * 1024 * 1024;
   const send = async (dry: boolean) => {
     if (!file) return;
+    if (file.size > MAX_BYTES) { setErr(`This file is ${(file.size / 1048576).toFixed(1)} MB. The limit is 8 MB: split it by period (a year of 15-minute data is about 3 MB).`); return; }
     setBusy(dry ? 'check' : 'import'); setErr('');
     try {
-      const r = await fetcher(`/v1/energy/sites/${siteId}/import?interval=${interval}&mode=${mode}${dry ? '&dryRun=1' : ''}`, { method: 'POST', headers: { 'content-type': 'text/csv' }, body: await file.text() });
-      const j: any = await r.json();
+      const confirm = !dry && out?.token ? `&confirm=${out.token}` : '';
+      const r = await fetcher(`/v1/energy/sites/${siteId}/import?interval=${interval}&mode=${mode}${dry ? '&dryRun=1' : ''}${confirm}`, { method: 'POST', headers: { 'content-type': 'text/csv' }, body: await file.text() });
+      const j: any = await r.json().catch(() => ({}));
       if (!r.ok && !j.report) throw new Error(j?.error?.message ?? `Import failed (${r.status})`);
-      setOut({ dry, written: j.written, corrected: j.corrected, keptMeasured: j.keptMeasured, report: j.report });
+      setOut({ dry, written: j.written, corrected: j.corrected, keptMeasured: j.keptMeasured, report: j.report, token: j.validationToken });
       if (!dry && r.ok) onImported();
-    } catch (e) { setErr(e instanceof Error ? e.message : 'Import failed'); } finally { setBusy(''); }
+    } catch (e) { setErr(e instanceof Error ? e.message : 'Import failed'); setOut(null); } finally { setBusy(''); }
   };
   const exportCsv = async () => {
     setBusy('export'); setErr('');
@@ -243,31 +251,36 @@ export function EnergyDataCard({ siteId, canWrite, fetcher, onImported }: { site
     } catch (e) { setErr(e instanceof Error ? e.message : 'Export failed'); } finally { setBusy(''); }
   };
   const rep = out?.report;
+  const checked = !!out?.dry && !!rep && !rep.errors.length && !!out.token;
   return (
     <section style={card} aria-labelledby="energy-data">
       <h2 id="energy-data" style={h2}>Energy data</h2>
-      <p style={{ ...meta, margin: '0 0 10px' }}>Bring in data from any manufacturer's portal export. Empty cells stay missing, never zero; readings from a live connector are never overwritten.</p>
+      <p style={{ ...meta, margin: '0 0 10px' }}>Bring in data from any manufacturer's portal export. Empty cells stay missing, never zero. Readings from a live connector or a manufacturer's platform are never overwritten by an import.</p>
       {canWrite ? (
         <div style={{ display: 'grid', gap: '8px' }}>
-          <label style={lbl}>CSV file<input type="file" accept=".csv,text/csv" onChange={(e) => { setFile(e.target.files?.[0] ?? null); setOut(null); }} /></label>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(min(100%,140px),1fr))', gap: '8px' }}>
+          <label style={lbl}>CSV file (up to 8 MB)<input type="file" accept=".csv,text/csv" onChange={(e) => setFile(e.target.files?.[0] ?? null)} /></label>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(min(100%,160px),1fr))', gap: '8px' }}>
             <label style={lbl}>Interval<select value={interval} onChange={(e) => setInterval(e.target.value as '15')} style={input}><option value="15">15 minutes</option><option value="60">Hourly (stored as calculated quarters)</option></select></label>
             <label style={lbl}>Values are<select value={mode} onChange={(e) => setMode(e.target.value as 'interval')} style={input}><option value="interval">Energy per interval</option><option value="cumulative">Meter register readings</option></select></label>
           </div>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
             <button onClick={() => void send(true)} disabled={!file || !!busy} style={btn}>{busy === 'check' ? 'Checking…' : 'Check file'}</button>
-            <button onClick={() => void send(false)} disabled={!file || !!busy || !out?.dry || !!out.report.errors.length} style={dark} title={!out?.dry ? 'Check the file first' : undefined}>{busy === 'import' ? 'Importing…' : 'Import'}</button>
           </div>
           <p style={{ ...meta, margin: 0 }}>Columns: <code>timestamp</code> plus any of <code>generation_kwh</code>, <code>consumption_kwh</code>, <code>grid_import_kwh</code>, <code>grid_export_kwh</code>, <code>battery_charge_kwh</code>, <code>battery_discharge_kwh</code>. Local times use the site's time zone.</p>
         </div>
       ) : <p style={{ ...meta, margin: 0 }}>Your role can export data but not import it.</p>}
       {rep ? (
-        <div role="status" style={{ marginTop: '10px', padding: '10px 12px', borderRadius: '10px', background: rep.errors.length ? '#FDF1EF' : '#E6F4F0', color: rep.errors.length ? '#8E2B20' : '#0A6E55', font: '500 12.5px/1.5 Archivo,sans-serif' }}>
+        <div role="status" aria-live="polite" style={{ marginTop: '10px', padding: '10px 12px', borderRadius: '10px', background: rep.errors.length ? '#FDF1EF' : '#E6F4F0', color: rep.errors.length ? '#8E2B20' : '#0A6E55', font: '500 12.5px/1.5 Archivo,sans-serif' }}>
           {rep.errors.length
-            ? <>{rep.errors.length} problem{rep.errors.length === 1 ? '' : 's'} found; nothing was written.<ul style={{ margin: '4px 0 0', paddingLeft: '18px' }}>{rep.errors.slice(0, 5).map((e) => <li key={e.line + e.message}>Line {e.line}: {e.message}</li>)}</ul></>
+            ? <>{rep.errors.length} problem{rep.errors.length === 1 ? '' : 's'} found; nothing was written. Fix the file and check it again.<ul style={{ margin: '4px 0 0', paddingLeft: '18px' }}>{rep.errors.slice(0, 8).map((e) => <li key={e.line + e.message}>Line {e.line}: {e.message}</li>)}</ul>{rep.errors.length > 8 ? <div>…and {rep.errors.length - 8} more.</div> : null}</>
             : out!.dry
-              ? <>File is valid: {rep.rows} rows → {rep.intervals} intervals{rep.firstInterval ? ` (${rep.firstInterval.slice(0, 10)} to ${rep.lastInterval?.slice(0, 10)})` : ''}{rep.missingCells ? `, ${rep.missingCells} empty cells kept as missing` : ''}{rep.resets ? `, ${rep.resets} meter resets` : ''}{rep.hourly ? '. Hourly values will be marked calculated' : ''}. Press Import to write.</>
-              : <>Imported {out!.written} intervals{out!.corrected ? `, ${out!.corrected} corrected` : ''}{out!.keptMeasured ? `, ${out!.keptMeasured} measured intervals kept` : ''}.</>}
+              ? <>
+                  <div><b>Ready to import into {siteName}.</b> {plural(rep.rows, 'row')} → {plural(rep.intervals, 'interval')}{rep.firstInterval ? `, ${rep.firstInterval.slice(0, 16).replace('T', ' ')} to ${rep.lastInterval?.slice(0, 16).replace('T', ' ')} UTC` : ''}.</div>
+                  <div>Channels: {(rep.columns ?? []).join(', ') || '—'}{rep.ignoredColumns?.length ? `. Ignored columns: ${rep.ignoredColumns.join(', ')}` : ''}.</div>
+                  <div>{rep.missingCells ? `${plural(rep.missingCells, 'empty cell')} kept as missing. ` : ''}{rep.resets ? `${plural(rep.resets, 'meter reset')} recorded as missing. ` : ''}{rep.hourly ? 'Hourly values will be stored as calculated quarter-hours, not measured 15-minute data. ' : ''}Existing intervals from a connector or manufacturer platform will be kept.</div>
+                  <button onClick={() => void send(false)} disabled={!checked || !!busy} style={{ ...dark, marginTop: '8px' }}>{busy === 'import' ? 'Importing…' : `Import ${plural(rep.intervals, 'interval')}`}</button>
+                </>
+              : <>Imported {out!.written} new intervals{out!.corrected ? `, ${out!.corrected} updated` : ''}{out!.keptMeasured ? `, ${out!.keptMeasured} kept from a connector or manufacturer platform` : ''}.</>}
         </div>
       ) : null}
       {err ? <p role="alert" style={{ ...meta, color: '#8E2B20' }}>{err}</p> : null}
@@ -276,54 +289,85 @@ export function EnergyDataCard({ siteId, canWrite, fetcher, onImported }: { site
   );
 }
 
-/** The customer reviews last month's performance report and accepts or disputes exactly that content. */
+/** The client reviews a month's performance report and accepts or disputes exactly that version. A sign-off for an
+ *  earlier version is shown as history, never as current, and the new version can be signed off. */
 export function ReportAcknowledgementCard({ siteId, fetcher, canAcknowledge }: { siteId: string; fetcher: Fetcher; canAcknowledge: boolean }) {
   const now = new Date();
   const to = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)).toISOString().slice(0, 10);
   const from = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1)).toISOString().slice(0, 10);
   const month = new Date(from + 'T00:00:00Z').toLocaleString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
-  const [list, setList] = useState<{ id: string; kind: string; from: string; to: string; status: string; note: string | null; acknowledgedAt: string }[] | null>(null);
-  const [sha, setSha] = useState<string | null>(null);
+  type Ack = { id: string; kind: string; from: string; to: string; status: string; note: string | null; acknowledgedAt: string; reportSha256: string };
+  const [list, setList] = useState<Ack[] | null>(null);
+  const [current, setCurrent] = useState<string | null>(null); // digest of the report as it is now
+  const [reviewed, setReviewed] = useState<string | null>(null); // digest the client opened in this session
+  const [dispute, setDispute] = useState<string | null>(null);
   const [busy, setBusy] = useState('');
-  const [msg, setMsg] = useState('');
-  const load = async () => { const r = await fetcher(`/v1/energy/sites/${siteId}/report/acknowledgements`); setList(r.ok ? ((await r.json()) as any).data : []); };
-  useEffect(() => { void load(); }, [siteId]); // eslint-disable-line react-hooks/exhaustive-deps
-  const view = async () => {
-    setBusy('view'); setMsg('');
+  const [msg, setMsg] = useState<{ text: string; tone: 'ok' | 'warn' } | null>(null);
+  const q = `from=${from}&to=${to}&kind=performance`;
+  const load = async () => {
     try {
-      const r = await fetcher(`/v1/energy/sites/${siteId}/report?from=${from}&to=${to}`);
-      if (!r.ok) throw new Error(`Report unavailable (${r.status})`);
-      setSha(r.headers.get('x-report-sha256'));
+      const [a, r] = await Promise.all([fetcher(`/v1/energy/sites/${siteId}/report/acknowledgements`), fetcher(`/v1/energy/sites/${siteId}/report?${q}&format=csv`)]);
+      setList(a.ok ? ((await a.json()) as any).data : []);
+      setCurrent(r.ok ? r.headers.get('x-report-sha256') : null);
+      if (!r.ok) setMsg({ text: `The ${month} report could not be loaded (${r.status}).`, tone: 'warn' });
+    } catch { setMsg({ text: 'Reports are unavailable right now. Try again shortly.', tone: 'warn' }); }
+  };
+  useEffect(() => { setReviewed(null); setDispute(null); setMsg(null); void load(); }, [siteId]); // eslint-disable-line react-hooks/exhaustive-deps
+  const view = async () => {
+    setBusy('view'); setMsg(null);
+    // Open the tab synchronously (pop-up blockers allow it), then fill it.
+    const tab = window.open('', '_blank');
+    try {
+      const r = await fetcher(`/v1/energy/sites/${siteId}/report?${q}`);
+      if (!r.ok) throw new Error(`The report could not be loaded (${r.status}).`);
+      const sha = r.headers.get('x-report-sha256');
       const url = URL.createObjectURL(new Blob([await r.text()], { type: 'text/html;charset=utf-8' }));
-      window.open(url, '_blank', 'noopener'); setTimeout(() => URL.revokeObjectURL(url), 30_000);
-    } catch (e) { setMsg(e instanceof Error ? e.message : 'Report unavailable'); } finally { setBusy(''); }
+      if (tab) tab.location.href = url;
+      else { const a = document.createElement('a'); a.href = url; a.download = `report-${siteId}-${from}.html`; document.body.appendChild(a); a.click(); a.remove(); setMsg({ text: 'Your browser blocked the new tab, so the report was downloaded instead.', tone: 'warn' }); }
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      setReviewed(sha); setCurrent(sha);
+    } catch (e) { tab?.close(); setMsg({ text: e instanceof Error ? e.message : 'The report could not be loaded.', tone: 'warn' }); } finally { setBusy(''); }
   };
   const ack = async (status: 'accepted' | 'disputed') => {
-    const note = status === 'disputed' ? window.prompt(`What is wrong with the ${month} report? REAP will follow up.`)?.trim() : undefined;
-    if (status === 'disputed' && !note) return;
-    setBusy(status); setMsg('');
+    if (status === 'disputed' && !dispute?.trim()) return;
+    setBusy(status); setMsg(null);
     try {
-      const r = await fetcher(`/v1/energy/sites/${siteId}/report/acknowledgements`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ from, to, kind: 'performance', status, note, reportSha256: sha }) });
-      const j: any = await r.json();
+      const r = await fetcher(`/v1/energy/sites/${siteId}/report/acknowledgements`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ from, to, kind: 'performance', status, note: status === 'disputed' ? dispute!.trim() : undefined, reportSha256: reviewed }) });
+      const j: any = await r.json().catch(() => ({}));
+      if (r.status === 409) { setReviewed(null); throw new Error('The report changed after you opened it. Review the new version before signing off.'); }
       if (!r.ok) throw new Error(j?.error?.message ?? `Failed (${r.status})`);
-      setMsg(status === 'accepted' ? `${month} report accepted.` : 'Dispute sent to REAP.'); setSha(null); await load();
-    } catch (e) { setMsg(e instanceof Error ? e.message : 'Failed'); } finally { setBusy(''); }
+      setMsg({ text: status === 'accepted' ? `${month} report accepted.` : 'Dispute sent to REAP.', tone: 'ok' }); setDispute(null); setReviewed(null); await load();
+    } catch (e) { setMsg({ text: e instanceof Error ? e.message : 'Failed', tone: 'warn' }); } finally { setBusy(''); }
   };
-  const done = (list ?? []).find((a) => a.from === from && a.kind === 'performance');
+  const forMonth = (list ?? []).filter((a) => a.from === from && a.kind === 'performance');
+  const latest = forMonth[0];
+  const isCurrent = !!latest && !!current && latest.reportSha256 === current;
+  const superseded = !!latest && !!current && latest.reportSha256 !== current;
   return (
     <section style={card} aria-labelledby="report-ack">
       <h2 id="report-ack" style={h2}>Monthly report sign-off</h2>
-      <p style={{ ...meta, margin: '0 0 10px' }}>The client confirms each month's performance report. The sign-off is tied to the exact figures reviewed: if the data changes afterwards, the report must be reviewed again.</p>
-      {done ? <p style={{ ...meta, margin: '0 0 8px', color: done.status === 'accepted' ? '#0A6E55' : '#8A5A08' }}>{month}: {done.status}{done.note ? ` — ${done.note}` : ''} ({done.acknowledgedAt.slice(0, 10)})</p>
-        : canAcknowledge ? (
+      <p style={{ ...meta, margin: '0 0 10px' }}>The client confirms each month's performance report. A sign-off applies to the exact version reviewed; if the figures change, the new version needs its own review.</p>
+      {list == null ? <p role="status" style={meta}>Loading…</p> : null}
+      {isCurrent ? <p style={{ ...meta, margin: '0 0 8px', color: latest!.status === 'accepted' ? '#0A6E55' : '#8A5A08' }}><b>{month}: {latest!.status}</b>{latest!.note ? ` — ${latest!.note}` : ''} ({latest!.acknowledgedAt.slice(0, 10)}). This is the current version.</p> : null}
+      {superseded ? <p role="status" style={{ ...meta, margin: '0 0 8px', color: '#8A5A08' }}>{month}: the report has changed since it was {latest!.status} on {latest!.acknowledgedAt.slice(0, 10)}. {canAcknowledge ? 'Please review the new version.' : 'Awaiting the client\'s review of the new version.'}</p> : null}
+      {!isCurrent && list != null ? (canAcknowledge ? (
+        <div style={{ display: 'grid', gap: '8px' }}>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
             <button onClick={() => void view()} disabled={!!busy} style={btn}>{busy === 'view' ? 'Opening…' : `Review ${month} report`}</button>
-            <button onClick={() => void ack('accepted')} disabled={!sha || !!busy} style={dark} title={!sha ? 'Review the report first' : undefined}>Accept</button>
-            <button onClick={() => void ack('disputed')} disabled={!sha || !!busy} style={btn} title={!sha ? 'Review the report first' : undefined}>Dispute</button>
+            <button onClick={() => void ack('accepted')} disabled={!reviewed || !!busy} style={dark} aria-describedby={!reviewed ? 'review-first' : undefined}>Accept</button>
+            <button onClick={() => setDispute(dispute == null ? '' : null)} disabled={!reviewed || !!busy} style={btn} aria-expanded={dispute != null}>Dispute…</button>
           </div>
-        ) : <p style={{ ...meta, margin: 0 }}>{month}: awaiting the client's review.</p>}
-      {msg ? <p role="status" style={{ ...meta, marginTop: '8px' }}>{msg}</p> : null}
-      {(list ?? []).filter((a) => a !== done).slice(0, 4).map((a) => <div key={a.id} style={meta}>{a.from} to {a.to} · {a.kind} · {a.status}{a.note ? ` — ${a.note}` : ''}</div>)}
+          {!reviewed ? <p id="review-first" style={{ ...meta, margin: 0 }}>Open the report first; Accept and Dispute then apply to that version.</p> : null}
+          {dispute != null ? (
+            <form onSubmit={(e) => { e.preventDefault(); void ack('disputed'); }} style={{ display: 'grid', gap: '6px' }}>
+              <label style={lbl}>What is wrong with the {month} report? REAP will follow up.<textarea value={dispute} onChange={(e) => setDispute(e.target.value)} required minLength={5} maxLength={2000} rows={3} style={{ ...input, padding: '8px 10px' }} /></label>
+              <div style={{ display: 'flex', gap: '6px' }}><button type="submit" disabled={!dispute.trim() || !!busy} style={dark}>Send dispute</button><button type="button" onClick={() => setDispute(null)} style={btn}>Cancel</button></div>
+            </form>
+          ) : null}
+        </div>
+      ) : !superseded ? <p style={{ ...meta, margin: 0 }}>{month}: awaiting the client's review.</p> : null) : null}
+      {msg ? <p role={msg.tone === 'warn' ? 'alert' : 'status'} style={{ ...meta, marginTop: '8px', color: msg.tone === 'warn' ? '#8E2B20' : '#0A6E55' }}>{msg.text}</p> : null}
+      {(list ?? []).filter((a) => !(isCurrent && a === latest)).slice(0, 5).map((a) => <div key={a.id} style={meta}>History: {a.from} to {a.to} · {a.kind} · {a.status}{a.note ? ` — ${a.note}` : ''} · {a.acknowledgedAt.slice(0, 10)}{current && a.from === from && a.reportSha256 !== current ? ' · earlier version' : ''}</div>)}
     </section>
   );
 }

@@ -5,7 +5,8 @@
 // Utility-side data (system load, feeder headroom) is NOT available to Tropos and is returned as null.
 import type { Hono } from 'hono';
 import { z } from 'zod';
-import { avoidedTransportKg, emissionFactor, MIN_AGGREGATE_GROUP, permissionsFor, ROLES, type Role } from '@tropos/shared';
+import { avoidedTransportKg, emissionFactor, localHour as zoneHour, MIN_AGGREGATE_GROUP, permissionsFor, ROLES, type Role } from '@tropos/shared';
+import { suppressGroups, territoryScope } from '../services/aggregate';
 import type { Deps, Env } from './common';
 import { audit, body, iso, newId, num, queryParams, requireAuth } from './common';
 import { ctxFor, hasPerm, tenantsWith } from '../auth/principal';
@@ -18,8 +19,9 @@ const EV_KM_PER_KWH = 6.1;   // estimated fleet average
 const PEAK = { from: 17, to: 21 }; // local evening peak (AST) — utility to confirm
 const CHARGE_EFF = 0.9;
 const DEFAULT_KW = 7.2; // assumed when the depot charger power is unknown
+/** Fleet planning hour (the evening peak is defined for the GD pilot; per-fleet zones are a Phase 6 item). */
+const localHour = (d: Date, tz = 'America/Grenada') => zoneHour(d.getTime(), tz);
 
-const localHour = (d: Date) => (d.getUTCHours() + 24 - 4) % 24; // America/Grenada, no DST
 
 /** Advisory plan: charge as late as possible to meet the departure, avoiding the evening peak when that still fits. */
 export function planCharge(input: { now: Date; departureAt: Date; kwhNeeded: number; kw: number }): { start: Date; end: Date; fits: boolean; avoidsPeak: boolean } {
@@ -165,18 +167,19 @@ export function registerPlanning(app: Hono<Env>, deps: Deps) {
 
   // ── Decarbonisation report (aggregate) ──
   const Period = z.object({ from: z.iso.date().optional(), to: z.iso.date().optional(), format: z.enum(['json', 'csv']).default('json') });
-  const emissions = async (from: Date, to: Date) => {
-    const factor = emissionFactor();
+  const emissions = async (from: Date, to: Date, terr: { code: string; name: string; emissionFactorId: string | null }) => {
+    const factor = (() => { try { return emissionFactor(terr.emissionFactorId ?? undefined); } catch { return emissionFactor(); } })();
+    const args = [from.toISOString(), to.toISOString(), terr.code];
     const r = await deps.db.sys(async (q) => ({
-      ch: (await q.query<Row>(`SELECT count(*)::int n, coalesce(sum(meter_stop_wh - meter_start_wh),0)/1000.0 kwh FROM charging_sessions WHERE state='completed' AND ended_at >= $1 AND ended_at < $2`, [from.toISOString(), to.toISOString()])).rows[0]!,
-      solar: (await q.query<Row>(`SELECT count(DISTINCT energy_site_id)::int n, coalesce(sum(generation_kwh),0) kwh FROM energy_intervals WHERE interval_start >= $1 AND interval_start < $2`, [from.toISOString(), to.toISOString()])).rows[0]!,
+      ch: (await q.query<Row>(`SELECT count(*)::int n, coalesce(sum(cs.meter_stop_wh - cs.meter_start_wh),0)/1000.0 kwh FROM charging_sessions cs JOIN sites s ON s.id=cs.site_id WHERE cs.state='completed' AND cs.ended_at >= $1 AND cs.ended_at < $2 AND s.territory = $3`, args)).rows[0]!,
+      solar: (await q.query<Row>(`SELECT count(DISTINCT i.energy_site_id)::int n, sum(i.generation_kwh) FILTER (WHERE i.quality NOT IN ('missing','suspect')) kwh FROM energy_intervals i JOIN energy_sites e ON e.id=i.energy_site_id WHERE i.interval_start >= $1 AND i.interval_start < $2 AND e.territory = $3`, args)).rows[0]!,
     }));
     const kwh = num(r.ch.kwh), sessions = num(r.ch.n);
     const suppressed = sessions < MIN_AGGREGATE_GROUP;
     const km = kwh * EV_KM_PER_KWH;
     const litres = (km / 100) * ICE_L_PER_100KM;
     const avoidedT = avoidedTransportKg(kwh, EV_KM_PER_KWH, ICE_L_PER_100KM, factor) / 1000;
-    const solarSuppressed = num(r.solar.n) < MIN_AGGREGATE_GROUP;
+    const solarSuppressed = num(r.solar.n) < MIN_AGGREGATE_GROUP || r.solar.kwh == null;
     const rows = [
       { key: 'energy', label: 'Energy delivered to electric vehicles', value: suppressed ? null : Math.round(kwh) / 1000, unit: 'MWh', source: 'measured', basis: 'Metered at the charge point (simulated chargers in this build).' },
       { key: 'avoided', label: 'Greenhouse gas emissions avoided', value: suppressed ? null : Math.round(avoidedT * 10) / 10, unit: 'tonnes CO₂e', source: 'estimated', basis: `Petrol at ${ICE_L_PER_100KM} l/100 km displaced, minus grid emissions at ${factor.gridKgCo2PerKwh} kg/kWh (${factor.id}, status: ${factor.status}).` },
@@ -186,7 +189,7 @@ export function registerPlanning(app: Hono<Env>, deps: Deps) {
       { key: 'renewable_share', label: 'Share of charging from renewable generation', value: null, unit: '%', source: 'unavailable', basis: 'Needs grid renewable share from the utility and per-site solar/charging metering. Not available.' },
       { key: 'fuel_cost', label: 'Fuel import substitution', value: null, unit: 'EC$', source: 'unavailable', basis: 'Needs the customs-declared landed fuel cost for the period. Not available.' },
     ];
-    return { period: { from: from.toISOString().slice(0, 10), to: to.toISOString().slice(0, 10) }, sessions: suppressed ? null : sessions, suppressed, rows,
+    return { period: { from: from.toISOString().slice(0, 10), to: to.toISOString().slice(0, 10) }, territory: { code: terr.code, name: terr.name }, scope: `Tropos network data for ${terr.name} only — not national statistics`, sessions: suppressed ? null : sessions, suppressed, rows,
       methodology: { emissionFactorId: factor.id, factorStatus: factor.status, iceLitresPer100km: ICE_L_PER_100KM, evKmPerKwh: EV_KM_PER_KWH, minimumGroup: MIN_AGGREGATE_GROUP, status: 'Draft methodology — requires ministry sign-off before publication (GOV-01).' } };
   };
   app.get('/v1/reports/emissions', async (c) => {
@@ -196,7 +199,7 @@ export function registerPlanning(app: Hono<Env>, deps: Deps) {
     const to = q.to ? new Date(`${q.to}T00:00:00Z`) : new Date(Math.ceil(deps.now().getTime() / 86_400_000) * 86_400_000);
     const from = q.from ? new Date(`${q.from}T00:00:00Z`) : new Date(Date.UTC(to.getUTCFullYear(), 0, 1));
     if (!(from < to)) throw new ApiError('bad_request', 'from must be before to');
-    const r = await emissions(from, to);
+    const r = await emissions(from, to, await territoryScope(deps, p, c.req.query('territory')));
     await deps.db.sys((qq) => audit(qq, c, { tenantId: p.memberships[0]?.tenantId ?? null, action: q.format === 'csv' ? 'report.emissions.exported' : 'report.emissions.viewed', category: 'data_access', detail: r.period }));
     if (q.format === 'csv') {
       const esc = (v: unknown) => { const s = v == null ? '' : String(v); const t = /^[=+\-@]/.test(s) ? `'${s}` : s; return /[",\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
@@ -215,15 +218,21 @@ export function registerPlanning(app: Hono<Env>, deps: Deps) {
     const q = queryParams(c, Period);
     const to = q.to ? new Date(`${q.to}T00:00:00Z`) : new Date(Math.ceil(deps.now().getTime() / 86_400_000) * 86_400_000);
     const from = q.from ? new Date(`${q.from}T00:00:00Z`) : new Date(to.getTime() - 30 * 86_400_000);
-    const rows = (await deps.db.sys((qq) => qq.query<Row>(`SELECT started_at, ended_at, (meter_stop_wh - meter_start_wh) wh FROM charging_sessions
-      WHERE state='completed' AND started_at IS NOT NULL AND ended_at > started_at AND ended_at >= $1 AND started_at < $2`, [from.toISOString(), to.toISOString()]))).rows;
+    const terr = await territoryScope(deps, p, c.req.query('territory'));
+    const rows = (await deps.db.sys((qq) => qq.query<Row>(`SELECT cs.started_at, cs.ended_at, (cs.meter_stop_wh - cs.meter_start_wh) wh FROM charging_sessions cs JOIN sites s ON s.id=cs.site_id
+      WHERE cs.state='completed' AND cs.started_at IS NOT NULL AND cs.ended_at > cs.started_at AND cs.ended_at >= $1 AND cs.started_at < $2 AND s.territory = $3`, [from.toISOString(), to.toISOString(), terr.code]))).rows;
     const days = Math.max(1, (to.getTime() - from.getTime()) / 86_400_000);
     const byHour = new Array(24).fill(0) as number[]; // kWh per local hour over the period
+    const sessionsInHour = Array.from({ length: 24 }, () => 0);
     for (const s of rows) {
       const a = new Date(s.started_at as string).getTime(), b = new Date(s.ended_at as string).getTime();
       const kwPer = num(s.wh) / 1000 / ((b - a) / 3_600_000);
-      for (let t = a; t < b; t += 15 * 60_000) byHour[localHour(new Date(t))]! += kwPer * (Math.min(15 * 60_000, b - t) / 3_600_000);
+      const hit = new Set<number>();
+      for (let t = a; t < b; t += 15 * 60_000) { const h = zoneHour(t, terr.timezone); hit.add(h); byHour[h]! += kwPer * (Math.min(15 * 60_000, b - t) / 3_600_000); }
+      for (const h of hit) sessionsInHour[h]!++;
     }
+    // An hour reflecting fewer than the minimum number of sessions is withheld (with secondary suppression).
+    const hourGroups = suppressGroups(sessionsInHour.map((n, hour) => ({ hour, n })));
     const avgKw = byHour.map((kwh) => Math.round((kwh / days) * 10) / 10); // average kW in each hour-of-day
     const total = byHour.reduce((x, y) => x + y, 0);
     const peakKwh = byHour.slice(PEAK.from, PEAK.to).reduce((x, y) => x + y, 0);
@@ -231,8 +240,10 @@ export function registerPlanning(app: Hono<Env>, deps: Deps) {
     const maxH = avgKw.indexOf(Math.max(...avgKw));
     return c.json({
       period: { from: from.toISOString().slice(0, 10), to: to.toISOString().slice(0, 10) }, sessions: suppressed ? null : rows.length, suppressed,
-      chargingProfileKw: suppressed ? null : avgKw.map((kw, h) => ({ hour: h, avgKw: kw })), source: 'measured (simulated chargers in this build)',
-      chargingPeak: suppressed ? null : { hour: maxH, avgKw: avgKw[maxH] }, shareInEveningPeak: suppressed || total === 0 ? null : Math.round((peakKwh / total) * 1000) / 1000,
+      territory: { code: terr.code, name: terr.name, timezone: terr.timezone },
+      scope: `Tropos charging sessions in ${terr.name} only. This is not grid demand: Tropos has no utility data.`,
+      chargingProfileKw: suppressed ? null : avgKw.map((kw, h) => ({ hour: h, avgKw: hourGroups[h]!.suppressed ? null : kw, suppressed: hourGroups[h]!.suppressed })), source: 'measured (simulated chargers in this build)',
+      chargingPeak: suppressed || hourGroups[maxH]!.suppressed ? null : { hour: maxH, avgKw: avgKw[maxH] }, shareInEveningPeak: suppressed || total === 0 ? null : Math.round((peakKwh / total) * 1000) / 1000,
       systemLoad: null, feeders: null, utilityData: 'unavailable — no feed from the utility (GRENLEC). System peak, coincidence and feeder headroom cannot be calculated.',
       recommendation: { mode: 'advisory', text: `Shift fleet charging out of ${PEAK.from}:00–${PEAK.to}:00 where departures allow (see the fleet charging schedule).` },
     });

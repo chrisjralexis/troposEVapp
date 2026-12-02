@@ -26,7 +26,8 @@ const COLUMN: Record<Metric, string> = { generation: 'generation_kwh', consumpti
 export const MAX_IMPORT_ROWS = 100_000;
 
 export interface ParsedInterval { start: number; values: Partial<Record<Metric, number | null>>; poa: number | null; source: 'reported' | 'calculated'; quality: 'good' | 'missing' }
-export interface ImportReport { rows: number; intervals: number; firstInterval: string | null; lastInterval: string | null; errors: { line: number; message: string }[]; resets: number; missingCells: number; hourly: boolean }
+export interface ImportReport { rows: number; intervals: number; firstInterval: string | null; lastInterval: string | null; errors: { line: number; message: string }[]; resets: number; missingCells: number; hourly: boolean;
+  /** Energy channels found in the header (only these are written). */ columns: string[]; /** Header columns that were not recognised and are ignored. */ ignoredColumns: string[] }
 
 /** Minimal RFC 4180 CSV parser (quoted fields, escaped quotes, CRLF). */
 export function parseCsv(text: string): string[][] {
@@ -58,7 +59,7 @@ export function parseTimestamp(s: string, zone: string): number | null {
 
 export function parseEnergyCsv(text: string, opts: { zone: string; intervalMinutes: 15 | 60; mode: 'interval' | 'cumulative' }): { intervals: ParsedInterval[]; report: ImportReport } {
   const rows = parseCsv(text);
-  const report: ImportReport = { rows: Math.max(0, rows.length - 1), intervals: 0, firstInterval: null, lastInterval: null, errors: [], resets: 0, missingCells: 0, hourly: opts.intervalMinutes === 60 };
+  const report: ImportReport = { rows: Math.max(0, rows.length - 1), intervals: 0, firstInterval: null, lastInterval: null, errors: [], resets: 0, missingCells: 0, hourly: opts.intervalMinutes === 60, columns: [], ignoredColumns: [] };
   const err = (line: number, message: string) => { if (report.errors.length < 200) report.errors.push({ line, message }); };
   if (!rows.length) { err(1, 'empty file'); return { intervals: [], report }; }
   const header = rows[0]!.map((h) => h.trim().toLowerCase().replace(/\s+/g, '_').replace(/_kwh(_m2)?$|\(kwh\)$/, ''));
@@ -66,6 +67,8 @@ export function parseEnergyCsv(text: string, opts: { zone: string; intervalMinut
   if (tsCol < 0) err(1, 'missing timestamp column (timestamp | interval_start)');
   const cols = METRICS.map((m) => [m, header.indexOf(m)] as const).filter(([, i]) => i >= 0);
   const poaCol = header.findIndex((h) => h === 'poa_irradiation' || h === 'poa');
+  report.columns = [...cols.map(([m]) => m as string), ...(poaCol >= 0 ? ['poa_irradiation'] : [])];
+  report.ignoredColumns = rows[0]!.filter((_, i) => i !== tsCol && i !== poaCol && !cols.some(([, c]) => c === i)).map((h) => h.trim()).filter(Boolean).slice(0, 20);
   if (!cols.length) err(1, `no energy columns; expected any of ${METRICS.join(', ')} (kWh)`);
   if (report.errors.length) return { intervals: [], report };
   if (rows.length - 1 > MAX_IMPORT_ROWS) { err(1, `more than ${MAX_IMPORT_ROWS} rows; split the file`); return { intervals: [], report }; }
@@ -127,7 +130,10 @@ export function parseEnergyCsv(text: string, opts: { zone: string; intervalMinut
   return { intervals, report };
 }
 
-const ImportQ = z.object({ interval: z.enum(['15', '60']).default('15'), mode: z.enum(['interval', 'cumulative']).default('interval'), dryRun: z.enum(['0', '1', 'true', 'false']).default('0') });
+const ImportQ = z.object({ interval: z.enum(['15', '60']).default('15'), mode: z.enum(['interval', 'cumulative']).default('interval'), dryRun: z.enum(['0', '1', 'true', 'false']).default('0'),
+  /** Token from the dry run. When given, the import is refused unless the same file and settings were checked for this site. */ confirm: z.string().regex(/^[a-f0-9]{64}$/).optional() });
+/** Binds a validation to the exact bytes, interval, mode and site. */
+export const validationToken = (text: string, interval: string, mode: string, siteId: string) => createHash('sha256').update(`${siteId}\n${interval}\n${mode}\n`).update(text).digest('hex');
 const ExportQ = z.object({ from: z.iso.date(), to: z.iso.date() });
 
 export function registerEnergyImport(app: Hono<Env>, deps: Deps) {
@@ -147,32 +153,39 @@ export function registerEnergyImport(app: Hono<Env>, deps: Deps) {
     const text = await c.req.text();
     const { intervals, report } = parseEnergyCsv(text, { zone: String(s.timezone), intervalMinutes: Number(q.interval) as 15 | 60, mode: q.mode });
     const dry = q.dryRun === '1' || q.dryRun === 'true';
-    if (report.errors.length || dry || !intervals.length) return c.json({ dryRun: dry, written: 0, corrected: 0, keptMeasured: 0, report }, report.errors.length ? 422 : 200);
+    const token = validationToken(text, q.interval, q.mode, s.id as string);
+    if (report.errors.length || dry || !intervals.length) return c.json({ dryRun: dry, written: 0, corrected: 0, keptMeasured: 0, report, validationToken: report.errors.length ? null : token, settings: { interval: Number(q.interval), mode: q.mode } }, report.errors.length ? 422 : 200);
+    if (q.confirm && q.confirm !== token) throw new ApiError('conflict', 'the file or import settings changed since they were checked; check the file again');
     const sha = createHash('sha256').update(text).digest('hex');
     let written = 0, corrected = 0, keptMeasured = 0;
+    const present = new Set(report.columns);
+    const now = deps.now().toISOString();
     await deps.db.tx({ tenantIds: [s.tenant_id as string], userId: p.userId }, async (qq) => {
-      for (let i = 0; i < intervals.length; i += 500) {
-        const chunk = intervals.slice(i, i + 500);
-        const existing = new Map((await qq.query<Row>('SELECT interval_start, source FROM energy_intervals WHERE energy_site_id=$1 AND interval_start = ANY($2::timestamptz[])',
-          [s.id, chunk.map((x) => new Date(x.start).toISOString())])).rows.map((r) => [new Date(r.interval_start as string).getTime(), r.source as string]));
-        for (const x of chunk) {
-          const prev = existing.get(x.start);
-          if (prev === 'measured') { keptMeasured++; continue; }
-          const v = (m: Metric) => (x.values[m] === undefined ? null : x.values[m]);
-          await qq.query(`INSERT INTO energy_intervals (tenant_id,energy_site_id,interval_start,generation_kwh,consumption_kwh,grid_import_kwh,grid_export_kwh,battery_charge_kwh,battery_discharge_kwh,poa_irradiation_kwh_m2,source,quality,provider,received_at)
-            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'csv_import',$13)
-            ON CONFLICT (energy_site_id, interval_start) DO UPDATE SET generation_kwh=excluded.generation_kwh, consumption_kwh=excluded.consumption_kwh, grid_import_kwh=excluded.grid_import_kwh,
-              grid_export_kwh=excluded.grid_export_kwh, battery_charge_kwh=excluded.battery_charge_kwh, battery_discharge_kwh=excluded.battery_discharge_kwh, poa_irradiation_kwh_m2=excluded.poa_irradiation_kwh_m2,
-              source=excluded.source, quality=excluded.quality, provider=excluded.provider, received_at=excluded.received_at
-            WHERE energy_intervals.source <> 'measured'`,
-            [s.tenant_id, s.id, new Date(x.start).toISOString(), v('generation'), v('consumption'), v('grid_import'), v('grid_export'), v('battery_charge'), v('battery_discharge'), x.poa, x.source, x.quality, deps.now().toISOString()]);
-          if (prev) corrected++; else written++;
-        }
+      // One statement per 1,000 intervals. The precedence rule (tropos_interval_rank, docs/53 §1) decides:
+      // measured and vendor-reported intervals are never replaced by an import; a channel that is not in the
+      // file keeps its value only when the row is itself an earlier import, otherwise it becomes missing.
+      for (let i = 0; i < intervals.length; i += 1000) {
+        const chunk = intervals.slice(i, i + 1000);
+        const col = (m: Metric) => chunk.map((x) => (x.values[m] === undefined ? null : x.values[m]));
+        const keep = (m: string, c: string) => present.has(m) ? `excluded.${c}` : `CASE WHEN energy_intervals.provider='csv_import' THEN energy_intervals.${c} END`;
+        const r = await qq.query<Row>(`INSERT INTO energy_intervals (tenant_id,energy_site_id,interval_start,generation_kwh,consumption_kwh,grid_import_kwh,grid_export_kwh,battery_charge_kwh,battery_discharge_kwh,poa_irradiation_kwh_m2,source,quality,provider,received_at)
+          SELECT $1,$2,u.t,u.g,u.c,u.i,u.e,u.bc,u.bd,u.p,u.src,u.q,'csv_import',$3::timestamptz
+          FROM unnest($4::timestamptz[],$5::numeric[],$6::numeric[],$7::numeric[],$8::numeric[],$9::numeric[],$10::numeric[],$11::numeric[],$12::text[],$13::text[]) AS u(t,g,c,i,e,bc,bd,p,src,q)
+          ON CONFLICT (energy_site_id, interval_start) DO UPDATE SET generation_kwh=${keep('generation', 'generation_kwh')}, consumption_kwh=${keep('consumption', 'consumption_kwh')},
+            grid_import_kwh=${keep('grid_import', 'grid_import_kwh')}, grid_export_kwh=${keep('grid_export', 'grid_export_kwh')}, battery_charge_kwh=${keep('battery_charge', 'battery_charge_kwh')},
+            battery_discharge_kwh=${keep('battery_discharge', 'battery_discharge_kwh')}, poa_irradiation_kwh_m2=${keep('poa_irradiation', 'poa_irradiation_kwh_m2')},
+            source=excluded.source, quality=excluded.quality, provider=excluded.provider, received_at=excluded.received_at
+          WHERE tropos_interval_rank(energy_intervals.source, energy_intervals.quality, energy_intervals.provider) <= tropos_interval_rank(excluded.source, excluded.quality, excluded.provider)
+          RETURNING (xmax = 0) AS inserted`,
+          [s.tenant_id, s.id, now, chunk.map((x) => new Date(x.start).toISOString()), col('generation'), col('consumption'), col('grid_import'), col('grid_export'), col('battery_charge'), col('battery_discharge'),
+            chunk.map((x) => x.poa), chunk.map((x) => x.source), chunk.map((x) => x.quality)]);
+        const ins = r.rows.filter((x) => x.inserted === true).length;
+        written += ins; corrected += r.rows.length - ins; keptMeasured += chunk.length - r.rows.length;
       }
       await audit(qq, c, { tenantId: s.tenant_id as string, action: 'energy.import.csv', category: 'energy', targetType: 'energy_site', targetId: s.id as string,
         detail: { sha256: sha, intervals: report.intervals, written, corrected, keptMeasured, resets: report.resets, hourly: report.hourly, first: report.firstInterval, last: report.lastInterval } });
     });
-    return c.json({ dryRun: false, written, corrected, keptMeasured, report });
+    return c.json({ dryRun: false, written, corrected, keptMeasured, report, settings: { interval: Number(q.interval), mode: q.mode } });
   });
 
   // Interval export with provenance: what Tropos holds, exactly as held (missing stays empty, never zero).

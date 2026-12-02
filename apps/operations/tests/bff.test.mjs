@@ -9,12 +9,14 @@ const refreshTokens = new Set();
 before(async () => {
   core = http.createServer(async (req, res) => {
     let body = ''; for await (const c of req) body += c;
-    const j = body ? JSON.parse(body) : {};
+    let j = {}; try { j = body ? JSON.parse(body) : {}; } catch { /* CSV body */ }
     res.setHeader('content-type', 'application/json');
     const session = () => { const rt = `rt_${'x'.repeat(30)}${++issued}`; refreshTokens.add(rt); return { accessToken: `at_${issued}`, refreshToken: rt, expiresIn: 900, sessionId: 'ses_1', refreshExpiresAt: new Date(Date.now() + 86_400_000).toISOString() }; };
     if (req.url === '/v1/auth/session') return j.idToken === 'good-id-token-000000000000' ? res.end(JSON.stringify(session())) : (res.statusCode = 401, res.end('{"error":{"code":"unauthenticated"}}'));
     if (req.url === '/v1/auth/refresh') { if (!refreshTokens.delete(j.refreshToken)) { res.statusCode = 401; return res.end('{"error":{"code":"unauthenticated"}}'); } return res.end(JSON.stringify(session())); }
     if (req.url === '/v1/auth/logout') { lastLogoutAuth = req.headers.authorization; return res.end('{"signedOut":true}'); }
+    if (req.url.startsWith('/v1/energy/sites/esite_x/import')) return res.end(JSON.stringify({ receivedBytes: Buffer.byteLength(body) }));
+    if (req.url.startsWith('/v1/energy/sites/esite_x/report')) { res.setHeader('x-report-sha256', 'a'.repeat(64)); return res.end('{}'); }
     res.statusCode = 404; res.end('{}');
   });
   await new Promise((r) => core.listen(0, '127.0.0.1', r));
@@ -64,4 +66,20 @@ test('refresh rotates the cookie; a replayed cookie is refused and cleared; logo
 test('outside demo the cookie is __Host- prefixed and Secure', async () => {
   const r = await post(baseSecure, '/bff/session', { body: { idToken: 'good-id-token-000000000000' } });
   assert.match(r.headers.get('set-cookie'), /^__Host-tropos_rt=.*; Path=\/; HttpOnly; Secure; SameSite=Strict/);
+});
+
+test('proxy: realistic energy CSV imports pass (8 MB limit, same as Core); other bodies stay at 64 KB', async () => {
+  const csv = 'timestamp,generation_kwh\n' + '2026-01-01T00:00:00Z,1.25\n'.repeat(120_000); // ~3.2 MB
+  const r = await fetch(base + '/api/v1/energy/sites/esite_x/import?dryRun=1', { method: 'POST', headers: { 'content-type': 'text/csv' }, body: csv });
+  assert.equal(r.status, 200);
+  assert.equal((await r.json()).receivedBytes, Buffer.byteLength(csv));
+  const big = await fetch(base + '/api/v1/energy/sites/esite_x/import', { method: 'POST', headers: { 'content-type': 'text/csv' }, body: 'x'.repeat(9 * 1024 * 1024) });
+  assert.equal(big.status, 413);
+  assert.match((await big.json()).error.message, /8 MB/);
+  assert.equal((await fetch(base + '/api/v1/other', { method: 'POST', headers: { 'content-type': 'application/json' }, body: 'x'.repeat(70 * 1024) })).status, 413);
+});
+
+test('proxy: the report digest header reaches the browser', async () => {
+  const r = await fetch(base + '/api/v1/energy/sites/esite_x/report?format=csv');
+  assert.equal(r.headers.get('x-report-sha256'), 'a'.repeat(64));
 });

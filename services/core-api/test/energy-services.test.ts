@@ -153,7 +153,7 @@ describe('performance indicators with methodology and provenance', () => {
     expect((await h.req('GET', '/v1/energy/sites/esite_harbour_cold/performance?from=2026-11-10&to=2026-11-01', { as: U.energyMgr })).status).toBe(400);
   });
   it('performance ratio is unavailable without complete measured irradiation (never defaulted)', () => {
-    const base = { dcKwp: 100, days: 1, refYieldPerDay: 4.5, utcOffsetHours: -4, inverterCount: 1, batteryUsableKwh: null, inverterFaults: [], alarms: [],
+    const base = { dcKwp: 100, days: 1, refYieldPerDay: 4.5, timeZone: 'America/Grenada', inverterCount: 1, batteryUsableKwh: null, inverterFaults: [], alarms: [],
       tariffs: { importMinorPerKwh: 100, exportMinorPerKwh: 40, confirmed: false }, emissionFactorKgPerKwh: 0.634, periodEnd: Date.UTC(2026, 10, 2) };
     const iv = Array.from({ length: 96 }, (_, n) => ({ t: Date.UTC(2026, 10, 1) + n * 900_000, gen: 5, cons: 3, imp: 1, exp: 2, bch: null, bdis: null, poa: n % 2 ? 0.1 : null, missing: false }));
     const out = Object.fromEntries(computePerformance({ ...base, intervals: iv }).map((x) => [x.id, x])) as Record<string, ReturnType<typeof computePerformance>[number]>;

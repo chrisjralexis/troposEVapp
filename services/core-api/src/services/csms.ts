@@ -36,7 +36,22 @@ export function createCsmsIngest(deps: Deps, svc: ChargingService) {
     return Number(r.rows[0]!.id);
   }
 
-  async function ingest(source: string, body: CsmsWebhook): Promise<IngestResult> {
+  // Frames from one charger are applied strictly one at a time, in arrival order. Without this, two frames for
+  // the same transaction (e.g. MeterValues racing StopTransaction, or a redelivery racing the original) could
+  // both read "no row yet" and collide on the unique indexes, or apply out of order. Scope: one API process.
+  // Running several API instances needs CSMS traffic routed to one instance or a database-level lock
+  // (release-blocking register R-01, docs/phase5.2-completion-report.md).
+  const chains = new Map<string, Promise<unknown>>();
+  function ingest(source: string, body: CsmsWebhook): Promise<IngestResult> {
+    const key = `${source}:${String(body.ocppConnectionName ?? '').slice(0, 64)}`;
+    const prev = chains.get(key) ?? Promise.resolve();
+    const run = prev.catch(() => undefined).then(() => ingestOne(source, body));
+    chains.set(key, run);
+    void run.catch(() => undefined).finally(() => { if (chains.get(key) === run) chains.delete(key); });
+    return run;
+  }
+
+  async function ingestOne(source: string, body: CsmsWebhook): Promise<IngestResult> {
     const station = String(body.ocppConnectionName ?? '').slice(0, 64);
     const raw = body.event === 'message' ? String(body.message ?? '') : JSON.stringify({ event: body.event, info: body.info ?? null });
     const charger = (await deps.db.sys((q) => q.query<Row>('SELECT id, tenant_id, protocol FROM chargers WHERE ocpp_id=$1', [station]))).rows[0];

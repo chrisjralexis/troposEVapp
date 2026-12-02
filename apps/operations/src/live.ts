@@ -496,10 +496,10 @@ export function applyLive(out: any, live: Live, h: Helpers): any {
     const byParish = new Map<string, any>((n.byParish as any[]).map((p) => [p.parish, p]));
     const parishes = [...new Set(sites.map((x) => x.parish))];
     o.parishes = parishes.map((name) => { const ss = sites.filter((x) => x.parish === name && x.lifecycle === 'live'); const conns = ss.reduce((a, x) => a + x.chargers.reduce((b: number, c: any) => b + c.connectors.length, 0), 0); const p = byParish.get(name);
-      return { name, sites: ss.length, connectors: conns, evs: '—', perEv: '—', w: '0%', c: '#9A9DA8', label: 'NO EV DATA', sessionsLabel: !p ? '0' : p.suppressed ? 'suppressed <5' : String(p.sessions), energyLabel: !p ? '—' : p.suppressed ? 'suppressed <5' : kwhS(p.energyKwh), supFg: p?.suppressed ? '#5F6270' : '#14151A' }; });
-    o.natNetworks = (n.byNetwork as any[]).map((x) => ({ name: x.network === 'reap' ? 'REAP Charge' : x.network === 'green' ? 'Green Power' : x.network === 'gog' ? 'Government of Grenada' : x.network, sessionsLabel: x.suppressed ? 'suppressed <5' : String(x.sessions), energyLabel: x.suppressed ? 'suppressed <5' : kwhS(x.energyKwh), supFg: x.suppressed ? '#5F6270' : '#14151A' }));
+      return { name, sites: ss.length, connectors: conns, evs: '—', perEv: '—', w: '0%', c: '#9A9DA8', label: 'NO EV DATA', sessionsLabel: !p ? '0' : p.suppressed ? 'withheld (privacy)' : String(p.sessions), energyLabel: !p ? '—' : p.suppressed ? 'withheld (privacy)' : kwhS(p.energyKwh), supFg: p?.suppressed ? '#5F6270' : '#14151A' }; });
+    o.natNetworks = (n.byNetwork as any[]).map((x) => ({ name: x.network === 'reap' ? 'REAP Charge' : x.network === 'green' ? 'Green Power' : x.network === 'gog' ? 'Government of Grenada' : x.network, sessionsLabel: x.suppressed ? 'withheld (privacy)' : String(x.sessions), energyLabel: x.suppressed ? 'withheld (privacy)' : kwhS(x.energyKwh), supFg: x.suppressed ? '#5F6270' : '#14151A' }));
     o.ratioNote = 'EVs per parish are not available to Tropos (no vehicle-registry feed). The ratio test is shown as NO EV DATA rather than estimated.';
-    o.natKpis = out.natKpis.map((k: any) => ({ ...k, ...({ 'EVS REGISTERED': { value: String(n.adoption.tropoRegisteredEvs), note: 'on Tropos — not the national registry' }, 'PUBLIC SITES': { value: String(n.infrastructure.liveSites), note: `${n.infrastructure.connectors} connectors` }, 'ENERGY YTD': { value: kwhS(n.utilisation.energyKwh), note: 'metered at the charge point (synthetic)' }, 'CO₂ AVOIDED YTD': { value: (n.emissions.avoidedKgCo2 / 1000).toFixed(1) + ' t', note: `estimated · factor ${n.emissions.emissionFactorId} (to verify)` } } as any)[k.label] }));
+    o.natKpis = out.natKpis.map((k: any) => ({ ...k, ...({ 'EVS REGISTERED': { value: String(n.adoption.tropoRegisteredEvs), note: 'on Tropos — not the national registry' }, 'PUBLIC SITES': { value: String(n.infrastructure.liveSites), note: `${n.infrastructure.connectors} connectors` }, 'ENERGY YTD': { value: n.utilisation.energyKwh == null ? '—' : kwhS(n.utilisation.energyKwh), note: n.utilisation.suppressed ? 'withheld: fewer than five sessions' : `metered at Tropos charge points${n.utilisation.simulated ? ' (simulated chargers)' : ''}` }, 'CO₂ AVOIDED YTD': { value: n.emissions.avoidedKgCo2 == null ? '—' : (n.emissions.avoidedKgCo2 / 1000).toFixed(1) + ' t', note: `estimated · factor ${n.emissions.emissionFactorId} (to verify)` } } as any)[k.label] }));
   }
 
   // ── Site owner ──
@@ -665,10 +665,11 @@ export function applyLive(out: any, live: Live, h: Helpers): any {
   }
   if (live.role === 'ministry' && d.grid) {
     const g = d.grid;
-    const prof = (g.chargingProfileKw ?? []) as { hour: number; avgKw: number }[];
-    const maxKw = Math.max(1, ...prof.map((x) => x.avgKw));
+    // Withheld hours (fewer than five sessions, or withheld so a small hour cannot be derived) have avgKw null: no bar.
+    const prof = (g.chargingProfileKw ?? []) as { hour: number; avgKw: number | null; suppressed?: boolean }[];
+    const maxKw = Math.max(1, ...prof.map((x) => x.avgKw ?? 0));
     // No system-load data: the grey bar mirrors the charging bar so nothing implies a known system curve.
-    o.loadHours = prof.filter((x) => x.hour % 2 === 0).map((x) => { const ev = Math.round((x.avgKw / maxKw) * 170) + 'px'; return { label: String(x.hour).padStart(2, '0'), sys: ev, ev, labelColor: x.hour >= 17 && x.hour < 21 ? '#14151A' : '#5F6270' }; });
+    o.loadHours = prof.filter((x) => x.hour % 2 === 0).map((x) => { const ev = Math.round(((x.avgKw ?? 0) / maxKw) * 170) + 'px'; return { label: String(x.hour).padStart(2, '0'), sys: ev, ev, labelColor: x.hour >= 17 && x.hour < 21 ? '#14151A' : '#5F6270' }; });
     o.gridSub = `${g.period.from} to ${g.period.to} · average public charging load by hour (measured). National system load: not available.`;
     o.gridNarrative = g.chargingPeak ? `Charging peaks at ${String(g.chargingPeak.hour).padStart(2, '0')}:00 at ${g.chargingPeak.avgKw} kW on average; ${g.shareInEveningPeak == null ? '—' : Math.round(g.shareInEveningPeak * 100) + '%'} of charging energy falls in the 17:00–21:00 evening peak. The utility's system load and feeder data are not shared with Tropos, so contribution to the national peak cannot be calculated. ${g.recommendation.text}` : 'Fewer than five sessions in the period — the profile is suppressed.';
     o.gridKpis = [
