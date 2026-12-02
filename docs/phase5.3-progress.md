@@ -9,7 +9,7 @@
 | 2 | Experience Centre guided demonstrations (7 personas); addressable screens | **Done** |
 | 3 | `OpsApp.tsx` maintainability (extract navigation, roles and titles) | **Done** |
 | 4 | Responsive and accessibility sweep at the 5 sizes; screenshots | **Done** |
-| 5 | Completion report, PR against 5.2 | Next |
+| 5 | Completion report, PR against 5.2 | **Done**: `docs/phase5.3-completion-report.md` |
 
 ## Walkthrough method
 
