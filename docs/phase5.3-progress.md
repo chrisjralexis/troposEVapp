@@ -6,8 +6,8 @@
 | # | Workstream | State |
 |---|---|---|
 | 1 | Walkthrough; Operations data fixes (Organisations counts, period labels, org portfolio); Energy site tabs | **Done** |
-| 2 | Experience Centre guided demonstrations (7 personas) | Next |
-| 3 | `OpsApp.tsx` maintainability (extract navigation, roles and titles) | Pending |
+| 2 | Experience Centre guided demonstrations (7 personas); addressable screens | **Done** |
+| 3 | `OpsApp.tsx` maintainability (extract navigation, roles and titles) | Next |
 | 4 | Responsive and accessibility sweep at the 5 sizes; screenshots | Pending |
 | 5 | Completion report, PR against 5.2 | Pending |
 
@@ -46,3 +46,30 @@ Contact sheets were reviewed by eye.
 - **Tests:**
   - Energy e2e 14/14. Existing tests now open the right tab first; their assertions are unchanged, and the technician test was strengthened to check the Equipment tab.
   - A new test covers deep links, Back, no horizontal scroll at 768 px on every tab, and the planned 200 kWac facility showing no telemetry.
+
+## 2 · Experience Centre and navigation
+
+- **Seven guided demonstrations:**
+  - hotel (Coral Cove);
+  - commercial energy customer (Harbour Foods);
+  - charging network operator;
+  - government fleet manager;
+  - REAP technician;
+  - government energy analyst;
+  - platform administrator.
+
+  Every step links to the exact Operations screen (`?role=&view=`) or Energy section (`?as=` + `#/site/<id>/<tab>`). "Not yet" notes state what Tropos cannot do today: no hotel fleet in the data, no physical chargers, simulated telematics, network data rather than national statistics.
+- **Operations screens are addressable:**
+  - `?view=` opens a screen;
+  - the URL follows navigation, so reload and shared links keep the screen and Back/Forward move between screens;
+  - a view outside the role's own navigation is ignored (falls back to its overview).
+- **Energy persona links:**
+  - **Fixed:** a persona link always signs in as that persona. Before, an existing demo session silently kept the previous persona.
+  - **Fixed:** sign-in now keeps the requested section; it used to clear the hash.
+- **Data honesty:** dashboard totals built on simulated intervals are labelled **Simulated** (new badge). They were labelled "Measured" because the seed stores `source=measured, quality=simulated`. Reports and exports carry the same label.
+
+**Tests:**
+- New Operations e2e: addressable screens and Back; every guided Operations link (≥ 15) opens its screen with an active navigation item.
+- New Energy e2e: persona links switch persona and open the requested section.
+- `energy-integrity`: simulated totals are labelled simulated.
+- Totals: Energy and Operations e2e 36/36; Core API 317.

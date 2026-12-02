@@ -10,4 +10,4 @@ import './template.css';
 import { OpsApp } from './OpsApp';
 
 const params = new URLSearchParams(location.search);
-createRoot(document.getElementById('root')!).render(<OpsApp startRole={params.get('role') ?? undefined} mode={params.get('mode') === 'demo' ? 'demo' : 'live'} />);
+createRoot(document.getElementById('root')!).render(<OpsApp startRole={params.get('role') ?? undefined} startView={params.get('view') ?? undefined} mode={params.get('mode') === 'demo' ? 'demo' : 'live'} />);

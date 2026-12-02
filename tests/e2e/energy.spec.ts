@@ -252,3 +252,14 @@ test('site sections: deep links, Back, tablet width, and the planned facility sh
   await expect(page.getByText(/Planned facility — no telemetry until commissioning/)).toBeVisible();
   await expect(page.locator('main')).not.toContainText(/\d+(\.\d+)? (MWh|kWh)\b(?! ·)/);
 });
+
+test('Experience Centre persona links sign in as that persona and open the requested section', async ({ page }) => {
+  await page.goto('http://127.0.0.1:5174/?as=technician%40example.invalid#/site/esite_harbour_cold/maintenance');
+  await expect(page.getByText(/O&M technician/).first()).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Site sections' }).getByRole('link', { name: /^Alarms & maintenance/ })).toHaveAttribute('aria-current', 'page');
+  // A different persona link replaces the demo session (no silent carry-over of the previous persona).
+  await page.goto('http://127.0.0.1:5174/?as=facilities%40example.invalid#/site/esite_harbour_cold/reports');
+  await expect(page.getByText(/Energy client/).first()).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Monthly report sign-off' })).toBeVisible();
+  await expect(page).not.toHaveURL(/\?as=/);
+});

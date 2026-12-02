@@ -40,6 +40,9 @@
   .flow b { display: block; margin-bottom: 4px; font-size: 14.5px; }
   .flow ol { margin: 0; padding-left: 18px; color: var(--muted); }
   .flow a { color: var(--teal); font-weight: 600; }
+  .flow b small { font-weight: 500; color: var(--muted); font-size: 12.5px; margin-left: 4px; }
+  .flow .not { margin: 8px 0 0; padding: 7px 10px; border-radius: 8px; background: #F3F1EC; color: var(--muted); font-size: 12.5px; }
+  .lede { margin: -4px 0 12px; color: var(--muted); font-size: 14px; max-width: 760px; }
   footer { color: var(--muted); font-size: 12.5px; border-top: 1px solid var(--line); padding-top: 16px; margin-top: 34px; }
   code { font: 500 12px 'JetBrains Mono', monospace; background: #F3F1EC; padding: 1px 5px; border-radius: 5px; }
 </style>
@@ -93,21 +96,52 @@
       <h2>Platform administration</h2>
       <p>Organisations, subscriptions, integrations and their verification level, territories, approvals and incidents.</p>
       <ul class="roles">
-        <li><a href="/?role=admin">Tropos platform admin <small>admin</small></a></li>
+        <li><a href="/?role=admin&amp;view=admin">Tropos platform admin <small>admin</small></a></li>
         <li><a href="/?mode=demo">Original design prototype <small>samples</small></a></li>
         <li><a data-app="api" data-path="/v1/capabilities" href="#">Deployment capabilities <small>JSON</small></a></li>
       </ul>
     </article>
   </section>
 
-  <h3>GUIDED WALKTHROUGHS</h3>
+  <h3>GUIDED DEMONSTRATIONS</h3>
+  <p class="lede">Seven journeys through the real applications. Each step opens the exact screen. Everything is synthetic and simulated; "Not yet" notes say what Tropos cannot do today.</p>
   <section class="flows">
-    <div class="flow"><b>Charge an EV (simulated)</b><ol><li><a data-app="driver" href="#">Driver</a>: Charge → Start charging → wait for <i>Charging</i> → Stop</li><li>Read the priced receipt (net + VAT = total)</li><li><a href="/?role=operator">Operator</a>: the session appears with its audit trail</li></ol></div>
-    <div class="flow"><b>Change a tariff</b><ol><li><a href="/?role=operator">Operator</a> → Tariffs → publish a new price</li><li>Reopen the station in <a data-app="driver" href="#">Driver</a>: the new price shows</li></ol></div>
-    <div class="flow"><b>Fleet assignments</b><ol><li><a href="/?role=fleet">Fleet manager</a> → vehicles, departure times and readiness</li><li>Accept the advisory charging plan (nothing controls chargers)</li></ol></div>
-    <div class="flow"><b>Monitor a solar installation</b><ol><li><a data-app="energy" data-as="energy.manager@example.invalid" href="#">Asset manager</a> → open a site</li><li>Switch day / month resolution; every figure carries its source</li><li>Download the client report</li></ol></div>
-    <div class="flow"><b>Inspection and maintenance</b><ol><li><a data-app="energy" data-as="energy.manager@example.invalid" href="#">Asset manager</a>: record an inspection, raise a work order from an alarm</li><li><a data-app="energy" data-as="technician@example.invalid" href="#">Technician</a>: close it with findings</li><li><a data-app="energy" data-as="facilities@example.invalid" href="#">Client</a>: confirm or dispute the work</li></ol></div>
-    <div class="flow"><b>Subscriptions and administration</b><ol><li><a href="/?role=admin">Platform admin</a> → Subscriptions: give an organisation licensed sites</li><li>Integrations &amp; jobs: see each integration's verification level</li><li><a href="/?role=operator">Operator</a> → Charger transactions: resolve unmatched ones</li></ol></div>
+    <div class="flow"><b>Hotel with solar PV and EV charging <small>Coral Cove Resort (fictional)</small></b><ol>
+      <li><a data-app="energy" data-as="host@example.invalid" data-hash="#/site/esite_coral_resort/overview" href="#">Energy · site overview</a>: PV, battery and load with each figure's source</li>
+      <li><a data-app="energy" data-as="host@example.invalid" data-hash="#/site/esite_coral_resort/performance" href="#">Performance</a>: switch day / month resolution</li>
+      <li><a href="/?role=host&amp;view=host-site">Operations · Site performance</a>: charging revenue share and host statement (small counts withheld)</li>
+      <li><a data-app="energy" data-as="host@example.invalid" data-hash="#/site/esite_coral_resort/reports" href="#">Reports</a>: review and sign off the monthly report</li></ol>
+      <p class="not">Not yet: an electric fleet for the hotel is not in the synthetic data (see the government fleet).</p></div>
+    <div class="flow"><b>Commercial renewable energy customer <small>Harbour Foods (fictional)</small></b><ol>
+      <li><a data-app="energy" data-as="facilities@example.invalid" href="#">Energy · portfolio</a> as the client (read-only)</li>
+      <li><a data-app="energy" data-as="facilities@example.invalid" data-hash="#/site/esite_harbour_cold/maintenance" href="#">Alarms &amp; maintenance</a>: confirm or dispute completed work</li>
+      <li><a data-app="energy" data-as="facilities@example.invalid" data-hash="#/site/esite_harbour_cold/reports" href="#">Reports</a>: accept or dispute the month's report (tied to that version)</li></ol></div>
+    <div class="flow"><b>Charging network operator <small>REAP Charge</small></b><ol>
+      <li><a href="/?role=operator&amp;view=op-overview">Overview</a>: alerts and faults</li>
+      <li><a href="/?role=operator&amp;view=chargers">Chargers</a>: send a simulated reset and watch it acknowledge</li>
+      <li><a href="/?role=operator&amp;view=tariffs">Tariffs</a>: publish a price, then see it in <a data-app="driver" href="#">Driver</a></li>
+      <li><a href="/?role=operator&amp;view=disputes">Refunds &amp; disputes</a> · <a href="/?role=operator&amp;view=reconciliation">Reconciliation</a> · <a href="/?role=operator&amp;view=csms-review">Charger transactions</a></li></ol>
+      <p class="not">Not yet: no physical chargers or live payments are connected.</p></div>
+    <div class="flow"><b>Government fleet manager <small>GoG fleet (sample)</small></b><ol>
+      <li><a href="/?role=fleet&amp;view=fleet-overview">Fleet overview</a>: what needs charging, what is charging, what it costs</li>
+      <li><a href="/?role=fleet&amp;view=readiness">Vehicle readiness</a>: departures, with stale telemetry marked as stale</li>
+      <li><a href="/?role=fleet&amp;view=schedule">Charging schedule</a>: accept the advisory plan (nothing controls chargers)</li>
+      <li><a href="/?role=orgrole&amp;view=departments">Departments &amp; budget</a> · <a href="/?role=fleet&amp;view=costs">Cost analytics</a></li></ol>
+      <p class="not">Not yet: vehicle telematics are simulated; no OEM provider is connected.</p></div>
+    <div class="flow"><b>REAP maintenance technician</b><ol>
+      <li><a data-app="energy" data-as="technician@example.invalid" href="#">Energy</a> as the technician (one granted site, no financial figures)</li>
+      <li><a data-app="energy" data-as="technician@example.invalid" data-hash="#/site/esite_harbour_cold/maintenance" href="#">Alarms &amp; maintenance</a>: work an order through to closure with findings</li>
+      <li><a data-app="energy" data-as="technician@example.invalid" data-hash="#/site/esite_harbour_cold/inspections" href="#">Inspections</a>: record a thermography inspection and a finding</li></ol></div>
+    <div class="flow"><b>Government energy analyst <small>Ministry (sample)</small></b><ol>
+      <li><a href="/?role=ministry&amp;view=national">National overview</a>: Tropos network data only, with small groups withheld</li>
+      <li><a href="/?role=ministry&amp;view=emissions">Decarbonisation report</a>: every estimate with its method and assumptions</li>
+      <li><a href="/?role=ministry&amp;view=grid">Grid impact</a>: charging profile only; Tropos has no utility data</li></ol>
+      <p class="not">Not national statistics: figures cover Tropos-connected chargers and monitored sites in the analyst's territory.</p></div>
+    <div class="flow"><b>Platform administrator</b><ol>
+      <li><a href="/?role=admin&amp;view=admin">Organisations</a>: inventory per organisation (no customer usage)</li>
+      <li><a href="/?role=admin&amp;view=subscriptions">Subscriptions</a>: licensed quantities and usage</li>
+      <li><a href="/?role=admin&amp;view=integrations">Integrations &amp; jobs</a>: each integration's verification level</li>
+      <li><a href="/?role=admin&amp;view=approvals">Approvals &amp; access</a> · <a href="/?role=admin&amp;view=territories">Territories</a> · <a href="/?role=admin&amp;view=audit">Audit log</a></li></ol></div>
   </section>
 
   <footer>Run everything with <code>npm run demo</code> (Core API :4000 · Operations :3000 · Energy :5174 · Driver :8081). Private Replit preview uses the same command. API contract: <code>docs/api/openapi.yaml</code>.</footer>

@@ -37,12 +37,13 @@ const P = {
   reported: { bg: '#EEF1FE', fg: '#2B54D8', label: 'REPORTED', title: 'Supplied by a vendor platform or a person' },
   calculated: { bg: '#F3F1EC', fg: '#54576A', label: 'CALCULATED', title: 'Derived from measured or reported inputs' },
   estimated: { bg: '#FDF6E7', fg: '#7A4E06', label: 'ESTIMATED', title: 'Model or assumption based' },
+  simulated: { bg: '#F1ECFA', fg: '#5B3E96', label: 'SIMULATED', title: 'Synthetic data from a simulator — not real plant data' },
   unavailable: { bg: '#F3F1EC', fg: '#5F6270', label: 'NO DATA', title: 'Not available — shown as —' },
 } as const;
 type Src = keyof typeof P;
 
 /** Weakest provenance of several totals (docs/53 §1); unavailable when none has data. */
-const SRC_ORDER = ['measured', 'reported', 'calculated', 'estimated'] as const;
+const SRC_ORDER = ['measured', 'reported', 'calculated', 'estimated', 'simulated'] as const;
 export const weakestSrc = (xs: (string | undefined)[]): Src => {
   const have = xs.filter((x): x is string => !!x && x !== 'unavailable');
   if (!have.length) return 'unavailable';
@@ -150,16 +151,17 @@ export function EnergyApp() {
     finally { setUi((u) => ({ ...u, busy: '' })); }
   };
 
-  const signIn = async (email: string) => {
+  const signIn = async (email: string, keepSection = false) => {
     if (auth.mode === 'oidc') { if (auth.oidc) location.assign(await beginSignIn(auth.oidc, kv)); return; }
-    try { const r = await createTroposClient({ baseUrl: API }).devLogin(email); store.set(r.token); setToken(r.token); location.hash = ''; }
+    try { const r = await createTroposClient({ baseUrl: API }).devLogin(email); store.set(r.token); setToken(r.token); if (!keepSection) location.hash = ''; }
     catch (e) { toast(errText(e), 'warn'); }
   };
   // Experience Centre deep link (development sign-in only): /?as=<synthetic account>. Ignored under OIDC.
   useEffect(() => {
-    if (auth.mode !== 'dev' || token) return;
+    if (auth.mode !== 'dev') return;
+    // A persona link always signs in as that persona (even if another demo account is signed in), then drops ?as=.
     const as = new URLSearchParams(location.search).get('as');
-    if (as && ACCOUNTS.some((a) => a.email === as)) { history.replaceState(null, '', '/' + location.hash); void signIn(as); }
+    if (as && ACCOUNTS.some((a) => a.email === as)) { history.replaceState(null, '', '/' + location.hash); void signIn(as, true); }
   }, [auth.mode]); // eslint-disable-line react-hooks/exhaustive-deps
   const signOut = async () => {
     if (auth.mode === 'oidc') await holder.clear(); // revokes at Core and clears the cookie

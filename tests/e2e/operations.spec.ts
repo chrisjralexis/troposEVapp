@@ -226,3 +226,32 @@ test('Experience Centre links every app and demonstration role', async ({ page }
   await expect(page.getByRole('heading', { name: 'Organisations' })).toBeVisible();
   await expect(page.getByText('MVP', { exact: true })).toHaveCount(0); // release-planning tags are not shown in the live console
 });
+
+test('screens are addressable: ?view= opens a screen, Back returns, and a view outside the role is ignored', async ({ page }) => {
+  await page.goto(`${OPS}/?role=operator&view=tariffs`);
+  await signedIn(page);
+  await expect(page.getByRole('heading', { name: 'Tariffs', level: 1 })).toBeVisible();
+  await page.getByRole('button', { name: /^Revenue/ }).first().click();
+  await expect(page).toHaveURL(/view=revenue/);
+  await page.goBack();
+  await expect(page.getByRole('heading', { name: 'Tariffs', level: 1 })).toBeVisible();
+  // An administrator-only screen requested for the operator role falls back to the operator's own overview.
+  await page.goto(`${OPS}/?role=operator&view=admin`);
+  await signedIn(page);
+  await expect(page.getByRole('heading', { name: 'Operator overview', level: 1 })).toBeVisible();
+});
+
+test('every guided demonstration link in the Experience Centre opens its screen', async ({ page }) => {
+  await page.goto(`${OPS}/start.html`);
+  const links = await page.locator('.flow a[href^="/?role="]').evaluateAll((as) => [...new Set(as.map((a) => a.getAttribute('href')!))]);
+  expect(links.length).toBeGreaterThanOrEqual(15);
+  for (const href of links) {
+    const view = new URL(href, 'http://x').searchParams.get('view');
+    await page.goto(`${OPS}${href}`);
+    await expect(page.locator('h1').first(), href).toBeVisible();
+    await expect(page.locator('nav.ops-side button[aria-current="page"]'), href).toHaveCount(1);
+    if (view) await expect(page, href).toHaveURL(new RegExp(`view=${view}`));
+  }
+  const energy = await page.goto(`${OPS}/start.html`).then(() => page.locator('.flow a[data-hash]').evaluateAll((as) => as.map((a) => (a as HTMLAnchorElement).href)));
+  expect(energy.length).toBeGreaterThanOrEqual(7);
+});
