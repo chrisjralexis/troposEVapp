@@ -10,7 +10,7 @@
 | 2 | Onboarding, vehicle management and account security | **Done** |
 | 3 | Map, offline functionality and regional settings | **Done** |
 | 4 | Interface, navigation and accessibility | **Done** |
-| 5 | Cross-platform tests and handover | Next |
+| 5 | Cross-platform tests and handover | **Done**: `docs/phase5.4-completion-report.md` |
 
 ## Walkthrough method
 
@@ -261,3 +261,9 @@
 
 ### Screenshots
 `docs/screenshots/phase5.4/`: `before-driver-*` (5.3 state) and `after-driver-*` (same walkthrough, plus sweep shots at 320 and 390).
+
+## 5 · Cross-platform tests and handover
+
+- Core API on PostgreSQL 16 with RLS: whole suite 329/329.
+- Native configuration verification: OK (no binary built).
+- Completion report written; docs index and PR #9 updated.
