@@ -45,4 +45,22 @@ describe('regional money (no hard-coded currency)', () => {
     expect(head).toBe('site_id,site,agreement,sessions,energy_kwh,currency,gross,net,vat,host_share_pct,host_share');
     expect(head).not.toMatch(/xcd/i);
   });
+
+  it('workflow 11: the site territory configuration drives the currency of its statement', async () => {
+    const host = await get(U.host, '/v1/reports/host-statement?from=2020-01-01&to=2020-02-01');
+    expect(host.status).toBe(200);
+    const site = JSON.parse(host.text).sites[0];
+    expect(site.currency).toBe('XCD');
+    await h.deps.db.sys(async (q) => {
+      await q.query(`INSERT INTO territories (code, name, currency, timezone, vat_rate_bps, emission_factor_id, status) VALUES ('ZZ','Test territory (fictional)','BBD','America/Barbados',0,'none','planned') ON CONFLICT DO NOTHING`);
+      await q.query(`UPDATE sites SET territory='ZZ' WHERE id=$1`, [site.siteId]);
+    });
+    try {
+      const after = JSON.parse((await get(U.host, '/v1/reports/host-statement?from=2020-01-01&to=2020-02-01')).text).sites.find((x: any) => x.siteId === site.siteId);
+      expect(after.currency).toBe('BBD');
+      expect(after.gross).toEqual({ amountMinor: 0, currency: 'BBD' });
+    } finally {
+      await h.deps.db.sys((q) => q.query(`UPDATE sites SET territory='GD' WHERE id=$1`, [site.siteId]));
+    }
+  });
 });

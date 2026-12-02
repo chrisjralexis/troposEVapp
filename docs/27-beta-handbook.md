@@ -1,5 +1,10 @@
 # 27 · Closed-beta testing handbook
 
+> **Status (Phase 5 reconciliation):** this document gives instructions for tests that are still to be run.
+> **None of the manual or device tests described here have been performed**, and no external tester has
+> taken part. Automated results are the only test evidence so far (docs/phase5-completion-report.md §14).
+> The beta phases are kept separate in docs/60-beta-programme.md.
+
 **The closed beta must not start until release gate C is met** (`docs/17-release-gates.md`): managed
 IdP configured, privacy notice approved, independent penetration test done, staging hosted on REAP
 accounts with tested backups, and named operational owners. This handbook is ready for that moment.
