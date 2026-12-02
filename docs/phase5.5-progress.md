@@ -8,8 +8,8 @@
 | # | Workstream (priority) | State |
 |---|---|---|
 | 1 | P0 Charging and transaction integrity: idempotency, session reservation, stop claim, engine locking, CSMS multi-instance (R-01), financial backstops | **Done** |
-| 2 | P0 Security and access integrity audit, with regression tests | Next |
-| 3 | P1 Financial accuracy: server-side spending summaries (currency-grouped, local periods, personal vs fleet) | Pending |
+| 2 | P0 Security and access integrity audit, with regression tests | **Done** |
+| 3 | P1 Financial accuracy: server-side spending summaries (currency-grouped, local periods, personal vs fleet) | Next |
 | 4 | P1 Energy readiness: site-local reporting periods, provenance, operational workflows | Pending |
 | 5 | P1 Cross-platform workflow tests (session → Operations, receipt ↔ ledger, alarm → work order → technician, assignments, access changes) | Pending |
 | 6 | P2 UX polish: Driver favourites, notification navigation, history paging; Operations and Energy targeted fixes | Pending |
@@ -69,6 +69,38 @@
   - StopTransaction delivered to both instances bills once.
 - Existing tests unchanged.
 - **Results:** Core API 339/339 on PostgreSQL 16 with RLS (two instances) and on PGlite (2 PostgreSQL-only tests skipped there).
+
+## 2 · Security and access integrity (P0)
+
+**Method:** targeted tests for every workflow in the brief, reusing the existing isolation suites:
+
+| Suite | Covers |
+|---|---|
+| `isolation-matrix` | Cross-organisation isolation |
+| `security` | API and RLS tenant isolation, consent, government privacy |
+| `security-review` | Log redaction, privileged tables, rate-limit spoofing |
+| `reports-privacy` | Suppression and territory scope |
+| `driver-vehicles` | Vehicle ownership |
+| `config` | Production fail-closed: OIDC, upload scanner, seeding, secrets |
+
+**New** `test/security-audit.test.ts` (8):
+- A driver gets 404 or 403 for another driver's session, receipt, stop, refund request and payment status, and they never appear in its own lists or ledger.
+- Drivers cannot list tenant sessions.
+- Harbour Foods and Coral Cove cannot read each other's energy site, report, documents or work orders.
+- A technician sees only granted sites and no money.
+- A deactivated user's existing token fails on the next request.
+- An ended fleet assignment removes the vehicle and blocks charging with it.
+- Errors carry no stack, SQL or paths.
+- **RLS on personal vehicles.**
+
+**Finding (fixed):** the `vehicles` RLS policy let any member of the shared public driver tenant read every personal vehicle row. The API filtered correctly (Phase 5.4), but the database did not. Migration `0022_vehicle_privacy.sql`:
+- personal vehicles are visible to their owner only;
+- fleet vehicles keep tenant visibility;
+- an assigned driver keeps access only while `valid_from <= now() < valid_to`.
+
+The test fails without the migration on PostgreSQL (verified) and passes with it.
+
+**No other weakness found.** This is internal testing only; an independent penetration test remains an external launch requirement.
 
 ## How to resume
 - Local PostgreSQL 16 for RLS tests:
