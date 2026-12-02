@@ -67,7 +67,7 @@ paths:
   /v1/sessions:
     get:
       summary: Sessions — scope=mine (driver) or scope=tenant (sessions.read)
-      parameters: [{ name: scope, in: query, schema: { type: string, enum: [mine, tenant] } }, { name: limit, in: query, schema: { type: integer, maximum: 200 } }]
+      parameters: [{ name: scope, in: query, schema: { type: string, enum: [mine, tenant] } }, { name: limit, in: query, schema: { type: integer, maximum: 500 } }, { name: before, in: query, description: 'Cursor: nextBefore from the previous page', schema: { type: string, format: date-time } }]
       responses: { '200': { description: ok }, '403': { description: forbidden } }
     post:
       summary: Start a charging session (remote start via charging adapter). Idempotent.
@@ -90,6 +90,11 @@ paths:
         '201': { description: 'Session created; state is authorising, or failed with failureReason (charger rejected / timed out)' }
         '409': { description: 'idempotency key reused with different body; active_session (details.sessionId: the driver already has a session in progress); tariff_changed (details.tariffVersionId)' }
         '422': { description: 'incompatible connector, site not live, or payment_declined' }
+  /v1/me/spending:
+    get:
+      summary: 'The caller''s charging spend for a LOCAL period (YYYY | YYYY-MM | YYYY-MM-DD in timeZone, default America/Grenada), from session and payment records. Grouped by currency (never combined); personal (wallet/card) separated from fleet-billed; captured, unpaid and refunded amounts; per vehicle'
+      parameters: [{ name: period, in: query, schema: { type: string } }, { name: timeZone, in: query, schema: { type: string } }]
+      responses: { '200': { description: ok }, '400': { description: invalid period or zone }, '401': { description: sign in required } }
   /v1/sessions/{id}:
     get: { summary: 'Session with live meter data (DataPoint), price and payment status when completed, and its context: siteName, chargerOcppId, connectorStandard, connectorPowerKw, vehicleLabel, territory, timeZone, tariff (the version priced for this session), paymentMethod, stopRequestedAt', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: ok }, '404': { description: not found } } }
   /v1/sessions/{id}/stop:

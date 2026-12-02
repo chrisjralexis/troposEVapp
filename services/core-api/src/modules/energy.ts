@@ -7,7 +7,7 @@ import {
   MIN_COVERAGE,
 } from '@tropos/shared';
 import type { Deps, Env } from './common';
-import { audit, body, iso, newId, num, queryParams, requireAuth } from './common';
+import { localRange, audit, body, iso, newId, num, queryParams, requireAuth } from './common';
 import { ctxFor, hasPerm, siteAllowed, type Principal } from '../auth/principal';
 import { ApiError, notFound } from '../http/errors';
 import type { Queryable } from '../db/db';
@@ -15,13 +15,15 @@ import type { Queryable } from '../db/db';
 type Row = Record<string, unknown>;
 const Period = z.object({ from: z.iso.date().optional(), to: z.iso.date().optional() });
 
-function period(deps: Deps, q: { from?: string; to?: string }, long = false) {
-  const to = q.to ? new Date(`${q.to}T00:00:00Z`) : new Date(Math.ceil(deps.now().getTime() / 86_400_000) * 86_400_000);
-  const from = q.from ? new Date(`${q.from}T00:00:00Z`) : new Date(to.getTime() - 30 * 86_400_000);
-  if (!(from < to)) throw new ApiError('bad_request', 'from must be before to');
-  if (to.getTime() - from.getTime() > (long ? 3700 : 400) * 86_400_000) throw new ApiError('bad_request', `period too long (max ${long ? '10 years for monthly/annual' : '400 days'})`);
-  return { from, to, days: (to.getTime() - from.getTime()) / 86_400_000 };
+/** Report periods are LOCAL calendar days in the site's (or, for a portfolio, the requested) time zone. */
+export const DEFAULT_REPORT_ZONE = 'America/Grenada';
+function period(deps: Deps, q: { from?: string; to?: string }, long = false, timeZone = DEFAULT_REPORT_ZONE) {
+  const r = localRange(q, timeZone, deps.now());
+  if (!(r.from < r.to)) throw new ApiError('bad_request', 'from must be before to');
+  if (r.to.getTime() - r.from.getTime() > (long ? 3700 : 400) * 86_400_000) throw new ApiError('bad_request', `period too long (max ${long ? '10 years for monthly/annual' : '400 days'})`);
+  return r;
 }
+const Zone = z.object({ timeZone: z.string().max(64).optional() });
 
 /** Financial figures are limited to roles with tenant reporting (not O&M technicians). */
 export function canSeeMoney(p: Principal) { return p.permissions.has('reports.tenant'); }
@@ -120,7 +122,7 @@ export function registerEnergy(app: Hono<Env>, deps: Deps) {
 
   app.get('/v1/energy/sites', async (c) => {
     const p = requireAuth(c); guard(p);
-    const per = period(deps, queryParams(c, Period));
+    const per = period(deps, queryParams(c, Period), false, queryParams(c, Zone).timeZone ?? DEFAULT_REPORT_ZONE);
     const data = await deps.db.tx(ctxFor(p, 'energy.read'), async (q) => {
       const sites = (await q.query<Row>(`${SITE_SQL} ORDER BY e.id`)).rows.filter((s) => visibleSite(p, s));
       return summarise(q, sites, per.from, per.to, per.days);
@@ -136,15 +138,18 @@ export function registerEnergy(app: Hono<Env>, deps: Deps) {
         return money0 && cur.length === 1 && cur[0] ? money(data.reduce((a, s) => a + (s.estimatedSavings?.amountMinor ?? 0), 0), cur[0]) : null;
       })(),
     };
-    return c.json({ data, portfolio, simulated: true });
+    return c.json({ data, portfolio, period: { from: per.fromDate, to: per.toDate, timeZone: per.timeZone, basis: 'Local calendar days in timeZone; "to" is exclusive. Sites in another zone show their own zone in "timezone".' }, simulated: true });
   });
 
   app.get('/v1/energy/sites/:id', async (c) => {
     const p = requireAuth(c); guard(p);
-    const per = period(deps, queryParams(c, Period), ['month', 'year'].includes(c.req.query('bucket') ?? ''));
+    const long = ['month', 'year'].includes(c.req.query('bucket') ?? '');
+    const pq = queryParams(c, Period);
+    let per!: ReturnType<typeof period>;
     const out = await deps.db.tx(ctxFor(p, 'energy.read'), async (q) => {
       const s = (await q.query<Row>(`${SITE_SQL} WHERE e.id=$1`, [c.req.param('id')])).rows[0];
       if (!s || !visibleSite(p, s)) return null;
+      per = period(deps, pq, long, String(s.timezone ?? DEFAULT_REPORT_ZONE)); // the site's own calendar
       const [summary] = await summarise(q, [s], per.from, per.to, per.days);
       const bq = c.req.query('bucket');
       const bucket = bq === 'hour' || bq === 'month' || bq === 'year' ? bq : 'day'; // whitelisted before interpolation
@@ -162,6 +167,7 @@ export function registerEnergy(app: Hono<Env>, deps: Deps) {
     return c.json({
       ...out.summary,
       bucket: ((b) => (b === 'hour' || b === 'month' || b === 'year' ? b : 'day'))(c.req.query('bucket')),
+      reportPeriod: { from: per.fromDate, to: per.toDate, timeZone: per.timeZone, basis: 'Local calendar days in the site time zone; "to" is exclusive. Series buckets start at local midnight.' },
       series: out.series.map((r) => ({ t: String(r.t instanceof Date ? r.t.toISOString().slice(0, 19) : r.t), generationKwh: r.gen == null ? null : num(r.gen), consumptionKwh: r.cons == null ? null : num(r.cons), gridImportKwh: r.imp == null ? null : num(r.imp), gridExportKwh: r.exp == null ? null : num(r.exp),
         batterySocPct: r.soc == null ? null : Math.round(num(r.soc) * 10) / 10,
         // A bucket is complete only if every expected 15-min interval arrived (partial first/last days are flagged).

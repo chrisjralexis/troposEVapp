@@ -8,7 +8,7 @@ import { currencyLabel as curLabel } from '../state/chargingFlow';
 const FILTERS = ['Last 30 days', 'All vehicles', 'All sites'];
 
 export default function HistoryScreen() {
-  const { sessions, openReceipt, walletCurrencyLabel: currencyLabel, monthSpend, formatMoney, monthKwhTotal } = useApp();
+  const { sessions, openReceipt, walletCurrencyLabel: currencyLabel, monthSpend, formatMoney, monthKwhTotal, live, liveDriver, monthCurrency, monthOther, monthFleetNote, monthUnpaidNote, monthUnavailable } = useApp();
   const insets = useSafeAreaInsets();
   const [activeFilter, setActiveFilter] = useState(FILTERS[0]);
 
@@ -42,9 +42,12 @@ export default function HistoryScreen() {
         </View>
         <View style={styles.statCard}>
           <Text style={styles.statValue}>{monthSpend}</Text>
-          <Text style={styles.statLabel}>{currencyLabel} spend</Text>
+          <Text style={styles.statLabel}>{live ? monthCurrency : currencyLabel} spend</Text>
         </View>
       </View>
+        {(monthOther || monthFleetNote || monthUnpaidNote || monthUnavailable) ? (
+          <Text style={styles.monthNote}>{[monthUnavailable ? 'Spending totals are unavailable right now; your sessions and receipts are unaffected.' : null, monthOther, monthUnpaidNote, monthFleetNote].filter(Boolean).join('\n')}</Text>
+        ) : null}
 
       <View style={styles.list}>
         {sessions.map((s) => (
@@ -60,12 +63,21 @@ export default function HistoryScreen() {
             </View>
           </Pressable>
         ))}
+        {live && sessions.length === 0 ? <Text style={styles.monthNote}>No charging sessions yet. Completed sessions and their receipts appear here.</Text> : null}
+        {live && liveDriver.historyMore ? (
+          <Pressable style={styles.moreBtn} onPress={() => void liveDriver.loadMoreHistory()} accessibilityRole="button">
+            <Text style={styles.moreBtnText}>Show earlier sessions</Text>
+          </Pressable>
+        ) : null}
       </View>
     </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
+  monthNote: { marginTop: 8, fontFamily: fonts.archivo.regular, fontSize: 12.5, lineHeight: 18, color: colors.textMuted },
+  moreBtn: { minHeight: 48, borderRadius: 12, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.cardBg, alignItems: 'center', justifyContent: 'center' },
+  moreBtnText: { fontFamily: fonts.archivo.semibold, fontSize: 14.5, color: colors.textPrimary },
   container: { flex: 1, backgroundColor: colors.screenBg },
   title: { fontFamily: fonts.archivo.semibold, fontSize: 28, letterSpacing: -0.5, color: colors.textPrimary },
   filterRow: { marginTop: 14, flexDirection: 'row', gap: 7, flexWrap: 'wrap' },

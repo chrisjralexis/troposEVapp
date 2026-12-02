@@ -2,7 +2,7 @@ import type { Hono } from 'hono';
 import { z } from 'zod';
 import { avoidedTransportKg, CURRENCY_MINOR_DIGITS, emissionFactor, fromMinor, MIN_AGGREGATE_GROUP, money, type CurrencyCode, type Money } from '@tropos/shared';
 import type { Deps, Env } from './common';
-import { audit, num, queryParams, requireAuth } from './common';
+import { audit, num, queryParams, requireAuth, localStart, localMonthStart } from './common';
 import { ctxFor, hasPerm } from '../auth/principal';
 import { ApiError } from '../http/errors';
 import { suppressGroups, territoryScope } from '../services/aggregate';
@@ -25,8 +25,8 @@ export function siteMoney<K extends string>(r: Row, keys: K[]): { currency: Curr
 
 export function registerReports(app: Hono<Env>, deps: Deps) {
   const period = (q: { from?: string; to?: string }) => {
-    const to = q.to ? new Date(`${q.to}T00:00:00Z`) : deps.now();
-    const from = q.from ? new Date(`${q.from}T00:00:00Z`) : new Date(to.getTime() - 60 * 86_400_000);
+    const to = q.to ? localStart(q.to) : deps.now();
+    const from = q.from ? localStart(q.from) : new Date(to.getTime() - 60 * 86_400_000);
     if (!(from < to)) throw new ApiError('bad_request', 'from must be before to');
     return { from, to };
   };
@@ -125,8 +125,8 @@ export function registerHostReports(app: Hono<Env>, deps: Deps) {
     const p = requireAuth(c);
     if (!hasPerm(p, 'reports.tenant')) throw new ApiError('forbidden', 'reports.tenant required');
     const rq = queryParams(c, Q2);
-    const to = rq.to ? new Date(`${rq.to}T00:00:00Z`) : deps.now();
-    const from = rq.from ? new Date(`${rq.from}T00:00:00Z`) : new Date(Date.UTC(to.getUTCFullYear(), to.getUTCMonth(), 1));
+    const to = rq.to ? localStart(rq.to) : deps.now();
+    const from = rq.from ? localStart(rq.from) : localMonthStart(to);
     // Site owners see their own hosted sites; platform staff only with an approved support grant (reports.tenant).
     const hostTenants = [...new Set([...p.memberships.filter((m) => m.role === 'site_owner').map((m) => m.tenantId), ...(p.grants ?? []).filter((g) => g.permissions.includes('reports.tenant')).map((g) => g.tenantId)])];
     if (!hostTenants.length) throw new ApiError('forbidden', 'site owners only');

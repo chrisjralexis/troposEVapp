@@ -11,6 +11,7 @@ import type { ObjectStore } from '../storage/objects';
 import type { ChargingAdapter } from '../integrations/charging/types';
 import type { PaymentProvider } from '../integrations/payments/types';
 import { ApiError } from '../http/errors';
+import { localDate, localPeriod } from '@tropos/shared';
 
 export interface Deps {
   cfg: Config;
@@ -143,3 +144,38 @@ export async function idempotent<T>(deps: Deps, p: Principal, route: string, key
 
 export const num = (v: unknown): number => (v == null ? 0 : Number(v));
 export const iso = (v: unknown): string | null => (v == null ? null : new Date(v as string).toISOString());
+
+/**
+ * A report range in LOCAL calendar days: `from` and `to` (YYYY-MM-DD; `to` exclusive, as before) are local
+ * midnights in `timeZone`, converted to UTC instants for SQL. Without `to`, the range ends at the end of
+ * today (local); without `from`, it starts `defaultDays` local days earlier. Phase 5.5: replaces UTC midnights.
+ */
+export function localRange(q: { from?: string; to?: string }, timeZone: string, now: Date, defaultDays = 30): { from: Date; to: Date; days: number; timeZone: string; fromDate: string; toDate: string } {
+  if (!localPeriod('2000-01-01', timeZone)) throw new ApiError('bad_request', `invalid time zone ${timeZone}`);
+  const startOf = (d: string) => { const p = localPeriod(d, timeZone); if (!p) throw new ApiError('bad_request', `invalid date ${d} or time zone ${timeZone}`); return new Date(p.from); };
+  const today = localDate(now, timeZone);
+  const to = q.to ? startOf(q.to) : new Date(localPeriod(today, timeZone)!.to);
+  const toDate = q.to ?? localDate(new Date(to.getTime() + 6 * 3_600_000), timeZone);
+  const fromDate = q.from ?? localDate(new Date(to.getTime() - defaultDays * 86_400_000 + 6 * 3_600_000), timeZone);
+  const from = startOf(fromDate);
+  return { from, to, days: Math.round((to.getTime() - from.getTime()) / 86_400_000), timeZone, fromDate, toDate };
+}
+
+/** Default reporting zone (Grenada, the launch territory) where no site or territory zone applies. */
+export const REPORT_ZONE = 'America/Grenada';
+/** UTC instant of local midnight at the start of a YYYY-MM-DD date in a zone. */
+export function localStart(date: string, timeZone = REPORT_ZONE): Date {
+  const p = localPeriod(date, timeZone);
+  if (!p) throw new ApiError('bad_request', `invalid date ${date}`);
+  return new Date(p.from);
+}
+/** UTC instants of local midnight starting today / tomorrow. */
+export const localStartOfToday = (now: Date, timeZone = REPORT_ZONE) => localStart(localDate(now, timeZone), timeZone);
+export const localEndOfToday = (now: Date, timeZone = REPORT_ZONE) => new Date(localPeriod(localDate(now, timeZone), timeZone)!.to);
+/** Local first day of the month (or quarter) containing the instant just before `t`. */
+export function localMonthStart(t: Date, timeZone = REPORT_ZONE, quarter = false): Date {
+  const d = localDate(new Date(t.getTime() - 1), timeZone);
+  const m = Number(d.slice(5, 7));
+  const mm = quarter ? Math.floor((m - 1) / 3) * 3 + 1 : m;
+  return localStart(`${d.slice(0, 4)}-${String(mm).padStart(2, '0')}-01`, timeZone);
+}

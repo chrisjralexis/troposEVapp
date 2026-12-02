@@ -106,8 +106,8 @@ export default function GarageScreen() {
                 <Text style={[styles.statLabel, { color: muted }]}>kWh this month</Text>
               </View>
               <View>
-                <Text style={[styles.statValue, { color: fg }]}>{formatMoney(v.monthCostXcd)}</Text>
-                <Text style={[styles.statLabel, { color: muted }]}>{currencyLabel} spend</Text>
+                <Text style={[styles.statValue, { color: fg }]}>{v.monthSpendLabel ?? formatMoney(v.monthCostXcd)}</Text>
+                <Text style={[styles.statLabel, { color: muted }]}>{v.monthSpendLabel ? 'Your spend this month' : `${currencyLabel} spend`}</Text>
               </View>
               <View>
                 <Text style={[styles.statValue, { color: fg }]}>{v.sessions}</Text>

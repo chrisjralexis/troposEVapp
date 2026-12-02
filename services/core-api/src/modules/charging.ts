@@ -1,6 +1,6 @@
 import type { Hono, Context } from 'hono';
 import { z } from 'zod';
-import { ChargerCommandRequest, isCompatible, idempotencyKey, RefundRequest, StartSessionRequest, freshness, STALE_AFTER_S, type SessionState, type CommandDto, formatMoney, money, type CurrencyCode } from '@tropos/shared';
+import { localMonthOf, localPeriod, ChargerCommandRequest, isCompatible, idempotencyKey, RefundRequest, StartSessionRequest, freshness, STALE_AFTER_S, type SessionState, type CommandDto, formatMoney, money, type CurrencyCode } from '@tropos/shared';
 import type { Deps, Env } from './common';
 import { actorOf, audit, body, idempotent, iso, newId, num, requireAuth } from './common';
 import { ctxFor, hasPerm, siteAllowed, tenantsWith } from '../auth/principal';
@@ -154,12 +154,14 @@ export function registerCharging(app: Hono<Env>, deps: Deps, svc: ChargingServic
     siteId: z.string().max(64).optional(),
     vehicleId: z.string().max(64).optional(),
     limit: z.coerce.number().int().min(1).max(500).default(50),
+    /** Cursor: the `nextBefore` of the previous page (sessions requested strictly before it, newest first). */
+    before: z.string().datetime().optional(),
   });
   app.get('/v1/sessions', async (c) => {
     const p = requireAuth(c);
     const q0 = SessionList.safeParse(c.req.query());
     if (!q0.success) throw new ApiError('bad_request', 'invalid query');
-    const { scope, state, siteId, vehicleId, limit } = q0.data;
+    const { scope, state, siteId, vehicleId, limit, before } = q0.data;
     if (scope === 'tenant' && !hasPerm(p, 'sessions.read')) throw new ApiError('forbidden', 'sessions.read required');
     const where: string[] = [];
     const args: unknown[] = [];
@@ -168,13 +170,16 @@ export function registerCharging(app: Hono<Env>, deps: Deps, svc: ChargingServic
     if (state === 'completed' || state === 'failed') { args.push(state); where.push(`s.state = $${args.length}`); }
     if (siteId) { args.push(siteId); where.push(`s.site_id = $${args.length}`); }
     if (vehicleId) { args.push(vehicleId); where.push(`s.vehicle_id = $${args.length}`); }
-    args.push(limit);
+    if (before) { args.push(before); where.push(`s.requested_at < $${args.length}`); }
+    args.push(limit + 1); // one extra row tells whether another page exists
     const rows = (await deps.db.tx(ctxFor(p, scope === 'tenant' ? 'sessions.read' : undefined), (q) => q.query<Row>(
       `SELECT s.*, st.name AS site_name, c.ocpp_id, v.plate, pay.id AS payment_id, pay.status AS payment_status, pay.receipt_number, pay.provider
        FROM charging_sessions s JOIN sites st ON st.id=s.site_id JOIN chargers c ON c.id=s.charger_id LEFT JOIN vehicles v ON v.id=s.vehicle_id
        LEFT JOIN LATERAL (SELECT id, status, receipt_number, provider FROM payments WHERE session_id=s.id ORDER BY created_at DESC LIMIT 1) pay ON true
        ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY s.requested_at DESC LIMIT $${args.length}`, args))).rows;
-    return c.json({ data: rows.map((s) => ({
+    const more = rows.length > limit;
+    const page = more ? rows.slice(0, limit) : rows;
+    return c.json({ nextBefore: more ? iso(page[page.length - 1]!.requested_at) : null, data: page.map((s) => ({
       id: s.id, siteId: s.site_id, siteName: s.site_name, chargerOcppId: s.ocpp_id, connectorNo: num(s.connector_no), state: s.state, vehicleId: s.vehicle_id,
       vehiclePlate: scope === 'tenant' && !p.permissions.has('vehicles.read') ? null : s.plate ?? null,
       requestedAt: iso(s.requested_at), startedAt: iso(s.started_at), endedAt: iso(s.ended_at),
@@ -184,6 +189,60 @@ export function registerCharging(app: Hono<Env>, deps: Deps, svc: ChargingServic
       tax: s.tax_minor != null ? { amountMinor: num(s.tax_minor), currency: s.currency } : null,
       paymentMethod: s.payment_method, paymentId: s.payment_id ?? null, paymentStatus: s.payment_status ?? null, receiptNumber: s.receipt_number ?? null,
       tariffVersionId: s.tariff_version_id, failureReason: s.failure_reason ?? null, simulated: s.simulated })) });
+  });
+
+  // The driver's own charging spend for a local reporting period, from the authoritative session and payment
+  // records (not from a page of history). Amounts are grouped by currency and never combined across currencies.
+  // Personal spend (wallet, card) is separated from charging billed to a fleet account.
+  const SpendingQuery = z.object({
+    period: z.string().regex(/^\d{4}(-\d{2}){0,2}$/).optional(),
+    timeZone: z.string().max(64).default('America/Grenada'),
+  });
+  app.get('/v1/me/spending', async (c) => {
+    const p = requireAuth(c);
+    const q0 = SpendingQuery.safeParse(c.req.query());
+    if (!q0.success) throw new ApiError('bad_request', 'invalid query');
+    const tz = q0.data.timeZone;
+    const period = localPeriod(q0.data.period ?? localMonthOf(deps.now(), tz), tz);
+    if (!period) throw new ApiError('bad_request', 'period must be YYYY, YYYY-MM or YYYY-MM-DD and timeZone a valid IANA zone');
+    const rows = (await deps.db.tx(ctxFor(p), (q) => q.query<Row>(
+      `SELECT s.currency, (s.payment_method = 'fleet_account') AS fleet, s.vehicle_id, coalesce(pay.status, 'none') AS status,
+              count(*)::int AS sessions, coalesce(sum(s.meter_stop_wh - s.meter_start_wh), 0)::bigint AS wh,
+              coalesce(sum(s.gross_minor), 0)::bigint AS gross, coalesce(sum(pay.refunded), 0)::bigint AS refunded
+       FROM charging_sessions s
+       LEFT JOIN LATERAL (SELECT p.status, coalesce((SELECT sum(r.amount_minor) FROM refunds r WHERE r.payment_id=p.id AND r.state='processed'), 0) AS refunded
+                          FROM payments p WHERE p.session_id=s.id ORDER BY p.created_at DESC LIMIT 1) pay ON true
+       WHERE s.user_id=$1 AND s.state='completed' AND s.ended_at >= $2 AND s.ended_at < $3
+       GROUP BY 1, 2, 3, 4`, [p.userId, period.from, period.to]))).rows;
+    type Bucket = { sessions: number; energyKwh: number; grossMinor: number; capturedMinor: number; refundedMinor: number; unpaidMinor: number; unpaidSessions: number };
+    const empty = (): Bucket => ({ sessions: 0, energyKwh: 0, grossMinor: 0, capturedMinor: 0, refundedMinor: 0, unpaidMinor: 0, unpaidSessions: 0 });
+    const byCur = new Map<string, { personal: Bucket; fleet: Bucket }>();
+    const byVehicle = new Map<string, { vehicleId: string | null; currency: string; paidBy: 'personal' | 'fleet'; sessions: number; energyKwh: number; grossMinor: number }>();
+    for (const r of rows) {
+      const cur = (r.currency as string) ?? 'unknown';
+      const g = byCur.get(cur) ?? { personal: empty(), fleet: empty() };
+      const b = r.fleet ? g.fleet : g.personal;
+      const gross = num(r.gross), n = num(r.sessions), kwh = num(r.wh) / 1000;
+      b.sessions += n; b.energyKwh += kwh; b.grossMinor += gross; b.refundedMinor += num(r.refunded);
+      if (['captured', 'partially_refunded', 'refunded'].includes(r.status as string)) b.capturedMinor += gross;
+      else { b.unpaidMinor += gross; b.unpaidSessions += n; }
+      byCur.set(cur, g);
+      const vk = `${r.vehicle_id ?? '-'}|${cur}|${r.fleet ? 'f' : 'p'}`;
+      const v = byVehicle.get(vk) ?? { vehicleId: (r.vehicle_id as string) ?? null, currency: cur, paidBy: r.fleet ? 'fleet' as const : 'personal' as const, sessions: 0, energyKwh: 0, grossMinor: 0 };
+      v.sessions += n; v.energyKwh += kwh; v.grossMinor += gross;
+      byVehicle.set(vk, v);
+    }
+    const round = (x: number) => Math.round(x * 1000) / 1000;
+    return c.json({
+      period,
+      currencies: [...byCur.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([currency, g]) => ({
+        currency,
+        personal: { ...g.personal, energyKwh: round(g.personal.energyKwh), netMinor: g.personal.capturedMinor - g.personal.refundedMinor },
+        fleet: { ...g.fleet, energyKwh: round(g.fleet.energyKwh) },
+      })),
+      vehicles: [...byVehicle.values()].map((v) => ({ ...v, energyKwh: round(v.energyKwh) })),
+      basis: 'Completed sessions that ended in the period (local time). Personal = wallet or card; fleet = billed to a fleet account. Currencies are never combined.',
+    });
   });
 
   app.get('/v1/sessions/:id', async (c) => {

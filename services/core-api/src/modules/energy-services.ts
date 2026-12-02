@@ -12,7 +12,7 @@ import type { Hono } from 'hono';
 import { z } from 'zod';
 import { computePerformance, emissionFactor, KPI_METHODS, EMISSION_FACTORS } from '@tropos/shared';
 import type { Deps, Env } from './common';
-import { audit, body, iso, newId, num, queryParams, requireAuth } from './common';
+import { audit, body, iso, newId, num, queryParams, requireAuth, localStart, localEndOfToday } from './common';
 import { ctxFor, hasPerm, siteAllowed, type Principal } from '../auth/principal';
 import type { Queryable } from '../db/db';
 import { deriveRecommendations } from '../services/energy-report';
@@ -78,8 +78,8 @@ export function registerEnergyServices(app: Hono<Env>, deps: Deps) {
     const p = requireAuth(c);
     const s = await site(p, c.req.param('id'));
     const q0 = queryParams(c, Period);
-    const to = q0.to ? new Date(`${q0.to}T00:00:00Z`) : new Date(Math.ceil(deps.now().getTime() / 86_400_000) * 86_400_000);
-    const from = q0.from ? new Date(`${q0.from}T00:00:00Z`) : new Date(to.getTime() - 30 * 86_400_000);
+    const to = q0.to ? localStart(q0.to, String(s.timezone ?? 'America/Grenada')) : localEndOfToday(deps.now(), String(s.timezone ?? 'America/Grenada'));
+    const from = q0.from ? localStart(q0.from, String(s.timezone ?? 'America/Grenada')) : new Date(to.getTime() - 30 * 86_400_000);
     if (!(from < to) || to.getTime() - from.getTime() > 400 * 86_400_000) throw new ApiError('bad_request', 'invalid period (max 400 days)');
     const perf = await deps.db.tx(ctxFor(p, 'energy.read'), (q) => sitePerformance(q, s, from, to));
     // Financial indicators only for roles with tenant reporting (technicians see energy, not money).

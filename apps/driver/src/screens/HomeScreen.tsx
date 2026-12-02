@@ -34,6 +34,11 @@ export default function HomeScreen() {
     homeVehicle,
     monthLabel,
     monthKwhTotal,
+    monthCurrency,
+    monthOther,
+    monthFleetNote,
+    monthUnpaidNote,
+    monthUnavailable,
     monthSessions,
     live,
     liveSessionView,
@@ -209,19 +214,23 @@ export default function HomeScreen() {
           </View>
           <View style={styles.statCard}>
             <Text style={styles.statCardValue}>{monthSpend}</Text>
-            <Text style={styles.statCardLabel}>{walletCur} spend</Text>
+            <Text style={styles.statCardLabel}>{live ? monthCurrency : walletCur} spend</Text>
           </View>
           <View style={styles.statCard}>
             <Text style={styles.statCardValue}>{monthSessions}</Text>
             <Text style={styles.statCardLabel}>Sessions</Text>
           </View>
         </View>
+        {(monthOther || monthFleetNote || monthUnpaidNote || monthUnavailable) ? (
+          <Text style={styles.monthNote}>{[monthUnavailable ? 'Spending totals are unavailable right now; your sessions and receipts are unaffected.' : null, monthOther, monthUnpaidNote, monthFleetNote].filter(Boolean).join('\n')}</Text>
+        ) : null}
       </View>
     </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
+  monthNote: { marginTop: 8, fontFamily: fonts.archivo.regular, fontSize: 12.5, lineHeight: 18, color: colors.textMuted },
   addVehicleBtn: { marginTop: 12, padding: 16, borderRadius: radii.lg, borderWidth: 1, borderStyle: 'dashed', borderColor: colors.teal, backgroundColor: colors.cardBg },
   addVehicleText: { fontFamily: fonts.archivo.semibold, fontSize: 15.5, color: colors.teal },
   addVehicleSub: { marginTop: 3, fontFamily: fonts.archivo.regular, fontSize: 13, color: colors.textMuted },

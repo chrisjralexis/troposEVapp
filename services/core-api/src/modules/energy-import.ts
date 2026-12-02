@@ -15,7 +15,7 @@ import type { Hono } from 'hono';
 import { z } from 'zod';
 import { createHash } from 'node:crypto';
 import type { Deps, Env } from './common';
-import { audit, iso, num, queryParams, requireAuth } from './common';
+import { audit, iso, num, queryParams, requireAuth, localStart } from './common';
 import { hasPerm, siteAllowed, ctxFor } from '../auth/principal';
 import { ApiError, notFound } from '../http/errors';
 
@@ -193,7 +193,7 @@ export function registerEnergyImport(app: Hono<Env>, deps: Deps) {
     const p = requireAuth(c);
     const s = await siteFor(p, c.req.param('id'), 'energy.read');
     const q = queryParams(c, ExportQ);
-    const from = new Date(`${q.from}T00:00:00Z`), to = new Date(`${q.to}T00:00:00Z`);
+    const from = localStart(q.from, String(s.timezone ?? 'America/Grenada')), to = localStart(q.to, String(s.timezone ?? 'America/Grenada'));
     if (!(from < to) || to.getTime() - from.getTime() > 400 * 86_400_000) throw new ApiError('bad_request', 'invalid period (max 400 days)');
     const rows = (await deps.db.tx(ctxFor(p, 'energy.read'), (qq) => qq.query<Row>(`SELECT * FROM energy_intervals WHERE energy_site_id=$1 AND interval_start >= $2 AND interval_start < $3 ORDER BY interval_start`,
       [s.id, from.toISOString(), to.toISOString()]))).rows;

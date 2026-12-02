@@ -13,7 +13,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState as RNAppState } from 'react-native';
 import type { VehicleCreateRequest, VehicleDto } from '@tropos/shared';
-import { idempotencyKey, TroposApiError, type LedgerEntry, type ResolvedCharger } from '@tropos/api-client';
+import { idempotencyKey, TroposApiError, type LedgerEntry, type ResolvedCharger, type Spending } from '@tropos/api-client';
 import { api, API_URL, describeError, fetchSites, IS_LIVE, pickConnector, type LiveSession } from '../data/live';
 import { oidcSignIn, signInSandbox, signOut as authSignOut } from '../data/auth';
 import { deliverFile } from '../data/files';
@@ -50,6 +50,10 @@ export function useLiveDriver() {
   const [walletCurrency, setWalletCurrency] = useState<string | null>(null);
   const [ledger, setLedger] = useState<LedgerEntry[]>([]);
   const [history, setHistory] = useState<LiveHistoryItem[]>([]);
+  /** Cursor for the next page of history (null = no more), and the server spending summary for this month. */
+  const [historyNext, setHistoryNext] = useState<string | null>(null);
+  const [spending, setSpending] = useState<Spending | null>(null);
+  const [spendingError, setSpendingError] = useState(false);
   const [vehicles, setVehicles] = useState<VehicleDto[]>([]);
   const [vehiclesLoaded, setVehiclesLoaded] = useState(false);
   const [cases, setCases] = useState<any[]>([]);
@@ -90,13 +94,16 @@ export function useLiveDriver() {
 
   const refresh = useCallback(async () => {
     const e0 = epoch.current;
-    const [w, h, c, v] = await Promise.all([api.wallet(), api.sessions('mine'), api.myCases().catch(() => ({ data: [] })), api.vehicles('mine')]);
+    const [w, h, c, v, sp] = await Promise.all([api.wallet(), api.sessionsPage({ limit: 50 }), api.myCases().catch(() => ({ data: [] })), api.vehicles('mine'),
+      api.spending().then((x) => ({ ok: true as const, x })).catch(() => ({ ok: false as const, x: null }))]);
     if (e0 !== epoch.current) return;
     vehiclesRef.current = v.data;
     setVehicles(v.data); setVehiclesLoaded(true);
     setBalanceMinor(w.balance.amountMinor); setWalletCurrency(w.balance.currency);
     setLedger(w.ledger);
     setHistory(h.data.filter((s) => s.state === 'completed' || s.state === 'failed').map((s) => historyItem(s, v.data, (id) => findSite(id)?.timeZone)));
+    setHistoryNext(h.nextBefore);
+    setSpending(sp.x); setSpendingError(!sp.ok);
     setCases(c.data);
     const [n, pv, m] = await Promise.all([api.request('GET', '/v1/notifications').catch(() => ({ data: [] })), api.request('GET', '/v1/me/privacy').catch(() => null), api.me().catch(() => null)]);
     if (e0 !== epoch.current) return;
@@ -310,6 +317,18 @@ export function useLiveDriver() {
     } catch (e) { setError(describeError(e)); return null; }
   }, [refresh]);
 
+  /** Next page of charging history (appended; never replaces what is on screen). */
+  const loadMoreHistory = useCallback(async () => {
+    if (!historyNext) return;
+    const e0 = epoch.current;
+    try {
+      const h = await api.sessionsPage({ limit: 50, before: historyNext });
+      if (e0 !== epoch.current) return;
+      setHistory((cur) => [...cur, ...h.data.filter((s) => s.state === 'completed' || s.state === 'failed').map((s) => historyItem(s, vehiclesRef.current, (id) => findSite(id)?.timeZone))]);
+      setHistoryNext(h.nextBefore);
+    } catch (e) { setError(describeError(e)); }
+  }, [historyNext]);
+
   /** Clear everything that belongs to the signed-in person. Used on sign-out and before another account loads. */
   const clearAccount = useCallback(() => {
     epoch.current += 1;
@@ -318,13 +337,13 @@ export function useLiveDriver() {
     inflight.current = { start: false, stop: false, topup: false };
     setBusy({ start: false, stop: false, topup: false });
     showSession(null); setRecovered(false); setDeclined(null); setStopError(null); setError(null); setLink('ok'); setLastSyncAt(null);
-    setBalanceMinor(null); setWalletCurrency(null); setLedger([]); setHistory([]); setVehicles([]); setVehiclesLoaded(false); vehiclesRef.current = [];
+    setBalanceMinor(null); setWalletCurrency(null); setLedger([]); setHistory([]); setHistoryNext(null); setSpending(null); setSpendingError(false); setVehicles([]); setVehiclesLoaded(false); vehiclesRef.current = [];
     setCases([]); setNotifications([]); setPrivacy(null); setMe(null); setReady(false);
   }, [showSession, stopPolling]);
 
   return {
     ready, error, dismissError: () => setError(null), sitesV, sitesCachedAt, sitesUnavailable, sitesFetchedAt, refreshSites, capabilities,
-    balanceMinor, walletCurrency, ledger, history, vehicles, vehiclesLoaded, cases,
+    balanceMinor, walletCurrency, ledger, history, historyMore: !!historyNext, loadMoreHistory, spending, spendingError, vehicles, vehiclesLoaded, cases,
     session, declined, closeDeclined: () => setDeclined(null),
     start, startScanned, stop, topup, reportIssue, refresh, busy, stopError, dismissStopError: () => setStopError(null),
     link, lastSyncAt, retryNow: () => { const s = sessionRef.current; if (s && isOpen(s.state)) pollSession(s.id, true); else void recover().catch(() => setLink('retrying')); },

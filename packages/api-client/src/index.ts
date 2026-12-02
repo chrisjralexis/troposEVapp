@@ -47,6 +47,13 @@ export type SessionView = SessionDto & {
   vehicleLabel?: string | null; territory?: string | null; timeZone?: string | null;
   tariff?: TariffSummary | null;
 };
+export type SpendingBucket = { sessions: number; energyKwh: number; grossMinor: number; capturedMinor: number; refundedMinor: number; unpaidMinor: number; unpaidSessions: number };
+export type Spending = {
+  period: { kind: 'day' | 'month' | 'year'; label: string; timeZone: string; from: string; to: string };
+  currencies: { currency: string; personal: SpendingBucket & { netMinor: number }; fleet: SpendingBucket }[];
+  vehicles: { vehicleId: string | null; currency: string; paidBy: 'personal' | 'fleet'; sessions: number; energyKwh: number; grossMinor: number }[];
+  basis: string;
+};
 export type ResolvedCharger = { siteId: string; siteName: string; chargerId: string; ocppId: string; connectorNo: number; standard: string; powerKw: number | null;
   status: string; statusObservedAt?: string | null; access: 'public' | 'restricted'; startable: boolean; tariff: TariffSummary | null };
 export interface EnergySiteDetail extends EnergySiteSummaryDto {
@@ -121,6 +128,11 @@ export function createTroposClient(opts: ClientOptions) {
     stopSession: (id: string) => call<SessionView>('POST', `/v1/sessions/${encodeURIComponent(id)}/stop`),
     resolveCharger: (code: string) => call<ResolvedCharger>('GET', `/v1/chargers/resolve${qs({ code })}`),
     sessions: (scope: 'mine' | 'tenant' = 'mine') => call<{ data: SessionListItem[] }>('GET', `/v1/sessions${qs({ scope })}`),
+    /** One page of sessions, newest first; pass the previous page's nextBefore to continue. */
+    sessionsPage: (q: { scope?: 'mine' | 'tenant'; before?: string; limit?: number } = {}) =>
+      call<{ data: SessionListItem[]; nextBefore: string | null }>('GET', `/v1/sessions${qs({ scope: q.scope ?? 'mine', before: q.before, limit: q.limit ? String(q.limit) : undefined })}`),
+    /** The caller's charging spend for a local period (YYYY | YYYY-MM | YYYY-MM-DD), grouped by currency. */
+    spending: (q: { period?: string; timeZone?: string } = {}) => call<Spending>('GET', `/v1/me/spending${qs(q)}`),
     wallet: () => call<{ balance: Money; ledger: LedgerEntry[]; simulated: boolean }>('GET', '/v1/wallet'),
     topup: (amountMinor: number, key = idempotencyKey('top'), method?: 'card_sandbox' | 'card_sandbox_decline') => call<{ balance: Money; receiptNumber?: string }>('POST', '/v1/wallet/topups', { amountMinor, idempotencyKey: key, ...(method ? { method } : {}) }),
     vehicles: (scope: 'mine' | 'tenant' = 'mine') => call<{ data: VehicleDto[] }>('GET', `/v1/vehicles${qs({ scope })}`),

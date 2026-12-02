@@ -9,8 +9,8 @@
 |---|---|---|
 | 1 | P0 Charging and transaction integrity: idempotency, session reservation, stop claim, engine locking, CSMS multi-instance (R-01), financial backstops | **Done** |
 | 2 | P0 Security and access integrity audit, with regression tests | **Done** |
-| 3 | P1 Financial accuracy: server-side spending summaries (currency-grouped, local periods, personal vs fleet) | Next |
-| 4 | P1 Energy readiness: site-local reporting periods, provenance, operational workflows | Pending |
+| 3 | P1 Financial accuracy: server-side spending summaries (currency-grouped, local periods, personal vs fleet) | **Done** |
+| 4 | P1 Energy readiness: site-local reporting periods (**done in 3**), provenance, operational workflows | Next |
 | 5 | P1 Cross-platform workflow tests (session → Operations, receipt ↔ ledger, alarm → work order → technician, assignments, access changes) | Pending |
 | 6 | P2 UX polish: Driver favourites, notification navigation, history paging; Operations and Energy targeted fixes | Pending |
 | 7 | Experience Centre and demonstrations | Pending |
@@ -101,6 +101,52 @@
 The test fails without the migration on PostgreSQL (verified) and passes with it.
 
 **No other weakness found.** This is internal testing only; an independent penetration test remains an external launch requirement.
+
+## 3 · Financial accuracy and local reporting periods (P1)
+
+**Findings**
+
+| Severity | Finding |
+|---|---|
+| High | **Drivers could not read their own payment records.** `payments` and `refunds` had tenant-only RLS, and a charging payment belongs to the operator's tenant. `GET /v1/sessions?scope=mine` therefore returned no payment status or receipt number for drivers, so "unpaid" never showed in History. Fixed by migration `0023_payer_read.sql` (read-only, payer's own rows); tested both ways |
+| High | The Driver's monthly and per-vehicle spend was computed client-side from the first 50 sessions, summed across currencies, and treated unpaid as spent |
+| High | Every report period used UTC days (`T00:00:00Z`). In Grenada an evening charge after 20:00 counted on the next day or month: energy, fleet costs, operator and host reports, accounting export, energy exports and client reports |
+
+**Changes**
+- `GET /v1/me/spending?period=YYYY[-MM[-DD]]&timeZone=` (default `America/Grenada`), built from the session and payment records:
+  - per currency, never combined;
+  - `personal` (wallet or card), with captured, unpaid, refunded and net amounts;
+  - `fleet` (billed to a fleet account) kept separate;
+  - per-vehicle rows;
+  - explicit period with UTC bounds and zone.
+- `GET /v1/sessions` adds cursor paging (`before`, `nextBefore`; limit up to 500).
+- Shared `domain/periods.ts`: `localPeriod`, `localMidnightUtc`, `zoneOffsetMinutes`, `localDate`. These are DST-safe and unit-tested, including the New York 23-hour day.
+- Core `localRange` / `localStart` / `localEndOfToday` / `localMonthStart` replace UTC midnights in:
+  - `energy.ts` (site endpoints use the **site's** zone; the portfolio uses `timeZone`, default Grenada);
+  - `energy-services.ts` and `energy-import.ts` (site zone);
+  - `fleet.ts`, `reports.ts`, `accounting.ts`, `assets.ts`, `planning.ts` (Grenada default).
+
+  Responses state the period: Energy site `reportPeriod` and portfolio `period`, each with zone and basis.
+- **Driver:**
+  - Home and History use the server summary, with the main currency first;
+  - other currencies are shown separately ("+ Bds$ 96.00"), and unpaid and fleet-billed counts as notes;
+  - "—" with a message when the summary is unavailable;
+  - Garage shows per-vehicle spend per currency;
+  - History has "Show earlier sessions" (cursor paging).
+
+**Tests**
+- Core `spending.test.ts` (6):
+  - 74 fixture sessions (more than 50), XCD and BBD, failed payments, a partial refund, fleet-billed sessions, and a 22:30 local session on 31 Oct that UTC would put in November;
+  - isolation;
+  - invalid input;
+  - full paging;
+  - payer-read policy both ways.
+- `local-periods.test.ts` (3): the hourly series starts at local midnight, the portfolio states its zone, an invalid zone gets 400.
+- Shared `periods.test.ts` (4).
+- Driver unit tests: month and vehicle views (Driver 44).
+- **Results:** `npm run check` pass (Core 354 + 2 PostgreSQL-only); Driver browser tests 36/36.
+
+**Not changed:** host and operator report **windows** remain caller-chosen dates, now interpreted locally. Sites outside Grenada in a portfolio report keep their own zone, shown in each site's `timezone`.
 
 ## How to resume
 - Local PostgreSQL 16 for RLS tests:
