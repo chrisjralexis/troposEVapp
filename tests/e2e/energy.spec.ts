@@ -96,12 +96,12 @@ test('asset manager switches resolution, uploads a document and downloads it, an
   await page.getByRole('button', { name: '12 months' }).click();
   await expect(page.getByRole('heading', { name: 'Monthly generation and consumption' })).toBeVisible();
   await expect(page.getByText('GENERATION (12 M)')).toBeVisible();
-  await page.locator('input[type=file]').setInputFiles({ name: 'e2e-sld.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 e2e single-line diagram') });
+  await page.getByTestId('document-file').setInputFiles({ name: 'e2e-sld.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 e2e single-line diagram') });
   await expect(page.getByText('e2e-sld.pdf').first()).toBeVisible();
   const [dl] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Download', exact: true }).first().click()]);
   expect(dl.suggestedFilename()).toMatch(/\.pdf$/);
   // A file whose bytes are not a PDF is refused.
-  await page.locator('input[type=file]').setInputFiles({ name: 'fake.pdf', mimeType: 'application/pdf', buffer: Buffer.from('not a pdf') });
+  await page.getByTestId('document-file').setInputFiles({ name: 'fake.pdf', mimeType: 'application/pdf', buffer: Buffer.from('not a pdf') });
   await expect(page.getByText(/does not match its declared type/)).toBeVisible();
   await page.getByRole('button', { name: 'New maintenance plan' }).click();
   await page.getByRole('textbox', { name: 'Title' }).last().fill('E2E quarterly inspection');
@@ -149,4 +149,25 @@ test('workflow 6: the customer confirms completed maintenance raised from an ala
   await page.getByRole('button', { name: 'Confirm work done' }).first().click();
   await expect(page.getByText('Thank you. The work is confirmed.')).toBeVisible();
   await expect(page.getByText(/^Customer accepted \d{4}-\d{2}-\d{2}$/).first()).toBeVisible();
+});
+
+test('asset manager checks and imports a CSV energy file; the client signs off a monthly report', async ({ page }) => {
+  await signIn(page, 'REAP asset manager');
+  await page.getByRole('button', { name: /Harbour Foods/ }).click();
+  const csv = 'timestamp,generation_kwh,consumption_kwh\n2026-10-03 08:00,2.5,1.1\n2026-10-03 08:15,,1.2\n2026-10-03 08:30,3.1,1.0\n';
+  await page.getByLabel('CSV file').setInputFiles({ name: 'portal-export.csv', mimeType: 'text/csv', buffer: Buffer.from(csv) });
+  await expect(page.getByRole('button', { name: 'Import', exact: true })).toBeDisabled();
+  await page.getByRole('button', { name: 'Check file' }).click();
+  await expect(page.getByText(/File is valid: 3 rows → 3 intervals.*1 empty cells kept as missing/)).toBeVisible();
+  await page.getByRole('button', { name: 'Import', exact: true }).click();
+  await expect(page.getByText(/Imported 3 intervals/)).toBeVisible();
+
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await page.getByRole('button', { name: /Harbour Foods facilities/ }).click();
+  await page.getByRole('button', { name: /Harbour Foods/ }).click();
+  await expect(page.getByRole('button', { name: 'Accept' })).toBeDisabled();
+  const [popup] = await Promise.all([page.waitForEvent('popup'), page.getByRole('button', { name: /^Review .* report$/ }).click()]);
+  await popup.close();
+  await page.getByRole('button', { name: 'Accept' }).click();
+  await expect(page.getByText(/report accepted\./)).toBeVisible();
 });

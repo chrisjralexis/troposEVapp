@@ -9,7 +9,7 @@ type V = any;
 
 const card = { background: '#fff', border: '1px solid #E4E2DD', borderRadius: '14px', padding: '16px' } as const;
 const h2 = { margin: '0 0 4px', font: '600 16px Archivo,sans-serif' } as const;
-const note = { margin: '0 0 12px', font: '400 12.5px/1.5 Archivo,sans-serif', color: '#6B6E7A', textWrap: 'pretty' } as any;
+const note = { margin: '0 0 12px', font: '400 12.5px/1.5 Archivo,sans-serif', color: '#5F6270', textWrap: 'pretty' } as any;
 const btn = { minHeight: '32px', padding: '0 12px', border: '1px solid #D8D5CF', borderRadius: '8px', background: '#fff', color: '#14151A', font: '600 12.5px Archivo,sans-serif', cursor: 'pointer' } as const;
 const btnDark = { ...btn, background: '#174C4F', border: '1px solid #174C4F', color: '#F6F5F2' } as const;
 const input = { minHeight: '34px', padding: '0 10px', border: '1px solid #D8D5CF', borderRadius: '8px', font: '400 13px Archivo,sans-serif', background: '#fff', minWidth: 0 } as const;
@@ -28,7 +28,7 @@ export function Template({ v }: { v: V }) {
             </div>
             {v.signedIn ? (
               <>
-                <div style={{ "display": "flex", "alignItems": "center", "gap": "8px", "font": "400 12px Archivo,sans-serif", "color": "#8FB3B2", "flexWrap": "wrap" }}>
+                <div style={{ "display": "flex", "alignItems": "center", "gap": "8px", "font": "400 12px Archivo,sans-serif", "color": "#A9C6C5", "flexWrap": "wrap" }}>
                   {v.userLine}
                   <button onClick={v.signOut} style={{ "minHeight": "28px", "padding": "0 10px", "border": "1px solid #2A6467", "borderRadius": "8px", "background": "transparent", "color": "#F6F5F2", "font": "600 12px Archivo,sans-serif", "cursor": "pointer" }}>
                     Sign out
@@ -54,7 +54,7 @@ export function Template({ v }: { v: V }) {
               <button onClick={v.retry} style={btn}>Retry</button>
             </div>
           ) : null}
-          {v.loading ? <p role="status" style={{ margin: '24px 0', font: '400 14px Archivo,sans-serif', color: '#6B6E7A' }}>Loading from Tropos Core…</p> : null}
+          {v.loading ? <p role="status" style={{ margin: '24px 0', font: '400 14px Archivo,sans-serif', color: '#5F6270' }}>Loading from Tropos Core…</p> : null}
           {v.isSignin ? (
             <>
               <section aria-labelledby="en-login-h" style={{ "maxWidth": "520px", "margin": "48px auto", "background": "#fff", "border": "1px solid #E4E2DD", "borderRadius": "14px", "padding": "20px" }}>
@@ -72,7 +72,7 @@ export function Template({ v }: { v: V }) {
                           <span style={{ "display": "block", "font": "600 14px Archivo,sans-serif", "color": "#14151A" }}>
                             {a.label}
                           </span>
-                          <span style={{ "display": "block", "marginTop": "3px", "font": "400 12.5px Archivo,sans-serif", "color": "#6B6E7A" }}>
+                          <span style={{ "display": "block", "marginTop": "3px", "font": "400 12.5px Archivo,sans-serif", "color": "#5F6270" }}>
                             {a.note}
                           </span>
                         </span>
@@ -83,7 +83,7 @@ export function Template({ v }: { v: V }) {
                     </Fragment>
                   ))}
                 </div>
-                <p style={{ "margin": "16px 0 0", "font": "400 12px/1.5 Archivo,sans-serif", "color": "#6B6E7A" }}>
+                <p style={{ "margin": "16px 0 0", "font": "400 12px/1.5 Archivo,sans-serif", "color": "#5F6270" }}>
                   Accounts use the reserved example.invalid domain. Real sign-in uses the managed identity provider.
                 </p>
               </section>
@@ -100,9 +100,9 @@ export function Template({ v }: { v: V }) {
               <div style={{ "display": "grid", "gridTemplateColumns": "repeat(auto-fit,minmax(min(100%,170px),1fr))", "gap": "12px" }}>
                 {(v.portfolioTiles ?? []).map((t: any, t$i: number) => (
                   <Fragment key={t$i}>
-                    <div style={{ "background": "#fff", "border": "1px solid #E4E2DD", "borderRadius": "14px", "padding": "16px" }}>
-                      <div style={{ "display": "flex", "alignItems": "flex-start", "justifyContent": "space-between", "gap": "8px" }}>
-                        <span style={{ "font": "500 11px 'JetBrains Mono',monospace", "letterSpacing": ".08em", "color": "#6B6E7A" }}>
+                    <div style={{ "background": "#fff", "border": "1px solid #E4E2DD", "borderRadius": "14px", "padding": "16px", "minWidth": "0" }}>
+                      <div style={{ "display": "flex", "flexWrap": "wrap", "alignItems": "flex-start", "justifyContent": "space-between", "gap": "6px 8px" }}>
+                        <span style={{ "font": "500 11px 'JetBrains Mono',monospace", "letterSpacing": ".08em", "color": "#5F6270" }}>
                           {t.label}
                         </span>
                         <span title={t.srcTitle} style={{ "flex": "none", "padding": "2px 8px", "borderRadius": "999px", "background": `${t.pBg}`, "color": `${t.pFg}`, "font": "500 11px 'JetBrains Mono',monospace" }}>
@@ -112,7 +112,7 @@ export function Template({ v }: { v: V }) {
                       <div style={{ "marginTop": "6px", "font": "700 26px 'JetBrains Mono',monospace", "color": `${t.fg}`, "fontVariantNumeric": "tabular-nums" }}>
                         {t.value}
                       </div>
-                      <div style={{ "marginTop": "4px", "font": "400 12px/1.45 Archivo,sans-serif", "color": "#6B6E7A" }}>
+                      <div style={{ "marginTop": "4px", "font": "400 12px/1.45 Archivo,sans-serif", "color": "#5F6270" }}>
                         {t.note}
                       </div>
                     </div>
@@ -127,31 +127,31 @@ export function Template({ v }: { v: V }) {
                   <table style={{ "width": "100%", "borderCollapse": "collapse", "minWidth": "980px", "fontVariantNumeric": "tabular-nums" }}>
                     <thead>
                       <tr>
-                        <th style={{ "textAlign": "left", "padding": "10px 14px", "font": "500 11px 'JetBrains Mono',monospace", "letterSpacing": ".06em", "color": "#6B6E7A", "borderBottom": "1px solid #EFEDE8" }}>
+                        <th style={{ "textAlign": "left", "padding": "10px 14px", "font": "500 11px 'JetBrains Mono',monospace", "letterSpacing": ".06em", "color": "#5F6270", "borderBottom": "1px solid #EFEDE8" }}>
                           SITE
                         </th>
-                        <th style={{ "textAlign": "right", "padding": "10px 10px", "font": "500 11px 'JetBrains Mono',monospace", "letterSpacing": ".06em", "color": "#6B6E7A", "borderBottom": "1px solid #EFEDE8" }}>
+                        <th style={{ "textAlign": "right", "padding": "10px 10px", "font": "500 11px 'JetBrains Mono',monospace", "letterSpacing": ".06em", "color": "#5F6270", "borderBottom": "1px solid #EFEDE8" }}>
                           KWP
                         </th>
-                        <th style={{ "textAlign": "right", "padding": "10px 10px", "font": "500 11px 'JetBrains Mono',monospace", "letterSpacing": ".06em", "color": "#6B6E7A", "borderBottom": "1px solid #EFEDE8" }}>
+                        <th style={{ "textAlign": "right", "padding": "10px 10px", "font": "500 11px 'JetBrains Mono',monospace", "letterSpacing": ".06em", "color": "#5F6270", "borderBottom": "1px solid #EFEDE8" }}>
                           GENERATION
                         </th>
-                        <th style={{ "textAlign": "right", "padding": "10px 10px", "font": "500 11px 'JetBrains Mono',monospace", "letterSpacing": ".06em", "color": "#6B6E7A", "borderBottom": "1px solid #EFEDE8" }}>
+                        <th style={{ "textAlign": "right", "padding": "10px 10px", "font": "500 11px 'JetBrains Mono',monospace", "letterSpacing": ".06em", "color": "#5F6270", "borderBottom": "1px solid #EFEDE8" }}>
                           SPECIFIC YIELD
                         </th>
-                        <th style={{ "textAlign": "right", "padding": "10px 10px", "font": "500 11px 'JetBrains Mono',monospace", "letterSpacing": ".06em", "color": "#6B6E7A", "borderBottom": "1px solid #EFEDE8" }}>
+                        <th style={{ "textAlign": "right", "padding": "10px 10px", "font": "500 11px 'JetBrains Mono',monospace", "letterSpacing": ".06em", "color": "#5F6270", "borderBottom": "1px solid #EFEDE8" }}>
                           PR
                         </th>
-                        <th style={{ "textAlign": "right", "padding": "10px 10px", "font": "500 11px 'JetBrains Mono',monospace", "letterSpacing": ".06em", "color": "#6B6E7A", "borderBottom": "1px solid #EFEDE8" }}>
+                        <th style={{ "textAlign": "right", "padding": "10px 10px", "font": "500 11px 'JetBrains Mono',monospace", "letterSpacing": ".06em", "color": "#5F6270", "borderBottom": "1px solid #EFEDE8" }}>
                           SELF-SUFF.
                         </th>
-                        <th style={{ "textAlign": "right", "padding": "10px 10px", "font": "500 11px 'JetBrains Mono',monospace", "letterSpacing": ".06em", "color": "#6B6E7A", "borderBottom": "1px solid #EFEDE8" }}>
+                        <th style={{ "textAlign": "right", "padding": "10px 10px", "font": "500 11px 'JetBrains Mono',monospace", "letterSpacing": ".06em", "color": "#5F6270", "borderBottom": "1px solid #EFEDE8" }}>
                           DATA
                         </th>
-                        <th style={{ "textAlign": "left", "padding": "10px 10px", "font": "500 11px 'JetBrains Mono',monospace", "letterSpacing": ".06em", "color": "#6B6E7A", "borderBottom": "1px solid #EFEDE8" }}>
+                        <th style={{ "textAlign": "left", "padding": "10px 10px", "font": "500 11px 'JetBrains Mono',monospace", "letterSpacing": ".06em", "color": "#5F6270", "borderBottom": "1px solid #EFEDE8" }}>
                           STATUS
                         </th>
-                        <th style={{ "textAlign": "right", "padding": "10px 14px", "font": "500 11px 'JetBrains Mono',monospace", "letterSpacing": ".06em", "color": "#6B6E7A", "borderBottom": "1px solid #EFEDE8" }}>
+                        <th style={{ "textAlign": "right", "padding": "10px 14px", "font": "500 11px 'JetBrains Mono',monospace", "letterSpacing": ".06em", "color": "#5F6270", "borderBottom": "1px solid #EFEDE8" }}>
                           ALARMS
                         </th>
                       </tr>
@@ -164,7 +164,7 @@ export function Template({ v }: { v: V }) {
                               <button onClick={r.open} style={{ "border": "0", "background": "transparent", "padding": "0", "font": "600 13.5px Archivo,sans-serif", "color": "#174C4F", "textDecoration": "underline", "cursor": "pointer", "textAlign": "left" }}>
                                 {r.name}
                               </button>
-                              <div style={{ "marginTop": "3px", "font": "400 12px Archivo,sans-serif", "color": "#6B6E7A" }}>
+                              <div style={{ "marginTop": "3px", "font": "400 12px Archivo,sans-serif", "color": "#5F6270" }}>
                                 {r.meta}
                               </div>
                             </td>
@@ -204,7 +204,7 @@ export function Template({ v }: { v: V }) {
                   </table>
                 </div>
               </div>
-              <p style={{ "margin": "12px 0 0", "font": "400 12px/1.55 Archivo,sans-serif", "color": "#6B6E7A", "maxWidth": "860px", "textWrap": "pretty" }}>
+              <p style={{ "margin": "12px 0 0", "font": "400 12px/1.55 Archivo,sans-serif", "color": "#5F6270", "maxWidth": "860px", "textWrap": "pretty" }}>
                 PR (performance ratio) is shown only where plane-of-array irradiance is measured; otherwise “—”. Status then falls back to an expected-yield model (estimated). Specific yield is kWh per kWp over the last 30 days.
               </p>
               {v.portfolioExtras ?? null}
@@ -224,9 +224,9 @@ export function Template({ v }: { v: V }) {
               <div style={{ "display": "grid", "gridTemplateColumns": "repeat(auto-fit,minmax(min(100%,170px),1fr))", "gap": "12px" }}>
                 {(v.siteTiles ?? []).map((t: any, t$i: number) => (
                   <Fragment key={t$i}>
-                    <div style={{ "background": "#fff", "border": "1px solid #E4E2DD", "borderRadius": "14px", "padding": "16px" }}>
-                      <div style={{ "display": "flex", "alignItems": "flex-start", "justifyContent": "space-between", "gap": "8px" }}>
-                        <span style={{ "font": "500 11px 'JetBrains Mono',monospace", "letterSpacing": ".08em", "color": "#6B6E7A" }}>
+                    <div style={{ "background": "#fff", "border": "1px solid #E4E2DD", "borderRadius": "14px", "padding": "16px", "minWidth": "0" }}>
+                      <div style={{ "display": "flex", "flexWrap": "wrap", "alignItems": "flex-start", "justifyContent": "space-between", "gap": "6px 8px" }}>
+                        <span style={{ "font": "500 11px 'JetBrains Mono',monospace", "letterSpacing": ".08em", "color": "#5F6270" }}>
                           {t.label}
                         </span>
                         <span title={t.srcTitle} style={{ "flex": "none", "padding": "2px 8px", "borderRadius": "999px", "background": `${t.pBg}`, "color": `${t.pFg}`, "font": "500 11px 'JetBrains Mono',monospace" }}>
@@ -236,7 +236,7 @@ export function Template({ v }: { v: V }) {
                       <div style={{ "marginTop": "6px", "font": `700 ${t.size} 'JetBrains Mono',monospace`, "color": `${t.fg}`, "fontVariantNumeric": "tabular-nums" }}>
                         {t.value}
                       </div>
-                      <div style={{ "marginTop": "4px", "font": "400 12px/1.45 Archivo,sans-serif", "color": "#6B6E7A" }}>
+                      <div style={{ "marginTop": "4px", "font": "400 12px/1.45 Archivo,sans-serif", "color": "#5F6270" }}>
                         {t.note}
                       </div>
                     </div>
@@ -262,22 +262,22 @@ export function Template({ v }: { v: V }) {
                     <span style={{ "width": "10px", "height": "10px", "borderRadius": "3px", "background": "#B5650A" }}></span>
                     Consumption
                   </span>
-                  <span style={{ "color": "#6B6E7A" }}>
+                  <span style={{ "color": "#5F6270" }}>
                     ◌ = incomplete day (gaps or partial period)
                   </span>
                 </div>
                 {v.showChart ? (
                   <>
-                    <div role="img" aria-label={v.chartLabel} style={{ "marginTop": "14px", "position": "relative", "height": "230px", "paddingLeft": "44px" }}>
+                    <div role="img" aria-label={v.chartLabel} style={{ "marginTop": "30px", "position": "relative", "height": "230px", "paddingLeft": "44px" }}>
                       {(v.ticks ?? []).map((tk: any, tk$i: number) => (
                         <Fragment key={tk$i}>
                           <div aria-hidden="true" style={{ "position": "absolute", "left": "44px", "right": "0", "bottom": `${tk.pos}`, "borderTop": "1px solid #EFEDE8" }}></div>
-                          <div aria-hidden="true" style={{ "position": "absolute", "left": "0", "width": "38px", "textAlign": "right", "bottom": `${tk.pos}`, "transform": "translateY(50%)", "font": "400 10px 'JetBrains Mono',monospace", "color": "#6B6E7A" }}>
+                          <div aria-hidden="true" style={{ "position": "absolute", "left": "0", "width": "38px", "textAlign": "right", "bottom": `${tk.pos}`, "transform": "translateY(50%)", "font": "400 10px 'JetBrains Mono',monospace", "color": "#5F6270" }}>
                             {tk.label}
                           </div>
                         </Fragment>
                       ))}
-                      <div aria-hidden="true" style={{ "position": "absolute", "left": "0", "top": "-14px", "width": "38px", "textAlign": "right", "font": "400 10px 'JetBrains Mono',monospace", "color": "#6B6E7A" }}>
+                      <div aria-hidden="true" style={{ "position": "absolute", "left": "0", "top": "-26px", "width": "38px", "textAlign": "right", "font": "400 10px 'JetBrains Mono',monospace", "color": "#5F6270" }}>
                         kWh
                       </div>
                       <div style={{ "position": "absolute", "left": "44px", "right": "0", "top": "0", "bottom": "0", "display": "flex", "alignItems": "stretch" }}>
@@ -297,7 +297,7 @@ export function Template({ v }: { v: V }) {
                     <div aria-hidden="true" style={{ "marginTop": "6px", "paddingLeft": "44px", "display": "flex" }}>
                       {(v.days ?? []).map((d: any, d$i: number) => (
                         <Fragment key={d$i}>
-                          <span style={{ "flex": "1", "minWidth": "0", "textAlign": "center", "font": "400 10px 'JetBrains Mono',monospace", "color": "#6B6E7A", "whiteSpace": "nowrap", "overflow": "visible" }}>
+                          <span style={{ "flex": "1", "minWidth": "0", "textAlign": "center", "font": "400 10px 'JetBrains Mono',monospace", "color": "#5F6270", "whiteSpace": "nowrap", "overflow": "visible" }}>
                             {d.tick}
                           </span>
                         </Fragment>
@@ -336,16 +336,16 @@ export function Template({ v }: { v: V }) {
                       <table style={{ "width": "100%", "borderCollapse": "collapse", "minWidth": "420px", "fontVariantNumeric": "tabular-nums" }}>
                         <thead>
                           <tr>
-                            <th style={{ "position": "sticky", "top": "0", "background": "#fff", "textAlign": "left", "padding": "9px 8px", "font": "500 11px 'JetBrains Mono',monospace", "letterSpacing": ".06em", "color": "#6B6E7A", "borderBottom": "1px solid #EFEDE8" }}>
+                            <th style={{ "position": "sticky", "top": "0", "background": "#fff", "textAlign": "left", "padding": "9px 8px", "font": "500 11px 'JetBrains Mono',monospace", "letterSpacing": ".06em", "color": "#5F6270", "borderBottom": "1px solid #EFEDE8" }}>
                               DAY (AST)
                             </th>
-                            <th style={{ "position": "sticky", "top": "0", "background": "#fff", "textAlign": "right", "padding": "9px 8px", "font": "500 11px 'JetBrains Mono',monospace", "letterSpacing": ".06em", "color": "#6B6E7A", "borderBottom": "1px solid #EFEDE8" }}>
+                            <th style={{ "position": "sticky", "top": "0", "background": "#fff", "textAlign": "right", "padding": "9px 8px", "font": "500 11px 'JetBrains Mono',monospace", "letterSpacing": ".06em", "color": "#5F6270", "borderBottom": "1px solid #EFEDE8" }}>
                               GENERATION
                             </th>
-                            <th style={{ "position": "sticky", "top": "0", "background": "#fff", "textAlign": "right", "padding": "9px 8px", "font": "500 11px 'JetBrains Mono',monospace", "letterSpacing": ".06em", "color": "#6B6E7A", "borderBottom": "1px solid #EFEDE8" }}>
+                            <th style={{ "position": "sticky", "top": "0", "background": "#fff", "textAlign": "right", "padding": "9px 8px", "font": "500 11px 'JetBrains Mono',monospace", "letterSpacing": ".06em", "color": "#5F6270", "borderBottom": "1px solid #EFEDE8" }}>
                               CONSUMPTION
                             </th>
-                            <th style={{ "position": "sticky", "top": "0", "background": "#fff", "textAlign": "left", "padding": "9px 8px", "font": "500 11px 'JetBrains Mono',monospace", "letterSpacing": ".06em", "color": "#6B6E7A", "borderBottom": "1px solid #EFEDE8" }}>
+                            <th style={{ "position": "sticky", "top": "0", "background": "#fff", "textAlign": "left", "padding": "9px 8px", "font": "500 11px 'JetBrains Mono',monospace", "letterSpacing": ".06em", "color": "#5F6270", "borderBottom": "1px solid #EFEDE8" }}>
                               DATA
                             </th>
                           </tr>
@@ -380,20 +380,20 @@ export function Template({ v }: { v: V }) {
                   <h2 style={{ "margin": "0 0 4px", "font": "600 16px Archivo,sans-serif" }}>
                     Equipment & integrations
                   </h2>
-                  <p style={{ "margin": "0 0 12px", "font": "400 12.5px/1.5 Archivo,sans-serif", "color": "#6B6E7A", "textWrap": "pretty" }}>
+                  <p style={{ "margin": "0 0 12px", "font": "400 12.5px/1.5 Archivo,sans-serif", "color": "#5F6270", "textWrap": "pretty" }}>
                     CONNECTED appears only after an authorised integration-test plan is signed off. None are connected in this build.
                   </p>
                   <div style={{ "overflowX": "auto" }}>
                     <table style={{ "width": "100%", "borderCollapse": "collapse", "minWidth": "520px" }}>
                       <thead>
                         <tr>
-                          <th style={{ "textAlign": "left", "padding": "9px 8px", "font": "500 11px 'JetBrains Mono',monospace", "letterSpacing": ".06em", "color": "#6B6E7A", "borderBottom": "1px solid #EFEDE8" }}>
+                          <th style={{ "textAlign": "left", "padding": "9px 8px", "font": "500 11px 'JetBrains Mono',monospace", "letterSpacing": ".06em", "color": "#5F6270", "borderBottom": "1px solid #EFEDE8" }}>
                             DEVICE
                           </th>
-                          <th style={{ "textAlign": "left", "padding": "9px 8px", "font": "500 11px 'JetBrains Mono',monospace", "letterSpacing": ".06em", "color": "#6B6E7A", "borderBottom": "1px solid #EFEDE8" }}>
+                          <th style={{ "textAlign": "left", "padding": "9px 8px", "font": "500 11px 'JetBrains Mono',monospace", "letterSpacing": ".06em", "color": "#5F6270", "borderBottom": "1px solid #EFEDE8" }}>
                             MAKE / MODEL
                           </th>
-                          <th style={{ "textAlign": "left", "padding": "9px 8px", "font": "500 11px 'JetBrains Mono',monospace", "letterSpacing": ".06em", "color": "#6B6E7A", "borderBottom": "1px solid #EFEDE8" }}>
+                          <th style={{ "textAlign": "left", "padding": "9px 8px", "font": "500 11px 'JetBrains Mono',monospace", "letterSpacing": ".06em", "color": "#5F6270", "borderBottom": "1px solid #EFEDE8" }}>
                             INTEGRATION
                           </th>
                         </tr>
@@ -409,7 +409,7 @@ export function Template({ v }: { v: V }) {
                                 <div style={{ "font": "500 13px Archivo,sans-serif" }}>
                                   {dv.make}
                                 </div>
-                                <div style={{ "marginTop": "2px", "font": "400 12px Archivo,sans-serif", "color": "#6B6E7A" }}>
+                                <div style={{ "marginTop": "2px", "font": "400 12px Archivo,sans-serif", "color": "#5F6270" }}>
                                   {dv.model}
                                 </div>
                               </td>
@@ -418,7 +418,7 @@ export function Template({ v }: { v: V }) {
                                   <span style={{ "width": "6px", "height": "6px", "borderRadius": "50%", "background": `${dv.fg}` }}></span>
                                   {dv.status}
                                 </span>
-                                <div style={{ "marginTop": "5px", "font": "400 12px/1.45 Archivo,sans-serif", "color": "#6B6E7A", "textWrap": "pretty" }}>
+                                <div style={{ "marginTop": "5px", "font": "400 12px/1.45 Archivo,sans-serif", "color": "#5F6270", "textWrap": "pretty" }}>
                                   {dv.route}
                                 </div>
                                 <div style={{ marginTop: '4px', font: "400 11.5px 'JetBrains Mono',monospace", color: dv.warnFg }}>{dv.extra}</div>
@@ -460,7 +460,7 @@ export function Template({ v }: { v: V }) {
                     </h2>
                     {v.noAlarms ? (
                       <>
-                        <p style={{ "margin": "0", "font": "400 13px Archivo,sans-serif", "color": "#6B6E7A" }}>
+                        <p style={{ "margin": "0", "font": "400 13px Archivo,sans-serif", "color": "#5F6270" }}>
                           No alarms in this period.
                         </p>
                       </>
@@ -477,7 +477,7 @@ export function Template({ v }: { v: V }) {
                                 </strong>
                                 {" — "}{al.message}
                               </div>
-                              <div style={{ "marginTop": "3px", "font": "400 12px Archivo,sans-serif", "color": "#6B6E7A" }}>
+                              <div style={{ "marginTop": "3px", "font": "400 12px Archivo,sans-serif", "color": "#5F6270" }}>
                                 {al.meta}
                               </div>
                             </div>
@@ -492,7 +492,7 @@ export function Template({ v }: { v: V }) {
                     </h2>
                     {v.noWorkOrders ? (
                       <>
-                        <p style={{ "margin": "0", "font": "400 13px Archivo,sans-serif", "color": "#6B6E7A" }}>
+                        <p style={{ "margin": "0", "font": "400 13px Archivo,sans-serif", "color": "#5F6270" }}>
                           None.
                         </p>
                       </>
@@ -505,7 +505,7 @@ export function Template({ v }: { v: V }) {
                               <div style={{ "font": "500 13px/1.45 Archivo,sans-serif", "textWrap": "pretty" }}>
                                 {wo.title}
                               </div>
-                              <div style={{ "marginTop": "3px", "font": "400 12px Archivo,sans-serif", "color": "#6B6E7A" }}>
+                              <div style={{ "marginTop": "3px", "font": "400 12px Archivo,sans-serif", "color": "#5F6270" }}>
                                 {wo.meta}
                               </div>
                             </div>
@@ -514,7 +514,7 @@ export function Template({ v }: { v: V }) {
                             </span>
                           </div>
                           {wo.findings ? <div style={{ margin: '-4px 0 0', padding: '8px 10px', background: '#F6F5F2', borderRadius: '8px', font: '400 12px/1.5 Archivo,sans-serif', color: '#54576A' }}>Findings: {wo.findings}</div> : null}
-                          {wo.ack ? <div style={{ margin: '-4px 0 0', font: '400 12px Archivo,sans-serif', color: '#6B6E7A' }}>{wo.ack}</div> : null}
+                          {wo.ack ? <div style={{ margin: '-4px 0 0', font: '400 12px Archivo,sans-serif', color: '#5F6270' }}>{wo.ack}</div> : null}
                           {wo.canAck ? <div style={{ display: 'flex', gap: '8px' }}><button onClick={wo.accept} disabled={v.busy === 'wo-' + wo.id} style={{ ...btn, minHeight: '28px', fontSize: '12px' }}>Confirm work done</button><button onClick={wo.dispute} disabled={v.busy === 'wo-' + wo.id} style={{ ...btn, minHeight: '28px', fontSize: '12px' }}>Dispute</button></div> : null}
                           {wo.canAdvance ? <div><button onClick={wo.advance} disabled={v.busy === 'wo-' + wo.id} style={{ ...btn, minHeight: '28px', fontSize: '12px' }}>{wo.nextLabel}</button></div> : null}
                         </Fragment>
@@ -558,10 +558,10 @@ export function Template({ v }: { v: V }) {
                         <button type="submit" disabled={v.busy === 'ingest'} style={btnDark}>Simulate payload</button>
                       </form>
                       <div style={{ marginTop: '12px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                        {v.noRaw ? <p style={{ margin: 0, font: '400 13px Archivo,sans-serif', color: '#6B6E7A' }}>No payloads received for this site yet.</p> : null}
+                        {v.noRaw ? <p style={{ margin: 0, font: '400 13px Archivo,sans-serif', color: '#5F6270' }}>No payloads received for this site yet.</p> : null}
                         {(v.rawRows ?? []).map((r: any, i: number) => (
                           <div key={i} style={{ display: 'flex', justifyContent: 'space-between', gap: '10px', alignItems: 'flex-start' }}>
-                            <div style={{ minWidth: 0 }}><div style={{ font: "500 12.5px 'JetBrains Mono',monospace" }}>{r.label}</div><div style={{ marginTop: '2px', font: '400 12px Archivo,sans-serif', color: '#6B6E7A' }}>{r.meta}</div></div>
+                            <div style={{ minWidth: 0 }}><div style={{ font: "500 12.5px 'JetBrains Mono',monospace" }}>{r.label}</div><div style={{ marginTop: '2px', font: '400 12px Archivo,sans-serif', color: '#5F6270' }}>{r.meta}</div></div>
                             <span style={{ flex: 'none', padding: '2px 8px', borderRadius: '999px', background: r.bg, color: r.fg, font: "500 11px 'JetBrains Mono',monospace" }}>{r.state}</span>
                           </div>
                         ))}
@@ -582,7 +582,7 @@ export function Template({ v }: { v: V }) {
                         <div style={{ "marginTop": "12px", "font": "600 14px Archivo,sans-serif" }}>
                           {v.rec.title}
                         </div>
-                        <p style={{ "margin": "6px 0 0", "font": "400 13px/1.55 Archivo,sans-serif", "color": "#6B6E7A", "textWrap": "pretty" }}>
+                        <p style={{ "margin": "6px 0 0", "font": "400 13px/1.55 Archivo,sans-serif", "color": "#5F6270", "textWrap": "pretty" }}>
                           {v.rec.rationale}
                         </p>
                         <p style={{ "margin": "12px 0 0", "padding": "12px 14px", "background": "#FDF6E7", "border": "1px solid #EBD9B4", "borderRadius": "12px", "font": "400 13px/1.5 Archivo,sans-serif", "color": "#7A4E06", "textWrap": "pretty" }}>

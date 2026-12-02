@@ -162,7 +162,7 @@ export async function loadLive(role: Role, tenantId: string | null = null): Prom
 
 // ── helpers ────────────────────────────────────────────────────────────────
 const ST = {
-  ready: ['#E6F4F0', '#0E8F6E', '#0A6E55'], charging: ['#EEF1FE', '#2B54D8', '#2B54D8'], waiting: ['#F1F0EC', '#9A9DA8', '#6B6E7A'],
+  ready: ['#E6F4F0', '#0E8F6E', '#0A6E55'], charging: ['#EEF1FE', '#2B54D8', '#2B54D8'], waiting: ['#F1F0EC', '#9A9DA8', '#5F6270'],
   attention: ['#FDF6E7', '#B4700A', '#7A4E06'], offline: ['#FDF1EF', '#C13B2E', '#8E2B20'],
 } as const;
 const hm = (iso: string | null) => (iso ? new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Grenada' }) : '—');
@@ -232,8 +232,8 @@ export function applyLive(out: any, live: Live, h: Helpers): any {
     ].slice(0, out.opKpis.length);
     o.opAlerts = [
       ...faulted.map((c) => ({ title: `${c.ocppId} has a faulted connector`, body: `${c.siteName} · ${c.connectors.filter((k: any) => k.status === 'faulted').map((k: any) => k.note ?? `connector ${k.connectorNo}`).join('; ')}`, dot: '#C13B2E', tag: 'FAULT' })),
-      ...offline.map((c) => ({ title: `${c.ocppId} no heartbeat for ${ago(c.lastSeenAt)}`, body: `${c.siteName} · last message ${dayHm(c.lastSeenAt)}`, dot: '#C13B2E', tag: 'OFFLINE' })),
-      ...(d.disputes as any[]).filter((x) => x.state !== 'resolved').slice(0, 2).map((x) => ({ title: `${x.id} dispute open ${Math.round(x.ageHours)} h`, body: `${x.siteName ?? ''} · ${x.description}`, dot: '#B4700A', tag: 'DISPUTE' })),
+      ...offline.map((c) => ({ title: c.lastSeenAt ? `${c.ocppId} no heartbeat for ${ago(c.lastSeenAt)}` : `${c.ocppId} has never reported`, body: `${c.siteName} · last message ${dayHm(c.lastSeenAt)}`, dot: '#C13B2E', tag: 'OFFLINE' })),
+      ...(d.disputes as any[]).filter((x) => x.state !== 'resolved').slice(0, 2).map((x) => ({ title: `Billing dispute open ${Math.round(x.ageHours)} h${x.siteName ? ' · ' + x.siteName : ''}`, body: x.description, dot: '#B4700A', tag: 'DISPUTE' })),
     ].slice(0, 4);
     const days = Array.from({ length: 14 }, (_, i) => new Date(Date.now() - (13 - i) * 86_400_000).toISOString().slice(0, 10));
     const perDay = days.map((k) => completed.filter((x) => (x.endedAt ?? '').slice(0, 10) === k).reduce((a, x) => a + xcd(x.gross), 0));
@@ -244,7 +244,7 @@ export function applyLive(out: any, live: Live, h: Helpers): any {
       const conn = c.connectors as any[];
       const status = c.lifecycle !== 'live' ? c.lifecycle : conn.every((k) => k.status === 'planned') ? 'planned' : conn.some((k) => k.status === 'faulted') ? 'faulted' : c.freshness !== 'live' ? (c.freshness === 'unavailable' ? 'offline' : 'unknown') : conn.some((k) => k.status === 'inuse') ? 'charging' : conn.some((k) => k.status === 'available') ? 'available' : 'offline';
       const k = ST[status === 'available' ? 'ready' : status === 'charging' ? 'charging' : status === 'faulted' || status === 'offline' ? 'offline' : 'waiting'];
-      const hb = { live: ['#E6F4F0', '#0A6E55'], stale: ['#FDF6E7', '#7A4E06'], unavailable: ['#F3F1EC', '#6B6E7A'] }[c.freshness as 'live'];
+      const hb = { live: ['#E6F4F0', '#0A6E55'], stale: ['#FDF6E7', '#7A4E06'], unavailable: ['#F3F1EC', '#5F6270'] }[c.freshness as 'live'];
       const maxKw = Math.max(...conn.map((x) => x.powerKw));
       return {
         id: c.ocppId, chargerId: c.id, site: c.siteName, hw: [c.vendor, c.model].filter(Boolean).join(' ') || '—', power: `${maxKw} kW`,
@@ -371,7 +371,7 @@ export function applyLive(out: any, live: Live, h: Helpers): any {
     const gross = sites.reduce((a, r) => a + xcd(r.gross), 0), net = sites.reduce((a, r) => a + xcd(r.net), 0), tax = sites.reduce((a, r) => a + xcd(r.tax), 0);
     const kwh = sites.reduce((a, r) => a + r.energyKwh, 0);
     const refunded = (d.payments as any[]).reduce((a, p) => a + xcd(p.refunded), 0);
-    const L = (label: string, note: string, value: string, strong = false, color = '#C9C6BE') => ({ label, note, value, color, font: strong ? '600 14px Archivo,sans-serif' : '500 13.5px Archivo,sans-serif', valueFont: (strong ? '600 15px' : '500 14px') + " 'JetBrains Mono',monospace", valueColor: strong ? '#14151A' : '#6B6E7A' });
+    const L = (label: string, note: string, value: string, strong = false, color = '#C9C6BE') => ({ label, note, value, color, font: strong ? '600 14px Archivo,sans-serif' : '500 13.5px Archivo,sans-serif', valueFont: (strong ? '600 15px' : '500 14px') + " 'JetBrains Mono',monospace", valueColor: strong ? '#14151A' : '#5F6270' });
     o.waterfall = [
       L('Gross charging revenue', `${kwhS(kwh)} delivered · month to date`, money(gross), true, '#174C4F'),
       L('VAT collected', 'Payable to the Inland Revenue Division', '−' + money(tax)),
@@ -391,9 +391,9 @@ export function applyLive(out: any, live: Live, h: Helpers): any {
       const st = status(r); const k = ST[st];
       const soc = r.soc.value as number | null;
       return { name: `${r.make} ${r.model}`, reg: r.plate, driver: r.assignment?.driver ?? 'Unassigned', soc: soc ?? -1, socPct: soc == null ? '—' : soc + '%',
-        socColor: soc == null ? '#6B6E7A' : soc < 30 ? '#C13B2E' : soc < 60 ? '#B4700A' : '#0E8F6E', status: st === 'offline' ? 'ACTION' : st.toUpperCase(), stBg: k[0], stDot: k[1], stFg: k[2],
+        socColor: soc == null ? '#5F6270' : soc < 30 ? '#C13B2E' : soc < 60 ? '#B4700A' : '#0E8F6E', status: st === 'offline' ? 'ACTION' : st.toUpperCase(), stBg: k[0], stDot: k[1], stFg: k[2],
         range: soc == null ? '—' : Math.round((soc / 100) * r.batteryKwh * 6), depot: r.depot ?? '—', departs: r.assignment?.departureAt ? hm(r.assignment.departureAt) : '—',
-        priority: r.readiness === 'ACTION REQUIRED' ? 'HIGH' : r.readiness === 'DATA STALE' || r.readiness === 'NO DATA' ? 'MED' : 'LOW', prColor: r.readiness === 'ACTION REQUIRED' ? '#C13B2E' : '#6B6E7A' };
+        priority: r.readiness === 'ACTION REQUIRED' ? 'HIGH' : r.readiness === 'DATA STALE' || r.readiness === 'NO DATA' ? 'MED' : 'LOW', prColor: r.readiness === 'ACTION REQUIRED' ? '#C13B2E' : '#5F6270' };
     });
     const depotSel = s.depotLive ?? 'all';
     const shown = vAll.filter((v) => (depotSel === 'all' || v.depot === depotSel) && (s.vFilter !== 'needs' || (v.soc >= 0 && v.soc < 60) || v.status === 'ACTION') && (s.vFilter !== 'priority' || v.priority === 'HIGH'));
@@ -437,7 +437,7 @@ export function applyLive(out: any, live: Live, h: Helpers): any {
       departs: r.assignment?.departureAt ? hm(r.assignment.departureAt) : '—', needs: r.assignment?.requiredSocPct != null ? r.assignment.requiredSocPct + '%' : '—',
       charger: r.charging ? `${r.charging.charger} · ${r.charging.powerKw ?? '—'} kW` : 'Not plugged in', readyBy: r.readiness,
       pick: () => h.setState({ fvIx: i, fvEdit: null }), pressed: i === fvIx ? 'true' : 'false', rowBg: i === fvIx ? '#F7F9FF' : 'transparent',
-      socColor: r.soc.value == null ? '#6B6E7A' : r.soc.value < 25 ? '#C13B2E' : stale ? '#6B6E7A' : '#14151A', ageColor: stale || !r.soc.observedAt ? '#B4700A' : '#6B6E7A',
+      socColor: r.soc.value == null ? '#5F6270' : r.soc.value < 25 ? '#C13B2E' : stale ? '#5F6270' : '#14151A', ageColor: stale || !r.soc.observedAt ? '#B4700A' : '#5F6270',
       readyColor: r.readiness === 'ACTION REQUIRED' ? '#C13B2E' : r.readiness === 'READY' ? '#0A6E55' : '#54576A', stBg: k[0], stFg: k[1], stDot: k[2] }; });
     const fv = ready[fvIx];
     if (fv) {
@@ -484,7 +484,7 @@ export function applyLive(out: any, live: Live, h: Helpers): any {
     const sites = d.sites as any[];
     o.portfolio = sites.map((x) => { const conns = x.chargers.flatMap((c: any) => c.connectors); const bad = conns.filter((k: any) => k.status === 'faulted' || k.status === 'offline').length; const k = bad === conns.length ? ST.offline : bad ? ST.attention : ST.ready; return {
       site: x.name.replace(/^GoG · /, ''), parish: x.parish, dept: x.access === 'restricted' ? 'Fleet only' : 'Public + fleet', chargers: String(x.chargers.length), status: bad === conns.length ? 'OFFLINE' : bad ? 'DEGRADED' : 'ONLINE',
-      energy: '—', uptime: '—', stBg: k[0], stDot: k[1], stFg: k[2], upColor: '#6B6E7A' }; });
+      energy: '—', uptime: '—', stBg: k[0], stDot: k[1], stFg: k[2], upColor: '#5F6270' }; });
     const conns = sites.flatMap((x) => x.chargers.flatMap((c: any) => c.connectors));
     o.portKpis = out.portKpis.map((k: any) => ({ ...k, ...({ SITES: { value: String(sites.length), note: `${new Set(sites.map((x) => x.parish)).size} parishes` }, CHARGERS: { value: String(sites.reduce((a, x) => a + x.chargers.length, 0)), note: 'registered' }, 'AVAILABLE NOW': { value: String(conns.filter((c: any) => c.status === 'available').length), note: `of ${conns.length} connectors` }, 'NEEDS ATTENTION': { value: String(conns.filter((c: any) => c.status === 'faulted' || c.status === 'offline').length), note: 'connectors' } } as any)[k.label] ?? { value: '—', note: 'not yet calculated from records' } }));
   }
@@ -496,8 +496,8 @@ export function applyLive(out: any, live: Live, h: Helpers): any {
     const byParish = new Map<string, any>((n.byParish as any[]).map((p) => [p.parish, p]));
     const parishes = [...new Set(sites.map((x) => x.parish))];
     o.parishes = parishes.map((name) => { const ss = sites.filter((x) => x.parish === name && x.lifecycle === 'live'); const conns = ss.reduce((a, x) => a + x.chargers.reduce((b: number, c: any) => b + c.connectors.length, 0), 0); const p = byParish.get(name);
-      return { name, sites: ss.length, connectors: conns, evs: '—', perEv: '—', w: '0%', c: '#9A9DA8', label: 'NO EV DATA', sessionsLabel: !p ? '0' : p.suppressed ? 'suppressed <5' : String(p.sessions), energyLabel: !p ? '—' : p.suppressed ? 'suppressed <5' : kwhS(p.energyKwh), supFg: p?.suppressed ? '#6B6E7A' : '#14151A' }; });
-    o.natNetworks = (n.byNetwork as any[]).map((x) => ({ name: x.network === 'reap' ? 'REAP Charge' : x.network === 'green' ? 'Green Power' : x.network === 'gog' ? 'Government of Grenada' : x.network, sessionsLabel: x.suppressed ? 'suppressed <5' : String(x.sessions), energyLabel: x.suppressed ? 'suppressed <5' : kwhS(x.energyKwh), supFg: x.suppressed ? '#6B6E7A' : '#14151A' }));
+      return { name, sites: ss.length, connectors: conns, evs: '—', perEv: '—', w: '0%', c: '#9A9DA8', label: 'NO EV DATA', sessionsLabel: !p ? '0' : p.suppressed ? 'suppressed <5' : String(p.sessions), energyLabel: !p ? '—' : p.suppressed ? 'suppressed <5' : kwhS(p.energyKwh), supFg: p?.suppressed ? '#5F6270' : '#14151A' }; });
+    o.natNetworks = (n.byNetwork as any[]).map((x) => ({ name: x.network === 'reap' ? 'REAP Charge' : x.network === 'green' ? 'Green Power' : x.network === 'gog' ? 'Government of Grenada' : x.network, sessionsLabel: x.suppressed ? 'suppressed <5' : String(x.sessions), energyLabel: x.suppressed ? 'suppressed <5' : kwhS(x.energyKwh), supFg: x.suppressed ? '#5F6270' : '#14151A' }));
     o.ratioNote = 'EVs per parish are not available to Tropos (no vehicle-registry feed). The ratio test is shown as NO EV DATA rather than estimated.';
     o.natKpis = out.natKpis.map((k: any) => ({ ...k, ...({ 'EVS REGISTERED': { value: String(n.adoption.tropoRegisteredEvs), note: 'on Tropos — not the national registry' }, 'PUBLIC SITES': { value: String(n.infrastructure.liveSites), note: `${n.infrastructure.connectors} connectors` }, 'ENERGY YTD': { value: kwhS(n.utilisation.energyKwh), note: 'metered at the charge point (synthetic)' }, 'CO₂ AVOIDED YTD': { value: (n.emissions.avoidedKgCo2 / 1000).toFixed(1) + ' t', note: `estimated · factor ${n.emissions.emissionFactorId} (to verify)` } } as any)[k.label] }));
   }
@@ -569,7 +569,7 @@ export function applyLive(out: any, live: Live, h: Helpers): any {
       const mx = Math.max(gen, cons, 1);
       o.energyFlow = [
         { label: 'Solar generated', value: kwhS(gen), w: Math.round((gen / mx) * 100) + '%', c: '#E3E52C' },
-        { label: 'Solar used on site (incl. battery)', value: kwhS(gen - exp), w: Math.round(((gen - exp) / mx) * 100) + '%', c: '#8FB3B2' },
+        { label: 'Solar used on site (incl. battery)', value: kwhS(gen - exp), w: Math.round(((gen - exp) / mx) * 100) + '%', c: '#A9C6C5' },
         { label: 'Exported to grid', value: kwhS(exp), w: Math.round((exp / mx) * 100) + '%', c: '#5E9A8E' },
         { label: 'Imported from grid', value: kwhS(imp), w: Math.round((imp / mx) * 100) + '%', c: '#C9C6BE' },
       ];
@@ -668,14 +668,14 @@ export function applyLive(out: any, live: Live, h: Helpers): any {
     const prof = (g.chargingProfileKw ?? []) as { hour: number; avgKw: number }[];
     const maxKw = Math.max(1, ...prof.map((x) => x.avgKw));
     // No system-load data: the grey bar mirrors the charging bar so nothing implies a known system curve.
-    o.loadHours = prof.filter((x) => x.hour % 2 === 0).map((x) => { const ev = Math.round((x.avgKw / maxKw) * 170) + 'px'; return { label: String(x.hour).padStart(2, '0'), sys: ev, ev, labelColor: x.hour >= 17 && x.hour < 21 ? '#14151A' : '#6B6E7A' }; });
+    o.loadHours = prof.filter((x) => x.hour % 2 === 0).map((x) => { const ev = Math.round((x.avgKw / maxKw) * 170) + 'px'; return { label: String(x.hour).padStart(2, '0'), sys: ev, ev, labelColor: x.hour >= 17 && x.hour < 21 ? '#14151A' : '#5F6270' }; });
     o.gridSub = `${g.period.from} to ${g.period.to} · average public charging load by hour (measured). National system load: not available.`;
     o.gridNarrative = g.chargingPeak ? `Charging peaks at ${String(g.chargingPeak.hour).padStart(2, '0')}:00 at ${g.chargingPeak.avgKw} kW on average; ${g.shareInEveningPeak == null ? '—' : Math.round(g.shareInEveningPeak * 100) + '%'} of charging energy falls in the 17:00–21:00 evening peak. The utility's system load and feeder data are not shared with Tropos, so contribution to the national peak cannot be calculated. ${g.recommendation.text}` : 'Fewer than five sessions in the period — the profile is suppressed.';
     o.gridKpis = [
-      { label: 'SYSTEM PEAK', value: '—', note: 'No utility data feed', color: '#6B6E7A' },
+      { label: 'SYSTEM PEAK', value: '—', note: 'No utility data feed', color: '#5F6270' },
       { label: 'CHARGING AT PEAK', value: g.chargingPeak ? `${g.chargingPeak.avgKw} kW` : '—', note: g.chargingPeak ? `busiest hour ${String(g.chargingPeak.hour).padStart(2, '0')}:00 (average)` : 'suppressed below 5 sessions', color: '#14151A' },
       { label: 'PEAK COINCIDENCE', value: g.shareInEveningPeak == null ? '—' : `${Math.round(g.shareInEveningPeak * 100)}%`, note: 'of charging energy falls 17:00–21:00', color: '#B4700A' },
-      { label: 'AT 2030 TARGET', value: '—', note: 'Needs the national EV forecast and utility data', color: '#6B6E7A' },
+      { label: 'AT 2030 TARGET', value: '—', note: 'Needs the national EV forecast and utility data', color: '#5F6270' },
     ];
     o.feeders = [{ name: 'Feeder headroom is not available — the utility does not share feeder data with Tropos', value: '—', c: '#C9C6BE', w: '0%' }];
   }
@@ -755,7 +755,7 @@ export function applyLive(out: any, live: Live, h: Helpers): any {
     o.headerAlerts = src.slice(0, 5);
     const unread = s.unreadLive ?? src.length;
     o.unread = String(unread);
-    o.bellDot = unread > 0 ? '#E58A7D' : '#8FB3B2';
+    o.bellDot = unread > 0 ? '#E58A7D' : '#A9C6C5';
     o.bellLabel = unread > 0 ? `${unread} alerts` : 'Alerts, none unread';
     o.markRead = () => { h.setState({ unreadLive: 0, panel: null }); h.toast('Alerts marked as read for this session.'); };
   }

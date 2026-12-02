@@ -185,7 +185,7 @@ export class OpsApp extends Component<OpsProps, any> {
       reported: { bg: '#EEF1FE', fg: '#2B54D8', label: 'REPORTED', title: 'Supplied by a third party or a person' },
       calculated: { bg: '#F3F1EC', fg: '#54576A', label: 'CALCULATED', title: 'Derived from measured or reported inputs' },
       estimated: { bg: '#FDF6E7', fg: '#7A4E06', label: 'ESTIMATED', title: 'Model or assumption based' },
-      unavailable: { bg: '#F3F1EC', fg: '#6B6E7A', label: 'NO DATA', title: 'Not available — shown as —' },
+      unavailable: { bg: '#F3F1EC', fg: '#5F6270', label: 'NO DATA', title: 'Not available — shown as —' },
     };
     const map = {
       fleetKpis: { VEHICLES: 'reported', 'CHARGING NOW': 'measured', 'READY TO DEPART': 'calculated', 'ACTION REQUIRED': 'calculated', 'ENERGY TODAY': 'measured', 'COST TODAY': 'calculated', 'ENERGY · MONTH': 'measured', 'COST · MONTH': 'calculated', 'COST / KM': 'calculated', UTILISATION: 'calculated' },
@@ -206,7 +206,7 @@ export class OpsApp extends Component<OpsProps, any> {
         const src = k.value === '—' ? 'unavailable' : (map[list][k.label] || 'calculated');
         const p = P[src];
         const extra = src === 'unavailable'
-          ? { value: '—', note: k.label === 'NETWORK UPTIME' ? 'Green Power and the GoG network do not report uptime to Tropos yet' : (k.value === '—' && k.note ? k.note : 'Not reported'), color: '#6B6E7A' }
+          ? { value: '—', note: k.label === 'NETWORK UPTIME' ? 'Green Power and the GoG network do not report uptime to Tropos yet' : (k.value === '—' && k.note ? k.note : 'Not reported'), color: '#5F6270' }
           : {};
         return Object.assign({}, k, extra, { src: p.label, srcTitle: p.title, pBg: p.bg, pFg: p.fg });
       });
@@ -342,7 +342,7 @@ export class OpsApp extends Component<OpsProps, any> {
         name, sites, connectors, evs, energy, ratio, ok, sessions, suppressed,
         sessionsLabel: suppressed ? 'suppressed <5' : String(sessions),
         energyLabel: suppressed ? 'suppressed <5' : energy,
-        supFg: suppressed ? '#6B6E7A' : '#14151A',
+        supFg: suppressed ? '#5F6270' : '#14151A',
         perEv: (evs / connectors).toFixed(1),
         w: Math.round(Math.min(1, ratio / 2) * 100) + '%',
         c: ok ? '#0E8F6E' : '#C13B2E',
@@ -443,8 +443,8 @@ export class OpsApp extends Component<OpsProps, any> {
         pick: () => this.setState({ fvIx: i, fvEdit: null }),
         pressed: i === fvIx ? 'true' : 'false',
         rowBg: i === fvIx ? '#F7F9FF' : 'transparent',
-        socColor: v.soc < 25 ? '#C13B2E' : (st2 ? '#6B6E7A' : '#14151A'),
-        ageColor: st2 ? '#B4700A' : '#6B6E7A',
+        socColor: v.soc < 25 ? '#C13B2E' : (st2 ? '#5F6270' : '#14151A'),
+        ageColor: st2 ? '#B4700A' : '#5F6270',
         readyColor: v.readyBy === 'WILL MISS' ? '#C13B2E' : (v.readyBy === 'READY' ? '#0A6E55' : (v.readyBy === 'PAUSED' ? '#7A4E06' : '#54576A')),
         stBg: st.bg, stFg: st.fg, stDot: st.dot,
       };
@@ -462,14 +462,15 @@ export class OpsApp extends Component<OpsProps, any> {
     const belowNames = parishes.filter((x) => !x.ok).map((x) => x.name);
     const marginal = parishes.filter((x) => !x.ok && x.ratio >= 0.95).map((x) => x.name);
 
+    const shownTag = (tag: string) => (this.liveMode() ? (tag === 'MVP' ? '' : 'PREVIEW') : tag);
     const nav = this.navFor(s.role).map(([id, label, tag]: any) => ({
-      label, tag,
+      label, tag: shownTag(tag),
       go: () => this.setState({ view: id, fvEdit: null, refundKind: null }),
       current: s.view === id ? 'page' : undefined,
       bg: s.view === id ? '#F1F3FE' : 'transparent',
       color: s.view === id ? '#2B54D8' : '#54576A',
       font: (s.view === id ? '600' : '500') + ' 13.5px Archivo,sans-serif',
-      tagColor: tag === 'MVP' ? '#6B6E7A' : (tag === 'FUTURE' ? '#8A5A08' : '#54576A'),
+      tagColor: tag === 'MVP' ? '#5F6270' : (tag === 'FUTURE' ? '#8A5A08' : '#54576A'),
     }));
 
     const titles = {
@@ -509,7 +510,7 @@ export class OpsApp extends Component<OpsProps, any> {
       'grid': ['Grid impact', 'What charging does to the national load curve today, and what it would do at the 2030 target.', 'POST-MVP'],
     };
     const t = titles[s.view] || titles['fleet-overview'];
-    const phaseStyles = { 'MVP': ['#EEF1FE', '#2B54D8'], 'POST-MVP': ['#F1F0EC', '#6B6E7A'], 'FUTURE': ['#E3E52C', '#174C4F'] };
+    const phaseStyles = { 'MVP': ['#EEF1FE', '#2B54D8'], 'POST-MVP': ['#F1F0EC', '#5F6270'], 'FUTURE': ['#E3E52C', '#174C4F'] };
     const ph = phaseStyles[t[2]];
 
     const barH = [42, 61, 38, 74, 88, 52, 33, 67, 80, 95, 58, 71, 86, 64];
@@ -520,7 +521,7 @@ export class OpsApp extends Component<OpsProps, any> {
     const st = {
       ready: ['#E6F4F0', '#0E8F6E', '#0A6E55'],
       charging: ['#EEF1FE', '#2B54D8', '#2B54D8'],
-      waiting: ['#F1F0EC', '#9A9DA8', '#6B6E7A'],
+      waiting: ['#F1F0EC', '#9A9DA8', '#5F6270'],
       attention: ['#FDF6E7', '#B4700A', '#7A4E06'],
       offline: ['#FDF1EF', '#C13B2E', '#8E2B20'],
     };
@@ -531,7 +532,7 @@ export class OpsApp extends Component<OpsProps, any> {
         socColor: soc < 30 ? '#C13B2E' : (soc < 60 ? '#B4700A' : '#0E8F6E'),
         status: status.toUpperCase(), stBg: k[0], stDot: k[1], stFg: k[2],
         range: Math.round(soc * 3.3), depot, departs, priority,
-        prColor: priority === 'HIGH' ? '#C13B2E' : (priority === 'MED' ? '#8A5A08' : '#6B6E7A'),
+        prColor: priority === 'HIGH' ? '#C13B2E' : (priority === 'MED' ? '#8A5A08' : '#5F6270'),
       };
     };
 
@@ -541,7 +542,7 @@ export class OpsApp extends Component<OpsProps, any> {
       const hb = this.hbInfo(heartbeat);
       // A charger that hasn't reported recently is never 'available': its status is unknown.
       if (hb.state !== 'live' && status !== 'offline' && status !== 'faulted') status = 'unknown';
-      const hbStyle: any = { live: ['#E6F4F0', '#0A6E55'], stale: ['#FDF6E7', '#7A4E06'], unavailable: ['#F3F1EC', '#6B6E7A'] }[hb.state];
+      const hbStyle: any = { live: ['#E6F4F0', '#0A6E55'], stale: ['#FDF6E7', '#7A4E06'], unavailable: ['#F3F1EC', '#5F6270'] }[hb.state];
       const k = st[status === 'available' ? 'ready' : (status === 'charging' ? 'charging' : (status === 'faulted' ? 'offline' : (status === 'offline' ? 'offline' : 'waiting')))];
       return {
         id, site, hw, power, connectors, heartbeat: heartbeat == null ? '—' : heartbeat, util,
@@ -760,7 +761,7 @@ export class OpsApp extends Component<OpsProps, any> {
         label,
         sys: Math.round((sys / 100) * 170) + 'px',
         ev: Math.round((ev / 100) * 170) + 'px',
-        labelColor: label === '18' || label === '20' ? '#14151A' : '#6B6E7A',
+        labelColor: label === '18' || label === '20' ? '#14151A' : '#5F6270',
       })),
       feeders: [
         ['Grand Anse 11 kV', 0.34, '2.9 MW free', '#0E8F6E'],
@@ -781,7 +782,7 @@ export class OpsApp extends Component<OpsProps, any> {
         : (s.role === 'orgrole' ? 'One contract, many departments. Each sees only its own scope.'
           : (s.role === 'ministry' ? 'National, across every licensed operator. Aggregate only — no personal or commercial data.'
             : (s.role === 'host' ? 'One site, the one you own. Revenue share and uptime, no driver data.' : 'Future modules attach here without moving anything above.'))),
-      title: t[0], subtitle: t[1], phase: t[2], phaseBg: ph[0], phaseColor: ph[1],
+      title: t[0], subtitle: t[1], phase: shownTag(t[2]), phaseBg: ph[0], phaseColor: ph[1],
 
       vFleetOverview: s.view === 'fleet-overview', vVehicles: s.view === 'vehicles',
       vSchedule: s.view === 'schedule', vDepot: s.view === 'depot', vCosts: s.view === 'costs',
@@ -820,8 +821,8 @@ export class OpsApp extends Component<OpsProps, any> {
         { name: 'Marcia Joseph', email: 'm.joseph@gov.gd', role: 'Account owner', scope: 'All 14 sites', spend: 'UNLIMITED', last: '4 min ago', pBg: '#E7F0EE', pFg: '#0E3336' },
         { name: 'Devon Alexis', email: 'd.alexis@gov.gd', role: 'Department admin', scope: 'Public Works · 3 sites', spend: 'TO BUDGET', last: '1 h ago', pBg: '#EEF1FE', pFg: '#2B54D8' },
         { name: 'Sherma Frederick', email: 's.frederick@gov.gd', role: 'Department admin', scope: 'Health Services · 2 sites', spend: 'TO BUDGET', last: '3 h ago', pBg: '#EEF1FE', pFg: '#2B54D8' },
-        { name: 'Kern Baptiste', email: 'k.baptiste@gov.gd', role: 'Site supervisor', scope: 'Grenville Depot', spend: 'NO', last: 'Yesterday', pBg: '#F1F0EC', pFg: '#6B6E7A' },
-        { name: 'Finance office', email: 'finance@gov.gd', role: 'Billing viewer', scope: 'All sites · reports only', spend: 'NO', last: '2 days ago', pBg: '#F1F0EC', pFg: '#6B6E7A' },
+        { name: 'Kern Baptiste', email: 'k.baptiste@gov.gd', role: 'Site supervisor', scope: 'Grenville Depot', spend: 'NO', last: 'Yesterday', pBg: '#F1F0EC', pFg: '#5F6270' },
+        { name: 'Finance office', email: 'finance@gov.gd', role: 'Billing viewer', scope: 'All sites · reports only', spend: 'NO', last: '2 days ago', pBg: '#F1F0EC', pFg: '#5F6270' },
         { name: 'REAP support', email: 'support@reap.gd', role: 'Tropos support', scope: 'Read-only · audited', spend: 'NO', last: '6 days ago', pBg: '#FDF6E7', pFg: '#7A4E06' },
       ],
 
@@ -839,7 +840,7 @@ export class OpsApp extends Component<OpsProps, any> {
         { label: 'READY', count: '14', note: 'Above departure SOC', dot: '#0E8F6E', bg: '#E6F4F0', border: '#B9DFD2', fg: '#0A6E55' },
         { label: 'CHARGING', count: '9', note: 'Session in progress', dot: '#2B54D8', bg: '#EEF1FE', border: '#C8CFE9', fg: '#22409F' },
         { label: 'WAITING', count: '2', note: 'Queued for a bay', dot: '#9A9DA8', bg: '#F6F5F2', border: '#E4E2DD', fg: '#54576A' },
-        { label: 'OFFLINE', count: '0', note: 'No telemetry', dot: '#6B6E7A', bg: '#F6F5F2', border: '#E4E2DD', fg: '#54576A' },
+        { label: 'OFFLINE', count: '0', note: 'No telemetry', dot: '#5F6270', bg: '#F6F5F2', border: '#E4E2DD', fg: '#54576A' },
         { label: 'ACTION REQUIRED', count: '3', note: 'Escalate now', dot: '#C13B2E', bg: '#FDF1EF', border: '#EDC8C2', fg: '#8E2B20' },
       ],
       alerts: [
@@ -949,20 +950,20 @@ export class OpsApp extends Component<OpsProps, any> {
       ],
       waterfall: [
         { label: 'Gross charging revenue', note: '18 412 kWh delivered', value: this.money(33162), color: '#174C4F', font: '600 14px Archivo,sans-serif', valueFont: '600 15px \'JetBrains Mono\',monospace', valueColor: '#14151A' },
-        { label: 'Energy cost', note: 'Grenlec supply · 0.94/kWh', value: '−' + this.money(17307), color: '#C9C6BE', font: '500 13.5px Archivo,sans-serif', valueFont: '500 14px \'JetBrains Mono\',monospace', valueColor: '#6B6E7A' },
-        { label: 'Payment processing', note: '2.9% + fixed · card mix', value: '−' + this.money(1062), color: '#C9C6BE', font: '500 13.5px Archivo,sans-serif', valueFont: '500 14px \'JetBrains Mono\',monospace', valueColor: '#6B6E7A' },
-        { label: 'Site-host share', note: 'Hotel and marina hosts', value: '−' + this.money(2653), color: '#C9C6BE', font: '500 13.5px Archivo,sans-serif', valueFont: '500 14px \'JetBrains Mono\',monospace', valueColor: '#6B6E7A' },
-        { label: 'Tropos platform fee', note: '4% of gross', value: '−' + this.money(1326), color: '#C9C6BE', font: '500 13.5px Archivo,sans-serif', valueFont: '500 14px \'JetBrains Mono\',monospace', valueColor: '#6B6E7A' },
+        { label: 'Energy cost', note: 'Grenlec supply · 0.94/kWh', value: '−' + this.money(17307), color: '#C9C6BE', font: '500 13.5px Archivo,sans-serif', valueFont: '500 14px \'JetBrains Mono\',monospace', valueColor: '#5F6270' },
+        { label: 'Payment processing', note: '2.9% + fixed · card mix', value: '−' + this.money(1062), color: '#C9C6BE', font: '500 13.5px Archivo,sans-serif', valueFont: '500 14px \'JetBrains Mono\',monospace', valueColor: '#5F6270' },
+        { label: 'Site-host share', note: 'Hotel and marina hosts', value: '−' + this.money(2653), color: '#C9C6BE', font: '500 13.5px Archivo,sans-serif', valueFont: '500 14px \'JetBrains Mono\',monospace', valueColor: '#5F6270' },
+        { label: 'Tropos platform fee', note: '4% of gross', value: '−' + this.money(1326), color: '#C9C6BE', font: '500 13.5px Archivo,sans-serif', valueFont: '500 14px \'JetBrains Mono\',monospace', valueColor: '#5F6270' },
         { label: 'Net operator revenue', note: '33.0% margin', value: this.money(10814), color: '#E3E52C', font: '600 15px Archivo,sans-serif', valueFont: '600 19px \'JetBrains Mono\',monospace', valueColor: '#174C4F' },
       ],
       settlementsDue: this.money(8240),
       refunds: this.money(186),
       orgs: [
         { name: 'REAP Charge (Grenada)', type: 'Operator · first party', market: 'Grenada', sites: '6', chargers: '24', energy: '18 412 kWh', access: 'FULL', dot: '#E3E52C', aBg: '#EEF1FE', aFg: '#2B54D8' },
-        { name: 'Spice Isle Logistics', type: 'Fleet', market: 'Grenada', sites: '2', chargers: '12', energy: '8 412 kWh', access: 'READ-ONLY', dot: '#2B54D8', aBg: '#F1F0EC', aFg: '#6B6E7A' },
-        { name: 'Blue Horizon Hotels', type: 'Site host', market: 'Grenada', sites: '3', chargers: '7', energy: '2 106 kWh', access: 'READ-ONLY', dot: '#0E8F6E', aBg: '#F1F0EC', aFg: '#6B6E7A' },
-        { name: 'Government of Grenada', type: 'Organisation · public sector', market: 'Grenada', sites: '14', chargers: '41', energy: '31 440 kWh', access: 'READ-ONLY', dot: '#174C4F', aBg: '#F1F0EC', aFg: '#6B6E7A' },
-        { name: 'Castries Mobility', type: 'Operator', market: 'Saint Lucia', sites: '4', chargers: '9', energy: '3 980 kWh', access: 'READ-ONLY', dot: '#B4700A', aBg: '#F1F0EC', aFg: '#6B6E7A' },
+        { name: 'Spice Isle Logistics', type: 'Fleet', market: 'Grenada', sites: '2', chargers: '12', energy: '8 412 kWh', access: 'READ-ONLY', dot: '#2B54D8', aBg: '#F1F0EC', aFg: '#5F6270' },
+        { name: 'Blue Horizon Hotels', type: 'Site host', market: 'Grenada', sites: '3', chargers: '7', energy: '2 106 kWh', access: 'READ-ONLY', dot: '#0E8F6E', aBg: '#F1F0EC', aFg: '#5F6270' },
+        { name: 'Government of Grenada', type: 'Organisation · public sector', market: 'Grenada', sites: '14', chargers: '41', energy: '31 440 kWh', access: 'READ-ONLY', dot: '#174C4F', aBg: '#F1F0EC', aFg: '#5F6270' },
+        { name: 'Castries Mobility', type: 'Operator', market: 'Saint Lucia', sites: '4', chargers: '9', energy: '3 980 kWh', access: 'READ-ONLY', dot: '#B4700A', aBg: '#F1F0EC', aFg: '#5F6270' },
         { name: 'Bridgetown Transit', type: 'Fleet · pilot', market: 'Barbados', sites: '1', chargers: '4', energy: '1 204 kWh', access: 'PENDING', dot: '#9A9DA8', aBg: '#FDF6E7', aFg: '#7A4E06' },
       ],
       driverHidden: ['Charging cost and tariffs', 'Revenue and invoices', 'Other drivers and vehicles', 'Charger configuration', 'Fleet-wide analytics'],
@@ -975,7 +976,7 @@ export class OpsApp extends Component<OpsProps, any> {
       ],
       energyFlow: [
         { label: 'Solar → EV', w: '54%', value: '412 kWh', c: '#E3E52C' },
-        { label: 'Solar → building', w: '31%', value: '236 kWh', c: '#8FB3B2' },
+        { label: 'Solar → building', w: '31%', value: '236 kWh', c: '#A9C6C5' },
         { label: 'Solar → battery', w: '22%', value: '168 kWh', c: '#5E9A8E' },
         { label: 'Grid → EV', w: '12%', value: '92 kWh', c: '#2B54D8' },
       ],
@@ -1103,7 +1104,7 @@ export class OpsApp extends Component<OpsProps, any> {
       { label: 'YOUR SHARE', value: cur + ' 1 420', note: 'Due 5 October' },
     ];
     const natNetworks = [['REAP Charge', 412, '9.8 MWh'], ['Green Power', 236, '6.1 MWh'], ['Government of Grenada · public sites', 58, '1.6 MWh'], ['Other licensed operator', 3, '0.1 MWh']]
-      .map(([name, n, e]: any) => ({ name, sessionsLabel: n < 5 ? 'suppressed <5' : String(n), energyLabel: n < 5 ? 'suppressed <5' : e, supFg: n < 5 ? '#6B6E7A' : '#14151A' }));
+      .map(([name, n, e]: any) => ({ name, sessionsLabel: n < 5 ? 'suppressed <5' : String(n), energyLabel: n < 5 ? 'suppressed <5' : e, supFg: n < 5 ? '#5F6270' : '#14151A' }));
 
     // ── CSV per view ──
     const csvFor = {
@@ -1145,7 +1146,7 @@ export class OpsApp extends Component<OpsProps, any> {
       const where = (this.navFor(role).filter((n) => n[0] === view)[0] || [view, view])[1];
       return {
         key, group, first, text, where, done: !!done[key],
-        fg: done[key] ? '#6B6E7A' : '#14151A',
+        fg: done[key] ? '#5F6270' : '#14151A',
         toggle: () => this.setState((st) => {
           const d = Object.assign({}, st.testsDone); d[key] = !d[key]; this.saveTests(d); return { testsDone: d };
         }),
@@ -1171,10 +1172,10 @@ export class OpsApp extends Component<OpsProps, any> {
       pMinistry: s.role === 'ministry' ? 'true' : 'false', pHost: s.role === 'host' ? 'true' : 'false',
       pEnergy: s.role === 'energy' ? 'true' : 'false',
 
-      toasts: (s.toasts || []).map((t) => ({ msg: t.msg, dot: t.tone === 'warn' ? '#E8A93B' : t.tone === 'info' ? '#8FB3B2' : '#3FC59A' })),
+      toasts: (s.toasts || []).map((t) => ({ msg: t.msg, dot: t.tone === 'warn' ? '#E8A93B' : t.tone === 'info' ? '#A9C6C5' : '#3FC59A' })),
       closePanels,
       unread: String(s.unread),
-      bellDot: s.unread > 0 ? '#E58A7D' : '#8FB3B2',
+      bellDot: s.unread > 0 ? '#E58A7D' : '#A9C6C5',
       bellLabel: s.unread > 0 ? s.unread + ' unread alerts' : 'Alerts, none unread',
       alertsOpen: s.panel === 'alerts', alertsExpanded: s.panel === 'alerts' ? 'true' : 'false',
       toggleAlerts: () => this.setState({ panel: s.panel === 'alerts' ? null : 'alerts' }),
@@ -1315,7 +1316,7 @@ export class OpsApp extends Component<OpsProps, any> {
         const on = s.framework === k;
         return { label, pressed: on ? 'true' : 'false', pick: () => this.setState({ framework: k }),
           bg: on ? '#fff' : '#FBFAF8', border: on ? '#174C4F' : '#EFEDE8',
-          tag: on ? 'SELECTED' : 'SELECT', tagBg: on ? '#E7F0EE' : 'transparent', tagFg: on ? '#174C4F' : '#6B6E7A' };
+          tag: on ? 'SELECTED' : 'SELECT', tagBg: on ? '#E7F0EE' : 'transparent', tagFg: on ? '#174C4F' : '#5F6270' };
       }),
       reports,
       busyReport: busy === 'report',
@@ -1354,7 +1355,7 @@ export class OpsApp extends Component<OpsProps, any> {
       cmdSteps: (() => {
         if (!s.cmd) return [];
         const ph = s.cmd.phase;
-        const S = { done: ['#E6F4F0', '#0A6E55', '#0E8F6E'], cur: ['#EEF1FE', '#2B54D8', '#2B54D8'], todo: ['#F3F1EC', '#6B6E7A', '#C9C6BE'], fail: ['#FDF6E7', '#7A4E06', '#B4700A'] };
+        const S = { done: ['#E6F4F0', '#0A6E55', '#0E8F6E'], cur: ['#EEF1FE', '#2B54D8', '#2B54D8'], todo: ['#F3F1EC', '#5F6270', '#C9C6BE'], fail: ['#FDF6E7', '#7A4E06', '#B4700A'] };
         const steps = ph === 'rejected' || ph === 'timeout'
           ? [['submitted', 'done'], [ph, 'fail']]
           : [['submitted', ph === 'submitted' ? 'cur' : 'done'], ['accepted', ph === 'submitted' ? 'todo' : ph === 'accepted' ? 'cur' : 'done'], ['completed', ph === 'completed' ? 'done' : 'todo']];

@@ -28,14 +28,14 @@ export function Driver({ v }: { v: V }) {
           <div style={{ "marginTop": "12px", "font": "600 30px/1.1 Archivo,sans-serif", "color": "#F6F5F2" }}>
             {v.drvName ?? "Van 04"}
           </div>
-          <div style={{ "marginTop": "5px", "font": "500 12px 'JetBrains Mono',monospace", "color": "#6B6E7A" }}>
+          <div style={{ "marginTop": "5px", "font": "500 12px 'JetBrains Mono',monospace", "color": "#5F6270" }}>
             {v.drvMeta ?? "G 7712 · e-Transit"}
           </div>
           <div style={{ "marginTop": "22px", "background": "#15171D", "border": "1px solid #23252E", "borderRadius": "14px", "padding": "16px" }}>
             <div style={{ "display": "flex", "alignItems": "baseline", "justifyContent": "space-between" }}>
               <span style={{ "font": "600 44px/1 'JetBrains Mono',monospace", "color": "#F6F5F2" }}>
                 {v.drvSoc ?? "94"}
-                <span style={{ "fontSize": "19px", "color": "#6B6E7A" }}>
+                <span style={{ "fontSize": "19px", "color": "#5F6270" }}>
                   %
                 </span>
               </span>
@@ -93,7 +93,7 @@ export function Driver({ v }: { v: V }) {
               </Fragment>
             ))}
           </div>
-          <div style={{ "marginTop": "16px", "font": "400 12.5px/1.6 Archivo,sans-serif", "color": "#6B6E7A", "textWrap": "pretty" }}>
+          <div style={{ "marginTop": "16px", "font": "400 12.5px/1.6 Archivo,sans-serif", "color": "#5F6270", "textWrap": "pretty" }}>
             One screen, one question: can I drive this vehicle now. Everything commercial belongs to the fleet manager's console.
           </div>
         </div>

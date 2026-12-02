@@ -215,3 +215,14 @@ test('workflow 10: a customer subscription is created and licensed usage is visi
   await expect(row).toContainText('site 1/5');
   await expect(row).toContainText('charger 0/unlimited');
 });
+
+test('Experience Centre links every app and demonstration role', async ({ page }) => {
+  await page.goto('http://127.0.0.1:3000/start.html');
+  await expect(page.getByRole('heading', { name: 'Tropos Driver' })).toBeVisible();
+  await expect(page.getByText('CORE API ONLINE')).toBeVisible();
+  await expect(page.getByRole('link', { name: /REAP asset manager/ })).toHaveAttribute('href', /:5174\/\?as=energy\.manager%40example\.invalid$/);
+  await expect(page.getByRole('link', { name: 'Open Driver' })).toHaveAttribute('href', /:8081\/$/);
+  await page.getByRole('link', { name: /Tropos platform admin/ }).click();
+  await expect(page.getByRole('heading', { name: 'Organisations' })).toBeVisible();
+  await expect(page.getByText('MVP', { exact: true })).toHaveCount(0); // release-planning tags are not shown in the live console
+});

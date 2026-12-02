@@ -11,7 +11,7 @@ export function Emissions({ v }: { v: V }) {
     <>
       <div style={{ "display": "grid", "gridTemplateColumns": "repeat(auto-fit,minmax(300px,1fr))", "gap": "14px" }}>
         <div style={{ "background": "#fff", "border": "1px solid #D8D5CF", "borderRadius": "12px", "padding": "20px" }}>
-          <div style={{ "font": "500 10px 'JetBrains Mono',monospace", "letterSpacing": ".12em", "color": "#6B6E7A" }}>
+          <div style={{ "font": "500 10px 'JetBrains Mono',monospace", "letterSpacing": ".12em", "color": "#5F6270" }}>
             REPORTING PERIOD
           </div>
           <div style={{ "marginTop": "12px", "display": "flex", "gap": "7px", "flexWrap": "wrap" }}>
@@ -23,7 +23,7 @@ export function Emissions({ v }: { v: V }) {
               </Fragment>
             ))}
           </div>
-          <div style={{ "marginTop": "20px", "font": "500 10px 'JetBrains Mono',monospace", "letterSpacing": ".12em", "color": "#6B6E7A" }}>
+          <div style={{ "marginTop": "20px", "font": "500 10px 'JetBrains Mono',monospace", "letterSpacing": ".12em", "color": "#5F6270" }}>
             FRAMEWORK
           </div>
           <div style={{ "marginTop": "11px", "display": "flex", "flexDirection": "column", "gap": "8px" }}>
@@ -46,7 +46,7 @@ export function Emissions({ v }: { v: V }) {
             <div style={{ "font": "600 16px Archivo,sans-serif", "color": "#F1F5F3" }}>
               {v.periodTitle}
             </div>
-            <span style={{ "font": "500 10px 'JetBrains Mono',monospace", "letterSpacing": ".12em", "color": "#8FB3B2" }}>
+            <span style={{ "font": "500 10px 'JetBrains Mono',monospace", "letterSpacing": ".12em", "color": "#A9C6C5" }}>
               DRAFT · UNSUBMITTED
             </span>
           </div>
@@ -58,7 +58,7 @@ export function Emissions({ v }: { v: V }) {
                     <div style={{ "font": "500 13.5px Archivo,sans-serif", "color": "#F1F5F3" }}>
                       {r.label}
                     </div>
-                    <div style={{ "marginTop": "4px", "font": "400 11.5px/1.45 Archivo,sans-serif", "color": "#8FB3B2", "textWrap": "pretty" }}>
+                    <div style={{ "marginTop": "4px", "font": "400 11.5px/1.45 Archivo,sans-serif", "color": "#A9C6C5", "textWrap": "pretty" }}>
                       {r.basis}
                     </div>
                   </div>
@@ -66,7 +66,7 @@ export function Emissions({ v }: { v: V }) {
                     <div style={{ "font": "600 20px/1 'JetBrains Mono',monospace", "color": "#E3E52C" }}>
                       {r.value}
                     </div>
-                    <div style={{ "marginTop": "5px", "font": "400 10.5px 'JetBrains Mono',monospace", "color": "#8FB3B2" }}>
+                    <div style={{ "marginTop": "5px", "font": "400 10.5px 'JetBrains Mono',monospace", "color": "#A9C6C5" }}>
                       {r.unit}
                     </div>
                   </div>
@@ -111,7 +111,7 @@ export function Emissions({ v }: { v: V }) {
                 <div style={{ "font": "600 13.5px Archivo,sans-serif" }}>
                   {r.name}
                 </div>
-                <div style={{ "marginTop": "4px", "font": "400 12px Archivo,sans-serif", "color": "#6B6E7A" }}>
+                <div style={{ "marginTop": "4px", "font": "400 12px Archivo,sans-serif", "color": "#5F6270" }}>
                   {r.meta}
                 </div>
               </div>

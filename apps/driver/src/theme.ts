@@ -25,7 +25,7 @@ export const colors = {
   // Text
   textPrimary: '#14151A',
   textSecondary: '#54576A',
-  textMuted: '#6B6E7A',
+  textMuted: '#5F6270',
   textFaint: '#8C909E',
   textFaintDark: '#55596A', // faint text on dark backgrounds
   textOnDark: '#F6F5F2',

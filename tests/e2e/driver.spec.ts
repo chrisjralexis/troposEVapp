@@ -170,3 +170,12 @@ test('live build offline: the saved charger list shows its age and never current
   await expect(page.getByText(/\d+ of \d+ free/)).toHaveCount(0);
   await expect(page.getByText('Status unknown').first()).toBeVisible();
 });
+
+test('live build on the web: the map renders bundled Leaflet pins (no WebView error)', async ({ page }) => {
+  await signIn(page, 'http://127.0.0.1:8081/');
+  await page.getByText('Map', { exact: true }).last().click();
+  await expect(page.getByText(/WebView does not support/)).toHaveCount(0);
+  const map = page.frameLocator('iframe[title="Charger map"]');
+  await expect(map.locator('.tpin, .tcluster').first()).toBeVisible();
+  await expect(map.getByText('Base map not configured')).toBeVisible();
+});

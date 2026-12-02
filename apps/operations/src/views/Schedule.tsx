@@ -15,7 +15,7 @@ export function Schedule({ v }: { v: V }) {
             <div style={{ "font": "600 15px Archivo,sans-serif" }}>
               {v.schedTitle ?? 'Overnight plan · Grand Anse depot'}
             </div>
-            <div style={{ "marginTop": "4px", "font": "400 12.5px Archivo,sans-serif", "color": "#6B6E7A" }}>
+            <div style={{ "marginTop": "4px", "font": "400 12.5px Archivo,sans-serif", "color": "#5F6270" }}>
               {v.schedSub ?? '6 chargers · 18:00 to 06:00 · all vehicles meet minimum SOC before departure'}
             </div>
           </div>
@@ -46,7 +46,7 @@ export function Schedule({ v }: { v: V }) {
             <div style={{ "display": "flex", "gap": "0", "paddingLeft": "150px", "borderBottom": "1px solid #EFEDE8", "paddingBottom": "7px" }}>
               {(v.hours ?? []).map((h: any, h$i: number) => (
                 <Fragment key={h$i}>
-                  <div style={{ "flex": "1", "font": "500 10px 'JetBrains Mono',monospace", "color": "#6B6E7A", "textAlign": "left" }}>
+                  <div style={{ "flex": "1", "font": "500 10px 'JetBrains Mono',monospace", "color": "#5F6270", "textAlign": "left" }}>
                     {h}
                   </div>
                 </Fragment>
@@ -59,7 +59,7 @@ export function Schedule({ v }: { v: V }) {
                     <div style={{ "font": "600 12.5px Archivo,sans-serif", "whiteSpace": "nowrap", "overflow": "hidden", "textOverflow": "ellipsis" }}>
                       {r.vehicle}
                     </div>
-                    <div style={{ "marginTop": "2px", "font": "500 10px 'JetBrains Mono',monospace", "color": "#6B6E7A" }}>
+                    <div style={{ "marginTop": "2px", "font": "500 10px 'JetBrains Mono',monospace", "color": "#5F6270" }}>
                       {r.charger}
                     </div>
                   </div>
@@ -76,7 +76,7 @@ export function Schedule({ v }: { v: V }) {
             ))}
           </div>
         </div>
-        <div style={{ "marginTop": "14px", "display": "flex", "gap": "16px", "flexWrap": "wrap", "font": "400 11.5px Archivo,sans-serif", "color": "#6B6E7A" }}>
+        <div style={{ "marginTop": "14px", "display": "flex", "gap": "16px", "flexWrap": "wrap", "font": "400 11.5px Archivo,sans-serif", "color": "#5F6270" }}>
           <span style={{ "display": "flex", "alignItems": "center", "gap": "6px" }}>
             <span style={{ "width": "12px", "height": "8px", "borderRadius": "2px", "background": "#2B54D8" }}></span>
             Scheduled charge
@@ -100,7 +100,7 @@ export function Schedule({ v }: { v: V }) {
             Energy-aware optimisation
           </span>
         </div>
-        <div style={{ "marginTop": "8px", "font": "400 13px/1.55 Archivo,sans-serif", "color": "#6B6E7A", "maxWidth": "680px", "textWrap": "pretty" }}>
+        <div style={{ "marginTop": "8px", "font": "400 13px/1.55 Archivo,sans-serif", "color": "#5F6270", "maxWidth": "680px", "textWrap": "pretty" }}>
           The same scheduler will accept solar forecast, site load limit, battery state of charge and time-of-use tariff as constraints. The inputs are stubbed in the interface now so the layout does not change when the solver ships.
         </div>
         <div style={{ "marginTop": "13px", "display": "flex", "gap": "8px", "flexWrap": "wrap" }}>

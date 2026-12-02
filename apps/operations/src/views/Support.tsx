@@ -14,7 +14,7 @@ export function Support({ v }: { v: V }) {
           <div style={{ "font": "600 15px Archivo,sans-serif" }}>
             {v.supportHeading}
           </div>
-          <div style={{ "font": "400 12.5px Archivo,sans-serif", "color": "#6B6E7A" }}>
+          <div style={{ "font": "400 12.5px Archivo,sans-serif", "color": "#5F6270" }}>
             In-app, WhatsApp and the published support line all land in one queue
           </div>
         </div>
@@ -22,28 +22,28 @@ export function Support({ v }: { v: V }) {
           <table style={{ "width": "100%", "borderCollapse": "collapse", "minWidth": "880px" }}>
             <thead>
               <tr>
-                <th style={{ "textAlign": "left", "padding": "11px 18px", "font": "600 10px 'JetBrains Mono',monospace", "letterSpacing": ".1em", "color": "#6B6E7A", "borderBottom": "1px solid #EFEDE8" }}>
+                <th style={{ "textAlign": "left", "padding": "11px 18px", "font": "600 10px 'JetBrains Mono',monospace", "letterSpacing": ".1em", "color": "#5F6270", "borderBottom": "1px solid #EFEDE8" }}>
                   CASE
                 </th>
-                <th style={{ "textAlign": "left", "padding": "11px 16px", "font": "600 10px 'JetBrains Mono',monospace", "letterSpacing": ".1em", "color": "#6B6E7A", "borderBottom": "1px solid #EFEDE8" }}>
+                <th style={{ "textAlign": "left", "padding": "11px 16px", "font": "600 10px 'JetBrains Mono',monospace", "letterSpacing": ".1em", "color": "#5F6270", "borderBottom": "1px solid #EFEDE8" }}>
                   CHANNEL
                 </th>
-                <th style={{ "textAlign": "left", "padding": "11px 16px", "font": "600 10px 'JetBrains Mono',monospace", "letterSpacing": ".1em", "color": "#6B6E7A", "borderBottom": "1px solid #EFEDE8" }}>
+                <th style={{ "textAlign": "left", "padding": "11px 16px", "font": "600 10px 'JetBrains Mono',monospace", "letterSpacing": ".1em", "color": "#5F6270", "borderBottom": "1px solid #EFEDE8" }}>
                   FROM
                 </th>
-                <th style={{ "textAlign": "left", "padding": "11px 16px", "font": "600 10px 'JetBrains Mono',monospace", "letterSpacing": ".1em", "color": "#6B6E7A", "borderBottom": "1px solid #EFEDE8" }}>
+                <th style={{ "textAlign": "left", "padding": "11px 16px", "font": "600 10px 'JetBrains Mono',monospace", "letterSpacing": ".1em", "color": "#5F6270", "borderBottom": "1px solid #EFEDE8" }}>
                   SUBJECT
                 </th>
-                <th style={{ "textAlign": "left", "padding": "11px 16px", "font": "600 10px 'JetBrains Mono',monospace", "letterSpacing": ".1em", "color": "#6B6E7A", "borderBottom": "1px solid #EFEDE8" }}>
+                <th style={{ "textAlign": "left", "padding": "11px 16px", "font": "600 10px 'JetBrains Mono',monospace", "letterSpacing": ".1em", "color": "#5F6270", "borderBottom": "1px solid #EFEDE8" }}>
                   SESSION
                 </th>
-                <th style={{ "textAlign": "left", "padding": "11px 16px", "font": "600 10px 'JetBrains Mono',monospace", "letterSpacing": ".1em", "color": "#6B6E7A", "borderBottom": "1px solid #EFEDE8" }}>
+                <th style={{ "textAlign": "left", "padding": "11px 16px", "font": "600 10px 'JetBrains Mono',monospace", "letterSpacing": ".1em", "color": "#5F6270", "borderBottom": "1px solid #EFEDE8" }}>
                   OWNER
                 </th>
-                <th style={{ "textAlign": "right", "padding": "11px 16px", "font": "600 10px 'JetBrains Mono',monospace", "letterSpacing": ".1em", "color": "#6B6E7A", "borderBottom": "1px solid #EFEDE8" }}>
+                <th style={{ "textAlign": "right", "padding": "11px 16px", "font": "600 10px 'JetBrains Mono',monospace", "letterSpacing": ".1em", "color": "#5F6270", "borderBottom": "1px solid #EFEDE8" }}>
                   WAITING
                 </th>
-                <th style={{ "textAlign": "left", "padding": "11px 18px", "font": "600 10px 'JetBrains Mono',monospace", "letterSpacing": ".1em", "color": "#6B6E7A", "borderBottom": "1px solid #EFEDE8" }}>
+                <th style={{ "textAlign": "left", "padding": "11px 18px", "font": "600 10px 'JetBrains Mono',monospace", "letterSpacing": ".1em", "color": "#5F6270", "borderBottom": "1px solid #EFEDE8" }}>
                   STATE
                 </th>
               </tr>
@@ -57,7 +57,7 @@ export function Support({ v }: { v: V }) {
                         {r.id}
                       </button>
                     </td>
-                    <td style={{ "padding": "13px 16px", "borderBottom": "1px solid #F3F1EC", "font": "400 12.5px Archivo,sans-serif", "color": "#6B6E7A", "whiteSpace": "nowrap" }}>
+                    <td style={{ "padding": "13px 16px", "borderBottom": "1px solid #F3F1EC", "font": "400 12.5px Archivo,sans-serif", "color": "#5F6270", "whiteSpace": "nowrap" }}>
                       {r.channel}
                     </td>
                     <td style={{ "padding": "13px 16px", "borderBottom": "1px solid #F3F1EC", "font": "600 13px Archivo,sans-serif", "whiteSpace": "nowrap" }}>
@@ -69,7 +69,7 @@ export function Support({ v }: { v: V }) {
                     <td style={{ "padding": "13px 16px", "borderBottom": "1px solid #F3F1EC", "font": "500 12px 'JetBrains Mono',monospace", "color": "#174C4F", "whiteSpace": "nowrap" }}>
                       {r.session}
                     </td>
-                    <td style={{ "padding": "13px 16px", "borderBottom": "1px solid #F3F1EC", "font": "400 12.5px Archivo,sans-serif", "color": "#6B6E7A", "whiteSpace": "nowrap" }}>
+                    <td style={{ "padding": "13px 16px", "borderBottom": "1px solid #F3F1EC", "font": "400 12.5px Archivo,sans-serif", "color": "#5F6270", "whiteSpace": "nowrap" }}>
                       {r.owner}
                     </td>
                     <td style={{ "padding": "13px 16px", "borderBottom": "1px solid #F3F1EC", "textAlign": "right", "font": "500 12.5px 'JetBrains Mono',monospace", "whiteSpace": "nowrap" }}>
@@ -86,7 +86,7 @@ export function Support({ v }: { v: V }) {
             </tbody>
           </table>
         </div>
-        <div style={{ "padding": "14px 18px", "background": "#FBFAF8", "borderTop": "1px solid #EFEDE8", "font": "400 12.5px/1.6 Archivo,sans-serif", "color": "#6B6E7A", "textWrap": "pretty" }}>
+        <div style={{ "padding": "14px 18px", "background": "#FBFAF8", "borderTop": "1px solid #EFEDE8", "font": "400 12.5px/1.6 Archivo,sans-serif", "color": "#5F6270", "textWrap": "pretty" }}>
           Anything about money moves to Refunds & disputes, where the meter evidence is attached. Support answers questions; disputes make decisions.
         </div>
       </div>
@@ -95,7 +95,7 @@ export function Support({ v }: { v: V }) {
           <div style={{ "font": "600 15px Archivo,sans-serif" }}>
             Standard replies
           </div>
-          <div style={{ "marginTop": "4px", "font": "400 12.5px Archivo,sans-serif", "color": "#6B6E7A" }}>
+          <div style={{ "marginTop": "4px", "font": "400 12.5px Archivo,sans-serif", "color": "#5F6270" }}>
             {"The session data fills itself in. Sends to "}
             <strong style={{ "color": "#14151A" }}>
               {v.replyTarget}
@@ -118,7 +118,7 @@ export function Support({ v }: { v: V }) {
           </div>
           <div style={{ "marginTop": "14px", "display": "flex", "flexDirection": "column", "gap": "11px" }}>
             <div style={{ "display": "flex", "alignItems": "baseline", "justifyContent": "space-between", "gap": "12px" }}>
-              <span style={{ "font": "400 13px Archivo,sans-serif", "color": "#6B6E7A" }}>
+              <span style={{ "font": "400 13px Archivo,sans-serif", "color": "#5F6270" }}>
                 First response, in-app
               </span>
               <span style={{ "font": "600 12.5px 'JetBrains Mono',monospace" }}>
@@ -126,7 +126,7 @@ export function Support({ v }: { v: V }) {
               </span>
             </div>
             <div style={{ "display": "flex", "alignItems": "baseline", "justifyContent": "space-between", "gap": "12px" }}>
-              <span style={{ "font": "400 13px Archivo,sans-serif", "color": "#6B6E7A" }}>
+              <span style={{ "font": "400 13px Archivo,sans-serif", "color": "#5F6270" }}>
                 First response, stranded driver
               </span>
               <span style={{ "font": "600 12.5px 'JetBrains Mono',monospace" }}>
@@ -134,7 +134,7 @@ export function Support({ v }: { v: V }) {
               </span>
             </div>
             <div style={{ "display": "flex", "alignItems": "baseline", "justifyContent": "space-between", "gap": "12px" }}>
-              <span style={{ "font": "400 13px Archivo,sans-serif", "color": "#6B6E7A" }}>
+              <span style={{ "font": "400 13px Archivo,sans-serif", "color": "#5F6270" }}>
                 Refund decision
               </span>
               <span style={{ "font": "600 12.5px 'JetBrains Mono',monospace" }}>
@@ -142,7 +142,7 @@ export function Support({ v }: { v: V }) {
               </span>
             </div>
             <div style={{ "display": "flex", "alignItems": "baseline", "justifyContent": "space-between", "gap": "12px" }}>
-              <span style={{ "font": "400 13px Archivo,sans-serif", "color": "#6B6E7A" }}>
+              <span style={{ "font": "400 13px Archivo,sans-serif", "color": "#5F6270" }}>
                 Money back on the card
               </span>
               <span style={{ "font": "600 12.5px 'JetBrains Mono',monospace" }}>
@@ -150,7 +150,7 @@ export function Support({ v }: { v: V }) {
               </span>
             </div>
           </div>
-          <div style={{ "marginTop": "14px", "paddingTop": "13px", "borderTop": "1px solid #EFEDE8", "font": "400 12.5px/1.55 Archivo,sans-serif", "color": "#6B6E7A", "textWrap": "pretty" }}>
+          <div style={{ "marginTop": "14px", "paddingTop": "13px", "borderTop": "1px solid #EFEDE8", "font": "400 12.5px/1.55 Archivo,sans-serif", "color": "#5F6270", "textWrap": "pretty" }}>
             A stranded driver at a faulted charger is the only contact that pages someone. Everything else waits for working hours.
           </div>
         </div>

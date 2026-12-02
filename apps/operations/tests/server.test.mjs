@@ -35,7 +35,7 @@ test('staging hides prototypes, the legacy console and the demo landing page', a
   await new Promise((r) => s2.listen(0, '127.0.0.1', r));
   const b2 = 'http://127.0.0.1:' + s2.address().port;
   try {
-    for (const p of ['/prototype/operations.dc.html', '/prototype/', '/live', '/start.html']) assert.equal((await fetch(b2 + p, { redirect: 'manual' })).status, 404, p);
+    for (const p of ['/prototype/operations.dc.html', '/prototype/', '/live', '/start.html', '/start.js']) assert.equal((await fetch(b2 + p, { redirect: 'manual' })).status, 404, p);
     assert.deepEqual(await (await fetch(b2 + '/healthz')).json(), { status: 'ok', profile: 'staging' });
   } finally { s2.close(); }
 });

@@ -14,7 +14,7 @@ export const palette = {
   teal700: '#0E3336',
   teal600: '#174C4F',
   teal500: '#2A6467',
-  teal300: '#8FB3B2',
+  teal300: '#A9C6C5', // lightened from #8FB3B2 for WCAG AA on teal (Phase 5.1, A-25)
   teal100: '#E7F0EE',
   teal50: '#F1F5F3',
   // Energy accent
@@ -23,7 +23,7 @@ export const palette = {
   ink: '#14151A',
   ink900: '#101116',
   slate600: '#54576A',
-  slate500: '#6B6E7A',
+  slate500: '#5F6270', // darkened from #6B6E7A for WCAG AA on warm greys (Phase 5.1, A-25)
   slate400: '#8C909E',
   slate300: '#9A9DA8',
   stone300: '#C9C6BE',

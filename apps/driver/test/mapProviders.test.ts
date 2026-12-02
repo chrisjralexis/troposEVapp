@@ -21,7 +21,7 @@ describe('map and routing providers', () => {
   });
 
   it('the map loads no CDN script and never fabricates a route or drive time', () => {
-    const src = readFileSync(join(__dirname, '../src/components/TroposMapView.tsx'), 'utf8');
+    const src = ['TroposMapView.tsx', 'TroposMapView.web.tsx', 'mapHtml.ts'].map((f) => readFileSync(join(__dirname, '../src/components', f), 'utf8')).join('\n');
     for (const host of ['unpkg.com', 'project-osrm.org', 'arcgisonline.com', 'tile.openstreetmap.org', 'cdn']) expect(src).not.toContain(host);
     expect(src).toMatch(/mins: null, source: 'unavailable'/);
     expect(src).not.toMatch(/dashArray/);

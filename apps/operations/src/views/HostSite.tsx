@@ -16,7 +16,7 @@ export function HostSite({ v }: { v: V }) {
               <div style={{ "font": "600 17px Archivo,sans-serif" }}>
                 Blue Horizon Grand Anse
               </div>
-              <div style={{ "marginTop": "5px", "font": "400 13px Archivo,sans-serif", "color": "#6B6E7A" }}>
+              <div style={{ "marginTop": "5px", "font": "400 13px Archivo,sans-serif", "color": "#5F6270" }}>
                 Camerhogne Park, Grand Anse, St. George · hosted for REAP Charge
               </div>
             </div>
@@ -29,7 +29,7 @@ export function HostSite({ v }: { v: V }) {
               <Fragment key={k$i}>
                 <div style={{ "background": "#FBFAF8", "border": "1px solid #EFEDE8", "borderRadius": "11px", "padding": "14px" }}>
                   <div style={{ "display": "flex", "alignItems": "flex-start", "justifyContent": "space-between", "gap": "8px" }}>
-                    <span style={{ "font": "500 10px 'JetBrains Mono',monospace", "letterSpacing": ".11em", "color": "#6B6E7A" }}>
+                    <span style={{ "font": "500 10px 'JetBrains Mono',monospace", "letterSpacing": ".11em", "color": "#5F6270" }}>
                       {k.label}
                     </span>
                     <span title={k.srcTitle} style={{ "flex": "none", "padding": "2px 6px", "borderRadius": "999px", "background": `${k.pBg}`, "color": `${k.pFg}`, "font": "600 8.5px 'JetBrains Mono',monospace", "letterSpacing": ".08em" }}>
@@ -39,7 +39,7 @@ export function HostSite({ v }: { v: V }) {
                   <div style={{ "marginTop": "10px", "font": "600 21px/1 'JetBrains Mono',monospace" }}>
                     {k.value}
                   </div>
-                  <div style={{ "marginTop": "7px", "font": "400 11.5px Archivo,sans-serif", "color": "#6B6E7A" }}>
+                  <div style={{ "marginTop": "7px", "font": "400 11.5px Archivo,sans-serif", "color": "#5F6270" }}>
                     {k.note}
                   </div>
                 </div>
@@ -52,7 +52,7 @@ export function HostSite({ v }: { v: V }) {
             <div style={{ "font": "600 15px Archivo,sans-serif" }}>
               {"Revenue at your hosted sites · September ("}{v.currency}{")"}
             </div>
-            <div style={{ "font": "400 12.5px Archivo,sans-serif", "color": "#6B6E7A" }}>
+            <div style={{ "font": "400 12.5px Archivo,sans-serif", "color": "#5F6270" }}>
               Hosted sites only · VAT 15%
             </div>
           </div>
@@ -60,19 +60,19 @@ export function HostSite({ v }: { v: V }) {
             <table style={{ "width": "100%", "borderCollapse": "collapse", "minWidth": "640px" }}>
               <thead>
                 <tr>
-                  <th style={{ "textAlign": "left", "padding": "11px 18px", "font": "600 10px 'JetBrains Mono',monospace", "letterSpacing": ".1em", "color": "#6B6E7A", "borderBottom": "1px solid #EFEDE8" }}>
+                  <th style={{ "textAlign": "left", "padding": "11px 18px", "font": "600 10px 'JetBrains Mono',monospace", "letterSpacing": ".1em", "color": "#5F6270", "borderBottom": "1px solid #EFEDE8" }}>
                     SITE
                   </th>
-                  <th style={{ "textAlign": "right", "padding": "11px 14px", "font": "600 10px 'JetBrains Mono',monospace", "letterSpacing": ".1em", "color": "#6B6E7A", "borderBottom": "1px solid #EFEDE8" }}>
+                  <th style={{ "textAlign": "right", "padding": "11px 14px", "font": "600 10px 'JetBrains Mono',monospace", "letterSpacing": ".1em", "color": "#5F6270", "borderBottom": "1px solid #EFEDE8" }}>
                     UTILISATION
                   </th>
-                  <th style={{ "textAlign": "right", "padding": "11px 14px", "font": "600 10px 'JetBrains Mono',monospace", "letterSpacing": ".1em", "color": "#6B6E7A", "borderBottom": "1px solid #EFEDE8" }}>
+                  <th style={{ "textAlign": "right", "padding": "11px 14px", "font": "600 10px 'JetBrains Mono',monospace", "letterSpacing": ".1em", "color": "#5F6270", "borderBottom": "1px solid #EFEDE8" }}>
                     NET
                   </th>
-                  <th style={{ "textAlign": "right", "padding": "11px 14px", "font": "600 10px 'JetBrains Mono',monospace", "letterSpacing": ".1em", "color": "#6B6E7A", "borderBottom": "1px solid #EFEDE8" }}>
+                  <th style={{ "textAlign": "right", "padding": "11px 14px", "font": "600 10px 'JetBrains Mono',monospace", "letterSpacing": ".1em", "color": "#5F6270", "borderBottom": "1px solid #EFEDE8" }}>
                     VAT
                   </th>
-                  <th style={{ "textAlign": "right", "padding": "11px 18px", "font": "600 10px 'JetBrains Mono',monospace", "letterSpacing": ".1em", "color": "#6B6E7A", "borderBottom": "1px solid #EFEDE8" }}>
+                  <th style={{ "textAlign": "right", "padding": "11px 18px", "font": "600 10px 'JetBrains Mono',monospace", "letterSpacing": ".1em", "color": "#5F6270", "borderBottom": "1px solid #EFEDE8" }}>
                     GROSS
                   </th>
                 </tr>
@@ -85,7 +85,7 @@ export function HostSite({ v }: { v: V }) {
                         <div style={{ "font": `${hs.font}` }}>
                           {hs.name}
                         </div>
-                        <div style={{ "marginTop": "3px", "font": "400 11.5px Archivo,sans-serif", "color": "#6B6E7A" }}>
+                        <div style={{ "marginTop": "3px", "font": "400 11.5px Archivo,sans-serif", "color": "#5F6270" }}>
                           {hs.meta}
                         </div>
                       </td>
@@ -107,7 +107,7 @@ export function HostSite({ v }: { v: V }) {
               </tbody>
             </table>
           </div>
-          <div style={{ "padding": "12px 18px", "background": "#FBFAF8", "borderTop": "1px solid #EFEDE8", "font": "400 12px/1.55 Archivo,sans-serif", "color": "#6B6E7A", "textWrap": "pretty" }}>
+          <div style={{ "padding": "12px 18px", "background": "#FBFAF8", "borderTop": "1px solid #EFEDE8", "font": "400 12px/1.55 Archivo,sans-serif", "color": "#5F6270", "textWrap": "pretty" }}>
             Net + VAT = gross on every row, to the cent. Utilisation is connector-hours in use ÷ connector-hours available. Other operators' sites and REAP's own sites are outside this view.
           </div>
         </div>
@@ -115,7 +115,7 @@ export function HostSite({ v }: { v: V }) {
           <div style={{ "font": "600 15px Archivo,sans-serif" }}>
             {"Your share at Grand Anse · September ("}{v.currency}{")"}
           </div>
-          <div style={{ "marginTop": "6px", "font": "400 12.5px/1.5 Archivo,sans-serif", "color": "#6B6E7A", "maxWidth": "560px", "textWrap": "pretty" }}>
+          <div style={{ "marginTop": "6px", "font": "400 12.5px/1.5 Archivo,sans-serif", "color": "#5F6270", "maxWidth": "560px", "textWrap": "pretty" }}>
             A site host sees the revenue their site produced and the share due to them. Driver identity, other operators’ sites and REAP’s own margin are outside this scope.
           </div>
           <div style={{ "marginTop": "16px", "display": "flex", "flexDirection": "column" }}>
@@ -128,7 +128,7 @@ export function HostSite({ v }: { v: V }) {
                       <div style={{ "font": `${w.font}` }}>
                         {w.label}
                       </div>
-                      <div style={{ "marginTop": "2px", "font": "400 11.5px Archivo,sans-serif", "color": "#6B6E7A" }}>
+                      <div style={{ "marginTop": "2px", "font": "400 11.5px Archivo,sans-serif", "color": "#5F6270" }}>
                         {w.note}
                       </div>
                     </div>
@@ -157,7 +157,7 @@ export function HostSite({ v }: { v: V }) {
                     <div style={{ "font": "600 13px Archivo,sans-serif" }}>
                       {e.title}
                     </div>
-                    <div style={{ "marginTop": "3px", "font": "400 12px/1.5 Archivo,sans-serif", "color": "#6B6E7A" }}>
+                    <div style={{ "marginTop": "3px", "font": "400 12px/1.5 Archivo,sans-serif", "color": "#5F6270" }}>
                       {e.body}
                     </div>
                   </div>

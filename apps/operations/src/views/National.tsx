@@ -14,7 +14,7 @@ export function National({ v }: { v: V }) {
           <Fragment key={k$i}>
             <div style={{ "background": "#fff", "border": "1px solid #D8D5CF", "borderRadius": "12px", "padding": "15px" }}>
               <div style={{ "display": "flex", "alignItems": "flex-start", "justifyContent": "space-between", "gap": "8px" }}>
-                <span style={{ "font": "500 10px 'JetBrains Mono',monospace", "letterSpacing": ".11em", "color": "#6B6E7A" }}>
+                <span style={{ "font": "500 10px 'JetBrains Mono',monospace", "letterSpacing": ".11em", "color": "#5F6270" }}>
                   {k.label}
                 </span>
                 <span title={k.srcTitle} style={{ "flex": "none", "padding": "2px 6px", "borderRadius": "999px", "background": `${k.pBg}`, "color": `${k.pFg}`, "font": "600 8.5px 'JetBrains Mono',monospace", "letterSpacing": ".08em" }}>
@@ -24,7 +24,7 @@ export function National({ v }: { v: V }) {
               <div style={{ "marginTop": "11px", "font": "600 26px/1 'JetBrains Mono',monospace", "color": `${k.color}` }}>
                 {k.value}
               </div>
-              <div style={{ "marginTop": "7px", "font": "400 11.5px Archivo,sans-serif", "color": "#6B6E7A" }}>
+              <div style={{ "marginTop": "7px", "font": "400 11.5px Archivo,sans-serif", "color": "#5F6270" }}>
                 {k.note}
               </div>
             </div>
@@ -37,25 +37,25 @@ export function National({ v }: { v: V }) {
             <div style={{ "font": "600 16px Archivo,sans-serif", "color": "#F1F5F3" }}>
               {v.natTargetTitle ?? "National target · 20% EV share of new registrations by 2030"}
             </div>
-            <span style={{ "font": "500 10px 'JetBrains Mono',monospace", "letterSpacing": ".12em", "color": "#8FB3B2" }}>
+            <span style={{ "font": "500 10px 'JetBrains Mono',monospace", "letterSpacing": ".12em", "color": "#A9C6C5" }}>
               NDC TRANSPORT
             </span>
           </div>
           <div style={{ "marginTop": "20px", "display": "flex", "alignItems": "flex-end", "gap": "10px" }}>
             <div style={{ "font": "600 42px/1 'JetBrains Mono',monospace", "color": "#E3E52C" }}>
               {v.natShare ?? "4.1"}
-              <span style={{ "fontSize": "19px", "color": "#8FB3B2" }}>
+              <span style={{ "fontSize": "19px", "color": "#A9C6C5" }}>
                 %
               </span>
             </div>
-            <div style={{ "paddingBottom": "6px", "font": "400 12.5px Archivo,sans-serif", "color": "#8FB3B2" }}>
+            <div style={{ "paddingBottom": "6px", "font": "400 12.5px Archivo,sans-serif", "color": "#A9C6C5" }}>
               of new registrations, year to date
             </div>
           </div>
           <div style={{ "marginTop": "16px", "height": "8px", "background": "#0F3B3E", "borderRadius": "4px", "overflow": "hidden" }}>
             <div style={{ "width": "20.5%", "height": "8px", "background": "#E3E52C" }}></div>
           </div>
-          <div style={{ "marginTop": "9px", "display": "flex", "justifyContent": "space-between", "font": "400 11.5px Archivo,sans-serif", "color": "#8FB3B2" }}>
+          <div style={{ "marginTop": "9px", "display": "flex", "justifyContent": "space-between", "font": "400 11.5px Archivo,sans-serif", "color": "#A9C6C5" }}>
             <span>
               {v.natShareLabel ?? "2026 · 4.1%"}
             </span>
@@ -68,7 +68,7 @@ export function National({ v }: { v: V }) {
               <div style={{ "font": "600 18px/1 'JetBrains Mono',monospace", "color": "#F1F5F3" }}>
                 {v.natEvs ?? "386"}
               </div>
-              <div style={{ "marginTop": "5px", "font": "400 11px Archivo,sans-serif", "color": "#8FB3B2" }}>
+              <div style={{ "marginTop": "5px", "font": "400 11px Archivo,sans-serif", "color": "#A9C6C5" }}>
                 EVs registered
               </div>
             </div>
@@ -76,7 +76,7 @@ export function National({ v }: { v: V }) {
               <div style={{ "font": "600 18px/1 'JetBrains Mono',monospace", "color": "#F1F5F3" }}>
                 {v.natEvsDelta ?? "+64"}
               </div>
-              <div style={{ "marginTop": "5px", "font": "400 11px Archivo,sans-serif", "color": "#8FB3B2" }}>
+              <div style={{ "marginTop": "5px", "font": "400 11px Archivo,sans-serif", "color": "#A9C6C5" }}>
                 This quarter
               </div>
             </div>
@@ -84,7 +84,7 @@ export function National({ v }: { v: V }) {
               <div style={{ "font": "600 18px/1 'JetBrains Mono',monospace", "color": "#F1F5F3" }}>
                 {v.natRatio ?? "1 : 6.7"}
               </div>
-              <div style={{ "marginTop": "5px", "font": "400 11px Archivo,sans-serif", "color": "#8FB3B2" }}>
+              <div style={{ "marginTop": "5px", "font": "400 11px Archivo,sans-serif", "color": "#A9C6C5" }}>
                 Public connector per EV
               </div>
             </div>
@@ -94,18 +94,18 @@ export function National({ v }: { v: V }) {
           <div style={{ "font": "600 15px Archivo,sans-serif" }}>
             Charging energy by month
           </div>
-          <div style={{ "marginTop": "4px", "font": "400 12.5px Archivo,sans-serif", "color": "#6B6E7A" }}>
+          <div style={{ "marginTop": "4px", "font": "400 12.5px Archivo,sans-serif", "color": "#5F6270" }}>
             All operators reporting to Tropos · MWh delivered nationally
           </div>
           <div style={{ "marginTop": "20px", "display": "flex", "alignItems": "flex-end", "gap": "8px", "height": "150px" }}>
             {(v.natMonths ?? []).map((m: any, m$i: number) => (
               <Fragment key={m$i}>
                 <div style={{ "flex": "1", "display": "flex", "flexDirection": "column", "alignItems": "center", "gap": "8px", "height": "100%", "justifyContent": "flex-end" }}>
-                  <div style={{ "font": "500 10px 'JetBrains Mono',monospace", "color": "#6B6E7A" }}>
+                  <div style={{ "font": "500 10px 'JetBrains Mono',monospace", "color": "#5F6270" }}>
                     {m.value}
                   </div>
                   <div style={{ "width": "100%", "flex": "none", "height": `${m.h}`, "background": `${m.c}`, "borderRadius": "4px 4px 0 0", "minHeight": "3px" }}></div>
-                  <div style={{ "font": "500 9.5px 'JetBrains Mono',monospace", "letterSpacing": ".06em", "color": "#6B6E7A" }}>
+                  <div style={{ "font": "500 9.5px 'JetBrains Mono',monospace", "letterSpacing": ".06em", "color": "#5F6270" }}>
                     {m.label}
                   </div>
                 </div>
@@ -119,7 +119,7 @@ export function National({ v }: { v: V }) {
           <div style={{ "font": "600 15px Archivo,sans-serif" }}>
             Coverage by parish
           </div>
-          <div style={{ "font": "400 12.5px Archivo,sans-serif", "color": "#6B6E7A" }}>
+          <div style={{ "font": "400 12.5px Archivo,sans-serif", "color": "#5F6270" }}>
             Six parishes and dependency · sites operated by four licensed operators
           </div>
         </div>
@@ -127,28 +127,28 @@ export function National({ v }: { v: V }) {
           <table style={{ "width": "100%", "borderCollapse": "collapse", "minWidth": "760px" }}>
             <thead>
               <tr>
-                <th style={{ "textAlign": "left", "padding": "11px 18px", "font": "600 10px 'JetBrains Mono',monospace", "letterSpacing": ".1em", "color": "#6B6E7A", "borderBottom": "1px solid #EFEDE8" }}>
+                <th style={{ "textAlign": "left", "padding": "11px 18px", "font": "600 10px 'JetBrains Mono',monospace", "letterSpacing": ".1em", "color": "#5F6270", "borderBottom": "1px solid #EFEDE8" }}>
                   PARISH
                 </th>
-                <th style={{ "textAlign": "right", "padding": "11px 16px", "font": "600 10px 'JetBrains Mono',monospace", "letterSpacing": ".1em", "color": "#6B6E7A", "borderBottom": "1px solid #EFEDE8" }}>
+                <th style={{ "textAlign": "right", "padding": "11px 16px", "font": "600 10px 'JetBrains Mono',monospace", "letterSpacing": ".1em", "color": "#5F6270", "borderBottom": "1px solid #EFEDE8" }}>
                   SITES
                 </th>
-                <th style={{ "textAlign": "right", "padding": "11px 16px", "font": "600 10px 'JetBrains Mono',monospace", "letterSpacing": ".1em", "color": "#6B6E7A", "borderBottom": "1px solid #EFEDE8" }}>
+                <th style={{ "textAlign": "right", "padding": "11px 16px", "font": "600 10px 'JetBrains Mono',monospace", "letterSpacing": ".1em", "color": "#5F6270", "borderBottom": "1px solid #EFEDE8" }}>
                   CONNECTORS
                 </th>
-                <th style={{ "textAlign": "right", "padding": "11px 16px", "font": "600 10px 'JetBrains Mono',monospace", "letterSpacing": ".1em", "color": "#6B6E7A", "borderBottom": "1px solid #EFEDE8" }}>
+                <th style={{ "textAlign": "right", "padding": "11px 16px", "font": "600 10px 'JetBrains Mono',monospace", "letterSpacing": ".1em", "color": "#5F6270", "borderBottom": "1px solid #EFEDE8" }}>
                   EVS
                 </th>
-                <th style={{ "textAlign": "right", "padding": "11px 16px", "font": "600 10px 'JetBrains Mono',monospace", "letterSpacing": ".1em", "color": "#6B6E7A", "borderBottom": "1px solid #EFEDE8" }}>
+                <th style={{ "textAlign": "right", "padding": "11px 16px", "font": "600 10px 'JetBrains Mono',monospace", "letterSpacing": ".1em", "color": "#5F6270", "borderBottom": "1px solid #EFEDE8" }}>
                   EVS / CONNECTOR
                 </th>
-                <th style={{ "textAlign": "left", "padding": "11px 16px", "font": "600 10px 'JetBrains Mono',monospace", "letterSpacing": ".1em", "color": "#6B6E7A", "borderBottom": "1px solid #EFEDE8" }}>
+                <th style={{ "textAlign": "left", "padding": "11px 16px", "font": "600 10px 'JetBrains Mono',monospace", "letterSpacing": ".1em", "color": "#5F6270", "borderBottom": "1px solid #EFEDE8" }}>
                   COVERAGE
                 </th>
-                <th style={{ "textAlign": "right", "padding": "11px 16px", "font": "600 10px 'JetBrains Mono',monospace", "letterSpacing": ".1em", "color": "#6B6E7A", "borderBottom": "1px solid #EFEDE8" }}>
+                <th style={{ "textAlign": "right", "padding": "11px 16px", "font": "600 10px 'JetBrains Mono',monospace", "letterSpacing": ".1em", "color": "#5F6270", "borderBottom": "1px solid #EFEDE8" }}>
                   SESSIONS MTD
                 </th>
-                <th style={{ "textAlign": "right", "padding": "11px 18px", "font": "600 10px 'JetBrains Mono',monospace", "letterSpacing": ".1em", "color": "#6B6E7A", "borderBottom": "1px solid #EFEDE8" }}>
+                <th style={{ "textAlign": "right", "padding": "11px 18px", "font": "600 10px 'JetBrains Mono',monospace", "letterSpacing": ".1em", "color": "#5F6270", "borderBottom": "1px solid #EFEDE8" }}>
                   ENERGY MTD
                 </th>
               </tr>
@@ -194,7 +194,7 @@ export function National({ v }: { v: V }) {
             </tbody>
           </table>
         </div>
-        <div style={{ "padding": "14px 18px", "background": "#FBFAF8", "borderTop": "1px solid #EFEDE8", "font": "400 12.5px/1.5 Archivo,sans-serif", "color": "#6B6E7A", "textWrap": "pretty" }}>
+        <div style={{ "padding": "14px 18px", "background": "#FBFAF8", "borderTop": "1px solid #EFEDE8", "font": "400 12.5px/1.5 Archivo,sans-serif", "color": "#5F6270", "textWrap": "pretty" }}>
           {v.ratioNote}
         </div>
       </div>
@@ -203,7 +203,7 @@ export function National({ v }: { v: V }) {
           <div style={{ "font": "600 15px Archivo,sans-serif" }}>
             Activity by network
           </div>
-          <div style={{ "font": "400 12.5px Archivo,sans-serif", "color": "#6B6E7A" }}>
+          <div style={{ "font": "400 12.5px Archivo,sans-serif", "color": "#5F6270" }}>
             {v.natPeriodNote ?? "September · groups under 5 sessions are suppressed"}
           </div>
         </div>
@@ -211,13 +211,13 @@ export function National({ v }: { v: V }) {
           <table style={{ "width": "100%", "borderCollapse": "collapse", "minWidth": "520px" }}>
             <thead>
               <tr>
-                <th style={{ "textAlign": "left", "padding": "11px 18px", "font": "600 10px 'JetBrains Mono',monospace", "letterSpacing": ".1em", "color": "#6B6E7A", "borderBottom": "1px solid #EFEDE8" }}>
+                <th style={{ "textAlign": "left", "padding": "11px 18px", "font": "600 10px 'JetBrains Mono',monospace", "letterSpacing": ".1em", "color": "#5F6270", "borderBottom": "1px solid #EFEDE8" }}>
                   NETWORK
                 </th>
-                <th style={{ "textAlign": "right", "padding": "11px 16px", "font": "600 10px 'JetBrains Mono',monospace", "letterSpacing": ".1em", "color": "#6B6E7A", "borderBottom": "1px solid #EFEDE8" }}>
+                <th style={{ "textAlign": "right", "padding": "11px 16px", "font": "600 10px 'JetBrains Mono',monospace", "letterSpacing": ".1em", "color": "#5F6270", "borderBottom": "1px solid #EFEDE8" }}>
                   SESSIONS
                 </th>
-                <th style={{ "textAlign": "right", "padding": "11px 18px", "font": "600 10px 'JetBrains Mono',monospace", "letterSpacing": ".1em", "color": "#6B6E7A", "borderBottom": "1px solid #EFEDE8" }}>
+                <th style={{ "textAlign": "right", "padding": "11px 18px", "font": "600 10px 'JetBrains Mono',monospace", "letterSpacing": ".1em", "color": "#5F6270", "borderBottom": "1px solid #EFEDE8" }}>
                   ENERGY
                 </th>
               </tr>

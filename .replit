@@ -1,7 +1,7 @@
-# Tropos ecosystem — runs Core API (4000), Energy (5174) and Operations (3000).
-# Open the webview on port 3000 → /start.html (sandbox landing page) or /?role=operator
-# for Operations; port 5174 for Tropos Energy. Synthetic data only; do not deploy publicly.
-run = "npm install && node scripts/dev-all.mjs"
+# Tropos ecosystem (npm run demo): Core API 4000, Operations 3000, Energy 5174, Driver web 8081.
+# Open the webview on port 3000 → /start.html (Tropos Experience Centre). Synthetic data only;
+# private preview only — do not deploy publicly.
+run = "npm install && npm run demo"
 modules = ["nodejs-22"]
 
 [env]
@@ -20,3 +20,7 @@ externalPort = 3001
 [[ports]]
 localPort = 4000
 externalPort = 3002
+
+[[ports]]
+localPort = 8081
+externalPort = 3003

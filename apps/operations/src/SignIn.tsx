@@ -14,7 +14,7 @@ export function SignIn({ profile, notice, error, onSignIn }: { profile: string; 
           </p>
           {error ? <p role="alert" style={{ margin: '0 0 14px', padding: '10px 12px', background: '#FDF1EF', color: '#8E2B20', borderRadius: '9px', font: '500 13px/1.45 Archivo,sans-serif' }}>{error}</p> : null}
           <button onClick={onSignIn} style={{ width: '100%', height: '42px', background: '#174C4F', color: '#F1F5F3', border: 0, borderRadius: '9px', font: '600 14px Archivo,sans-serif', cursor: 'pointer' }}>Sign in</button>
-          <p style={{ margin: '14px 0 0', font: '400 12px/1.5 Archivo,sans-serif', color: '#6B6E7A' }}>{notice} Access is by invitation only.</p>
+          <p style={{ margin: '14px 0 0', font: '400 12px/1.5 Archivo,sans-serif', color: '#5F6270' }}>{notice} Access is by invitation only.</p>
         </section>
       </main>
     </div>
