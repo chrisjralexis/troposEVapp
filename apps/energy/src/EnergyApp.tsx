@@ -6,7 +6,7 @@
 // use the same card, pill and type styles as the design. See docs/14-energy.md.
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { beginSignIn, completeSignIn, createBffSessionHolder, createTroposClient, TroposApiError, type EnergySiteDetail, type KeyValueStore, type OidcSettings, type Recommendations } from '@tropos/api-client';
-import { AlarmActions, DocumentsCard, HistoryCard, MaintenanceCard, PeriodChips, ScheduleReport, SiteForm, Stack } from './EnergyExtras';
+import { AlarmActions, DocumentsCard, EnergyDataCard, ReportAcknowledgementCard, HistoryCard, MaintenanceCard, PeriodChips, ScheduleReport, SiteForm, Stack } from './EnergyExtras';
 import { InspectionsCard, WarrantyCard } from './Inspections';
 import type { EnergySiteSummaryDto } from '@tropos/shared';
 import { Template } from './Template';
@@ -24,6 +24,7 @@ const store = {
 };
 
 // Synthetic development accounts only (example.invalid). Real sign-in uses the managed identity provider.
+const ROLE_LABEL: Record<string, string> = { energy_manager: 'Asset manager', energy_owner: 'Energy client', om_technician: 'O&M technician', site_owner: 'Site owner', platform_admin: 'Platform admin' };
 export const ACCOUNTS = [
   { email: 'energy.manager@example.invalid', label: 'REAP asset manager', note: 'All REAP-managed client portfolios', scope: 'all sites' },
   { email: 'host@example.invalid', label: 'Coral Cove Resort (fictional)', note: 'Solar + battery + EV charging host', scope: '1 site' },
@@ -36,7 +37,7 @@ const P = {
   reported: { bg: '#EEF1FE', fg: '#2B54D8', label: 'REPORTED', title: 'Supplied by a vendor platform or a person' },
   calculated: { bg: '#F3F1EC', fg: '#54576A', label: 'CALCULATED', title: 'Derived from measured or reported inputs' },
   estimated: { bg: '#FDF6E7', fg: '#7A4E06', label: 'ESTIMATED', title: 'Model or assumption based' },
-  unavailable: { bg: '#F3F1EC', fg: '#6B6E7A', label: 'NO DATA', title: 'Not available — shown as —' },
+  unavailable: { bg: '#F3F1EC', fg: '#5F6270', label: 'NO DATA', title: 'Not available — shown as —' },
 } as const;
 type Src = keyof typeof P;
 
@@ -44,7 +45,7 @@ export const fmtKwh = (v: number | null | undefined) => (v == null ? '—' : v >
 export const pct = (v: number | null | undefined) => (v == null ? '—' : (v * 100).toFixed(1) + '%');
 const tile = (label: string, value: string, src: Src, note = '', opts: Record<string, string> = {}) => {
   const p = P[src];
-  return { label, value, note, src: p.label, srcTitle: p.title, pBg: p.bg, pFg: p.fg, fg: src === 'unavailable' ? '#6B6E7A' : '#14151A', size: '26px', ...opts };
+  return { label, value, note, src: p.label, srcTitle: p.title, pBg: p.bg, pFg: p.fg, fg: src === 'unavailable' ? '#5F6270' : '#14151A', size: '26px', ...opts };
 };
 const KIND: Record<string, string> = { pv_array: 'PV array', inverter: 'Inverter', battery: 'Battery', meter: 'Meter', ev_charger: 'EV charger', gateway: 'Gateway', irradiance_sensor: 'Irradiance sensor' };
 const WO_KIND: Record<string, string> = { corrective: 'corrective', preventive: 'preventive', inspection: 'inspection', thermal_drone: 'thermal drone', power_quality: 'power quality', commissioning: 'commissioning' };
@@ -55,7 +56,7 @@ const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct
 export function status(s: EnergySiteSummaryDto) {
   if (s.lifecycle === 'planned') return { status: 'PLANNED · NO TELEMETRY', stBg: '#EEF1FE', stFg: '#2B54D8' };
   const u = s.underperformance;
-  if (!u) return { status: 'NO DATA', stBg: '#F3F1EC', stFg: '#6B6E7A' };
+  if (!u) return { status: 'NO DATA', stBg: '#F3F1EC', stFg: '#5F6270' };
   const label = u.severity === 'none' ? 'ON TRACK' : u.severity === 'watch' ? 'WATCH' : 'INVESTIGATE';
   const c = u.severity === 'none' ? ['#E6F4F0', '#0A6E55'] : u.severity === 'watch' ? ['#FDF6E7', '#7A4E06'] : ['#FDF1EF', '#8E2B20'];
   return { status: `${label} · ${pct(u.ratio)}`, stBg: c[0]!, stFg: c[1]! };
@@ -135,11 +136,18 @@ export function EnergyApp() {
     try { const r = await createTroposClient({ baseUrl: API }).devLogin(email); store.set(r.token); setToken(r.token); location.hash = ''; }
     catch (e) { toast(errText(e), 'warn'); }
   };
+  // Experience Centre deep link (development sign-in only): /?as=<synthetic account>. Ignored under OIDC.
+  useEffect(() => {
+    if (auth.mode !== 'dev' || token) return;
+    const as = new URLSearchParams(location.search).get('as');
+    if (as && ACCOUNTS.some((a) => a.email === as)) { history.replaceState(null, '', '/' + location.hash); void signIn(as); }
+  }, [auth.mode]); // eslint-disable-line react-hooks/exhaustive-deps
   const signOut = async () => {
     if (auth.mode === 'oidc') await holder.clear(); // revokes at Core and clears the cookie
     store.set(null); setToken(null); location.hash = '';
   };
   const authHeader = async () => ({ authorization: `Bearer ${auth.mode === 'oidc' ? await holder.accessToken() : token}` });
+  const fetcher = async (path: string, init: RequestInit = {}) => fetch(`${API}${path}`, { ...init, headers: { ...(init.headers as Record<string, string> | undefined), ...(await authHeader()) } });
   const uploadFile = async (ownerType: string, ownerId: string, file: File, kind: string) => {
     setUi((u) => ({ ...u, busy: 'upload' }));
     try {
@@ -176,7 +184,7 @@ export function EnergyApp() {
       name: s.name, meta: `${s.portfolio} · ${s.segment}${s.chargingSiteId ? ' · EV charging on site' : ''}${planned ? ' · planned, not yet commissioned' : ''}`,
       kwp: s.dcKwp.toFixed(1), gen: planned ? '—' : fmtKwh(s.generationKwh), yield: planned || s.specificYield == null ? '—' : s.specificYield.toFixed(1),
       pr: pct(s.performanceRatio), selfSuff: planned ? '—' : pct(s.selfSufficiency), data: planned ? '—' : pct(s.dataCompleteness),
-      alarms: s.openAlarms ? `${s.openAlarms} alarm${s.openAlarms === 1 ? '' : 's'}` : '0', alBg: s.openAlarms ? '#FDF1EF' : '#F3F1EC', alFg: s.openAlarms ? '#8E2B20' : '#6B6E7A',
+      alarms: s.openAlarms ? `${s.openAlarms} alarm${s.openAlarms === 1 ? '' : 's'}` : '0', alBg: s.openAlarms ? '#FDF1EF' : '#F3F1EC', alFg: s.openAlarms ? '#8E2B20' : '#5F6270',
       open: () => { location.hash = `#/site/${s.id}`; }, ...status(s),
     };
   });
@@ -223,7 +231,7 @@ export function EnergyApp() {
   }
   const writeEnergy = can('energy.write');
   const writeWo = can('workorders.write');
-  const devStyle: Record<string, [string, string]> = { SIMULATED: ['#FDF6E7', '#7A4E06'], 'NO TELEMETRY': ['#F3F1EC', '#6B6E7A'], CONNECTED: ['#E6F4F0', '#0A6E55'], FAULTED: ['#FDF1EF', '#8E2B20'], MAINTENANCE: ['#EEF1FE', '#2B54D8'], PLANNED: ['#EEF1FE', '#2B54D8'] };
+  const devStyle: Record<string, [string, string]> = { SIMULATED: ['#FDF6E7', '#7A4E06'], 'NO TELEMETRY': ['#F3F1EC', '#5F6270'], CONNECTED: ['#E6F4F0', '#0A6E55'], FAULTED: ['#FDF1EF', '#8E2B20'], MAINTENANCE: ['#EEF1FE', '#2B54D8'], PLANNED: ['#EEF1FE', '#2B54D8'] };
   const devList = (devices.data?.data ?? []).map((x) => {
     const integ = d?.integrations.find((i) => i.deviceId === x.id)?.assessment;
     const st = isPlanned ? 'PLANNED' : x.status === 'faulted' ? 'FAULTED' : x.status === 'maintenance' ? 'MAINTENANCE' : x.adapter === 'none' ? 'NO TELEMETRY' : 'SIMULATED';
@@ -231,7 +239,7 @@ export function EnergyApp() {
     return {
       id: x.id, kind: KIND[x.kind] ?? x.kind, make: x.manufacturer, model: x.model, status: st, bg: devStyle[st]![0], fg: devStyle[st]![1],
       route: integ ? `${integ.paths.join(' or ')} · vendor access: ${integ.status === 'verify' ? 'to verify' : integ.status}` : 'No telemetry path — nameplate data only',
-      extra: `${x.serial ? 'S/N ' + x.serial + ' · ' : ''}${w}`, warnFg: x.warrantyState === 'expired' ? '#8E2B20' : x.warrantyState === 'expiring' ? '#7A4E06' : '#6B6E7A',
+      extra: `${x.serial ? 'S/N ' + x.serial + ' · ' : ''}${w}`, warnFg: x.warrantyState === 'expired' ? '#8E2B20' : x.warrantyState === 'expiring' ? '#7A4E06' : '#5F6270',
       canEdit: writeEnergy && !isPlanned,
       toggleLabel: x.status === 'faulted' ? 'Mark in service' : 'Mark faulted',
       toggle: () => act('dev-' + x.id, () => client.request('POST', `/v1/energy/devices/${x.id}/update`, { status: x.status === 'faulted' ? 'in_service' : 'faulted' }), `${KIND[x.kind] ?? x.kind} ${x.model} updated.`),
@@ -239,7 +247,7 @@ export function EnergyApp() {
     };
   });
   const alarms = (d?.alarms ?? []).map((a) => ({ severity: a.severity, message: a.message, meta: `${a.raisedAt?.slice(0, 10)} · ${a.clearedAt ? 'cleared ' + a.clearedAt.slice(0, 10) : 'open'} · ${a.source}`, open: !a.clearedAt, dot: a.clearedAt ? '#9A9DA8' : '#C13B2E' }));
-  const woStyle: Record<string, [string, string]> = { done: ['#E6F4F0', '#0A6E55'], scheduled: ['#EEF1FE', '#2B54D8'], in_progress: ['#FDF6E7', '#7A4E06'], cancelled: ['#F3F1EC', '#6B6E7A'], open: ['#F3F1EC', '#54576A'] };
+  const woStyle: Record<string, [string, string]> = { done: ['#E6F4F0', '#0A6E55'], scheduled: ['#EEF1FE', '#2B54D8'], in_progress: ['#FDF6E7', '#7A4E06'], cancelled: ['#F3F1EC', '#5F6270'], open: ['#F3F1EC', '#54576A'] };
   const workOrders = (d?.workOrders ?? []).map((w) => {
     const dev = devList.find((x) => x.id === w.deviceId);
     const next = w.state === 'open' ? 'scheduled' : w.state === 'scheduled' ? 'in_progress' : w.state === 'in_progress' ? 'done' : null;
@@ -296,7 +304,7 @@ export function EnergyApp() {
     accounts: auth.mode === 'oidc'
       ? [{ email: '', label: 'Sign in with your REAP account', note: auth.error || (auth.profile === 'staging' ? 'Closed beta · invited users only · simulated vendor data' : 'Managed identity provider'), scope: 'MFA for managers', pick: () => signIn('') }]
       : auth.mode === null ? [] : ACCOUNTS.map((a) => ({ ...a, pick: () => signIn(a.email) })),
-    userLine: me ? `${me.name} · ${me.roles}` : '',
+    userLine: me ? `${me.name} · ${me.roles.split(', ').map((r) => ROLE_LABEL[r] ?? r.replace(/_/g, ' ')).join(', ')}` : '',
     signOut,
     portfolioSub: pf ? `Last 30 days · ${operating.length} operating site${operating.length === 1 ? '' : 's'}${sites.length > operating.length ? ` + ${sites.length - operating.length} planned` : ''} · ${pf.dcKwp.toFixed(1)} kWp DC` : '',
     portfolioTiles, siteRows,
@@ -354,6 +362,8 @@ export function EnergyApp() {
             onSave={(f) => void act('site-edit', () => client.request('POST', `/v1/energy/sites/${d.id}/update`, { name: f.name, dcKwp: Number(f.dcKwp), ...(f.refYieldPerDay ? { refYieldPerDay: Number(f.refYieldPerDay) } : {}) }), 'Site updated.')} />
         : <button onClick={() => setUi((u) => ({ ...u, form: 'site-edit' }))} style={{ marginTop: '12px', minHeight: '30px', padding: '0 11px', border: '1px solid #D8D5CF', borderRadius: '8px', background: '#fff', font: '600 12px Archivo,sans-serif', cursor: 'pointer' }}>Edit site details</button>) : null}
       <Stack>
+        <EnergyDataCard siteId={d.id} canWrite={writeEnergy} fetcher={fetcher} onImported={() => { site.reload(); portfolio.reload(); }} />
+        <ReportAcknowledgementCard siteId={d.id} fetcher={fetcher} canAcknowledge={!!me?.tenants.some((t) => t.role === 'energy_owner' || t.role === 'site_owner')} />
         <DocumentsCard client={client} siteId={d.id} canWrite={writeEnergy || writeWo} act={act} download={downloadDoc} upload={(file, kind) => uploadFile('energy_site', d.id, file, kind)} />
         <MaintenanceCard client={client} siteId={d.id} canWrite={writeWo} act={act} devices={devList.map((x) => ({ id: x.id, label: `${x.kind} · ${x.make} ${x.model}` }))} workOrders={workOrders.map((w) => ({ id: w.id, title: w.title, state: w.state }))} />
         <AlarmActions client={client} siteId={d.id} canWrite={writeWo} act={act} alarms={(d.alarms ?? []).map((a) => ({ id: a.id, message: a.message, severity: a.severity, open: !a.clearedAt, deviceId: a.deviceId }))} />

@@ -14,7 +14,7 @@ export function Tariffs({ v }: { v: V }) {
           <div style={{ "font": "600 15px Archivo,sans-serif" }}>
             Tariff builder
           </div>
-          <div style={{ "marginTop": "4px", "font": "400 12.5px Archivo,sans-serif", "color": "#6B6E7A" }}>
+          <div style={{ "marginTop": "4px", "font": "400 12.5px Archivo,sans-serif", "color": "#5F6270" }}>
             {v.tariffLive ? v.tariffSiteName : 'Public DC — Grand Anse'}
           </div>
           <div style={{ "marginTop": "16px", "display": "flex", "flexDirection": "column", "gap": "11px" }}>
@@ -25,7 +25,7 @@ export function Tariffs({ v }: { v: V }) {
                     <div style={{ "font": "600 13.5px Archivo,sans-serif" }}>
                       {t.label}
                     </div>
-                    <div style={{ "marginTop": "3px", "font": "400 11.5px Archivo,sans-serif", "color": "#6B6E7A" }}>
+                    <div style={{ "marginTop": "3px", "font": "400 11.5px Archivo,sans-serif", "color": "#5F6270" }}>
                       {t.note}
                     </div>
                   </div>
@@ -70,7 +70,7 @@ export function Tariffs({ v }: { v: V }) {
                     <div style={{ "font": "600 13.5px Archivo,sans-serif" }}>
                       {a.scope}
                     </div>
-                    <div style={{ "marginTop": "3px", "font": "400 11.5px Archivo,sans-serif", "color": "#6B6E7A" }}>
+                    <div style={{ "marginTop": "3px", "font": "400 11.5px Archivo,sans-serif", "color": "#5F6270" }}>
                       {a.detail}
                     </div>
                   </div>

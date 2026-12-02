@@ -18,7 +18,7 @@ export function Vehicles({ v }: { v: V }) {
               </button>
             </Fragment>
           ))}
-          <div style={{ "marginLeft": "auto", "font": "500 11px 'JetBrains Mono',monospace", "color": "#6B6E7A" }}>
+          <div style={{ "marginLeft": "auto", "font": "500 11px 'JetBrains Mono',monospace", "color": "#5F6270" }}>
             {v.vehCountLabel}
           </div>
         </div>
@@ -26,28 +26,28 @@ export function Vehicles({ v }: { v: V }) {
           <table style={{ "width": "100%", "borderCollapse": "collapse", "minWidth": "900px" }}>
             <thead>
               <tr>
-                <th style={{ "textAlign": "left", "padding": "11px 16px", "font": "600 10px 'JetBrains Mono',monospace", "letterSpacing": ".1em", "color": "#6B6E7A", "borderBottom": "1px solid #EFEDE8" }}>
+                <th style={{ "textAlign": "left", "padding": "11px 16px", "font": "600 10px 'JetBrains Mono',monospace", "letterSpacing": ".1em", "color": "#5F6270", "borderBottom": "1px solid #EFEDE8" }}>
                   VEHICLE
                 </th>
-                <th style={{ "textAlign": "left", "padding": "11px 16px", "font": "600 10px 'JetBrains Mono',monospace", "letterSpacing": ".1em", "color": "#6B6E7A", "borderBottom": "1px solid #EFEDE8" }}>
+                <th style={{ "textAlign": "left", "padding": "11px 16px", "font": "600 10px 'JetBrains Mono',monospace", "letterSpacing": ".1em", "color": "#5F6270", "borderBottom": "1px solid #EFEDE8" }}>
                   DRIVER
                 </th>
-                <th style={{ "textAlign": "left", "padding": "11px 16px", "font": "600 10px 'JetBrains Mono',monospace", "letterSpacing": ".1em", "color": "#6B6E7A", "borderBottom": "1px solid #EFEDE8" }}>
+                <th style={{ "textAlign": "left", "padding": "11px 16px", "font": "600 10px 'JetBrains Mono',monospace", "letterSpacing": ".1em", "color": "#5F6270", "borderBottom": "1px solid #EFEDE8" }}>
                   SOC
                 </th>
-                <th style={{ "textAlign": "left", "padding": "11px 16px", "font": "600 10px 'JetBrains Mono',monospace", "letterSpacing": ".1em", "color": "#6B6E7A", "borderBottom": "1px solid #EFEDE8" }}>
+                <th style={{ "textAlign": "left", "padding": "11px 16px", "font": "600 10px 'JetBrains Mono',monospace", "letterSpacing": ".1em", "color": "#5F6270", "borderBottom": "1px solid #EFEDE8" }}>
                   STATUS
                 </th>
-                <th style={{ "textAlign": "right", "padding": "11px 16px", "font": "600 10px 'JetBrains Mono',monospace", "letterSpacing": ".1em", "color": "#6B6E7A", "borderBottom": "1px solid #EFEDE8" }}>
+                <th style={{ "textAlign": "right", "padding": "11px 16px", "font": "600 10px 'JetBrains Mono',monospace", "letterSpacing": ".1em", "color": "#5F6270", "borderBottom": "1px solid #EFEDE8" }}>
                   RANGE
                 </th>
-                <th style={{ "textAlign": "left", "padding": "11px 16px", "font": "600 10px 'JetBrains Mono',monospace", "letterSpacing": ".1em", "color": "#6B6E7A", "borderBottom": "1px solid #EFEDE8" }}>
+                <th style={{ "textAlign": "left", "padding": "11px 16px", "font": "600 10px 'JetBrains Mono',monospace", "letterSpacing": ".1em", "color": "#5F6270", "borderBottom": "1px solid #EFEDE8" }}>
                   DEPOT
                 </th>
-                <th style={{ "textAlign": "right", "padding": "11px 16px", "font": "600 10px 'JetBrains Mono',monospace", "letterSpacing": ".1em", "color": "#6B6E7A", "borderBottom": "1px solid #EFEDE8" }}>
+                <th style={{ "textAlign": "right", "padding": "11px 16px", "font": "600 10px 'JetBrains Mono',monospace", "letterSpacing": ".1em", "color": "#5F6270", "borderBottom": "1px solid #EFEDE8" }}>
                   DEPARTS
                 </th>
-                <th style={{ "textAlign": "right", "padding": "11px 16px", "font": "600 10px 'JetBrains Mono',monospace", "letterSpacing": ".1em", "color": "#6B6E7A", "borderBottom": "1px solid #EFEDE8" }}>
+                <th style={{ "textAlign": "right", "padding": "11px 16px", "font": "600 10px 'JetBrains Mono',monospace", "letterSpacing": ".1em", "color": "#5F6270", "borderBottom": "1px solid #EFEDE8" }}>
                   PRIORITY
                 </th>
               </tr>
@@ -60,7 +60,7 @@ export function Vehicles({ v }: { v: V }) {
                       <div style={{ "font": "600 13.5px Archivo,sans-serif" }}>
                         {v.name}
                       </div>
-                      <div style={{ "marginTop": "3px", "font": "500 11px 'JetBrains Mono',monospace", "color": "#6B6E7A" }}>
+                      <div style={{ "marginTop": "3px", "font": "500 11px 'JetBrains Mono',monospace", "color": "#5F6270" }}>
                         {v.reg}
                       </div>
                     </td>
@@ -105,7 +105,7 @@ export function Vehicles({ v }: { v: V }) {
         </div>
         {v.vehNone ? (
           <>
-            <div style={{ "padding": "28px 18px", "textAlign": "center", "font": "400 13.5px Archivo,sans-serif", "color": "#6B6E7A" }}>
+            <div style={{ "padding": "28px 18px", "textAlign": "center", "font": "400 13.5px Archivo,sans-serif", "color": "#5F6270" }}>
               {"No vehicles match these filters. "}
               <button onClick={v.vehClear} style={{ "border": "0", "background": "transparent", "padding": "0", "font": "600 13.5px Archivo,sans-serif", "color": "#2B54D8", "cursor": "pointer", "textDecoration": "underline" }}>
                 Clear filters

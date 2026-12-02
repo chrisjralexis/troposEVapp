@@ -119,7 +119,7 @@ export function CodeEntry({ onSubmit }: { onSubmit: (code: string) => void }) {
   const [code, setCode] = useState('');
   return (
     <View style={{ gap: 8, width: '100%' }}>
-      <Text style={[s.label, { color: '#8FB3B2' }]}>{Platform.OS === 'web' ? 'ENTER THE CODE PRINTED ON THE CHARGER' : 'OR TYPE THE CODE'}</Text>
+      <Text style={[s.label, { color: '#A9C6C5' }]}>{Platform.OS === 'web' ? 'ENTER THE CODE PRINTED ON THE CHARGER' : 'OR TYPE THE CODE'}</Text>
       <TextInput value={code} onChangeText={setCode} autoCapitalize="characters" placeholder="e.g. GND-REAP-GRANDA-01, connector 1" placeholderTextColor="#5E8A88"
         style={s.input} accessibilityLabel="Charger code" onSubmitEditing={() => onSubmit(code)} />
       <Pressable style={[s.btn, { backgroundColor: colors.lime }]} onPress={() => onSubmit(code)} accessibilityRole="button"><Text style={[s.btnText, { color: colors.teal }]}>Find charger</Text></Pressable>

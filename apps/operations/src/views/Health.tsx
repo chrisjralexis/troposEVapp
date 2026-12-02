@@ -15,7 +15,7 @@ export function Health({ v }: { v: V }) {
             <div style={{ "font": "600 16px Archivo,sans-serif" }}>
               Platform services
             </div>
-            <div style={{ "font": "400 12px 'JetBrains Mono',monospace", "color": "#6B6E7A" }}>
+            <div style={{ "font": "400 12px 'JetBrains Mono',monospace", "color": "#5F6270" }}>
               {v.healthChecked ?? "CHECKED 14:12 AST"}
             </div>
           </div>
@@ -31,14 +31,14 @@ export function Health({ v }: { v: V }) {
                       {v.state}
                     </span>
                   </div>
-                  <div style={{ "marginTop": "8px", "font": "400 11.5px/1.5 Archivo,sans-serif", "color": "#6B6E7A", "textWrap": "pretty" }}>
+                  <div style={{ "marginTop": "8px", "font": "400 11.5px/1.5 Archivo,sans-serif", "color": "#5F6270", "textWrap": "pretty" }}>
                     {v.note}
                   </div>
                 </div>
               </Fragment>
             ))}
           </div>
-          <div style={{ "marginTop": "14px", "padding": "13px 15px", "background": "#FBFAF8", "border": "1px dashed #D8D5CF", "borderRadius": "10px", "font": "400 12px/1.55 Archivo,sans-serif", "color": "#6B6E7A", "textWrap": "pretty" }}>
+          <div style={{ "marginTop": "14px", "padding": "13px 15px", "background": "#FBFAF8", "border": "1px dashed #D8D5CF", "borderRadius": "10px", "font": "400 12px/1.55 Archivo,sans-serif", "color": "#5F6270", "textWrap": "pretty" }}>
             Visible to Tropos staff only. Customers see a degraded service as a plain message on the screen it affects, not as an infrastructure list.
           </div>
         </div>

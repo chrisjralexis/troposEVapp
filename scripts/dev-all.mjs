@@ -19,4 +19,4 @@ const kids = procs.map(([name, cmd, args]) => {
 });
 const stop = () => { for (const k of kids) k.kill('SIGTERM'); process.exit(0); };
 process.on('SIGINT', stop); process.on('SIGTERM', stop);
-console.log('Core API :4000 · Energy :5174 · Operations :3000 — open /start.html for the sandbox landing page');
+console.log('Core API :4000 · Energy :5174 · Operations :3000 — open /start.html (use npm run demo to include the Driver web app)');

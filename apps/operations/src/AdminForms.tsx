@@ -3,7 +3,7 @@ import { useState } from 'react';
 
 const card = { marginTop: '14px', background: '#fff', border: '1px solid #D8D5CF', borderRadius: '12px', padding: '18px' } as const;
 const h = { font: '600 15px Archivo,sans-serif' } as const;
-const sub = { marginTop: '4px', font: '400 12.5px Archivo,sans-serif', color: '#6B6E7A' } as const;
+const sub = { marginTop: '4px', font: '400 12.5px Archivo,sans-serif', color: '#5F6270' } as const;
 const input = { height: '34px', padding: '0 10px', border: '1px solid #D8D5CF', borderRadius: '8px', font: '400 13px Archivo,sans-serif', minWidth: 0, background: '#fff' } as const;
 const btn = { height: '34px', padding: '0 13px', border: '1px solid #D8D5CF', background: '#fff', borderRadius: '8px', font: '600 12.5px Archivo,sans-serif', cursor: 'pointer' } as const;
 const dark = { ...btn, background: '#174C4F', border: '1px solid #174C4F', color: '#F1F5F3' } as const;
@@ -35,10 +35,10 @@ export function AccessAdmin(a: AccessAdminProps) {
       </form>
       {token ? <p role="status" style={{ margin: '10px 0 0', padding: '10px 12px', background: '#FDF6E7', borderRadius: '9px', font: "400 12px/1.5 'JetBrains Mono',monospace", color: '#7A4E06', wordBreak: 'break-all' }}>No email service is connected in this build. Share this single-use invitation code securely: {token}</p> : null}
       <div style={{ marginTop: '16px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
-        {a.invitations.length === 0 ? <p style={{ margin: 0, font: '400 13px Archivo,sans-serif', color: '#6B6E7A' }}>No invitations yet.</p> : null}
+        {a.invitations.length === 0 ? <p style={{ margin: 0, font: '400 13px Archivo,sans-serif', color: '#5F6270' }}>No invitations yet.</p> : null}
         {a.invitations.map((i) => (
           <div key={i.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', padding: '9px 0', borderTop: '1px solid #EFEDE8' }}>
-            <div style={{ minWidth: 0 }}><div style={{ font: '500 13px Archivo,sans-serif' }}>{i.email}</div><div style={{ font: '400 12px Archivo,sans-serif', color: '#6B6E7A' }}>{i.role.replace(/_/g, ' ')} · expires {i.expiresAt.slice(0, 10)}</div></div>
+            <div style={{ minWidth: 0 }}><div style={{ font: '500 13px Archivo,sans-serif' }}>{i.email}</div><div style={{ font: '400 12px Archivo,sans-serif', color: '#5F6270' }}>{i.role.replace(/_/g, ' ')} · expires {i.expiresAt.slice(0, 10)}</div></div>
             <span style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
               <span style={i.state === 'pending' ? pill('#EEF1FE', '#2B54D8') : i.state === 'accepted' ? pill('#E6F4F0', '#0A6E55') : pill('#F2F0EB', '#54576A')}>{i.state.toUpperCase()}</span>
               {i.state === 'pending' ? <button onClick={() => a.revoke(i.id)} style={{ ...btn, height: '28px' }}>Revoke</button> : null}

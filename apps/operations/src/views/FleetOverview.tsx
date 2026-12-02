@@ -14,7 +14,7 @@ export function FleetOverview({ v }: { v: V }) {
           <Fragment key={k$i}>
             <div style={{ "background": "#fff", "border": "1px solid #D8D5CF", "borderRadius": "12px", "padding": "15px" }}>
               <div style={{ "display": "flex", "alignItems": "flex-start", "justifyContent": "space-between", "gap": "8px" }}>
-                <span style={{ "font": "500 10px 'JetBrains Mono',monospace", "letterSpacing": ".11em", "color": "#6B6E7A" }}>
+                <span style={{ "font": "500 10px 'JetBrains Mono',monospace", "letterSpacing": ".11em", "color": "#5F6270" }}>
                   {k.label}
                 </span>
                 <span title={k.srcTitle} style={{ "flex": "none", "padding": "2px 6px", "borderRadius": "999px", "background": `${k.pBg}`, "color": `${k.pFg}`, "font": "600 8.5px 'JetBrains Mono',monospace", "letterSpacing": ".08em" }}>
@@ -24,7 +24,7 @@ export function FleetOverview({ v }: { v: V }) {
               <div style={{ "marginTop": "11px", "font": "600 26px/1 'JetBrains Mono',monospace", "color": `${k.color}` }}>
                 {k.value}
               </div>
-              <div style={{ "marginTop": "7px", "font": "400 11.5px Archivo,sans-serif", "color": "#6B6E7A" }}>
+              <div style={{ "marginTop": "7px", "font": "400 11.5px Archivo,sans-serif", "color": "#5F6270" }}>
                 {k.note}
               </div>
             </div>
@@ -35,7 +35,7 @@ export function FleetOverview({ v }: { v: V }) {
         <div style={{ "font": "600 15px Archivo,sans-serif" }}>
           Fleet readiness
         </div>
-        <div style={{ "marginTop": "4px", "font": "400 12.5px Archivo,sans-serif", "color": "#6B6E7A" }}>
+        <div style={{ "marginTop": "4px", "font": "400 12.5px Archivo,sans-serif", "color": "#5F6270" }}>
           {v.fleetSub ?? "28 vehicles across two depots · departure window 05:30 – 07:00"}
         </div>
         <div style={{ "marginTop": "16px", "display": "grid", "gridTemplateColumns": "repeat(auto-fit,minmax(150px,1fr))", "gap": "10px" }}>
@@ -73,7 +73,7 @@ export function FleetOverview({ v }: { v: V }) {
                     <div style={{ "font": "600 13.5px Archivo,sans-serif" }}>
                       {a.title}
                     </div>
-                    <div style={{ "marginTop": "3px", "font": "400 12px/1.45 Archivo,sans-serif", "color": "#6B6E7A" }}>
+                    <div style={{ "marginTop": "3px", "font": "400 12px/1.45 Archivo,sans-serif", "color": "#5F6270" }}>
                       {a.body}
                     </div>
                   </div>
@@ -90,7 +90,7 @@ export function FleetOverview({ v }: { v: V }) {
             <div style={{ "font": "600 15px Archivo,sans-serif" }}>
               Charging cost, last 14 days
             </div>
-            <div style={{ "font": "600 12px 'JetBrains Mono',monospace", "color": "#6B6E7A" }}>
+            <div style={{ "font": "600 12px 'JetBrains Mono',monospace", "color": "#5F6270" }}>
               {v.currency}
             </div>
           </div>
@@ -103,7 +103,7 @@ export function FleetOverview({ v }: { v: V }) {
               </Fragment>
             ))}
           </div>
-          <div style={{ "marginTop": "10px", "display": "flex", "justifyContent": "space-between", "font": "400 10.5px 'JetBrains Mono',monospace", "color": "#6B6E7A" }}>
+          <div style={{ "marginTop": "10px", "display": "flex", "justifyContent": "space-between", "font": "400 10.5px 'JetBrains Mono',monospace", "color": "#5F6270" }}>
             <span>
               {v.chartFrom ?? "30 Aug"}
             </span>

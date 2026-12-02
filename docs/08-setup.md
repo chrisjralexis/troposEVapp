@@ -6,7 +6,7 @@ Prerequisites: Node 22+, npm 10+, Git. PostgreSQL 16 is optional (PGlite is embe
 
 ```sh
 git clone https://github.com/chrisjralexis/troposEVapp && cd troposEVapp
-git checkout feature/tropos-ecosystem-foundation
+git checkout feature/tropos-phase5.1-product-polish   # latest work; main does not contain the ecosystem yet
 npm install                 # one install for every workspace
 cp .env.example .env        # optional; defaults work for development
 npm run dev                 # API :4000 · Energy :5174 · Operations :3000 (/live)
@@ -19,7 +19,7 @@ npm run dev                 # API :4000 · Energy :5174 · Operations :3000 (/li
 
 ## 13 · Replit
 
-On Replit, `npm install && node scripts/dev-all.mjs` builds Operations and then starts the API (4000), Energy (5174) and Operations (3000). Open **`/start.html`** on port 3000 for the sandbox landing page, which links every role. Staging templates (not provisioned) are in `deploy/`.
+**Whole ecosystem, one command:** `npm run demo` builds Operations, exports the Driver for the web (first run only; `-- --rebuild` to refresh) and starts the Core API (4000), Operations (3000), Energy (5174) and Driver web (8081). Open **http://localhost:3000/start.html**, the Tropos Experience Centre, which links every app and demonstration role. On Replit the Run button does the same (private preview only; `.replit` maps the ports). Staging templates (not provisioned) are in `deploy/`.
 
 1. **Import from GitHub** → `chrisjralexis/troposEVapp`. The repo is private, so authorise the Replit GitHub app for it. Select branch `feature/tropos-ecosystem-foundation`.
 2. The root `.replit` runs `npm install && node scripts/dev-all.mjs` (Node 22 module).

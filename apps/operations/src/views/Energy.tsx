@@ -15,11 +15,11 @@ export function Energy({ v }: { v: V }) {
             <div style={{ "font": "600 18px Archivo,sans-serif", "color": "#F1F5F3" }}>
               Grand Anse site · energy flow
             </div>
-            <div style={{ "marginTop": "5px", "font": "400 13px Archivo,sans-serif", "color": "#8FB3B2" }}>
+            <div style={{ "marginTop": "5px", "font": "400 13px Archivo,sans-serif", "color": "#A9C6C5" }}>
               Concept. Same shell, same tables, same status vocabulary — one additional module.
             </div>
           </div>
-          <div style={{ "font": "500 10px 'JetBrains Mono',monospace", "letterSpacing": ".13em", "color": "#8FB3B2" }}>
+          <div style={{ "font": "500 10px 'JetBrains Mono',monospace", "letterSpacing": ".13em", "color": "#A9C6C5" }}>
             {v.energyLive ?? "LIVE · 13:42"}
           </div>
         </div>
@@ -28,7 +28,7 @@ export function Energy({ v }: { v: V }) {
             <Fragment key={e$i}>
               <div style={{ "background": "#0F3B3E", "border": "1px solid #2A6467", "borderRadius": "12px", "padding": "16px" }}>
                 <div style={{ "display": "flex", "alignItems": "flex-start", "justifyContent": "space-between", "gap": "8px" }}>
-                  <span style={{ "font": "500 10px 'JetBrains Mono',monospace", "letterSpacing": ".11em", "color": "#8FB3B2" }}>
+                  <span style={{ "font": "500 10px 'JetBrains Mono',monospace", "letterSpacing": ".11em", "color": "#A9C6C5" }}>
                     {e.label}
                   </span>
                   <span style={{ "flex": "none", "padding": "2px 6px", "borderRadius": "999px", "background": `${e.pBg}`, "color": `${e.pFg}`, "font": "600 8.5px 'JetBrains Mono',monospace", "letterSpacing": ".08em" }}>
@@ -38,7 +38,7 @@ export function Energy({ v }: { v: V }) {
                 <div style={{ "marginTop": "12px", "font": "600 28px/1 'JetBrains Mono',monospace", "color": `${e.color}` }}>
                   {e.value}
                 </div>
-                <div style={{ "marginTop": "8px", "font": "400 11.5px Archivo,sans-serif", "color": "#8FB3B2" }}>
+                <div style={{ "marginTop": "8px", "font": "400 11.5px Archivo,sans-serif", "color": "#A9C6C5" }}>
                   {e.note}
                 </div>
               </div>
@@ -46,7 +46,7 @@ export function Energy({ v }: { v: V }) {
           ))}
         </div>
         <div style={{ "marginTop": "16px", "background": "#0F3B3E", "border": "1px solid #2A6467", "borderRadius": "12px", "padding": "18px" }}>
-          <div style={{ "font": "500 10px 'JetBrains Mono',monospace", "letterSpacing": ".12em", "color": "#8FB3B2" }}>
+          <div style={{ "font": "500 10px 'JetBrains Mono',monospace", "letterSpacing": ".12em", "color": "#A9C6C5" }}>
             DISPATCH TODAY
           </div>
           <div style={{ "marginTop": "16px", "display": "flex", "flexDirection": "column", "gap": "12px" }}>
@@ -68,16 +68,16 @@ export function Energy({ v }: { v: V }) {
           </div>
         </div>
         <div style={{ "marginTop": "16px", "display": "flex", "gap": "8px", "flexWrap": "wrap" }}>
-          <div style={{ "padding": "9px 13px", "background": "#0F3B3E", "border": "1px solid #2A6467", "borderRadius": "9px", "font": "500 12px Archivo,sans-serif", "color": "#8FB3B2" }}>
+          <div style={{ "padding": "9px 13px", "background": "#0F3B3E", "border": "1px solid #2A6467", "borderRadius": "9px", "font": "500 12px Archivo,sans-serif", "color": "#A9C6C5" }}>
             Solar PV
           </div>
-          <div style={{ "padding": "9px 13px", "background": "#0F3B3E", "border": "1px solid #2A6467", "borderRadius": "9px", "font": "500 12px Archivo,sans-serif", "color": "#8FB3B2" }}>
+          <div style={{ "padding": "9px 13px", "background": "#0F3B3E", "border": "1px solid #2A6467", "borderRadius": "9px", "font": "500 12px Archivo,sans-serif", "color": "#A9C6C5" }}>
             Battery storage
           </div>
-          <div style={{ "padding": "9px 13px", "background": "#0F3B3E", "border": "1px solid #2A6467", "borderRadius": "9px", "font": "500 12px Archivo,sans-serif", "color": "#8FB3B2" }}>
+          <div style={{ "padding": "9px 13px", "background": "#0F3B3E", "border": "1px solid #2A6467", "borderRadius": "9px", "font": "500 12px Archivo,sans-serif", "color": "#A9C6C5" }}>
             Demand response
           </div>
-          <div style={{ "padding": "9px 13px", "background": "#0F3B3E", "border": "1px solid #2A6467", "borderRadius": "9px", "font": "500 12px Archivo,sans-serif", "color": "#8FB3B2" }}>
+          <div style={{ "padding": "9px 13px", "background": "#0F3B3E", "border": "1px solid #2A6467", "borderRadius": "9px", "font": "500 12px Archivo,sans-serif", "color": "#A9C6C5" }}>
             Virtual power plant
           </div>
         </div>

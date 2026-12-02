@@ -3,7 +3,7 @@
   "version": "0.2.0",
   "license": "UNLICENSED",
   "private": true,
-  "description": "Tropos ecosystem monorepo — Driver (Expo), Operations (web), Energy (web), Core API and shared packages. REAP Ltd.",
+  "description": "Tropos ecosystem monorepo \u2014 Driver (Expo), Operations (web), Energy (web), Core API and shared packages. REAP Ltd.",
   "workspaces": [
     "apps/*",
     "packages/*",
@@ -27,7 +27,8 @@
     "e2e:prepare": "npm run build -w tropos-operations && npm run export:web -w tropos-driver -- --clear --output-dir dist-demo && EXPO_PUBLIC_TROPOS_API_URL=http://127.0.0.1:4000 npm run export:web -w tropos-driver -- --clear --output-dir dist-live",
     "dev": "node scripts/dev-all.mjs",
     "check:secrets": "node scripts/check-secrets.mjs",
-    "verify:native": "node scripts/verify-native-config.mjs"
+    "verify:native": "node scripts/verify-native-config.mjs",
+    "demo": "node scripts/demo.mjs"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.14.1",

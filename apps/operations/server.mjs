@@ -46,7 +46,7 @@ export function createServer({ env = process.env.TROPOS_ENV || 'development' } =
     if (!['GET', 'HEAD'].includes(req.method)) return reply(405, 'text/plain', 'Method not allowed', { Allow: 'GET, HEAD' });
     if (pathname === '/healthz') return reply(200, 'application/json', JSON.stringify({ status: 'ok', profile: demo ? 'demo' : env }), { 'Cache-Control': 'no-store' });
     // Prototypes, the legacy console and the demo landing page exist only in the demo profile.
-    if (!demo && (pathname === '/live' || pathname === '/start.html' || pathname === '/prototype' || pathname.startsWith('/prototype/'))) return reply(404, 'text/plain', 'Not found');
+    if (!demo && (pathname === '/live' || pathname === '/start.html' || pathname === '/start.js' || pathname === '/prototype' || pathname.startsWith('/prototype/'))) return reply(404, 'text/plain', 'Not found');
     if (pathname === '/live') return reply(302, 'text/plain', 'Live console', { Location: '/prototype/live.html' });
     if (pathname === '/prototype' || pathname === '/prototype/') return reply(302, 'text/plain', 'Prototype', { Location: '/prototype/operations.dc.html' });
     if (pathname.startsWith('/prototype/')) {

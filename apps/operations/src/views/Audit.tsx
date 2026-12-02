@@ -17,7 +17,7 @@ export function Audit({ v }: { v: V }) {
             </button>
           </Fragment>
         ))}
-        <span style={{ "marginLeft": "auto", "alignSelf": "center", "font": "500 11px 'JetBrains Mono',monospace", "color": "#6B6E7A" }}>
+        <span style={{ "marginLeft": "auto", "alignSelf": "center", "font": "500 11px 'JetBrains Mono',monospace", "color": "#5F6270" }}>
           {v.auditCount}
         </span>
       </div>
@@ -26,25 +26,25 @@ export function Audit({ v }: { v: V }) {
           <table style={{ "width": "100%", "borderCollapse": "collapse", "minWidth": "1060px" }}>
             <thead>
               <tr>
-                <th style={{ "textAlign": "left", "padding": "11px 18px", "font": "600 10px 'JetBrains Mono',monospace", "letterSpacing": ".1em", "color": "#6B6E7A", "borderBottom": "1px solid #EFEDE8" }}>
+                <th style={{ "textAlign": "left", "padding": "11px 18px", "font": "600 10px 'JetBrains Mono',monospace", "letterSpacing": ".1em", "color": "#5F6270", "borderBottom": "1px solid #EFEDE8" }}>
                   TIME
                 </th>
-                <th style={{ "textAlign": "left", "padding": "11px 16px", "font": "600 10px 'JetBrains Mono',monospace", "letterSpacing": ".1em", "color": "#6B6E7A", "borderBottom": "1px solid #EFEDE8" }}>
+                <th style={{ "textAlign": "left", "padding": "11px 16px", "font": "600 10px 'JetBrains Mono',monospace", "letterSpacing": ".1em", "color": "#5F6270", "borderBottom": "1px solid #EFEDE8" }}>
                   ACTOR
                 </th>
-                <th style={{ "textAlign": "left", "padding": "11px 16px", "font": "600 10px 'JetBrains Mono',monospace", "letterSpacing": ".1em", "color": "#6B6E7A", "borderBottom": "1px solid #EFEDE8" }}>
+                <th style={{ "textAlign": "left", "padding": "11px 16px", "font": "600 10px 'JetBrains Mono',monospace", "letterSpacing": ".1em", "color": "#5F6270", "borderBottom": "1px solid #EFEDE8" }}>
                   ACTION
                 </th>
-                <th style={{ "textAlign": "left", "padding": "11px 16px", "font": "600 10px 'JetBrains Mono',monospace", "letterSpacing": ".1em", "color": "#6B6E7A", "borderBottom": "1px solid #EFEDE8" }}>
+                <th style={{ "textAlign": "left", "padding": "11px 16px", "font": "600 10px 'JetBrains Mono',monospace", "letterSpacing": ".1em", "color": "#5F6270", "borderBottom": "1px solid #EFEDE8" }}>
                   OBJECT
                 </th>
-                <th style={{ "textAlign": "left", "padding": "11px 16px", "font": "600 10px 'JetBrains Mono',monospace", "letterSpacing": ".1em", "color": "#6B6E7A", "borderBottom": "1px solid #EFEDE8" }}>
+                <th style={{ "textAlign": "left", "padding": "11px 16px", "font": "600 10px 'JetBrains Mono',monospace", "letterSpacing": ".1em", "color": "#5F6270", "borderBottom": "1px solid #EFEDE8" }}>
                   ORGANISATION
                 </th>
-                <th style={{ "textAlign": "left", "padding": "11px 16px", "font": "600 10px 'JetBrains Mono',monospace", "letterSpacing": ".1em", "color": "#6B6E7A", "borderBottom": "1px solid #EFEDE8" }}>
+                <th style={{ "textAlign": "left", "padding": "11px 16px", "font": "600 10px 'JetBrains Mono',monospace", "letterSpacing": ".1em", "color": "#5F6270", "borderBottom": "1px solid #EFEDE8" }}>
                   CATEGORY
                 </th>
-                <th style={{ "textAlign": "left", "padding": "11px 18px", "font": "600 10px 'JetBrains Mono',monospace", "letterSpacing": ".1em", "color": "#6B6E7A", "borderBottom": "1px solid #EFEDE8" }}>
+                <th style={{ "textAlign": "left", "padding": "11px 18px", "font": "600 10px 'JetBrains Mono',monospace", "letterSpacing": ".1em", "color": "#5F6270", "borderBottom": "1px solid #EFEDE8" }}>
                   CORRELATION ID
                 </th>
               </tr>
@@ -53,7 +53,7 @@ export function Audit({ v }: { v: V }) {
               {(v.auditRows ?? []).map((a: any, a$i: number) => (
                 <Fragment key={a$i}>
                   <tr>
-                    <td style={{ "padding": "12px 18px", "borderBottom": "1px solid #F3F1EC", "font": "500 12px 'JetBrains Mono',monospace", "color": "#6B6E7A", "whiteSpace": "nowrap" }}>
+                    <td style={{ "padding": "12px 18px", "borderBottom": "1px solid #F3F1EC", "font": "500 12px 'JetBrains Mono',monospace", "color": "#5F6270", "whiteSpace": "nowrap" }}>
                       {a.time}
                     </td>
                     <td style={{ "padding": "12px 16px", "borderBottom": "1px solid #F3F1EC", "font": "600 13px Archivo,sans-serif", "whiteSpace": "nowrap" }}>
@@ -65,7 +65,7 @@ export function Audit({ v }: { v: V }) {
                     <td style={{ "padding": "12px 16px", "borderBottom": "1px solid #F3F1EC", "font": "500 12px 'JetBrains Mono',monospace", "color": "#174C4F", "whiteSpace": "nowrap" }}>
                       {a.object}
                     </td>
-                    <td style={{ "padding": "12px 16px", "borderBottom": "1px solid #F3F1EC", "font": "400 12.5px Archivo,sans-serif", "color": "#6B6E7A", "whiteSpace": "nowrap" }}>
+                    <td style={{ "padding": "12px 16px", "borderBottom": "1px solid #F3F1EC", "font": "400 12.5px Archivo,sans-serif", "color": "#5F6270", "whiteSpace": "nowrap" }}>
                       {a.orgName}
                     </td>
                     <td style={{ "padding": "12px 16px", "borderBottom": "1px solid #F3F1EC", "whiteSpace": "nowrap" }}>
@@ -82,7 +82,7 @@ export function Audit({ v }: { v: V }) {
             </tbody>
           </table>
         </div>
-        <div style={{ "padding": "14px 18px", "background": "#FBFAF8", "borderTop": "1px solid #EFEDE8", "font": "400 12.5px/1.6 Archivo,sans-serif", "color": "#6B6E7A", "textWrap": "pretty" }}>
+        <div style={{ "padding": "14px 18px", "background": "#FBFAF8", "borderTop": "1px solid #EFEDE8", "font": "400 12.5px/1.6 Archivo,sans-serif", "color": "#5F6270", "textWrap": "pretty" }}>
           {v.auditPolicy ?? "Entries are append-only and retained for 12 months. A customer administrator sees their own organisation's entries; Tropos staff actions inside a tenant appear in that tenant's log, not only in ours."}
         </div>
       </div>

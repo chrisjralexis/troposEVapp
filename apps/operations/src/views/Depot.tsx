@@ -37,27 +37,27 @@ export function Depot({ v }: { v: V }) {
         </div>
         <div style={{ "display": "flex", "flexDirection": "column", "gap": "14px" }}>
           <div style={{ "background": "#174C4F", "borderRadius": "12px", "padding": "18px" }}>
-            <div style={{ "font": "500 10px 'JetBrains Mono',monospace", "letterSpacing": ".12em", "color": "#8FB3B2" }}>
+            <div style={{ "font": "500 10px 'JetBrains Mono',monospace", "letterSpacing": ".12em", "color": "#A9C6C5" }}>
               SITE LOAD NOW
             </div>
             <div style={{ "marginTop": "12px", "display": "flex", "alignItems": "baseline", "gap": "8px" }}>
               <span style={{ "font": "600 40px/1 'JetBrains Mono',monospace", "color": "#F1F5F3" }}>
                 {v.depotLoad ?? '184'}
               </span>
-              <span style={{ "font": "500 14px Archivo,sans-serif", "color": "#8FB3B2" }}>
+              <span style={{ "font": "500 14px Archivo,sans-serif", "color": "#A9C6C5" }}>
                 {v.depotCap ?? 'kW of 250 kW'}
               </span>
             </div>
             <div style={{ "marginTop": "14px", "height": "8px", "background": "#0F3B3E", "borderRadius": "4px", "overflow": "hidden" }}>
               <div style={{ "width": v.depotLoadW ?? "74%", "height": "8px", "background": "#E3E52C" }}></div>
             </div>
-            <div style={{ "marginTop": "10px", "font": "400 12px Archivo,sans-serif", "color": "#8FB3B2" }}>
+            <div style={{ "marginTop": "10px", "font": "400 12px Archivo,sans-serif", "color": "#A9C6C5" }}>
               {v.depotHeadroom ?? 'Headroom 66 kW · load cap enforced by the scheduler'}
             </div>
           </div>
           <div style={{ "background": "#fff", "border": "1px solid #D8D5CF", "borderRadius": "12px", "padding": "18px", "display": "grid", "gridTemplateColumns": "1fr 1fr", "gap": "14px" }}>
             <div>
-              <div style={{ "font": "500 10px 'JetBrains Mono',monospace", "letterSpacing": ".11em", "color": "#6B6E7A" }}>
+              <div style={{ "font": "500 10px 'JetBrains Mono',monospace", "letterSpacing": ".11em", "color": "#5F6270" }}>
                 {v.depotEnergyLabel ?? 'ENERGY TODAY'}
               </div>
               <div style={{ "marginTop": "9px", "font": "600 24px/1 'JetBrains Mono',monospace" }}>
@@ -65,7 +65,7 @@ export function Depot({ v }: { v: V }) {
               </div>
             </div>
             <div>
-              <div style={{ "font": "500 10px 'JetBrains Mono',monospace", "letterSpacing": ".11em", "color": "#6B6E7A" }}>
+              <div style={{ "font": "500 10px 'JetBrains Mono',monospace", "letterSpacing": ".11em", "color": "#5F6270" }}>
                 {v.depotCostLabel ?? 'COST TODAY'}
               </div>
               <div style={{ "marginTop": "9px", "font": "600 24px/1 'JetBrains Mono',monospace" }}>
@@ -73,7 +73,7 @@ export function Depot({ v }: { v: V }) {
               </div>
             </div>
             <div>
-              <div style={{ "font": "500 10px 'JetBrains Mono',monospace", "letterSpacing": ".11em", "color": "#6B6E7A" }}>
+              <div style={{ "font": "500 10px 'JetBrains Mono',monospace", "letterSpacing": ".11em", "color": "#5F6270" }}>
                 {v.depotAvailLabel ?? 'AVAILABLE'}
               </div>
               <div style={{ "marginTop": "9px", "font": "600 24px/1 'JetBrains Mono',monospace" }}>
@@ -81,7 +81,7 @@ export function Depot({ v }: { v: V }) {
               </div>
             </div>
             <div>
-              <div style={{ "font": "500 10px 'JetBrains Mono',monospace", "letterSpacing": ".11em", "color": "#6B6E7A" }}>
+              <div style={{ "font": "500 10px 'JetBrains Mono',monospace", "letterSpacing": ".11em", "color": "#5F6270" }}>
                 {v.depotFaultsLabel ?? 'FAULTS'}
               </div>
               <div style={{ "marginTop": "9px", "font": "600 24px/1 'JetBrains Mono',monospace", "color": "#C13B2E" }}>

@@ -14,7 +14,7 @@ export function Departments({ v }: { v: V }) {
           <div style={{ "font": "600 15px Archivo,sans-serif" }}>
             Budget against actual · this quarter
           </div>
-          <div style={{ "font": "600 12px 'JetBrains Mono',monospace", "color": "#6B6E7A" }}>
+          <div style={{ "font": "600 12px 'JetBrains Mono',monospace", "color": "#5F6270" }}>
             {v.currency}
           </div>
         </div>
@@ -26,7 +26,7 @@ export function Departments({ v }: { v: V }) {
                   <div style={{ "font": "600 13.5px Archivo,sans-serif" }}>
                     {d.name}
                   </div>
-                  <div style={{ "font": "500 12px 'JetBrains Mono',monospace", "color": "#6B6E7A", "whiteSpace": "nowrap", "flex": "none" }}>
+                  <div style={{ "font": "500 12px 'JetBrains Mono',monospace", "color": "#5F6270", "whiteSpace": "nowrap", "flex": "none" }}>
                     {d.spend}{" of "}{d.budget}
                   </div>
                 </div>
@@ -34,7 +34,7 @@ export function Departments({ v }: { v: V }) {
                   <div style={{ "width": `${d.w}`, "height": "20px", "background": `${d.c}` }}></div>
                   <div style={{ "position": "absolute", "top": "-3px", "bottom": "-3px", "left": `${d.budgetMark}`, "width": "2px", "background": "#14151A" }}></div>
                 </div>
-                <div style={{ "marginTop": "6px", "display": "flex", "gap": "16px", "font": "400 11.5px Archivo,sans-serif", "color": "#6B6E7A" }}>
+                <div style={{ "marginTop": "6px", "display": "flex", "gap": "16px", "font": "400 11.5px Archivo,sans-serif", "color": "#5F6270" }}>
                   <span>
                     {d.kwh}{" kWh"}
                   </span>
@@ -49,7 +49,7 @@ export function Departments({ v }: { v: V }) {
             </Fragment>
           ))}
         </div>
-        <div style={{ "marginTop": "18px", "paddingTop": "16px", "borderTop": "1px solid #EFEDE8", "display": "flex", "gap": "16px", "flexWrap": "wrap", "font": "400 11.5px Archivo,sans-serif", "color": "#6B6E7A" }}>
+        <div style={{ "marginTop": "18px", "paddingTop": "16px", "borderTop": "1px solid #EFEDE8", "display": "flex", "gap": "16px", "flexWrap": "wrap", "font": "400 11.5px Archivo,sans-serif", "color": "#5F6270" }}>
           <span style={{ "display": "flex", "alignItems": "center", "gap": "6px" }}>
             <span style={{ "width": "12px", "height": "8px", "borderRadius": "2px", "background": "#174C4F" }}></span>
             Within budget

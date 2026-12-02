@@ -15,11 +15,11 @@ export function FleetAccess({ v }: { v: V }) {
             <div style={{ "font": "600 16px Archivo,sans-serif" }}>
               Who sees which category of data
             </div>
-            <div style={{ "marginTop": "4px", "font": "400 12.5px Archivo,sans-serif", "color": "#6B6E7A" }}>
+            <div style={{ "marginTop": "4px", "font": "400 12.5px Archivo,sans-serif", "color": "#5F6270" }}>
               Granted by role, inside this organisation only
             </div>
           </div>
-          <div style={{ "display": "flex", "gap": "16px", "font": "400 12px Archivo,sans-serif", "color": "#6B6E7A" }}>
+          <div style={{ "display": "flex", "gap": "16px", "font": "400 12px Archivo,sans-serif", "color": "#5F6270" }}>
             <span>
               <strong style={{ "color": "#14151A" }}>
                 ●
@@ -43,12 +43,12 @@ export function FleetAccess({ v }: { v: V }) {
         <table style={{ "marginTop": "16px", "width": "100%", "borderCollapse": "collapse", "minWidth": "720px" }}>
           <thead>
             <tr>
-              <th style={{ "textAlign": "left", "padding": "10px 14px 10px 0", "font": "600 10px 'JetBrains Mono',monospace", "letterSpacing": ".1em", "color": "#6B6E7A", "borderBottom": "1px solid #EFEDE8" }}>
+              <th style={{ "textAlign": "left", "padding": "10px 14px 10px 0", "font": "600 10px 'JetBrains Mono',monospace", "letterSpacing": ".1em", "color": "#5F6270", "borderBottom": "1px solid #EFEDE8" }}>
                 DATA CATEGORY
               </th>
               {(v.fleetRoleCols ?? []).map((c: any, c$i: number) => (
                 <Fragment key={c$i}>
-                  <th style={{ "textAlign": "center", "padding": "10px 10px", "font": "600 10px 'JetBrains Mono',monospace", "letterSpacing": ".08em", "color": "#6B6E7A", "borderBottom": "1px solid #EFEDE8", "whiteSpace": "nowrap" }}>
+                  <th style={{ "textAlign": "center", "padding": "10px 10px", "font": "600 10px 'JetBrains Mono',monospace", "letterSpacing": ".08em", "color": "#5F6270", "borderBottom": "1px solid #EFEDE8", "whiteSpace": "nowrap" }}>
                     {c}
                   </th>
                 </Fragment>
@@ -63,7 +63,7 @@ export function FleetAccess({ v }: { v: V }) {
                     <div style={{ "font": "500 13.5px Archivo,sans-serif" }}>
                       {row.label}
                     </div>
-                    <div style={{ "marginTop": "3px", "font": "400 11.5px Archivo,sans-serif", "color": "#6B6E7A" }}>
+                    <div style={{ "marginTop": "3px", "font": "400 11.5px Archivo,sans-serif", "color": "#5F6270" }}>
                       {row.note}
                     </div>
                   </td>
@@ -93,7 +93,7 @@ export function FleetAccess({ v }: { v: V }) {
                     <div style={{ "font": "500 13.5px Archivo,sans-serif" }}>
                       {m.label}
                     </div>
-                    <div style={{ "marginTop": "3px", "font": "400 12px/1.5 Archivo,sans-serif", "color": "#6B6E7A", "textWrap": "pretty" }}>
+                    <div style={{ "marginTop": "3px", "font": "400 12px/1.5 Archivo,sans-serif", "color": "#5F6270", "textWrap": "pretty" }}>
                       {m.note}
                     </div>
                   </div>
@@ -104,7 +104,7 @@ export function FleetAccess({ v }: { v: V }) {
               </Fragment>
             ))}
           </div>
-          <div style={{ "marginTop": "6px", "font": "400 12.5px/1.6 Archivo,sans-serif", "color": "#6B6E7A", "textWrap": "pretty" }}>
+          <div style={{ "marginTop": "6px", "font": "400 12.5px/1.6 Archivo,sans-serif", "color": "#5F6270", "textWrap": "pretty" }}>
             Turning any of these on shows every affected driver a notice before it takes effect, and writes the change to the audit log. There is no covert setting.
           </div>
         </div>
@@ -117,7 +117,7 @@ export function FleetAccess({ v }: { v: V }) {
               <div style={{ "font": "500 13px Archivo,sans-serif" }}>
                 Finance cannot see location or driver behaviour
               </div>
-              <div style={{ "marginTop": "3px", "font": "400 12px/1.5 Archivo,sans-serif", "color": "#6B6E7A", "textWrap": "pretty" }}>
+              <div style={{ "marginTop": "3px", "font": "400 12px/1.5 Archivo,sans-serif", "color": "#5F6270", "textWrap": "pretty" }}>
                 Finance needs cost, energy and invoices. Nothing in a budget review requires knowing where a van was at 20:12.
               </div>
             </div>
@@ -125,7 +125,7 @@ export function FleetAccess({ v }: { v: V }) {
               <div style={{ "font": "500 13px Archivo,sans-serif" }}>
                 Tropos support cannot see your telemetry
               </div>
-              <div style={{ "marginTop": "3px", "font": "400 12px/1.5 Archivo,sans-serif", "color": "#6B6E7A", "textWrap": "pretty" }}>
+              <div style={{ "marginTop": "3px", "font": "400 12px/1.5 Archivo,sans-serif", "color": "#5F6270", "textWrap": "pretty" }}>
                 Support sees charger and session records. Vehicle telemetry needs a time-boxed elevation you approve, and it appears in your audit log.
               </div>
             </div>
@@ -133,7 +133,7 @@ export function FleetAccess({ v }: { v: V }) {
               <div style={{ "font": "500 13px Archivo,sans-serif" }}>
                 Government users get aggregates
               </div>
-              <div style={{ "marginTop": "3px", "font": "400 12px/1.5 Archivo,sans-serif", "color": "#6B6E7A", "textWrap": "pretty" }}>
+              <div style={{ "marginTop": "3px", "font": "400 12px/1.5 Archivo,sans-serif", "color": "#5F6270", "textWrap": "pretty" }}>
                 The ministry view reports energy and emissions by parish, never a named driver, vehicle history or location.
               </div>
             </div>

@@ -12,8 +12,8 @@ monitoring) and **Tropos Core** (the shared backend).
 | Path | What | Run |
 |---|---|---|
 | `apps/driver` | Tropos Driver — Expo SDK 57 / React Native 0.86 (iOS, Android, web) | `npm run dev:driver` |
-| `apps/operations` | Tropos Operations — design prototype + API-backed live console (`/live`) | `npm run dev:operations` |
-| `apps/energy` | Tropos Energy — monitoring foundation (Vite/React) | `npm run dev:energy` |
+| `apps/operations` | Tropos Operations — API-backed console for operators, fleets, organisations, ministry, site owners and platform admins | `npm run dev:operations` |
+| `apps/energy` | Tropos Energy — solar and storage asset management (Vite/React) | `npm run dev:energy` |
 | `services/core-api` | Tropos Core API — Node 22, Hono, PostgreSQL/PGlite | `npm run dev:api` |
 | `packages/shared` | Domain model, validation, units, RBAC, methodologies, fixtures | — |
 | `packages/api-client` | Typed client used by every app | — |
@@ -26,7 +26,8 @@ monitoring) and **Tropos Core** (the shared backend).
 ```sh
 nvm use 22            # Node 22+
 npm install
-npm run dev           # Core API :4000 · Energy :5174 · Operations :3000 (/live)
+npm run demo          # everything: open http://localhost:3000/start.html (Tropos Experience Centre)
+npm run dev           # Core API :4000 · Energy :5174 · Operations :3000 (no Driver)
 npm run dev:driver    # Driver in the browser (demo data); see docs/08-setup.md for devices
 ```
 

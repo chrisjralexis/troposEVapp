@@ -14,7 +14,7 @@ export function Disputes({ v }: { v: V }) {
           <Fragment key={k$i}>
             <div style={{ "background": "#fff", "border": "1px solid #D8D5CF", "borderRadius": "12px", "padding": "15px" }}>
               <div style={{ "display": "flex", "alignItems": "flex-start", "justifyContent": "space-between", "gap": "8px" }}>
-                <span style={{ "font": "500 10px 'JetBrains Mono',monospace", "letterSpacing": ".11em", "color": "#6B6E7A" }}>
+                <span style={{ "font": "500 10px 'JetBrains Mono',monospace", "letterSpacing": ".11em", "color": "#5F6270" }}>
                   {k.label}
                 </span>
                 <span title={k.srcTitle} style={{ "flex": "none", "padding": "2px 6px", "borderRadius": "999px", "background": `${k.pBg}`, "color": `${k.pFg}`, "font": "600 8.5px 'JetBrains Mono',monospace", "letterSpacing": ".08em" }}>
@@ -24,7 +24,7 @@ export function Disputes({ v }: { v: V }) {
               <div style={{ "marginTop": "11px", "font": "600 26px/1 'JetBrains Mono',monospace", "color": `${k.color}` }}>
                 {k.value}
               </div>
-              <div style={{ "marginTop": "7px", "font": "400 11.5px Archivo,sans-serif", "color": "#6B6E7A" }}>
+              <div style={{ "marginTop": "7px", "font": "400 11.5px Archivo,sans-serif", "color": "#5F6270" }}>
                 {k.note}
               </div>
             </div>
@@ -33,7 +33,7 @@ export function Disputes({ v }: { v: V }) {
       </div>
       <div style={{ "marginTop": "22px", "display": "grid", "gridTemplateColumns": "repeat(auto-fit,minmax(min(100%,330px),1fr))", "gap": "14px", "alignItems": "start" }}>
         <div style={{ "display": "flex", "flexDirection": "column", "gap": "8px" }}>
-          <div style={{ "font": "500 10px 'JetBrains Mono',monospace", "letterSpacing": ".12em", "color": "#6B6E7A" }}>
+          <div style={{ "font": "500 10px 'JetBrains Mono',monospace", "letterSpacing": ".12em", "color": "#5F6270" }}>
             OPEN QUEUE · OLDEST FIRST
           </div>
           {(v.cases ?? []).map((c: any, c$i: number) => (
@@ -50,11 +50,11 @@ export function Disputes({ v }: { v: V }) {
                 <div style={{ "marginTop": "9px", "font": "600 14px Archivo,sans-serif", "color": "#14151A" }}>
                   {c.reason}
                 </div>
-                <div style={{ "marginTop": "5px", "font": "400 12px Archivo,sans-serif", "color": "#6B6E7A" }}>
+                <div style={{ "marginTop": "5px", "font": "400 12px Archivo,sans-serif", "color": "#5F6270" }}>
                   {c.driver}{" · "}{c.site}{" · open "}{c.age}
                 </div>
                 <div style={{ "marginTop": "10px", "display": "flex", "alignItems": "center", "justifyContent": "space-between", "gap": "10px" }}>
-                  <span style={{ "font": "500 11px 'JetBrains Mono',monospace", "color": "#6B6E7A" }}>
+                  <span style={{ "font": "500 11px 'JetBrains Mono',monospace", "color": "#5F6270" }}>
                     {c.tx}
                   </span>
                   <span style={{ "font": "600 13px 'JetBrains Mono',monospace", "color": "#14151A" }}>
@@ -71,7 +71,7 @@ export function Disputes({ v }: { v: V }) {
               <div style={{ "font": "600 18px Archivo,sans-serif" }}>
                 {v.sel.reason}
               </div>
-              <div style={{ "marginTop": "5px", "font": "400 13px Archivo,sans-serif", "color": "#6B6E7A" }}>
+              <div style={{ "marginTop": "5px", "font": "400 13px Archivo,sans-serif", "color": "#5F6270" }}>
                 {v.sel.id}{" · "}{v.sel.driver}{" · "}{v.sel.site}{" · "}{v.sel.tx}
               </div>
             </div>
@@ -79,14 +79,14 @@ export function Disputes({ v }: { v: V }) {
               <div style={{ "font": "600 22px/1 'JetBrains Mono',monospace" }}>
                 {v.sel.amountLabel}
               </div>
-              <div style={{ "marginTop": "5px", "font": "400 11px Archivo,sans-serif", "color": "#6B6E7A" }}>
+              <div style={{ "marginTop": "5px", "font": "400 11px Archivo,sans-serif", "color": "#5F6270" }}>
                 {v.currency}{" in dispute"}
               </div>
             </div>
           </div>
           <div style={{ "padding": "18px 20px", "display": "flex", "flexDirection": "column", "gap": "14px" }}>
             <div style={{ "padding": "15px 16px", "background": "#FBFAF8", "border": "1px solid #EFEDE8", "borderRadius": "11px" }}>
-              <div style={{ "font": "500 9.5px 'JetBrains Mono',monospace", "letterSpacing": ".12em", "color": "#6B6E7A" }}>
+              <div style={{ "font": "500 9.5px 'JetBrains Mono',monospace", "letterSpacing": ".12em", "color": "#5F6270" }}>
                 WHAT THE DRIVER SAYS
               </div>
               <div style={{ "marginTop": "9px", "font": "400 13.5px/1.6 Archivo,sans-serif", "color": "#14151A", "textWrap": "pretty" }}>
@@ -94,7 +94,7 @@ export function Disputes({ v }: { v: V }) {
               </div>
             </div>
             <div style={{ "padding": "15px 16px", "background": "#0E2E30", "borderRadius": "11px" }}>
-              <div style={{ "font": "500 9.5px 'JetBrains Mono',monospace", "letterSpacing": ".12em", "color": "#8FB3B2" }}>
+              <div style={{ "font": "500 9.5px 'JetBrains Mono',monospace", "letterSpacing": ".12em", "color": "#A9C6C5" }}>
                 WHAT THE METER SAYS
               </div>
               <div style={{ "marginTop": "10px", "font": "500 12.5px/1.7 'JetBrains Mono',monospace", "color": "#F1F5F3", "textWrap": "pretty" }}>
@@ -105,7 +105,7 @@ export function Disputes({ v }: { v: V }) {
                   <div style={{ "font": "600 16px/1 'JetBrains Mono',monospace", "color": "#F1F5F3" }}>
                     {v.sel.kwh}
                   </div>
-                  <div style={{ "marginTop": "5px", "font": "400 10.5px Archivo,sans-serif", "color": "#8FB3B2" }}>
+                  <div style={{ "marginTop": "5px", "font": "400 10.5px Archivo,sans-serif", "color": "#A9C6C5" }}>
                     kWh metered
                   </div>
                 </div>
@@ -113,7 +113,7 @@ export function Disputes({ v }: { v: V }) {
                   <div style={{ "font": "600 16px/1 'JetBrains Mono',monospace", "color": "#F1F5F3" }}>
                     {v.sel.amountLabel}
                   </div>
-                  <div style={{ "marginTop": "5px", "font": "400 10.5px Archivo,sans-serif", "color": "#8FB3B2" }}>
+                  <div style={{ "marginTop": "5px", "font": "400 10.5px Archivo,sans-serif", "color": "#A9C6C5" }}>
                     settled
                   </div>
                 </div>
@@ -121,7 +121,7 @@ export function Disputes({ v }: { v: V }) {
                   <div style={{ "font": "600 16px/1 'JetBrains Mono',monospace", "color": "#F1F5F3" }}>
                     {v.sel.partialLabel}
                   </div>
-                  <div style={{ "marginTop": "5px", "font": "400 10.5px Archivo,sans-serif", "color": "#8FB3B2" }}>
+                  <div style={{ "marginTop": "5px", "font": "400 10.5px Archivo,sans-serif", "color": "#A9C6C5" }}>
                     disputed portion
                   </div>
                 </div>
@@ -181,7 +181,7 @@ export function Disputes({ v }: { v: V }) {
                 Ask the driver for more
               </button>
             </div>
-            <div style={{ "padding": "14px 16px", "background": "#FBFAF8", "border": "1px solid #EFEDE8", "borderRadius": "11px", "font": "400 12.5px/1.6 Archivo,sans-serif", "color": "#6B6E7A", "textWrap": "pretty" }}>
+            <div style={{ "padding": "14px 16px", "background": "#FBFAF8", "border": "1px solid #EFEDE8", "borderRadius": "11px", "font": "400 12.5px/1.6 Archivo,sans-serif", "color": "#5F6270", "textWrap": "pretty" }}>
               {v.disputePolicy ?? "A refund over 150.00 EC$ or a second refund to the same driver in 30 days needs a second approver. Tariff GD-PUB-01 governs what is billable: energy at the meter, idle time after 15 minutes, nothing for vehicle-side losses."}
             </div>
           </div>

@@ -4,51 +4,114 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <meta name="robots" content="noindex" />
-<title>Tropos sandbox</title>
+<title>Tropos Experience Centre</title>
 <style>
-  body { margin: 0; background: #F6F5F2; color: #14151A; font: 400 15px/1.55 Archivo, system-ui, sans-serif; }
-  header { background: #174C4F; color: #F1F5F3; padding: 18px 20px; }
-  header b { color: #E3E52C; letter-spacing: .3em; font: 600 13px 'JetBrains Mono', monospace; }
-  main { max-width: 920px; margin: 0 auto; padding: 20px 16px 48px; }
-  .note { background: #FDF6E7; border: 1px solid #EBD9B4; color: #7A4E06; border-radius: 12px; padding: 12px 14px; }
-  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 12px; margin-top: 16px; }
-  .card { background: #fff; border: 1px solid #E4E2DD; border-radius: 14px; padding: 16px; }
-  .card h2 { margin: 0 0 6px; font-size: 17px; }
-  a { color: #174C4F; font-weight: 600; }
-  code { font: 500 12.5px 'JetBrains Mono', monospace; background: #F3F1EC; padding: 1px 5px; border-radius: 5px; }
-  ul { padding-left: 18px; margin: 6px 0 0; }
+  :root { --teal:#174C4F; --teal-deep:#0E3336; --lime:#E3E52C; --ink:#14151A; --muted:#5F6270; --line:#E4E2DD; --bg:#F6F5F2; --card:#fff; --amber-bg:#FDF6E7; --amber:#7A4E06; --ok:#0A6E55; --ok-bg:#E6F4F0; --bad:#8E2B20; --bad-bg:#FDF1EF; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 400 15px/1.55 Archivo, system-ui, sans-serif; }
+  header { background: var(--teal); color: #F1F5F3; }
+  .wrap { max-width: 1120px; margin: 0 auto; padding: 0 20px; }
+  .top { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 18px 0; flex-wrap: wrap; }
+  .brand { font: 600 13px 'JetBrains Mono', ui-monospace, monospace; letter-spacing: .3em; color: var(--lime); }
+  .brand span { color: #F1F5F3; letter-spacing: .04em; font: 500 13px Archivo, system-ui, sans-serif; margin-left: 10px; opacity: .85; }
+  .hero { padding: 26px 0 34px; }
+  .hero h1 { margin: 0 0 8px; font: 600 clamp(24px, 4vw, 34px)/1.15 Archivo, system-ui, sans-serif; letter-spacing: -.01em; }
+  .hero p { margin: 0; max-width: 680px; color: #CFE0DF; }
+  .pill { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; font: 600 11px 'JetBrains Mono', monospace; letter-spacing: .06em; }
+  .pill i { width: 7px; height: 7px; border-radius: 50%; display: inline-block; background: currentColor; }
+  .up { background: var(--ok-bg); color: var(--ok); } .down { background: var(--bad-bg); color: var(--bad); } .wait { background: #EEF0F0; color: var(--muted); }
+  main { padding: 22px 0 56px; }
+  .note { background: var(--amber-bg); border: 1px solid #EBD9B4; color: var(--amber); border-radius: 12px; padding: 11px 14px; font-size: 13.5px; margin: -20px 0 22px; position: relative; }
+  .apps { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr)); gap: 14px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 18px; display: flex; flex-direction: column; gap: 10px; }
+  .card h2 { margin: 0; font: 600 18px Archivo, system-ui, sans-serif; }
+  .card p { margin: 0; color: var(--muted); font-size: 14px; }
+  .head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .kicker { font: 600 10.5px 'JetBrains Mono', monospace; letter-spacing: .12em; color: var(--muted); }
+  .btn { display: inline-flex; align-items: center; justify-content: center; min-height: 40px; padding: 0 14px; border-radius: 10px; background: var(--teal); color: #fff; font: 600 14px Archivo, system-ui, sans-serif; text-decoration: none; }
+  .btn:hover { background: var(--teal-deep); } .btn:focus-visible, a:focus-visible { outline: 3px solid var(--lime); outline-offset: 2px; }
+  .roles { list-style: none; padding: 0; margin: 2px 0 0; display: grid; gap: 6px; }
+  .roles a { display: flex; justify-content: space-between; gap: 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; color: var(--ink); text-decoration: none; font-size: 13.5px; }
+  .roles a:hover { border-color: var(--teal); background: #F3F7F7; }
+  .roles small { color: var(--muted); font: 500 11px 'JetBrains Mono', monospace; white-space: nowrap; }
+  h3 { margin: 34px 0 10px; font: 600 12px 'JetBrains Mono', monospace; letter-spacing: .14em; color: var(--muted); }
+  .flows { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 10px; }
+  .flow { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 13px 15px; font-size: 13.5px; }
+  .flow b { display: block; margin-bottom: 4px; font-size: 14.5px; }
+  .flow ol { margin: 0; padding-left: 18px; color: var(--muted); }
+  .flow a { color: var(--teal); font-weight: 600; }
+  footer { color: var(--muted); font-size: 12.5px; border-top: 1px solid var(--line); padding-top: 16px; margin-top: 34px; }
+  code { font: 500 12px 'JetBrains Mono', monospace; background: #F3F1EC; padding: 1px 5px; border-radius: 5px; }
 </style>
 </head>
 <body>
-<header><b>TROPOS</b> &nbsp;Development sandbox</header>
-<main>
-  <p class="note">Synthetic data only. Chargers, payments and vendor platforms are simulated, and equipment control is disabled. Don't share this URL publicly or enter real personal data.</p>
-  <div class="grid">
-    <section class="card">
-      <h2>Tropos Operations</h2>
-      <p>The operator, fleet, organisation, ministry, site-owner and admin consoles, connected to Tropos Core.</p>
-      <ul>
-        <li><a href="/?role=operator">Charge operator</a> · <a href="/?role=fleet">Fleet manager</a></li>
-        <li><a href="/?role=orgrole">Organisation</a> · <a href="/?role=ministry">Ministry</a></li>
-        <li><a href="/?role=host">Site owner</a> · <a href="/?role=admin">Tropos admin</a></li>
-        <li><a href="/?mode=demo">Demo mode (design samples)</a></li>
-      </ul>
-    </section>
-    <section class="card">
-      <h2>Tropos Energy</h2>
-      <p>Portfolio monitoring, asset register, work orders, client reports and simulated ingestion.</p>
-      <p>Runs on port <code>5174</code>. On Replit, it's the second exposed port.</p>
-    </section>
-    <section class="card">
-      <h2>Tropos Driver</h2>
-      <p>Mobile app (Expo). Start it separately with <code>npm run dev:driver</code>. Set <code>EXPO_PUBLIC_TROPOS_API_URL</code> to use the API.</p>
-    </section>
-    <section class="card">
-      <h2>Tropos Core API</h2>
-      <p>Port <code>4000</code>. Health: <a href="/api/healthz">/api/healthz</a>. Contract: <code>docs/api/openapi.yaml</code>.</p>
-      <p>Sandbox accounts use the <code>@example.invalid</code> domain (see <code>docs/08-setup.md</code>).</p>
-    </section>
+<header>
+  <div class="wrap">
+    <div class="top"><div class="brand">TROPOS<span>by REAP · Experience Centre</span></div><span id="api" class="pill wait"><i></i>CHECKING CORE API</span></div>
+    <div class="hero">
+      <h1>One platform for EV charging, fleets and renewable energy assets.</h1>
+      <p>Open the real applications below. They share one Tropos Core API and one synthetic database, so a change made in one app shows up in the others.</p>
+    </div>
   </div>
+</header>
+<main class="wrap">
+  <p class="note" role="note"><b>Synthetic sandbox.</b> Chargers, payments and vendor platforms are simulated, equipment control is disabled, and all accounts are fictional (<code>@example.invalid</code>). Keep this preview private and don't enter real personal data.</p>
+
+  <section class="apps" aria-label="Applications">
+    <article class="card">
+      <div class="head"><span class="kicker">MOBILE · DRIVERS</span></div>
+      <h2>Tropos Driver</h2>
+      <p>Find chargers on the map, start a simulated session, pay from the wallet, manage vehicles and receipts.</p>
+      <a class="btn" data-app="driver" href="#">Open Driver</a>
+      <ul class="roles"><li><a data-app="driver" href="#">Demo driver <small>wallet · Kona Electric</small></a></li></ul>
+    </article>
+    <article class="card">
+      <div class="head"><span class="kicker">WEB · CHARGING & FLEETS</span></div>
+      <h2>Tropos Operations</h2>
+      <p>Charging network, tariffs, refunds and reconciliation; fleets and departments; public-sector insight.</p>
+      <ul class="roles">
+        <li><a href="/?role=operator">Charge operator <small>REAP network</small></a></li>
+        <li><a href="/?role=fleet">Fleet manager <small>GoG fleet</small></a></li>
+        <li><a href="/?role=orgrole">Organisation admin <small>users & access</small></a></li>
+        <li><a href="/?role=host">Site owner <small>host statement</small></a></li>
+        <li><a href="/?role=ministry">Ministry analyst <small>aggregates only</small></a></li>
+      </ul>
+    </article>
+    <article class="card">
+      <div class="head"><span class="kicker">WEB · SOLAR & STORAGE</span></div>
+      <h2>Tropos Energy</h2>
+      <p>Portfolio monitoring with data provenance, equipment, inspections, work orders, warranty and client reports.</p>
+      <ul class="roles">
+        <li><a data-app="energy" data-as="energy.manager@example.invalid" href="#">REAP asset manager <small>all sites</small></a></li>
+        <li><a data-app="energy" data-as="technician@example.invalid" href="#">O&amp;M technician <small>1 site</small></a></li>
+        <li><a data-app="energy" data-as="facilities@example.invalid" href="#">Harbour Foods (client) <small>read-only</small></a></li>
+        <li><a data-app="energy" data-as="host@example.invalid" href="#">Coral Cove Resort (client) <small>solar + EV</small></a></li>
+      </ul>
+    </article>
+    <article class="card">
+      <div class="head"><span class="kicker">WEB · PLATFORM</span></div>
+      <h2>Platform administration</h2>
+      <p>Organisations, subscriptions, integrations and their verification level, territories, approvals and incidents.</p>
+      <ul class="roles">
+        <li><a href="/?role=admin">Tropos platform admin <small>admin</small></a></li>
+        <li><a href="/?mode=demo">Original design prototype <small>samples</small></a></li>
+        <li><a data-app="api" data-path="/v1/capabilities" href="#">Deployment capabilities <small>JSON</small></a></li>
+      </ul>
+    </article>
+  </section>
+
+  <h3>GUIDED WALKTHROUGHS</h3>
+  <section class="flows">
+    <div class="flow"><b>Charge an EV (simulated)</b><ol><li><a data-app="driver" href="#">Driver</a>: Charge → Start charging → wait for <i>Charging</i> → Stop</li><li>Read the priced receipt (net + VAT = total)</li><li><a href="/?role=operator">Operator</a>: the session appears with its audit trail</li></ol></div>
+    <div class="flow"><b>Change a tariff</b><ol><li><a href="/?role=operator">Operator</a> → Tariffs → publish a new price</li><li>Reopen the station in <a data-app="driver" href="#">Driver</a>: the new price shows</li></ol></div>
+    <div class="flow"><b>Fleet assignments</b><ol><li><a href="/?role=fleet">Fleet manager</a> → vehicles, departure times and readiness</li><li>Accept the advisory charging plan (nothing controls chargers)</li></ol></div>
+    <div class="flow"><b>Monitor a solar installation</b><ol><li><a data-app="energy" data-as="energy.manager@example.invalid" href="#">Asset manager</a> → open a site</li><li>Switch day / month resolution; every figure carries its source</li><li>Download the client report</li></ol></div>
+    <div class="flow"><b>Inspection and maintenance</b><ol><li><a data-app="energy" data-as="energy.manager@example.invalid" href="#">Asset manager</a>: record an inspection, raise a work order from an alarm</li><li><a data-app="energy" data-as="technician@example.invalid" href="#">Technician</a>: close it with findings</li><li><a data-app="energy" data-as="facilities@example.invalid" href="#">Client</a>: confirm or dispute the work</li></ol></div>
+    <div class="flow"><b>Subscriptions and administration</b><ol><li><a href="/?role=admin">Platform admin</a> → Subscriptions: give an organisation licensed sites</li><li>Integrations &amp; jobs: see each integration's verification level</li><li><a href="/?role=operator">Operator</a> → Charger transactions: resolve unmatched ones</li></ol></div>
+  </section>
+
+  <footer>Run everything with <code>npm run demo</code> (Core API :4000 · Operations :3000 · Energy :5174 · Driver :8081). Private Replit preview uses the same command. API contract: <code>docs/api/openapi.yaml</code>.</footer>
 </main>
+<script src="/start.js"></script>
 </body>
 </html>

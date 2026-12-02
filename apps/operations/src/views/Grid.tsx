@@ -14,7 +14,7 @@ export function Grid({ v }: { v: V }) {
           <Fragment key={k$i}>
             <div style={{ "background": "#fff", "border": "1px solid #D8D5CF", "borderRadius": "12px", "padding": "15px" }}>
               <div style={{ "display": "flex", "alignItems": "flex-start", "justifyContent": "space-between", "gap": "8px" }}>
-                <span style={{ "font": "500 10px 'JetBrains Mono',monospace", "letterSpacing": ".11em", "color": "#6B6E7A" }}>
+                <span style={{ "font": "500 10px 'JetBrains Mono',monospace", "letterSpacing": ".11em", "color": "#5F6270" }}>
                   {k.label}
                 </span>
                 <span title={k.srcTitle} style={{ "flex": "none", "padding": "2px 6px", "borderRadius": "999px", "background": `${k.pBg}`, "color": `${k.pFg}`, "font": "600 8.5px 'JetBrains Mono',monospace", "letterSpacing": ".08em" }}>
@@ -24,7 +24,7 @@ export function Grid({ v }: { v: V }) {
               <div style={{ "marginTop": "11px", "font": "600 26px/1 'JetBrains Mono',monospace", "color": `${k.color}` }}>
                 {k.value}
               </div>
-              <div style={{ "marginTop": "7px", "font": "400 11.5px Archivo,sans-serif", "color": "#6B6E7A" }}>
+              <div style={{ "marginTop": "7px", "font": "400 11.5px Archivo,sans-serif", "color": "#5F6270" }}>
                 {k.note}
               </div>
             </div>
@@ -37,11 +37,11 @@ export function Grid({ v }: { v: V }) {
             <div style={{ "font": "600 15px Archivo,sans-serif" }}>
               Charging load against system demand
             </div>
-            <div style={{ "marginTop": "4px", "font": "400 12.5px Archivo,sans-serif", "color": "#6B6E7A" }}>
+            <div style={{ "marginTop": "4px", "font": "400 12.5px Archivo,sans-serif", "color": "#5F6270" }}>
               {v.gridSub ?? 'Yesterday · national system load in grey, public charging load in teal'}
             </div>
           </div>
-          <div style={{ "display": "flex", "gap": "14px", "font": "400 11.5px Archivo,sans-serif", "color": "#6B6E7A" }}>
+          <div style={{ "display": "flex", "gap": "14px", "font": "400 11.5px Archivo,sans-serif", "color": "#5F6270" }}>
             <span style={{ "display": "inline-flex", "alignItems": "center", "gap": "6px" }}>
               <span style={{ "width": "10px", "height": "10px", "borderRadius": "3px", "background": "#DEDBD4" }}></span>
               System
@@ -66,7 +66,7 @@ export function Grid({ v }: { v: V }) {
             </Fragment>
           ))}
         </div>
-        <div style={{ "marginTop": "18px", "padding": "14px 16px", "background": "#FBFAF8", "border": "1px solid #EFEDE8", "borderRadius": "11px", "font": "400 12.5px/1.6 Archivo,sans-serif", "color": "#6B6E7A", "textWrap": "pretty" }}>
+        <div style={{ "marginTop": "18px", "padding": "14px 16px", "background": "#FBFAF8", "border": "1px solid #EFEDE8", "borderRadius": "11px", "font": "400 12.5px/1.6 Archivo,sans-serif", "color": "#5F6270", "textWrap": "pretty" }}>
           {v.gridNarrative ? <>{v.gridNarrative}</> : (<>
           {"System peak falls at 19:00. Public charging currently contributes "}
           <strong style={{ "color": "#14151A" }}>
@@ -81,7 +81,7 @@ export function Grid({ v }: { v: V }) {
           <div style={{ "font": "600 15px Archivo,sans-serif" }}>
             Feeder headroom
           </div>
-          <div style={{ "marginTop": "4px", "font": "400 12.5px Archivo,sans-serif", "color": "#6B6E7A" }}>
+          <div style={{ "marginTop": "4px", "font": "400 12.5px Archivo,sans-serif", "color": "#5F6270" }}>
             Where the next site can connect without reinforcement
           </div>
           <div style={{ "marginTop": "18px", "display": "flex", "flexDirection": "column", "gap": "14px" }}>
@@ -113,7 +113,7 @@ export function Grid({ v }: { v: V }) {
               Demand response
             </span>
           </div>
-          <div style={{ "marginTop": "9px", "font": "400 13px/1.6 Archivo,sans-serif", "color": "#6B6E7A", "textWrap": "pretty" }}>
+          <div style={{ "marginTop": "9px", "font": "400 13px/1.6 Archivo,sans-serif", "color": "#5F6270", "textWrap": "pretty" }}>
             Once the utility is a tenant rather than a data recipient, the same connectors become a dispatchable resource: an event window, a target reduction, per-site opt-in, and settlement against measured curtailment. The figures above are the evidence base for that conversation — this view exists to make the utility want the next module.
           </div>
           <div style={{ "marginTop": "14px", "display": "flex", "gap": "8px", "flexWrap": "wrap" }}>
