@@ -61,9 +61,12 @@ export default function MapScreen() {
     toggleFitsOnly,
     vehicles,
     activeVehicleIndex,
+    favs,
   } = useApp();
   const insets = useSafeAreaInsets();
   const [overlayH, setOverlayH] = useState(108);
+  const [favOnly, setFavOnly] = useState(false);
+  const shown = favOnly ? filteredSites.filter((x) => favs[x.id]) : filteredSites;
   const inlet = (vehicles[activeVehicleIndex] ?? vehicles[0])?.connector ?? null;
   const asOf = live && liveDriver.sitesFetchedAt && !liveDriver.sitesCachedAt ? new Date(liveDriver.sitesFetchedAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : null;
   const priceOf = (s: { price: number | null; currency?: string | null }) => (s.price == null ? 'No public price' : `${formatMoney(s.price)} ${live ? curLabel(s.currency ?? null) : currencyLabel}/kWh`);
@@ -116,6 +119,9 @@ export default function MapScreen() {
               </Pressable>
             );
           })}
+          <Pressable style={[styles.chip, favOnly && styles.chipActive]} onPress={() => setFavOnly((v) => !v)} accessibilityRole="switch" accessibilityState={{ checked: favOnly }} aria-checked={favOnly}>
+            <Text style={[styles.chipText, favOnly && styles.chipTextActive]}>★ Favourites</Text>
+          </Pressable>
           {inlet ? (
             <Pressable style={[styles.chip, fitsOnly && styles.chipActive]} onPress={toggleFitsOnly} accessibilityRole="switch" accessibilityState={{ checked: fitsOnly }} aria-checked={fitsOnly}>
               <Text style={[styles.chipText, fitsOnly && styles.chipTextActive]}>Fits {inlet}</Text>
@@ -137,9 +143,9 @@ export default function MapScreen() {
         <View style={[styles.listPanel, { top: insets.top + 18 + overlayH + 8 }]}>
           <ScrollView contentContainerStyle={styles.listContent} showsVerticalScrollIndicator={false}>
             <Text style={styles.resultLine}>
-              {filteredSites.length} CHARGERS · {publicCount} PUBLIC · {fleetCount} FLEET ONLY{asOf ? ` · AVAILABILITY AS OF ${asOf}` : ''}
+              {shown.length} CHARGERS · {shown.filter((x) => x.access === 'public').length} PUBLIC · {shown.length - shown.filter((x) => x.access === 'public').length} FLEET ONLY{asOf ? ` · AVAILABILITY AS OF ${asOf}` : ''}
             </Text>
-            {filteredSites.map((s) => {
+            {shown.map((s) => {
               const st = statusLabel(s);
               return (
                 <View key={s.id} style={styles.listCard}>
@@ -178,6 +184,9 @@ export default function MapScreen() {
               );
             })}
 
+            {favOnly && shown.length === 0 && filteredSites.length > 0 ? (
+              <View style={styles.empty}><Text style={styles.emptyTitle}>No favourites yet</Text><Text style={styles.emptyBody}>Open a station and tap ☆ to keep it here. Favourites are saved to your account.</Text></View>
+            ) : null}
             {filteredSites.length === 0 && (
               <View style={styles.empty}>
                 <Text style={styles.emptyTitle}>No chargers match those filters</Text>

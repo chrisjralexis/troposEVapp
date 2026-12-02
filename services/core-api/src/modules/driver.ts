@@ -9,7 +9,7 @@ import { audit, body, iso, newId, num, requireAuth } from './common';
 import { ApiError, notFound } from '../http/errors';
 import type { Queryable } from '../db/db';
 import { redact } from '../obs/log';
-import { hasPerm } from '../auth/principal';
+import { ctxFor, hasPerm } from '../auth/principal';
 
 type Row = Record<string, unknown>;
 export type NotificationKind = 'session' | 'receipts' | 'support' | 'fleet' | 'system';
@@ -92,6 +92,29 @@ export function registerDriverServices(app: Hono<Env>, deps: Deps) {
     const p = requireAuth(c);
     await deps.db.tx({ tenantIds: [], userId: p.userId }, (q) => q.query('UPDATE push_tokens SET revoked_at=$2 WHERE user_id=$1 AND revoked_at IS NULL', [p.userId, deps.now().toISOString()]));
     return c.json({ revoked: true });
+  });
+
+  // Charger favourites (per person, RLS-private; migration 0025).
+  app.get('/v1/me/favourites', async (c) => {
+    const p = requireAuth(c);
+    const r = (await deps.db.tx({ tenantIds: [], userId: p.userId }, (q) => q.query<Row>('SELECT site_ids FROM driver_favourites WHERE user_id=$1', [p.userId]))).rows[0];
+    return c.json({ siteIds: (r?.site_ids as string[]) ?? [] });
+  });
+  const FavIn = z.object({ siteId: z.string().min(2).max(64), favourite: z.boolean() });
+  app.post('/v1/me/favourites', async (c) => {
+    const p = requireAuth(c);
+    const req = await body(c, FavIn);
+    // Only a site the caller can see (RLS on sites: public, or restricted to its members).
+    const visible = (await deps.db.tx(ctxFor(p), (q) => q.query('SELECT 1 FROM sites WHERE id=$1', [req.siteId]))).rows[0];
+    if (req.favourite && !visible) throw notFound('site');
+    const ids = await deps.db.tx({ tenantIds: [], userId: p.userId }, async (q) => {
+      const cur = ((await q.query<Row>('SELECT site_ids FROM driver_favourites WHERE user_id=$1', [p.userId])).rows[0]?.site_ids as string[]) ?? [];
+      const next = req.favourite ? [...new Set([...cur, req.siteId])] : cur.filter((x) => x !== req.siteId);
+      if (next.length > 100) throw new ApiError('unprocessable', 'at most 100 favourite chargers');
+      await q.query(`INSERT INTO driver_favourites (user_id, site_ids, updated_at) VALUES ($1,$2,now()) ON CONFLICT (user_id) DO UPDATE SET site_ids=EXCLUDED.site_ids, updated_at=now()`, [p.userId, next]);
+      return next;
+    });
+    return c.json({ siteIds: ids });
   });
 
   // Resolve a scanned charger code to a site and connector (public information only).

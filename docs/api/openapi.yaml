@@ -322,6 +322,9 @@ paths:
     post: { summary: Register a device push token (Expo). Delivery is in-app only until a push provider is configured, responses: { '201': { description: registered } } }
   /v1/me/push-tokens/revoke:
     post: { summary: Stop push delivery to all of the caller's devices, responses: { '200': { description: revoked } } }
+  /v1/me/favourites:
+    get: { summary: The caller's favourite charging sites (private to them), responses: { '200': { description: ok } } }
+    post: { summary: 'Add or remove a favourite ({siteId, favourite}); only sites the caller can see; at most 100', responses: { '200': { description: updated list }, '404': { description: site not found or not visible } } }
   /v1/chargers/resolve:
     get: { summary: Resolve a scanned charger code (tropos:OCPPID:n, https://…/c/OCPPID/n or EVSE id) to site, charger and connector, with that site's tariff in force (tariff null = not priced, not startable), security: [{}], parameters: [{ name: code, in: query, required: true, schema: { type: string } }], responses: { '200': { description: resolved }, '400': { description: not a Tropos code }, '404': { description: unknown charger } } }
   /v1/sessions/{id}/receipt:

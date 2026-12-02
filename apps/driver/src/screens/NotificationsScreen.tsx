@@ -18,8 +18,7 @@ export default function NotificationsScreen() {
     currencyLabel,
     idleFee,
     live,
-    liveDriver,
-  } = useApp();
+    liveDriver, openNotification } = useApp();
   const insets = useSafeAreaInsets();
 
   return (
@@ -43,6 +42,7 @@ export default function NotificationsScreen() {
           onMarkAll={() => void liveDriver.markAllRead()}
           prefs={liveDriver.privacy?.preferences?.notify ?? null}
           onPref={(k, on) => void liveDriver.setNotify(k, on)}
+          onOpen={openNotification}
         />
       ) : hasUnread ? (
         <View style={styles.groups}>

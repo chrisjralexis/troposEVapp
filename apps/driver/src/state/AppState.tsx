@@ -451,6 +451,8 @@ interface AppContextValue {
   setMapMode: (m: MapMode) => void;
   setRoute: (r: RouteResult | null) => void;
   toggleFav: (id: string) => void;
+  /** Live: open what a notification is about (a session's receipt, or the session if still open). */
+  openNotification: (n: { refType: string | null; refId: string | null }) => void;
   setScenario: (s: Scenario) => void;
   formatMoney: (xcd: number) => string;
 }
@@ -929,6 +931,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       filteredSites: stations.filteredSites,
       selectedSite: stations.selectedSite,
       ...stations.state,
+      ...(IS_LIVE ? { favs: Object.fromEntries(live.favourites.map((id) => [id, true])) } : {}),
       nearestSite: stations.nearestSite,
 
       goBack,
@@ -1056,7 +1059,13 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       clearFilters: stations.actions.clearFilters,
       setMapMode: stations.actions.setMapMode,
       setRoute: stations.actions.setRoute,
-      toggleFav: stations.actions.toggleFav,
+      toggleFav: IS_LIVE ? (id: string) => { void live.toggleFavourite(id); } : stations.actions.toggleFav,
+      openNotification: (n: { refType: string | null; refId: string | null }) => {
+        if (n.refType !== 'session' || !n.refId) return;
+        if (live.session?.id === n.refId && !isTerminal(phaseOf(live.session))) { go('session'); return; }
+        const h = live.history.find((x) => x.sessionId === n.refId);
+        if (h) setReceipt({ ...h }); else go('history');
+      },
       setScenario,
       formatMoney,
     };

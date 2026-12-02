@@ -53,6 +53,8 @@ export function useLiveDriver() {
   /** Cursor for the next page of history (null = no more), and the server spending summary for this month. */
   const [historyNext, setHistoryNext] = useState<string | null>(null);
   const [spending, setSpending] = useState<Spending | null>(null);
+  /** Favourite charging sites, stored on the account (GET/POST /v1/me/favourites). */
+  const [favourites, setFavourites] = useState<string[]>([]);
   const [spendingError, setSpendingError] = useState(false);
   const [vehicles, setVehicles] = useState<VehicleDto[]>([]);
   const [vehiclesLoaded, setVehiclesLoaded] = useState(false);
@@ -105,8 +107,10 @@ export function useLiveDriver() {
     setHistoryNext(h.nextBefore);
     setSpending(sp.x); setSpendingError(!sp.ok);
     setCases(c.data);
-    const [n, pv, m] = await Promise.all([api.request('GET', '/v1/notifications').catch(() => ({ data: [] })), api.request('GET', '/v1/me/privacy').catch(() => null), api.me().catch(() => null)]);
+    const [n, pv, m, fav] = await Promise.all([api.request('GET', '/v1/notifications').catch(() => ({ data: [] })), api.request('GET', '/v1/me/privacy').catch(() => null), api.me().catch(() => null),
+      api.request<{ siteIds: string[] }>('GET', '/v1/me/favourites').catch(() => null)]);
     if (e0 !== epoch.current) return;
+    if (fav) setFavourites(fav.siteIds);
     if (m) setMe({ displayName: m.user.displayName, email: m.user.email });
     setNotifications(n.data);
     setPrivacy(pv);
@@ -337,12 +341,20 @@ export function useLiveDriver() {
     inflight.current = { start: false, stop: false, topup: false };
     setBusy({ start: false, stop: false, topup: false });
     showSession(null); setRecovered(false); setDeclined(null); setStopError(null); setError(null); setLink('ok'); setLastSyncAt(null);
-    setBalanceMinor(null); setWalletCurrency(null); setLedger([]); setHistory([]); setHistoryNext(null); setSpending(null); setSpendingError(false); setVehicles([]); setVehiclesLoaded(false); vehiclesRef.current = [];
+    setBalanceMinor(null); setWalletCurrency(null); setLedger([]); setHistory([]); setHistoryNext(null); setSpending(null); setSpendingError(false); setFavourites([]); setVehicles([]); setVehiclesLoaded(false); vehiclesRef.current = [];
     setCases([]); setNotifications([]); setPrivacy(null); setMe(null); setReady(false);
   }, [showSession, stopPolling]);
 
   return {
     ready, error, dismissError: () => setError(null), sitesV, sitesCachedAt, sitesUnavailable, sitesFetchedAt, refreshSites, capabilities,
+    favourites,
+    /** Add or remove a favourite; the account's list is authoritative (optimistic, reverted on failure). */
+    toggleFavourite: async (siteId: string) => {
+      const on = !favourites.includes(siteId);
+      setFavourites((f) => (on ? [...f, siteId] : f.filter((x) => x !== siteId)));
+      try { const r = await api.request<{ siteIds: string[] }>('POST', '/v1/me/favourites', { siteId, favourite: on }); setFavourites(r.siteIds); }
+      catch (e) { setFavourites((f) => (on ? f.filter((x) => x !== siteId) : [...f, siteId])); setError(describeError(e)); }
+    },
     balanceMinor, walletCurrency, ledger, history, historyMore: !!historyNext, loadMoreHistory, spending, spendingError, vehicles, vehiclesLoaded, cases,
     session, declined, closeDeclined: () => setDeclined(null),
     start, startScanned, stop, topup, reportIssue, refresh, busy, stopError, dismissStopError: () => setStopError(null),

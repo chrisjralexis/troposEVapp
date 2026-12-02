@@ -83,3 +83,15 @@ describe('receipts and crash reports', () => {
     expect((await h.req('POST', '/v1/client-errors', { body: { app: 'other', version: '1', platform: 'x', message: 'y' } })).status).toBe(400);
   });
 });
+
+describe('charger favourites (Phase 5.5)', () => {
+  it('are stored per person, private, and limited to visible sites', async () => {
+    const h2 = h;
+    expect((await h2.req('POST', '/v1/me/favourites', { as: U.driver, body: { siteId: 'reap-grand-anse', favourite: true } })).json.siteIds).toEqual(['reap-grand-anse']);
+    expect((await h2.req('GET', '/v1/me/favourites', { as: U.driver })).json.siteIds).toEqual(['reap-grand-anse']);
+    expect((await h2.req('GET', '/v1/me/favourites', { as: U.synth1 })).json.siteIds).toEqual([]); // another person sees none of them
+    expect((await h2.req('POST', '/v1/me/favourites', { as: U.driver, body: { siteId: 'gog-police-hq', favourite: true } })).status).toBe(404); // restricted site, not a member
+    expect((await h2.req('POST', '/v1/me/favourites', { as: U.driver, body: { siteId: 'reap-grand-anse', favourite: false } })).json.siteIds).toEqual([]);
+    expect((await h2.req('GET', '/v1/me/favourites')).status).toBe(401);
+  });
+});

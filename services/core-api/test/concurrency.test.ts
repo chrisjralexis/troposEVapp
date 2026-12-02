@@ -111,3 +111,17 @@ describe('charging sessions under concurrency', () => {
     expect(row.failure_reason).toMatch(/not confirmed/);
   });
 });
+
+describe('dispute decisions under concurrency', () => {
+  it('two simultaneous refund decisions on one case issue exactly one refund', async () => {
+    const s = (await h.deps.db.sys((q) => q.query<any>(`SELECT s.id FROM charging_sessions s JOIN payments p ON p.session_id=s.id JOIN users u ON u.id=s.user_id
+      WHERE u.email=$1 AND p.status='captured' AND NOT EXISTS (SELECT 1 FROM support_cases c WHERE c.session_id=s.id) ORDER BY s.ended_at DESC LIMIT 1`, [U.driver]))).rows[0];
+    const rq = await h.req('POST', `/v1/sessions/${s.id}/refund-request`, { as: U.driver, body: { amountMinor: 100, reason: 'Concurrency test' } });
+    expect(rq.status).toBeLessThan(300);
+    const rs = await Promise.all([0, 1, 2, 3].map((i) => on(i).req('POST', `/v1/support/cases/${rq.json.id}/decision`, { as: U.operator, body: { decision: 'refund', reason: 'Approved after review' } })));
+    expect(rs.filter((r) => r.status === 200).length).toBe(1);
+    expect(rs.filter((r) => r.status === 409).length).toBe(3);
+    const n = (await h.deps.db.sys((q) => q.query<any>(`SELECT count(*)::int n FROM refunds r JOIN payments p ON p.id=r.payment_id WHERE p.session_id=$1`, [s.id]))).rows[0].n;
+    expect(n).toBe(1);
+  });
+});

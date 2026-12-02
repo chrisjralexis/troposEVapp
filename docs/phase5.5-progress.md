@@ -12,8 +12,8 @@
 | 3 | P1 Financial accuracy: server-side spending summaries (currency-grouped, local periods, personal vs fleet) | **Done** |
 | 4 | P1 Energy readiness: site-local reporting periods (**done in 3**), provenance, operational workflows | **Done** |
 | 5 | P1 Cross-platform workflow tests (session → Operations, receipt ↔ ledger, alarm → work order → technician, assignments, access changes) | **Done** |
-| 6 | P2 UX polish: Driver favourites, notification navigation, history paging (**done in 3**); Operations and Energy targeted fixes | Next |
-| 7 | Experience Centre and demonstrations | Pending |
+| 6 | P2 UX polish: Driver favourites, notification navigation, history paging (**done in 3**); Operations and Energy targeted fixes | **Done** |
+| 7 | Experience Centre and demonstrations | Next |
 | 8 | Acceptance run: all suites, Docker, backup and restore, load baseline | Pending |
 | 9 | Developer handover index, readiness matrix, merge sequence, risk register | Pending |
 | 10 | Phase 6 roadmap; completion report; PR | Pending |
@@ -188,6 +188,29 @@ New `test/cross-platform.test.ts` (7), all through the API the apps use:
 - Core API 362 + 2 PostgreSQL-only;
 - PostgreSQL run of the new and changed suites;
 - Energy browser tests 16/16.
+
+## 6 · User-experience polish (P2)
+
+**Driver**
+- **Favourites are saved to the account.** Migration `0025_driver_favourites.sql` adds a table private to its owner under RLS. `GET/POST /v1/me/favourites` accepts only sites the caller can see, up to 100. Toggling is optimistic and reverted on failure. The Map list has a "★ Favourites" filter with an empty state.
+- **Notification navigation:** a charging notification opens that session's receipt, or the live session while it is still open. Other kinds are not tappable (no target screen).
+- History paging and the spending summary were done in workstream 3.
+- **Idle fee:** shown as "not billed in the beta" on Scan, because idle fees are not metered yet.
+- Favourite buttons have names and selected state.
+
+**Operations and Core**
+- Dispute decisions are claimed with `UPDATE … WHERE decision IS NULL RETURNING` before any refund is issued. A second, concurrent decision gets 409.
+  - The concurrency test passes with the new code.
+  - It **also passed against the old code** in this environment (the race window was not hit), so this is a defensive fix, not a reproduced defect.
+- The refund notification uses the payment's currency (it was hard-coded "EC$").
+- Already present and verified: charger commands have a confirmation step; refunds are a two-step choice-then-commit with a busy guard; user deactivation and subscription changes ask for confirmation.
+
+**Energy:** stale time and chart label in local time (workstream 4).
+
+**Tests**
+- Core: favourites (isolation, visibility, auth) in `driver-services.test.ts`; concurrent dispute decisions in `concurrency.test.ts`.
+- Browser `driver-ui.spec.ts`: favourites survive a reload and appear in the filter; a notification opens its receipt.
+- **Results:** Driver browser tests 6/6 in that file; PostgreSQL 34/34 for the changed suites.
 
 ## How to resume
 - Local PostgreSQL 16 for RLS tests:

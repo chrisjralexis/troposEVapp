@@ -84,7 +84,7 @@ function LiveScan() {
             <InfoRow label="Charger" value={`${found.ocppId} · ${found.standard}`} />
             <InfoRow label="Power" value={found.powerKw == null ? '—' : `${found.powerKw} kW`} />
             <InfoRow label="Tariff" value={found.tariff ? `${amount(found.tariff.energyPriceMinorPerKwh)} ${fCur}/kWh` : 'Not published'} />
-            {found.tariff && found.tariff.idleFeeMinorPerMin > 0 ? <InfoRow label="Idle fee" value={`${amount(found.tariff.idleFeeMinorPerMin)} ${fCur}/min after ${found.tariff.idleGraceMin} min`} /> : null}
+            {found.tariff && found.tariff.idleFeeMinorPerMin > 0 ? <InfoRow label="Idle fee" value={`${amount(found.tariff.idleFeeMinorPerMin)} ${fCur}/min after ${found.tariff.idleGraceMin} min · not billed in the beta`} /> : null}
             {found.access === 'restricted' ? <InfoRow label="Access" value="Members only" /> : null}
             <InfoRow label="Vehicle" value={veh ? `${veh.name} · ${veh.connector}` : 'None selected'} />
             <InfoRow label="Pay with" value={veh?.ownership === 'fleet' ? 'Fleet account' : 'Tropos wallet (sandbox)'} />
