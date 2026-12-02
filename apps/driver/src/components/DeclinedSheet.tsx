@@ -2,8 +2,54 @@ import React from 'react';
 import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { colors, fonts, radii } from '../theme';
 import { useApp } from '../state/AppState';
+import { currencyLabel as curLabel } from '../state/chargingFlow';
 
 export default function DeclinedSheet() {
+  const { live } = useApp();
+  return live ? <LiveDeclined /> : <DemoDeclined />;
+}
+
+/** Live: why Tropos refused the start, from the API's reason. No card is involved in the sandbox wallet. */
+function LiveDeclined() {
+  const { declinedOpen, closeDeclined, goTopup, liveDriver, hold, balance } = useApp();
+  const d = liveDriver.declined;
+  const wcur = curLabel(liveDriver.walletCurrency);
+  const insufficient = d?.kind === 'insufficient_balance';
+  return (
+    <Modal visible={declinedOpen} transparent animationType="fade" onRequestClose={closeDeclined}>
+      <View style={styles.backdrop}>
+        <Pressable style={StyleSheet.absoluteFill} onPress={closeDeclined} accessibilityLabel="Close" />
+        <View style={styles.sheet} accessibilityViewIsModal>
+          <View style={styles.grabber} />
+          <View style={styles.statusRow}>
+            <View style={styles.statusDot} />
+            <Text style={styles.statusText}>CHARGING NOT STARTED</Text>
+          </View>
+          <Text style={styles.heading} accessibilityRole="header">
+            {insufficient ? 'Your wallet balance is too low to start' : 'This station charges in a different currency'}
+          </Text>
+          <Text style={styles.body}>
+            {insufficient
+              ? `Starting needs at least ${hold} ${wcur} in your wallet; you have ${balance} ${wcur}. Nothing has been charged.`
+              : `${d?.message ?? ''} Tropos does not convert currencies, so this wallet cannot pay here. Nothing has been charged.`}
+          </Text>
+          <View style={styles.actions}>
+            {insufficient ? (
+              <Pressable style={styles.primaryBtn} onPress={() => { closeDeclined(); goTopup(); }} accessibilityRole="button">
+                <Text style={styles.primaryBtnText}>Top up wallet</Text>
+              </Pressable>
+            ) : null}
+            <Pressable style={styles.cancelBtn} onPress={closeDeclined} accessibilityRole="button">
+              <Text style={styles.cancelBtnText}>Close</Text>
+            </Pressable>
+          </View>
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
+function DemoDeclined() {
   const { declinedOpen, closeDeclined, payFromBalance, goWallet, hold, balance, currencyLabel } = useApp();
 
   return (

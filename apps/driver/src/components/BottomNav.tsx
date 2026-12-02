@@ -25,7 +25,7 @@ const ACCOUNT_SCREENS: Screen[] = [
 ];
 
 export default function BottomNav() {
-  const { screen, goHome, goMap, goScan, goHistory, goAccount } = useApp();
+  const { screen, goHome, goMap, goScan, goSession, goHistory, goAccount, sessionOpen } = useApp();
   const insets = useSafeAreaInsets();
 
   const homeColor = screen === 'home' ? ON : OFF;
@@ -43,7 +43,7 @@ export default function BottomNav() {
         <View style={[styles.circleIcon, { borderColor: mapColor }]} />
         <Text style={[styles.label, { color: mapColor }]}>Map</Text>
       </Pressable>
-      <Pressable style={styles.item} onPress={goScan}>
+      <Pressable style={styles.item} onPress={sessionOpen ? goSession : goScan} accessibilityRole="button" accessibilityLabel={sessionOpen ? 'Open your charging session' : 'Charge: scan a charger'}>
         <View style={styles.qrButton}>
           <Text style={styles.qrText}>QR</Text>
         </View>

@@ -24,6 +24,10 @@ export interface Connector {
   eta?: string;
   note?: string;
   since?: string;
+  /** Live registry only: the physical charger and its own connector number (OCPP), used to start on exactly this connector. */
+  chargerId?: string;
+  connectorNo?: number;
+  ocppId?: string;
 }
 
 export interface Site {
@@ -44,6 +48,11 @@ export interface Site {
   accessNote?: string;
   amenities: string[];
   connectors: Connector[];
+  /** Live registry only: the tariff version in force, its currency, and the site's territory and time zone. */
+  tariff?: { id: string; currency: string; energyPriceMinorPerKwh: number; idleFeeMinorPerMin: number; idleGraceMin: number; sessionFeeMinor: number; taxRate: number } | null;
+  currency?: string | null;
+  territory?: string | null;
+  timeZone?: string | null;
 }
 
 export interface Network {

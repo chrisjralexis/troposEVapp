@@ -15,6 +15,9 @@ export const StartSessionRequest = z.object({
   chargerId: z.string().max(64).optional(),
   vehicleId: id('veh').optional(),
   paymentMethod: z.enum(['wallet', 'card_sandbox', 'fleet_account']).default('wallet'),
+  /** The tariff version the driver confirmed. When it is no longer the one in force the start is refused
+   *  (409 tariff_changed) so the driver sees the new price before charging. */
+  expectedTariffVersionId: z.string().max(64).optional(),
   idempotencyKey,
 });
 

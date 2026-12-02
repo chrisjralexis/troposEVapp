@@ -9,7 +9,9 @@ export default function TopupScreen() {
   const {
     goWallet,
     balance,
-    currencyLabel,
+    walletCurrencyLabel: currencyLabel,
+    live,
+    liveDriver,
     topupOptions,
     pickTopup,
     topupFee,
@@ -28,8 +30,8 @@ export default function TopupScreen() {
       <ScreenHeader title="Top up" onBack={goWallet} />
 
       <Text style={styles.intro}>
-        Balance today is <Text style={styles.introStrong}>{balance} {currencyLabel}</Text>. Top-ups settle in EC$
-        regardless of display currency.
+        Balance today is <Text style={styles.introStrong}>{balance} {currencyLabel}</Text>. Top-ups are in your wallet's
+        currency ({currencyLabel}).{live ? ' The beta uses a payment simulator: no card details are collected and no real money moves.' : ''}
       </Text>
 
       <View style={styles.grid}>
@@ -48,7 +50,7 @@ export default function TopupScreen() {
       <View style={styles.summaryCard}>
         <View style={[styles.summaryRow, styles.summaryRowBorder]}>
           <Text style={styles.summaryLabel}>Pay with</Text>
-          <Text style={styles.summaryValue}>Visa ···· 4417</Text>
+          <Text style={styles.summaryValue}>{live ? 'Sandbox card (simulated)' : 'Visa ···· 4417'}</Text>
         </View>
         <View style={[styles.summaryRow, styles.summaryRowBorder]}>
           <Text style={styles.summaryLabel}>Processing fee</Text>
@@ -69,12 +71,13 @@ export default function TopupScreen() {
             </Text>
           </View>
         )}
-        <Pressable style={styles.confirmBtn} onPress={confirmTopup}>
+        <Pressable style={[styles.confirmBtn, live && liveDriver.busy.topup && { opacity: 0.6 }]} onPress={confirmTopup} disabled={live && liveDriver.busy.topup}
+          accessibilityRole="button" accessibilityState={{ disabled: live && liveDriver.busy.topup, busy: live && liveDriver.busy.topup }}>
           <Text style={styles.confirmBtnText}>
-            Add {topupTotal} {currencyLabel}
+            {live && liveDriver.busy.topup ? 'Adding…' : `Add ${topupTotal} ${currencyLabel}`}
           </Text>
         </Pressable>
-        <Text style={styles.footerNote}>Unused balance stays on your account and is refundable on request.</Text>
+        <Text style={styles.footerNote}>{live ? 'If the top-up is refused you will see why here; nothing is added and nothing is charged. Unused balance is refundable on request.' : 'Unused balance stays on your account and is refundable on request.'}</Text>
       </View>
     </ScrollView>
   );

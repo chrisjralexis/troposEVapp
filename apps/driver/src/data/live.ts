@@ -26,14 +26,17 @@ export function siteFromDto(d: SiteDto): Site {
     type: k.standard,
     kw: k.powerKw,
     mode: k.mode,
-    state: d.lifecycle === 'planned' ? 'planned' : k.status,
+    // Planned site or uncommissioned charger: never startable. A stale heartbeat is unknown, never "available".
+    state: d.lifecycle === 'planned' || c.lifecycle === 'planned' ? 'planned' : k.freshness === 'stale' && k.status === 'available' ? 'unknown' : k.status,
     note: k.note ?? (k.freshness === 'stale' ? 'Charger has not reported recently. Status unknown.' : undefined),
+    chargerId: c.id, connectorNo: k.connectorNo, ocppId: c.ocppId,
   })));
   return {
     id: d.id, network: d.network as Site['network'], name: d.name, address: d.address, parish: d.parish, lat: d.lat, lng: d.lng,
     access: d.access, status: d.lifecycle === 'live' ? 'live' : 'planned', hours: d.hours,
     price: d.priceDisplay ? fromMinor(d.priceDisplay) : null, idle: d.idleFeeDisplay ? fromMinor(d.idleFeeDisplay) : 0,
     photo: PHOTO(d.name), why: d.why ?? undefined, accessNote: d.accessNote ?? undefined, amenities: d.amenities, connectors,
+    tariff: d.tariff ?? null, currency: d.tariff?.currency ?? d.priceDisplay?.currency ?? null, territory: d.territory ?? null, timeZone: d.timeZone ?? null,
   };
 }
 
@@ -42,10 +45,11 @@ export async function fetchSites(): Promise<Site[]> {
   return r.data.map(siteFromDto);
 }
 
-/** Pick the first available connector the vehicle can use (1-based, as OCPP numbers them). */
-export function pickConnector(site: Site, inlet: string): number | null {
-  const i = site.connectors.findIndex((c) => c.state === 'available' && isCompatible(inlet, c.type));
-  return i < 0 ? null : i + 1;
+/** Pick the first available connector the vehicle can use: the physical charger and that charger's own
+ *  connector number. (A flat site-wide index is wrong as soon as a site has more than one charger.) */
+export function pickConnector(site: Site, inlet: string | null): { chargerId: string; connectorNo: number } | null {
+  const k = site.connectors.find((c) => c.state === 'available' && c.chargerId && c.connectorNo != null && (inlet == null || isCompatible(inlet, c.type)));
+  return k ? { chargerId: k.chargerId!, connectorNo: k.connectorNo! } : null;
 }
 
 export type LiveSession = SessionView;

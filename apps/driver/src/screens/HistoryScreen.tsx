@@ -3,11 +3,12 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors, fonts } from '../theme';
 import { useApp } from '../state/AppState';
+import { currencyLabel as curLabel } from '../state/chargingFlow';
 
 const FILTERS = ['Last 30 days', 'All vehicles', 'All sites'];
 
 export default function HistoryScreen() {
-  const { sessions, openReceipt, currencyLabel, monthSpend, formatMoney, monthKwhTotal } = useApp();
+  const { sessions, openReceipt, walletCurrencyLabel: currencyLabel, monthSpend, formatMoney, monthKwhTotal } = useApp();
   const insets = useSafeAreaInsets();
   const [activeFilter, setActiveFilter] = useState(FILTERS[0]);
 
@@ -47,14 +48,15 @@ export default function HistoryScreen() {
 
       <View style={styles.list}>
         {sessions.map((s) => (
-          <Pressable key={s.id} style={styles.sessionRow} onPress={() => openReceipt(s)}>
-            <View>
+          <Pressable key={s.id} style={styles.sessionRow} onPress={() => openReceipt(s)} accessibilityRole="button"
+            accessibilityLabel={`${s.site}, ${s.date}, ${s.kwh} kilowatt hours, ${s.grossMinor == null && s.currency == null ? formatMoney(s.costXcd) : `${(s.grossMinor ?? 0) / 100} ${s.currency ?? ''}`}. Open receipt`}>
+            <View style={{ flex: 1 }}>
               <Text style={styles.sessionSite}>{s.site}</Text>
               <Text style={styles.sessionDate}>{s.date}</Text>
             </View>
             <View style={{ alignItems: 'flex-end' }}>
-              <Text style={styles.sessionCost}>{formatMoney(s.costXcd)}</Text>
-              <Text style={styles.sessionKwh}>{s.kwh} kWh</Text>
+              <Text style={styles.sessionCost}>{s.currency ? `${curLabel(s.currency)} ${formatMoney(s.costXcd)}` : formatMoney(s.costXcd)}</Text>
+              <Text style={styles.sessionKwh}>{s.kwh} kWh{s.paymentStatus && s.paymentStatus !== 'captured' ? ` · ${s.paymentStatus.replace('_', ' ').toUpperCase()}` : ''}</Text>
             </View>
           </Pressable>
         ))}

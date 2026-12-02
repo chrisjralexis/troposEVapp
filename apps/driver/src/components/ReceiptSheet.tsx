@@ -2,6 +2,7 @@ import React from 'react';
 import { Image, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { colors, fonts, radii } from '../theme';
 import { useApp } from '../state/AppState';
+import { currencyLabel as curLabel } from '../state/chargingFlow';
 
 export default function ReceiptSheet() {
   const { receipt, closeReceipt, goIssue, priceKwh, currencyLabel, formatMoney, live, liveDriver } = useApp();
@@ -11,10 +12,11 @@ export default function ReceiptSheet() {
     <Modal visible={!!receipt} transparent animationType="fade" onRequestClose={closeReceipt}>
       <View style={styles.backdrop}>
         <Pressable style={StyleSheet.absoluteFill} onPress={closeReceipt} />
-        <View style={styles.sheet}>
+        <View style={styles.sheet} accessibilityViewIsModal>
           <View style={styles.grabber} />
           {receipt && (
             <>
+              {live ? <Text style={styles.meta}>Sandbox receipt: chargers and payments are simulated. Not a tax invoice.</Text> : null}
               <View style={styles.header}>
                 <View style={styles.markChip}>
                   <Image source={require('../../assets/reap/reap-mark.png')} style={styles.mark} resizeMode="contain" />
@@ -30,9 +32,9 @@ export default function ReceiptSheet() {
               <View style={styles.card}>
                 <Row label="Energy" value={`${receipt.kwh} kWh`} border />
                 <Row label="Vehicle" value={receipt.vehicle} mono={false} border />
-                <Row label="Tariff" value={`${priceKwh} / kWh`} border />
+                {live ? <Row label="Payment" value={(receipt.paymentStatus ?? 'not taken').replace('_', ' ').toUpperCase()} border /> : <Row label="Tariff" value={`${priceKwh} / kWh`} border />}
                 <View style={[styles.row, styles.totalRow]}>
-                  <Text style={styles.totalLabel}>Total · {currencyLabel}</Text>
+                  <Text style={styles.totalLabel}>Total · {live ? curLabel(receipt.currency ?? null) : currencyLabel}</Text>
                   <Text style={styles.totalValue}>{formatMoney(receipt.costXcd)}</Text>
                 </View>
               </View>
@@ -43,7 +45,7 @@ export default function ReceiptSheet() {
                     <Text style={styles.secondaryBtnText}>Download receipt</Text>
                   </Pressable>
                 ) : (
-                  <View style={styles.secondaryBtn}>
+                  <View style={[styles.secondaryBtn, { opacity: 0.5 }]} accessibilityState={{ disabled: true }}>
                     <Text style={styles.secondaryBtnText}>Email receipt</Text>
                   </View>
                 )}

@@ -36,8 +36,14 @@ export function cacheAge(savedAt: string, now = Date.now()): string {
 
 function file() { return new File(Paths.document, `${KEY}.json`); }
 
+/** Pure: only public sites are kept offline. Restricted (fleet, government) sites are visible only to their
+ *  members and must not outlive the session on a shared device. Exported for tests. */
+export function cacheableSites(sites: readonly Site[]): Site[] {
+  return sites.filter((s) => s.access === 'public');
+}
+
 export async function saveSiteCache(sites: Site[], now = new Date()): Promise<void> {
-  const body = JSON.stringify({ savedAt: now.toISOString(), sites } satisfies SiteCache);
+  const body = JSON.stringify({ savedAt: now.toISOString(), sites: cacheableSites(sites) } satisfies SiteCache);
   if (Platform.OS === 'web') { try { globalThis.localStorage?.setItem(KEY, body); } catch { /* storage unavailable */ } return; }
   const f = file();
   if (!f.exists) f.create();
@@ -51,4 +57,11 @@ export async function loadSiteCache(): Promise<SiteCache | null> {
     const c = JSON.parse(raw) as SiteCache;
     return Array.isArray(c.sites) && typeof c.savedAt === 'string' && c.sites.length ? c : null;
   } catch { return null; }
+}
+
+/** Remove the offline copy (sign-out). */
+export async function clearSiteCache(): Promise<void> {
+  if (Platform.OS === 'web') { try { globalThis.localStorage?.removeItem(KEY); } catch { /* storage unavailable */ } return; }
+  const f = file();
+  if (f.exists) f.delete();
 }

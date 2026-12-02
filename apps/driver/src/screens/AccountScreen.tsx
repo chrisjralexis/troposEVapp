@@ -3,11 +3,12 @@ import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-nati
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors, fonts, radii } from '../theme';
 import { useApp } from '../state/AppState';
+import { currencyLabel as curLabel } from '../state/chargingFlow';
 
 export default function AccountScreen() {
   const {
-    toggleCurrency,
-    currencyLabel,
+    vehicles,
+    liveDriver,
     logOut,
     balance,
     referralCredit,
@@ -26,15 +27,16 @@ export default function AccountScreen() {
   } = useApp();
   const insets = useSafeAreaInsets();
 
+  const walletCur = live ? curLabel(liveDriver.walletCurrency) : 'EC$';
   const supportRows = [
-    { label: 'Help & contact', value: '›', onPress: undefined },
+    { label: 'Help & contact', value: '›', onPress: goIssue },
     { label: 'Report a charger problem', value: '›', onPress: goIssue },
     { label: 'Privacy & data', value: `${services.length} services ›`, onPress: goPrivacy },
   ];
 
   const accountRows = [
-    { label: 'Wallet & payment', value: `${balance} ${currencyLabel} ›`, onPress: goWallet },
-    { label: 'Garage', value: '2 vehicles ›', onPress: goGarage },
+    { label: 'Wallet & payment', value: live && liveDriver.balanceMinor == null ? '— ›' : `${balance} ${walletCur} ›`, onPress: goWallet },
+    { label: 'Garage', value: `${vehicles.length === 0 ? 'No vehicles' : vehicles.length === 1 ? '1 vehicle' : `${vehicles.length} vehicles`} ›`, onPress: goGarage },
     { label: 'Home charging', value: live ? 'Not in the beta ›' : 'REAP Home 7.4 kW ›', onPress: goHomeCharge },
     { label: 'Refer & earn', value: live ? 'Not in the beta ›' : `${referralCredit} earned ›`, onPress: goRewards },
     { label: 'Receipts', value: '›', onPress: goHistory },
@@ -59,12 +61,9 @@ export default function AccountScreen() {
 
       <View style={styles.currencyCard}>
         <View style={{ flex: 1 }}>
-          <Text style={styles.currencyTitle}>Display currency</Text>
-          <Text style={styles.currencySub}>Billing always settles in EC$</Text>
+          <Text style={styles.currencyTitle}>Currency</Text>
+          <Text style={styles.currencySub}>Prices and receipts are shown in the currency each station charges in{live && liveDriver.walletCurrency ? `; your wallet is held in ${walletCur}` : ''}. Tropos does not convert currencies.</Text>
         </View>
-        <Pressable style={styles.currencyBtn} onPress={toggleCurrency}>
-          <Text style={styles.currencyBtnText}>{currencyLabel}</Text>
-        </Pressable>
       </View>
 
       <Text style={styles.sectionLabel}>ACCOUNT</Text>

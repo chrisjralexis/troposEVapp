@@ -98,11 +98,19 @@ export function registerDriverServices(app: Hono<Env>, deps: Deps) {
   app.get('/v1/chargers/resolve', async (c) => {
     const code = parseChargerCode(c.req.query('code') ?? '');
     if (!code) throw new ApiError('bad_request', 'not a Tropos charger code');
-    const r = (await deps.db.sys((q) => q.query<Row>(`SELECT c.id, c.ocpp_id, c.lifecycle, c.site_id, s.name, s.access, s.lifecycle AS site_lifecycle, k.standard, k.power_kw, k.status
-      FROM chargers c JOIN sites s ON s.id=c.site_id JOIN connectors k ON k.charger_id=c.id AND k.connector_no=$2 WHERE upper(c.ocpp_id)=$1`, [code.ocppId, code.connectorNo]))).rows[0];
+    const now = deps.now().toISOString();
+    const { r, t } = await deps.db.sys(async (q) => {
+      const r = (await q.query<Row>(`SELECT c.id, c.ocpp_id, c.lifecycle, c.site_id, s.name, s.access, s.lifecycle AS site_lifecycle, k.standard, k.power_kw, k.status, k.status_observed_at
+      FROM chargers c JOIN sites s ON s.id=c.site_id JOIN connectors k ON k.charger_id=c.id AND k.connector_no=$2 WHERE upper(c.ocpp_id)=$1`, [code.ocppId, code.connectorNo])).rows[0];
+      // The tariff in force at THIS charger's site, so the price shown before starting belongs to the scanned charger.
+      const t = r ? (await q.query<Row>(`SELECT * FROM tariff_versions WHERE site_id=$1 AND effective_from <= $2 AND (effective_to IS NULL OR effective_to > $2) ORDER BY effective_from DESC LIMIT 1`, [r.site_id, now])).rows[0] : undefined;
+      return { r, t };
+    });
     if (!r) throw notFound('charger');
     return c.json({ siteId: r.site_id, siteName: r.name, chargerId: r.id, ocppId: r.ocpp_id, connectorNo: code.connectorNo, standard: r.standard, powerKw: num(r.power_kw),
-      status: r.lifecycle !== 'live' ? 'planned' : r.status, access: r.access, startable: r.lifecycle === 'live' && r.site_lifecycle === 'live' && r.status === 'available' });
+      status: r.lifecycle !== 'live' || r.site_lifecycle !== 'live' ? 'planned' : r.status, statusObservedAt: iso(r.status_observed_at), access: r.access,
+      startable: r.lifecycle === 'live' && r.site_lifecycle === 'live' && r.status === 'available' && !!t,
+      tariff: t ? { id: t.id, currency: t.currency, energyPriceMinorPerKwh: num(t.energy_price_minor_per_kwh), idleFeeMinorPerMin: num(t.idle_fee_minor_per_min), idleGraceMin: num(t.idle_grace_min), sessionFeeMinor: num(t.session_fee_minor), taxRate: num(t.tax_rate) } : null });
   });
 
   // Receipt for a completed session (the session's own payer or the operator). HTML, printable.

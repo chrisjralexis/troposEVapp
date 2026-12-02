@@ -12,7 +12,7 @@ export default function WalletScreen() {
     goHistory,
     balance,
     balanceKwh,
-    currencyLabel,
+    walletCurrencyLabel: currencyLabel,
     autoTopUp,
     toggleAutoTopUp,
     autoAmount,

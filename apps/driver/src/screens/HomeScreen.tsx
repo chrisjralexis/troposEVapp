@@ -3,6 +3,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors, fonts, radii } from '../theme';
 import { useApp } from '../state/AppState';
+import { currencyLabel as curLabel } from '../state/chargingFlow';
 
 export default function HomeScreen() {
   const {
@@ -33,7 +34,12 @@ export default function HomeScreen() {
     monthKwhTotal,
     monthSessions,
     live,
+    liveSessionView,
+    liveDriver,
   } = useApp();
+  const hour = new Date().getHours();
+  const greeting = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
+  const walletCur = live ? curLabel(liveDriver.walletCurrency) : 'EC$';
   const insets = useSafeAreaInsets();
 
   return (
@@ -44,7 +50,7 @@ export default function HomeScreen() {
     >
       <View style={styles.headerRow}>
         <View>
-          <Text style={styles.greeting}>Good afternoon</Text>
+          <Text style={styles.greeting}>{greeting}</Text>
           <Text style={styles.name}>{profile.firstName || profile.name}</Text>
         </View>
         <View style={styles.headerActions}>
@@ -68,21 +74,21 @@ export default function HomeScreen() {
           <View style={{ flex: 1 }}>
             <Text style={styles.offlineTitle}>No signal — showing your last update</Text>
             <Text style={styles.offlineBody}>
-              Cached 14 min ago. You can still start a charge by QR; the session syncs when signal returns.
+              Cached 14 min ago. Availability is not current, and starting or stopping a charge needs a connection.
             </Text>
           </View>
         </View>
       )}
 
       {charging && (
-        <Pressable style={styles.chargingBanner} onPress={goSession}>
-          <View>
+        <Pressable style={styles.chargingBanner} onPress={goSession} accessibilityRole="button" accessibilityLabel="Open your charging session">
+          <View style={{ flex: 1 }}>
             <View style={styles.chargingLabelRow}>
               <View style={styles.pulseDot} />
-              <Text style={styles.chargingLabel}>CHARGING NOW</Text>
+              <Text style={styles.chargingLabel}>{liveSessionView ? liveSessionView.label : 'CHARGING NOW'}</Text>
             </View>
             <Text style={styles.chargingStat}>
-              {soc}% · {kwh} kWh delivered
+              {liveSessionView ? `${liveSessionView.siteName} · ${liveSessionView.kwh} kWh delivered` : `${soc}% · ${kwh} kWh delivered`}
             </Text>
           </View>
           <Text style={styles.chevron}>›</Text>
@@ -117,7 +123,7 @@ export default function HomeScreen() {
       <Pressable style={styles.walletStrip} onPress={goWallet}>
         <View style={styles.walletLeft}>
           <View style={styles.walletChip}>
-            <Text style={styles.walletChipText}>EC$</Text>
+            <Text style={styles.walletChipText}>{walletCur}</Text>
           </View>
           <View>
             <Text style={styles.walletTitle}>Wallet balance</Text>
@@ -126,7 +132,7 @@ export default function HomeScreen() {
         </View>
         <View style={{ alignItems: 'flex-end' }}>
           <Text style={styles.walletBalance}>{balance}</Text>
-          <Text style={styles.walletCurrency}>{currencyLabel}</Text>
+          <Text style={styles.walletCurrency}>{walletCur}</Text>
         </View>
       </Pressable>
 
@@ -175,7 +181,7 @@ export default function HomeScreen() {
               <Text style={styles.statValue}>
                 {nearestSite.price == null ? '—' : formatMoney(nearestSite.price)}
               </Text>
-              <Text style={styles.statLabel}>{currencyLabel} / kWh</Text>
+              <Text style={styles.statLabel}>{live ? curLabel(nearestSite.currency ?? null) : currencyLabel} / kWh</Text>
             </View>
             <View>
               <Text style={styles.statValue}>{nearestSite.hours.split(' ')[0]}</Text>
@@ -194,7 +200,7 @@ export default function HomeScreen() {
           </View>
           <View style={styles.statCard}>
             <Text style={styles.statCardValue}>{monthSpend}</Text>
-            <Text style={styles.statCardLabel}>{currencyLabel} spend</Text>
+            <Text style={styles.statCardLabel}>{walletCur} spend</Text>
           </View>
           <View style={styles.statCard}>
             <Text style={styles.statCardValue}>{monthSessions}</Text>

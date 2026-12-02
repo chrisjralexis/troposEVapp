@@ -27,10 +27,32 @@ export function registerCharging(app: Hono<Env>, deps: Deps, svc: ChargingServic
     if (!s) throw notFound('session');
     return s;
   }
+  /** The session as the driver or operator sees it, with the context the app needs to present it truthfully
+   *  (site, charger, connector, vehicle, tariff in force for this session, territory, payment). Callers have
+   *  already passed the RLS-scoped loadSession() or created the session themselves. */
   async function respond(s: Row) {
-    const full = (await deps.db.sys((q) => svc.loadWithPayment(q, s.id as string)))!;
-    const t = (await deps.db.sys((q) => q.query<Row>('SELECT * FROM tariff_versions WHERE id=$1', [full.tariff_version_id]))).rows[0];
-    return sessionDto(full, t ? tariffOf(t) : null, deps.now());
+    const { full, t, ctx } = await deps.db.sys(async (q) => {
+      const full = (await svc.loadWithPayment(q, s.id as string))!;
+      const t = (await q.query<Row>('SELECT * FROM tariff_versions WHERE id=$1', [full.tariff_version_id])).rows[0];
+      const ctx = (await q.query<Row>(`SELECT st.name AS site_name, st.territory, te.timezone, ch.ocpp_id, k.standard, k.power_kw, v.model, v.plate
+        FROM charging_sessions s JOIN sites st ON st.id=s.site_id LEFT JOIN territories te ON te.code=st.territory JOIN chargers ch ON ch.id=s.charger_id
+        LEFT JOIN connectors k ON k.charger_id=s.charger_id AND k.connector_no=s.connector_no LEFT JOIN vehicles v ON v.id=s.vehicle_id WHERE s.id=$1`, [s.id])).rows[0];
+      return { full, t, ctx };
+    });
+    const tariff = t ? tariffOf(t) : null;
+    return {
+      ...sessionDto(full, tariff, deps.now()),
+      siteName: (ctx?.site_name as string) ?? null,
+      chargerOcppId: (ctx?.ocpp_id as string) ?? null,
+      connectorStandard: (ctx?.standard as string) ?? null,
+      connectorPowerKw: ctx?.power_kw != null ? num(ctx.power_kw) : null,
+      vehicleLabel: ctx?.model ? `${ctx.model}${ctx.plate ? ' · ' + ctx.plate : ''}` : null,
+      territory: (ctx?.territory as string) ?? null,
+      timeZone: (ctx?.timezone as string) ?? null,
+      tariff: tariff ? { id: tariff.id, currency: tariff.currency, energyPriceMinorPerKwh: tariff.energyPriceMinorPerKwh, idleFeeMinorPerMin: tariff.idleFeeMinorPerMin, idleGraceMin: tariff.idleGraceMin, sessionFeeMinor: tariff.sessionFeeMinor, taxRate: tariff.taxRate } : null,
+      paymentMethod: (full.payment_method as string) ?? null,
+      stopRequestedAt: iso(full.stop_requested_at),
+    };
   }
 
   // ── Sessions ───────────────────────────────────────────────────────────
@@ -45,10 +67,16 @@ export function registerCharging(app: Hono<Env>, deps: Deps, svc: ChargingServic
       if (site.lifecycle !== 'live') throw new ApiError('unprocessable', 'site is not live yet');
       if (site.access === 'restricted' && !p.memberships.some((m) => m.tenantId === site.tenant_id)) throw new ApiError('forbidden', 'restricted site');
       // Resolve the physical connector: an explicit charger (QR scan) or the site-wide position.
-      const conns = (await deps.db.tx(ctx, (q) => q.query<Row>(`SELECT c.id, c.lifecycle, k.connector_no FROM chargers c JOIN connectors k ON k.charger_id=c.id WHERE c.site_id=$1 ORDER BY c.id, k.connector_no`, [req.siteId]))).rows;
+      const conns = (await deps.db.tx(ctx, (q) => q.query<Row>(`SELECT c.id, c.lifecycle, k.connector_no, k.status FROM chargers c JOIN connectors k ON k.charger_id=c.id WHERE c.site_id=$1 ORDER BY c.id, k.connector_no`, [req.siteId]))).rows;
       const target = req.chargerId ? conns.find((k) => k.id === req.chargerId && num(k.connector_no) === req.connectorNo) : conns[req.connectorNo - 1];
       if (!target) throw notFound('connector');
       if (target.lifecycle !== 'live') throw new ApiError('unprocessable', 'this charger is not commissioned yet');
+      // One active session per driver: a repeated tap, a retry with a new key or a second device must not start
+      // a second session. The existing one is returned in the details so the app can reopen it.
+      const mine = (await deps.db.tx(ctx, (q) => q.query<Row>(`SELECT id FROM charging_sessions WHERE user_id=$1 AND state = ANY($2) ORDER BY requested_at DESC LIMIT 1`, [p.userId, ACTIVE_STATES]))).rows[0];
+      if (mine) throw new ApiError('conflict', 'you already have a charging session in progress', { reason: 'active_session', sessionId: mine.id });
+      // Connector status is NOT pre-checked here: the charger is the authority (a stored status can be stale),
+      // and its refusal is recorded as a failed session with the charger's reason.
       const charger = { id: target.id };
       const chargerConnector = num(target.connector_no);
       const ref = await deps.db.sys((q) => chargerRef(q, charger.id as string, chargerConnector));
@@ -73,6 +101,8 @@ export function registerCharging(app: Hono<Env>, deps: Deps, svc: ChargingServic
       const now = deps.now().toISOString();
       const tariff = (await deps.db.sys((q) => q.query<Row>(`SELECT id FROM tariff_versions WHERE site_id=$1 AND effective_from <= $2 AND (effective_to IS NULL OR effective_to > $2) ORDER BY effective_from DESC LIMIT 1`, [req.siteId, now]))).rows[0];
       if (!tariff) throw new ApiError('unprocessable', 'no active tariff for site');
+      if (req.expectedTariffVersionId && req.expectedTariffVersionId !== tariff.id)
+        throw new ApiError('conflict', 'the price at this station has changed; review it before charging', { reason: 'tariff_changed', tariffVersionId: tariff.id });
 
       const id = newId('ses'); // before dispatch: a CSMS adapter derives the session's OCPP id token from it
       const result = await deps.charging.remoteStart(ref, id);
@@ -139,6 +169,9 @@ export function registerCharging(app: Hono<Env>, deps: Deps, svc: ChargingServic
     let s = await svc.advance(await loadSession(c, c.req.param('id')), actorOf(c));
     const own = s.user_id === p.userId;
     if (!own && !hasPerm(p, 'chargers.command', s.tenant_id as string)) throw new ApiError('forbidden', 'only the driver or operator can stop this session');
+    // Idempotent: a repeated stop (double tap, retry after a timeout) returns the session as it now is. Only
+    // the first request reaches the charger. Terminal sessions are returned unchanged; the state tells the app.
+    if (s.state === 'finishing' || s.state === 'completed' || s.state === 'failed' || (s.stop_requested_at && s.state !== 'authorising' && s.state !== 'handshake')) return c.json(await respond(s));
     if (!['charging', 'suspended', 'handshake', 'authorising'].includes(s.state as string)) throw new ApiError('conflict', `session is ${s.state}`);
     const ref = await deps.db.sys((q) => chargerRef(q, s.charger_id as string, num(s.connector_no)));
     const r = await deps.charging.remoteStop(ref, s.id as string);
