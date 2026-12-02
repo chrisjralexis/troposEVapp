@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { GRENADA_PARISHES, VENDORS } from '@tropos/shared';
 import { ENERGY_SITES } from '@tropos/shared/fixtures';
 import type { Deps, Env } from './common';
-import { audit, body, iso, newId, num, queryParams, requireAuth, systemActor } from './common';
+import { audit, body, encodeCursor, iso, newId, num, pageParams, queryParams, requireAuth, systemActor } from './common';
 import { recordSecurityEvent } from '../services/security';
 import { ctxFor, hasPerm, siteAllowed, type Principal } from '../auth/principal';
 import { ApiError, notFound } from '../http/errors';
@@ -148,10 +148,16 @@ export function registerAssets(app: Hono<Env>, deps: Deps) {
   app.get('/v1/energy/devices', async (c) => {
     const p = requireAuth(c);
     if (!hasPerm(p, 'energy.read')) throw new ApiError('forbidden', 'energy.read required');
-    const rows = (await deps.db.tx(ctxFor(p, 'energy.read'), (q) => q.query<Row>(`SELECT d.*, e.name AS site_name FROM energy_devices d JOIN energy_sites e ON e.id=d.energy_site_id WHERE ($1::text IS NULL OR d.energy_site_id=$1) ORDER BY d.energy_site_id, d.kind, d.id`, [c.req.query('energySiteId') ?? null]))).rows
-      .filter((d) => siteAllowed(p, 'energy.read', d.tenant_id as string, d.energy_site_id as string));
+    const pg = pageParams(c, 500, 1000);
+    const a = pg.after ?? [null, null, null];
+    const raw = (await deps.db.tx(ctxFor(p, 'energy.read'), (q) => q.query<Row>(`SELECT d.*, e.name AS site_name FROM energy_devices d JOIN energy_sites e ON e.id=d.energy_site_id
+      WHERE ($1::text IS NULL OR d.energy_site_id=$1) AND ($2::text IS NULL OR (d.energy_site_id, d.kind, d.id) > ($2, $3, $4))
+      ORDER BY d.energy_site_id, d.kind, d.id LIMIT $5`, [c.req.query('energySiteId') ?? null, a[0], a[1], a[2], pg.limit]))).rows;
+    const rows = raw.filter((d) => siteAllowed(p, 'energy.read', d.tenant_id as string, d.energy_site_id as string));
+    const last = raw[raw.length - 1];
+    const nextCursor = raw.length === pg.limit && last ? encodeCursor([last.energy_site_id as string, last.kind as string, last.id as string]) : null;
     const today = deps.now().toISOString().slice(0, 10);
-    return c.json({ data: rows.map((d) => {
+    return c.json({ nextCursor, data: rows.map((d) => {
       const w = d.warranty_until instanceof Date ? d.warranty_until.toISOString().slice(0, 10) : (d.warranty_until as string | null);
       return { id: d.id, energySiteId: d.energy_site_id, siteName: d.site_name, kind: d.kind, manufacturer: d.manufacturer, model: d.model, serial: d.serial, status: d.status,
         ratedKw: d.rated_kw == null ? null : num(d.rated_kw), capacityKwh: d.capacity_kwh == null ? null : num(d.capacity_kwh), dcKwp: d.dc_kwp == null ? null : num(d.dc_kwp),
@@ -213,8 +219,12 @@ export function registerAssets(app: Hono<Env>, deps: Deps) {
     const ownerType = c.req.query('ownerType') ?? '', ownerId = c.req.query('ownerId') ?? '';
     const o = await ownerTenant(ownerType, ownerId);
     if (!o || !canReadOwner(p, o)) throw notFound('owner');
-    const rows = (await deps.db.sys((q) => q.query<Row>('SELECT * FROM documents WHERE owner_type=$1 AND owner_id=$2 AND deleted_at IS NULL ORDER BY created_at DESC', [ownerType, ownerId]))).rows;
-    return c.json({ data: rows.map(docDto) });
+    const pg = pageParams(c, 100, 500);
+    const a = pg.after ?? [null, null];
+    const rows = (await deps.db.sys((q) => q.query<Row>(`SELECT *, created_at::text AS ckey FROM documents WHERE owner_type=$1 AND owner_id=$2 AND deleted_at IS NULL
+      AND ($3::timestamptz IS NULL OR (created_at, id) < ($3::timestamptz, $4)) ORDER BY created_at DESC, id DESC LIMIT $5`, [ownerType, ownerId, a[0], a[1], pg.limit]))).rows;
+    const last = rows[rows.length - 1];
+    return c.json({ data: rows.map(docDto), nextCursor: rows.length === pg.limit && last ? encodeCursor([last.ckey as string, last.id as string]) /* full microsecond precision */ : null });
   });
 
   // Secure upload: raw body (≤15 MB), declared type must match the bytes, server computes SHA-256,

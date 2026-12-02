@@ -53,6 +53,22 @@ export function queryParams<S extends z.ZodType>(c: Context<Env>, schema: S): z.
   return r.data;
 }
 
+/** Keyset pagination. `cursor` is opaque (base64url JSON of the last row's sort key); pages are stable under
+ *  inserts and cost the same at any depth. `limit` defaults per endpoint and is capped. */
+export function pageParams(c: Context<Env>, def: number, max: number): { limit: number; after: unknown[] | null } {
+  const raw = c.req.query('limit');
+  const limit = raw == null ? def : Number(raw);
+  if (!Number.isInteger(limit) || limit < 1 || limit > max) throw new ApiError('bad_request', `limit must be 1–${max}`);
+  const cur = c.req.query('cursor');
+  if (!cur) return { limit, after: null };
+  try {
+    const v = JSON.parse(Buffer.from(cur, 'base64url').toString('utf8'));
+    if (Array.isArray(v) && v.length <= 4 && v.every((x) => typeof x === 'string' && x.length <= 80)) return { limit, after: v };
+  } catch { /* fall through */ }
+  throw new ApiError('bad_request', 'invalid cursor');
+}
+export const encodeCursor = (key: string[]) => Buffer.from(JSON.stringify(key), 'utf8').toString('base64url');
+
 export const newId = (prefix: string) => `${prefix}_${randomUUID().replace(/-/g, '').slice(0, 20)}`;
 
 export type AuditCategory = 'auth' | 'money' | 'charger' | 'data_access' | 'config' | 'consent' | 'energy' | 'support';
