@@ -255,3 +255,14 @@ test('every guided demonstration link in the Experience Centre opens its screen'
   const energy = await page.goto(`${OPS}/start.html`).then(() => page.locator('.flow a[data-hash]').evaluateAll((as) => as.map((a) => (a as HTMLAnchorElement).href)));
   expect(energy.length).toBeGreaterThanOrEqual(7);
 });
+
+test('live descriptions never claim national coverage or utility data', async ({ page }) => {
+  await page.goto(`${OPS}/?role=ministry&view=national`);
+  await signedIn(page);
+  await expect(page.getByText(/Not a census of all chargers and not national statistics/)).toBeVisible();
+  await expect(page.locator('main')).not.toContainText('The whole country, across every licensed operator');
+  await page.goto(`${OPS}/?role=ministry&view=grid`);
+  await signedIn(page);
+  await expect(page.getByText(/Tropos has no utility data/).first()).toBeVisible();
+  await expect(page.locator('main')).not.toContainText('What charging does to the national load curve today');
+});

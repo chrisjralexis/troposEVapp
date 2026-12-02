@@ -7,8 +7,8 @@
 |---|---|---|
 | 1 | Walkthrough; Operations data fixes (Organisations counts, period labels, org portfolio); Energy site tabs | **Done** |
 | 2 | Experience Centre guided demonstrations (7 personas); addressable screens | **Done** |
-| 3 | `OpsApp.tsx` maintainability (extract navigation, roles and titles) | Next |
-| 4 | Responsive and accessibility sweep at the 5 sizes; screenshots | Pending |
+| 3 | `OpsApp.tsx` maintainability (extract navigation, roles and titles) | **Done** |
+| 4 | Responsive and accessibility sweep at the 5 sizes; screenshots | Next |
 | 5 | Completion report, PR against 5.2 | Pending |
 
 ## Walkthrough method
@@ -73,3 +73,14 @@ Contact sheets were reviewed by eye.
 - New Energy e2e: persona links switch persona and open the requested section.
 - `energy-integrity`: simulated totals are labelled simulated.
 - Totals: Energy and Operations e2e 36/36; Core API 317.
+
+## 3 · Maintainability
+
+- **Extracted** the navigation (which screens each role has) and the screen titles and descriptions into `apps/operations/src/model/screens.ts`. It is a typed module (`NavItem`, `Phase`) of 84 lines; `OpsApp.tsx` drops from 1,511 to 1,455 lines. Behaviour is unchanged: Operations e2e 22/22.
+- **Found during the extraction:** live mode showed prototype descriptions that overstate what Tropos knows:
+  - "The whole country, across every licensed operator";
+  - "What charging does to the national load curve";
+  - "28 vehicles across …".
+
+  `LIVE_DESCRIPTIONS` replaces these in live mode only; demo mode keeps the prototype. Tested.
+- **Not done (deferred, see report):** a wider split of `OpsApp.tsx` (view-model per role) and of `live.ts`. A wholesale rewrite was out of scope and risky without broader component tests.
