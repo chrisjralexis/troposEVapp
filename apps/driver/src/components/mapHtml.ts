@@ -262,6 +262,14 @@ export function buildHtml() {
   L.circleMarker([DRIVER.lat, DRIVER.lng], { radius: 7, color: '#fff', weight: 3, fillColor: '#174C4F', fillOpacity: 1 })
     .addTo(map).bindTooltip('You are here');
 
+  // Web host: instructions arrive only from the parent page, as JSON of a known shape.
+  window.addEventListener('message', function (e) {
+    if (e.source !== window.parent || typeof e.data !== 'string') return;
+    try {
+      var d = JSON.parse(e.data);
+      if (d && d.tropos === 'apply' && d.opts && Array.isArray(d.opts.ids)) window.__apply(d.opts);
+    } catch (err) { /* ignore */ }
+  });
   window.__apply = function (opts) {
     var shown = render(opts.ids, opts.selectedId);
     if (!mounted) { mounted = true; fit(shown); }
@@ -287,3 +295,16 @@ export function buildHtml() {
 </html>`;
 }
 
+
+/** Validate a message from the map frame (web). Unknown or malformed messages are ignored. */
+export function parseMapMessage(data: unknown): { type: 'select' | 'hover' | 'directions'; id: string } | { type: 'route'; id: string; route: RouteResult } | null {
+  if (typeof data !== 'string' || data.length > 20_000) return null;
+  let d: any;
+  try { d = JSON.parse(data); } catch { return null; }
+  if (!d || d.tropos !== true || typeof d.id !== 'string' || !/^[\w.-]{1,64}$/.test(d.id)) return null;
+  if (d.type === 'select' || d.type === 'hover' || d.type === 'directions') return { type: d.type, id: d.id };
+  if (d.type === 'route' && d.route && typeof d.route.km === 'number' && (d.route.mins === null || typeof d.route.mins === 'number') && (d.route.source === 'road' || d.route.source === 'unavailable') && Array.isArray(d.route.steps)) {
+    return { type: 'route', id: d.id, route: d.route as RouteResult };
+  }
+  return null;
+}

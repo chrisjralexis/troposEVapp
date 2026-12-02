@@ -9,8 +9,8 @@
 |---|---|---|
 | 1 | Energy data accuracy and integrity | **Done** (commit below) |
 | 2 | CSV import and customer reporting (UI, proxy limits, report digest and versions, dispute form) | **Done** |
-| 3 | `npm run demo` reliability, Driver server and map security, demo smoke test | Next |
-| 4 | Institutional reporting and privacy (suppression, territories) | Pending |
+| 3 | `npm run demo` reliability, Driver server and map security, demo smoke test | **Done** |
+| 4 | Institutional reporting and privacy (suppression, territories) | Next |
 | 5 | Targeted polish; charger-message concurrency register entry | Pending |
 | 6 | Completion report, PR against 5.1 | Pending |
 
@@ -74,3 +74,20 @@ A row is replaced only by equal or higher rank.
   - changing the settings invalidates the check;
   - import confirmation;
   - the full sign-off lifecycle through the **production** Energy server (dispute, then data change, then superseded, then accept).
+
+## 3 · Demo reliability and Driver web security
+
+| Defect (confirmed) | Fix |
+|---|---|
+| `npm run demo` raced servers without health checks or port checks, reused stale Driver builds, ran the Energy dev server instead of the built app, and its shutdown left grandchild processes (the cause of the `EADDRINUSE` in 5.1) | Development-only guard; a port preflight that names the port and app and never kills; Energy and Operations built each run; the Driver export rebuilt when sources are newer; per-app health wait with a status table; any failure stops everything it started; each app runs in its own process group, so shutdown is complete |
+| Driver server containment used `startsWith(dir)`, so a sibling directory such as `dist-evil` passed; a malformed URL threw; any method was served | `resolveStatic` uses `root + sep`, refuses NUL and dot-files, answers 400 on malformed URLs, and allows only GET/HEAD for static files |
+| The web map iframe was same-origin (`srcDoc` without a sandbox), so the map page could reach the app's storage and DOM; messages were trusted by a flag only | `sandbox="allow-scripts"` gives the map an opaque origin. postMessage is used both ways: the frame accepts only the parent and the `apply` shape; the app accepts only its own frame, and `parseMapMessage` validates the shape. Native WebView behaviour is unchanged |
+
+**Tests actually executed:**
+- `npm run demo:smoke`: all four apps healthy; 12 Operations role links, 8 Energy personas, the API link and the Driver all resolve; a traversal probe was refused; clean shutdown with zero processes left. Now a CI step.
+- Occupied port (dummy listener on :3000): exit 3 with an explanation, and the dummy process kept running.
+- `TROPOS_ENV=production`: refused.
+- Driver unit tests for messages and containment.
+- Driver and Operations e2e: 30/30.
+
+**Not verified:** a real Replit workspace (recorded in docs/08).

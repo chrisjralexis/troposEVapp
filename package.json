@@ -28,7 +28,8 @@
     "dev": "node scripts/dev-all.mjs",
     "check:secrets": "node scripts/check-secrets.mjs",
     "verify:native": "node scripts/verify-native-config.mjs",
-    "demo": "node scripts/demo.mjs"
+    "demo": "node scripts/demo.mjs",
+    "demo:smoke": "node scripts/demo.mjs --smoke"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.14.1",
