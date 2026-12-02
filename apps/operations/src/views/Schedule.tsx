@@ -41,7 +41,7 @@ export function Schedule({ v }: { v: V }) {
             </div>
           </>
         ) : null}
-        <div style={{ "marginTop": "18px", "overflowX": "auto" }}>
+        <div className="ops-scroll" tabIndex={0} role="region" aria-label="Table (scrolls sideways)" style={{ "marginTop": "18px", "overflowX": "auto" }}>
           <div style={{ "minWidth": "760px" }}>
             <div style={{ "display": "flex", "gap": "0", "paddingLeft": "150px", "borderBottom": "1px solid #EFEDE8", "paddingBottom": "7px" }}>
               {(v.hours ?? []).map((h: any, h$i: number) => (

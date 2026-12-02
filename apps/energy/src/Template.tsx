@@ -278,7 +278,7 @@ export function Template({ v }: { v: V }) {
                 </div>
                 {v.showChart ? (
                   <>
-                    <div role="img" aria-label={v.chartLabel} style={{ "marginTop": "30px", "position": "relative", "height": "230px", "paddingLeft": "44px" }}>
+                    <div role="group" aria-label={v.chartLabel} style={{ "marginTop": "30px", "position": "relative", "height": "230px", "paddingLeft": "44px" }}>
                       {(v.ticks ?? []).map((tk: any, tk$i: number) => (
                         <Fragment key={tk$i}>
                           <div aria-hidden="true" style={{ "position": "absolute", "left": "44px", "right": "0", "bottom": `${tk.pos}`, "borderTop": "1px solid #EFEDE8" }}></div>
@@ -386,7 +386,7 @@ export function Template({ v }: { v: V }) {
                 ) : null}
               </div>
               <div style={{ "marginTop": "16px", "display": "grid", "gridTemplateColumns": "repeat(auto-fit,minmax(min(100%,340px),1fr))", "gap": "12px", "alignItems": "start" }}>
-                <div style={{ "display": v.show.equipment ? "block" : "none", "background": "#fff", "border": "1px solid #E4E2DD", "borderRadius": "14px", "padding": "16px", "minWidth": "0", "overflowX": "auto" }}>
+                <div tabIndex={0} role="region" aria-label="Equipment and integrations (scrolls sideways on small screens)" style={{ "display": v.show.equipment ? "block" : "none", "background": "#fff", "border": "1px solid #E4E2DD", "borderRadius": "14px", "padding": "16px", "minWidth": "0", "overflowX": "auto" }}>
                   <h2 style={{ "margin": "0 0 4px", "font": "600 16px Archivo,sans-serif" }}>
                     Equipment & integrations
                   </h2>

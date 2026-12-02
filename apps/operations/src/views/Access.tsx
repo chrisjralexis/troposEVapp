@@ -14,7 +14,7 @@ export function Access({ v }: { v: V }) {
         Delegated administration. The central account holds the contract and the tariff; each department administers only its own sites, users and vehicles.
       </div>
       <div style={{ "marginTop": "14px", "background": "#fff", "border": "1px solid #D8D5CF", "borderRadius": "12px", "overflow": "hidden" }}>
-        <div style={{ "overflowX": "auto" }}>
+        <div className="ops-scroll" tabIndex={0} role="region" aria-label="Table (scrolls sideways)" style={{ "overflowX": "auto" }}>
           <table style={{ "width": "100%", "borderCollapse": "collapse", "minWidth": "780px" }}>
             <thead>
               <tr>

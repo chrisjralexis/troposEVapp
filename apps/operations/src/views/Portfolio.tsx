@@ -40,7 +40,7 @@ export function Portfolio({ v }: { v: V }) {
             {v.portCount ?? "14 SITES · 41 CHARGERS"}
           </div>
         </div>
-        <div style={{ "overflowX": "auto" }}>
+        <div className="ops-scroll" tabIndex={0} role="region" aria-label="Table (scrolls sideways)" style={{ "overflowX": "auto" }}>
           <table style={{ "width": "100%", "borderCollapse": "collapse", "minWidth": "880px" }}>
             <thead>
               <tr>

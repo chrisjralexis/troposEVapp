@@ -123,7 +123,7 @@ export function National({ v }: { v: V }) {
             Six parishes and dependency · sites operated by four licensed operators
           </div>
         </div>
-        <div style={{ "overflowX": "auto" }}>
+        <div className="ops-scroll" tabIndex={0} role="region" aria-label="Table (scrolls sideways)" style={{ "overflowX": "auto" }}>
           <table style={{ "width": "100%", "borderCollapse": "collapse", "minWidth": "760px" }}>
             <thead>
               <tr>
@@ -207,7 +207,7 @@ export function National({ v }: { v: V }) {
             {v.natPeriodNote ?? "September · groups under 5 sessions are suppressed"}
           </div>
         </div>
-        <div style={{ "overflowX": "auto" }}>
+        <div className="ops-scroll" tabIndex={0} role="region" aria-label="Table (scrolls sideways)" style={{ "overflowX": "auto" }}>
           <table style={{ "width": "100%", "borderCollapse": "collapse", "minWidth": "520px" }}>
             <thead>
               <tr>

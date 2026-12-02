@@ -18,7 +18,7 @@ export function Support({ v }: { v: V }) {
             In-app, WhatsApp and the published support line all land in one queue
           </div>
         </div>
-        <div style={{ "overflowX": "auto" }}>
+        <div className="ops-scroll" tabIndex={0} role="region" aria-label="Table (scrolls sideways)" style={{ "overflowX": "auto" }}>
           <table style={{ "width": "100%", "borderCollapse": "collapse", "minWidth": "880px" }}>
             <thead>
               <tr>

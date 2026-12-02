@@ -266,3 +266,17 @@ test('live descriptions never claim national coverage or utility data', async ({
   await expect(page.getByText(/Tropos has no utility data/).first()).toBeVisible();
   await expect(page.locator('main')).not.toContainText('What charging does to the national load curve today');
 });
+
+test('responsive and accessible: key Operations screens at laptop and tablet sizes', async ({ page }) => {
+  for (const [role, view] of [['operator', 'op-overview'], ['operator', 'sessions'], ['fleet', 'fleet-overview'], ['ministry', 'national'], ['admin', 'admin']]) {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`${OPS}/?role=${role}&view=${view}`);
+    await signedIn(page);
+    for (const [w, h] of [[1280, 800], [1024, 768], [768, 1024]]) {
+      await page.setViewportSize({ width: w, height: h });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), `${view} @${w}`).toBe(true);
+    }
+    const r = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).include('main').analyze();
+    expect(r.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical').map((v) => `${view}: ${v.id}`)).toEqual([]);
+  }
+});

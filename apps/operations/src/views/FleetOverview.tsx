@@ -51,7 +51,7 @@ export function FleetOverview({ v }: { v: V }) {
                 <div style={{ "marginTop": "11px", "font": "600 28px/1 'JetBrains Mono',monospace", "color": `${b.fg}` }}>
                   {b.count}
                 </div>
-                <div style={{ "marginTop": "7px", "font": "400 11.5px Archivo,sans-serif", "color": `${b.fg}`, "opacity": ".8" }}>
+                <div style={{ "marginTop": "7px", "font": "400 11.5px Archivo,sans-serif", "color": `${b.fg}` }}>
                   {b.note}
                 </div>
               </div>
@@ -77,7 +77,7 @@ export function FleetOverview({ v }: { v: V }) {
                       {a.body}
                     </div>
                   </div>
-                  <span style={{ "marginLeft": "auto", "font": "600 9.5px 'JetBrains Mono',monospace", "color": `${a.dot}`, "whiteSpace": "nowrap", "flex": "none" }}>
+                  <span style={{ "marginLeft": "auto", "font": "600 9.5px 'JetBrains Mono',monospace", "color": `${a.dot === "#B4700A" ? "#8A5A08" : a.dot}`, "whiteSpace": "nowrap", "flex": "none" }}>
                     {a.tag}
                   </span>
                 </div>

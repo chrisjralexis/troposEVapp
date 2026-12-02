@@ -46,7 +46,7 @@ export function Readiness({ v }: { v: V }) {
             {v.readyScope}
           </div>
         </div>
-        <div style={{ "overflowX": "auto" }}>
+        <div className="ops-scroll" tabIndex={0} role="region" aria-label="Table (scrolls sideways)" style={{ "overflowX": "auto" }}>
           <table style={{ "width": "100%", "borderCollapse": "collapse", "minWidth": "1040px" }}>
             <thead>
               <tr>

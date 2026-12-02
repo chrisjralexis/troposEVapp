@@ -8,8 +8,8 @@
 | 1 | Walkthrough; Operations data fixes (Organisations counts, period labels, org portfolio); Energy site tabs | **Done** |
 | 2 | Experience Centre guided demonstrations (7 personas); addressable screens | **Done** |
 | 3 | `OpsApp.tsx` maintainability (extract navigation, roles and titles) | **Done** |
-| 4 | Responsive and accessibility sweep at the 5 sizes; screenshots | Next |
-| 5 | Completion report, PR against 5.2 | Pending |
+| 4 | Responsive and accessibility sweep at the 5 sizes; screenshots | **Done** |
+| 5 | Completion report, PR against 5.2 | Next |
 
 ## Walkthrough method
 
@@ -84,3 +84,28 @@ Contact sheets were reviewed by eye.
 
   `LIVE_DESCRIPTIONS` replaces these in live mode only; demo mode keeps the prototype. Tested.
 - **Not done (deferred, see report):** a wider split of `OpsApp.tsx` (view-model per role) and of `live.ts`. A wholesale rewrite was out of scope and risky without broader component tests.
+
+## 4 · Responsive and accessibility sweep
+
+**Method:** a Playwright script loaded 15 pages (11 Operations screens across 6 roles, the Experience Centre, and the Energy portfolio and three site sections) at 1920×1080, 1440×900, 1280×800, 1024×768 and 768×1024: 75 checks. It looked for horizontal page overflow and ran axe (WCAG 2 A/AA) at every size.
+
+**Result before fixes:** no horizontal overflow at any size. Axe found serious issues:
+
+| Issue | Where | Fix |
+|---|---|---|
+| Colour contrast 3.99:1 | Amber alert tags (`#B4700A` text) | Tag text darkened to `#8A5A08`; the dot keeps the brand amber |
+| Colour contrast | Fleet notes rendered with `opacity .8` | Opacity removed |
+| Colour contrast 2.7:1 | National "NO EV DATA" (`#9A9DA8`) | `#5F6270`, the A-25 grey |
+| `scrollable-region-focusable` | Wide tables at 768 px could not be scrolled by keyboard | Every table wrapper is a focusable, labelled region with a visible focus ring (`.ops-scroll`) |
+| `nested-interactive` | Energy chart had `role="img"` but contains buttons | `role="group"` |
+| Equipment table pushed the card wider than the tablet viewport | Energy equipment section | Card is `minWidth:0` with its own focusable horizontal scroll |
+
+**Result after fixes:** 75/75 checks with no overflow and no serious or critical axe violations.
+
+**Regression tests added:**
+- `operations.spec.ts`: five key screens at 1280, 1024 and 768 wide, with no overflow and no serious axe violations.
+- `energy.spec.ts`: four site sections at 768 × 1024, with no serious axe violations.
+
+**Screenshots:** `docs/screenshots/phase5.3/`, `before-*` and `after-*`.
+
+**Not tested:** real screen readers, physical tablets, and browser zoom at 200 %.

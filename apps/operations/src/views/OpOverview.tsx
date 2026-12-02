@@ -76,7 +76,7 @@ export function OpOverview({ v }: { v: V }) {
                       {a.body}
                     </div>
                   </div>
-                  <span style={{ "marginLeft": "auto", "font": "600 9.5px 'JetBrains Mono',monospace", "color": `${a.dot}`, "whiteSpace": "nowrap", "flex": "none" }}>
+                  <span style={{ "marginLeft": "auto", "font": "600 9.5px 'JetBrains Mono',monospace", "color": `${a.dot === "#B4700A" ? "#8A5A08" : a.dot}`, "whiteSpace": "nowrap", "flex": "none" }}>
                     {a.tag}
                   </span>
                 </div>

@@ -263,3 +263,14 @@ test('Experience Centre persona links sign in as that persona and open the reque
   await expect(page.getByRole('region', { name: 'Monthly report sign-off' })).toBeVisible();
   await expect(page).not.toHaveURL(/\?as=/);
 });
+
+test('Energy site sections have no serious accessibility violations at tablet size', async ({ page }) => {
+  await page.setViewportSize({ width: 768, height: 1024 });
+  await signIn(page, 'REAP asset manager');
+  await page.getByRole('button', { name: /Coral Cove/ }).click();
+  for (const name of ['Overview', 'Equipment', 'Reports', 'Data & integrations']) {
+    await tab(page, name);
+    const r = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
+    expect(r.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical').map((v) => `${name}: ${v.id}`)).toEqual([]);
+  }
+});
