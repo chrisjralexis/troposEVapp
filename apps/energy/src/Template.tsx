@@ -514,6 +514,8 @@ export function Template({ v }: { v: V }) {
                             </span>
                           </div>
                           {wo.findings ? <div style={{ margin: '-4px 0 0', padding: '8px 10px', background: '#F6F5F2', borderRadius: '8px', font: '400 12px/1.5 Archivo,sans-serif', color: '#54576A' }}>Findings: {wo.findings}</div> : null}
+                          {wo.ack ? <div style={{ margin: '-4px 0 0', font: '400 12px Archivo,sans-serif', color: '#6B6E7A' }}>{wo.ack}</div> : null}
+                          {wo.canAck ? <div style={{ display: 'flex', gap: '8px' }}><button onClick={wo.accept} disabled={v.busy === 'wo-' + wo.id} style={{ ...btn, minHeight: '28px', fontSize: '12px' }}>Confirm work done</button><button onClick={wo.dispute} disabled={v.busy === 'wo-' + wo.id} style={{ ...btn, minHeight: '28px', fontSize: '12px' }}>Dispute</button></div> : null}
                           {wo.canAdvance ? <div><button onClick={wo.advance} disabled={v.busy === 'wo-' + wo.id} style={{ ...btn, minHeight: '28px', fontSize: '12px' }}>{wo.nextLabel}</button></div> : null}
                         </Fragment>
                       ))}

@@ -30,8 +30,8 @@
       "pattern": "platform health/jobs/onboarding behind platform-admin or users.manage checks"
     },
     "src/modules/assets.ts": {
-      "count": 13,
-      "pattern": "load owner row → ownerTenant() → canRead/canWriteOwner() before use; audit writes; scan state updates"
+      "count": 15,
+      "pattern": "load owner row → ownerTenant() → canRead/canWriteOwner() before use; audit writes; scan state updates; report and work-order acknowledgement load the site or work order then check siteAllowed() (Phase 5)"
     },
     "src/modules/auth.ts": {
       "count": 8,

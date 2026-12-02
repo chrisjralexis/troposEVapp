@@ -139,3 +139,14 @@ test('asset manager records an inspection with a finding and accepts a minor ris
   await expect(page.getByText('RISK ACCEPTED', { exact: true })).toBeVisible();
   await expect(page.getByText(/Risk accepted: Included in the quarterly wash/)).toBeVisible();
 });
+
+test('workflow 6: the customer confirms completed maintenance raised from an alarm', async ({ page }) => {
+  await signIn(page, 'Harbour Foods facilities');
+  await page.getByRole('button', { name: /Harbour Foods/ }).click();
+  await expect(page.getByText('Investigate SG50CX over-voltage trips; check utility voltage logs')).toBeVisible();
+  await expect(page.getByText('Awaiting customer confirmation').first()).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Close with findings' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Confirm work done' }).first().click();
+  await expect(page.getByText('Thank you. The work is confirmed.')).toBeVisible();
+  await expect(page.getByText(/^Customer accepted \d{4}-\d{2}-\d{2}$/).first()).toBeVisible();
+});

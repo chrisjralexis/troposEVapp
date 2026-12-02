@@ -222,6 +222,11 @@ paths:
     post: { summary: Register a document (inspection report, thermal image, warranty …) by checksum; binary storage not provisioned in sandbox, responses: { '201': { description: registered } } }
   /v1/energy/sites/{id}/report:
     get: { summary: 'Branded client report (performance, annual, maintenance, inspection) — format=html (print to PDF) or csv; KPI provenance, data basis, advisory recommendations; financial lines withheld for roles without reporting rights', parameters: [{ name: id, in: path, required: true, schema: { type: string } }, { name: format, in: query, schema: { type: string, enum: [html, csv] } }, { name: kind, in: query, schema: { type: string, enum: [performance, annual, maintenance, inspection] } }, { name: from, in: query, schema: { type: string, format: date } }, { name: to, in: query, schema: { type: string, format: date } }], responses: { '200': { description: report }, '400': { description: invalid or over-long period } } }
+  /v1/energy/sites/{id}/report/acknowledgements:
+    get: { summary: Customer acknowledgements of this site's reports (accepted or disputed) with the report digest, parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: ok }, '404': { description: not visible } } }
+    post: { summary: 'Customer accepts or disputes a report. reportSha256 (the x-report-sha256 header of the report viewed) must match the current content; a dispute needs a note and alerts REAP', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '201': { description: recorded }, '409': { description: report changed since viewed }, '422': { description: dispute without a note } } }
+  /v1/work-orders/{id}/customer-acknowledgement:
+    post: { summary: 'Customer accepts or disputes completed maintenance (once). A dispute needs a note, alerts REAP and does not alter the technician record', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: recorded }, '409': { description: not completed or already acknowledged } } }
   /v1/integrations/adapters:
     get: { summary: Vendor adapters (all simulated) with data-path description, security: [], responses: { '200': { description: ok } } }
   /v1/integrations/{adapter}/simulate:

@@ -248,6 +248,15 @@ export function EnergyApp() {
       id: w.id, title: w.title, state: w.state.replace('_', ' ').toUpperCase(), bg: st[0], fg: st[1],
       meta: `${WO_KIND[w.kind] ?? w.kind}${dev ? ' · ' + dev.make + ' ' + dev.model : ''}${w.dueOn ? ' · due ' + w.dueOn : ''}${w.completedAt ? ' · closed ' + w.completedAt.slice(0, 10) : ''}`,
       findings: w.findings ?? '',
+      // Customer acknowledgement (energy owner): confirm or dispute completed work. REAP sees the result.
+      ack: w.customerAck ? `Customer ${w.customerAck.status}${w.customerAck.at ? ' ' + w.customerAck.at.slice(0, 10) : ''}${w.customerAck.note ? ': ' + w.customerAck.note : ''}`
+        : w.state === 'done' ? 'Awaiting customer confirmation' : '',
+      canAck: !writeWo && w.state === 'done' && !w.customerAck,
+      accept: () => act('wo-' + w.id, () => client.request('POST', `/v1/work-orders/${w.id}/customer-acknowledgement`, { status: 'accepted' }), 'Thank you. The work is confirmed.'),
+      dispute: () => {
+        const note = window.prompt('What is wrong with this work? REAP will follow up.')?.trim();
+        if (note) void act('wo-' + w.id, () => client.request('POST', `/v1/work-orders/${w.id}/customer-acknowledgement`, { status: 'disputed', note }), 'Dispute sent to REAP.');
+      },
       canAdvance: writeWo && !!next, nextLabel: next === 'done' ? 'Close with findings' : next === 'in_progress' ? 'Start work' : 'Schedule',
       advance: () => {
         if (next === 'done') { setDraft({ findingsFor: w.id, findings: '' }); setUi((u) => ({ ...u, form: 'findings' })); return; }
