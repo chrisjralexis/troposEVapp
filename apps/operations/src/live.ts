@@ -126,8 +126,8 @@ export async function loadLive(role: Role, tenantId: string | null = null): Prom
     Object.assign(d, { schedule, depots: depots?.data ?? [], matrix });
   }
   if (role === 'orgrole') {
-    const [deps, users, sites, invites] = await Promise.all([c.departments(), c.users(), c.sites(), settle(c.request('GET', '/v1/invitations'))]);
-    Object.assign(d, { departments: deps.data, users: users.data, sites: sites.data.filter((s: any) => s.operatorTenantId === me.memberships[0]?.tenantId), invitations: invites?.data ?? [] });
+    const [deps, users, sites, invites, report] = await Promise.all([c.departments(), c.users(), c.sites(), settle(c.request('GET', '/v1/invitations')), settle(c.operatorReport({ from: monthStart }))]);
+    Object.assign(d, { departments: deps.data, users: users.data, sites: sites.data.filter((s: any) => s.operatorTenantId === me.memberships[0]?.tenantId), invitations: invites?.data ?? [], report });
   }
   if (role === 'ministry') {
     const [nat, sites] = await Promise.all([c.nationalReport({ from: `${today.slice(0, 4)}-01-01` }), c.sites()]);
@@ -180,6 +180,8 @@ const dur = (a: string | null, b: string | null) => {
 };
 const kwhS = (v: number) => `${Math.round(v).toLocaleString('en-GB').replace(/,/g, ' ')} kWh`;
 const pct = (v: number | null) => (v == null ? '—' : `${(v * 100).toFixed(1)}%`);
+/** "December 2026 to date" for a period starting on the 1st (the data's own period, never a fixed month). */
+const monthToDate = (fromIso: string) => `${new Date(`${fromIso.slice(0, 10)}T12:00:00Z`).toLocaleString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' })} to date`;
 const xcd = (m: { amountMinor: number } | null | undefined) => (m ? m.amountMinor / 100 : 0);
 
 /** Values the template binds to in addition to the design's own. */
@@ -345,6 +347,7 @@ export function applyLive(out: any, live: Live, h: Helpers): any {
     const cur0 = (d.tariffs as any[]).find((t) => t.siteId === tSiteId && t.current);
     if (cur0) {
       o.tariffLive = true;
+      o.tariffCurrency = cur;
       o.tariffRows = [
         { label: 'Energy', note: 'Per kWh delivered · VAT-inclusive', value: `${cur} ${money(cur0.energyPriceMinorPerKwh / 100, 2)}` },
         { label: 'Connection fee', note: 'Once per session', value: cur0.sessionFeeMinor ? `${cur} ${money(cur0.sessionFeeMinor / 100, 2)}` : '—' },
@@ -359,7 +362,7 @@ export function applyLive(out: any, live: Live, h: Helpers): any {
       o.setTariffDraft = (e: any) => h.setState({ tariffDraft: e.target.value });
       o.publishTariff = async () => {
         const v = Math.round(parseFloat(String(o.tariffDraft).replace(',', '.')) * 100);
-        if (!Number.isFinite(v) || v < 0 || v > 1000) { h.toast('Enter a price between 0.00 and 10.00 EC$/kWh.', 'warn'); return; }
+        if (!Number.isFinite(v) || v < 0 || v > 1000) { h.toast(`Enter a price between 0.00 and 10.00 ${o.tariffCurrency ?? 'EC$'}/kWh.`, 'warn'); return; }
         if (v === cur0.energyPriceMinorPerKwh) { h.toast('That is the price already in force. Change it before publishing a new version.', 'info'); return; }
         try { await h.client.publishTariff(tSiteId, { energyPriceMinorPerKwh: v, idleFeeMinorPerMin: cur0.idleFeeMinorPerMin, idleGraceMin: cur0.idleGraceMin, sessionFeeMinor: cur0.sessionFeeMinor, reason: 'Published from Tropos Operations' });
           h.toast(`New tariff version published for ${o.tariffSiteName}. Drivers see it immediately.`); h.setState({ tariffDraft: undefined }); h.reload(); } catch (e) { fail(e); }
@@ -372,6 +375,8 @@ export function applyLive(out: any, live: Live, h: Helpers): any {
     const kwh = sites.reduce((a, r) => a + r.energyKwh, 0);
     const refunded = (d.payments as any[]).reduce((a, p) => a + xcd(p.refunded), 0);
     const L = (label: string, note: string, value: string, strong = false, color = '#C9C6BE') => ({ label, note, value, color, font: strong ? '600 14px Archivo,sans-serif' : '500 13.5px Archivo,sans-serif', valueFont: (strong ? '600 15px' : '500 14px') + " 'JetBrains Mono',monospace", valueColor: strong ? '#14151A' : '#5F6270' });
+    // Reporting period of the data on screen (month to date), never a fixed month.
+    o.periodLabel = d.report?.period?.from ? monthToDate(String(d.report.period.from).slice(0, 10)) : 'Month to date';
     o.waterfall = [
       L('Gross charging revenue', `${kwhS(kwh)} delivered · month to date`, money(gross), true, '#174C4F'),
       L('VAT collected', 'Payable to the Inland Revenue Division', '−' + money(tax)),
@@ -484,9 +489,16 @@ export function applyLive(out: any, live: Live, h: Helpers): any {
     const sites = d.sites as any[];
     o.portfolio = sites.map((x) => { const conns = x.chargers.flatMap((c: any) => c.connectors); const bad = conns.filter((k: any) => k.status === 'faulted' || k.status === 'offline').length; const k = bad === conns.length ? ST.offline : bad ? ST.attention : ST.ready; return {
       site: x.name.replace(/^GoG · /, ''), parish: x.parish, dept: x.access === 'restricted' ? 'Fleet only' : 'Public + fleet', chargers: String(x.chargers.length), status: bad === conns.length ? 'OFFLINE' : bad ? 'DEGRADED' : 'ONLINE',
-      energy: '—', uptime: '—', stBg: k[0], stDot: k[1], stFg: k[2], upColor: '#5F6270' }; });
+      // Month-to-date energy and utilisation from priced, completed sessions (operator report, RLS-scoped). — when none.
+      ...(() => { const r = ((d.report?.sites ?? []) as any[]).find((y) => y.siteId === x.id); return { energy: r ? kwhS(r.energyKwh) : '—', uptime: r?.utilisation == null ? '—' : pct(r.utilisation) }; })(),
+      stBg: k[0], stDot: k[1], stFg: k[2], upColor: '#5F6270' }; });
     const conns = sites.flatMap((x) => x.chargers.flatMap((c: any) => c.connectors));
-    o.portKpis = out.portKpis.map((k: any) => ({ ...k, ...({ SITES: { value: String(sites.length), note: `${new Set(sites.map((x) => x.parish)).size} parishes` }, CHARGERS: { value: String(sites.reduce((a, x) => a + x.chargers.length, 0)), note: 'registered' }, 'AVAILABLE NOW': { value: String(conns.filter((c: any) => c.status === 'available').length), note: `of ${conns.length} connectors` }, 'NEEDS ATTENTION': { value: String(conns.filter((c: any) => c.status === 'faulted' || c.status === 'offline').length), note: 'connectors' } } as any)[k.label] ?? { value: '—', note: 'not yet calculated from records' } }));
+    o.portKpis = out.portKpis.map((k: any) => ({ ...k, ...({ SITES: { value: String(sites.length), note: `${new Set(sites.map((x) => x.parish)).size} parishes` }, CHARGERS: { value: String(sites.reduce((a, x) => a + x.chargers.length, 0)), note: 'registered' }, 'AVAILABLE NOW': { value: String(conns.filter((c: any) => c.status === 'available').length), note: `of ${conns.length} connectors` }, 'NEEDS ATTENTION': { value: String(conns.filter((c: any) => c.status === 'faulted' || c.status === 'offline').length), note: 'connectors' },
+      // From the operator report (priced, completed sessions this month). Gross revenue is not "spend" for an operator, so SPEND stays unavailable here.
+      'ENERGY MTD': d.report ? { value: Math.round(((d.report.sites ?? []) as any[]).reduce((a, r) => a + (r.energyKwh ?? 0), 0)).toLocaleString('en-GB').replace(/,/g, ' '), note: 'kWh · completed sessions' } : undefined,
+      'CO₂ AVOIDED': { value: '—', note: 'shown in the Decarbonisation report (aggregate)' },
+      'UPTIME 30D': { value: '—', note: 'needs charger status history; not yet recorded' },
+      'SPEND MTD': { value: '—', note: 'see Departments & budget for fleet spend' } } as any)[k.label] ?? { value: '—', note: 'not yet calculated from records' } }));
   }
 
   // ── Ministry ──
@@ -496,7 +508,7 @@ export function applyLive(out: any, live: Live, h: Helpers): any {
     const byParish = new Map<string, any>((n.byParish as any[]).map((p) => [p.parish, p]));
     const parishes = [...new Set(sites.map((x) => x.parish))];
     o.parishes = parishes.map((name) => { const ss = sites.filter((x) => x.parish === name && x.lifecycle === 'live'); const conns = ss.reduce((a, x) => a + x.chargers.reduce((b: number, c: any) => b + c.connectors.length, 0), 0); const p = byParish.get(name);
-      return { name, sites: ss.length, connectors: conns, evs: '—', perEv: '—', w: '0%', c: '#9A9DA8', label: 'NO EV DATA', sessionsLabel: !p ? '0' : p.suppressed ? 'withheld (privacy)' : String(p.sessions), energyLabel: !p ? '—' : p.suppressed ? 'withheld (privacy)' : kwhS(p.energyKwh), supFg: p?.suppressed ? '#5F6270' : '#14151A' }; });
+      return { name, sites: ss.length, connectors: conns, evs: '—', perEv: '—', w: '0%', c: '#5F6270', label: 'NO EV DATA', sessionsLabel: !p ? '0' : p.suppressed ? 'withheld (privacy)' : String(p.sessions), energyLabel: !p ? '—' : p.suppressed ? 'withheld (privacy)' : kwhS(p.energyKwh), supFg: p?.suppressed ? '#5F6270' : '#14151A' }; });
     o.natNetworks = (n.byNetwork as any[]).map((x) => ({ name: x.network === 'reap' ? 'REAP Charge' : x.network === 'green' ? 'Green Power' : x.network === 'gog' ? 'Government of Grenada' : x.network, sessionsLabel: x.suppressed ? 'withheld (privacy)' : String(x.sessions), energyLabel: x.suppressed ? 'withheld (privacy)' : kwhS(x.energyKwh), supFg: x.suppressed ? '#5F6270' : '#14151A' }));
     o.ratioNote = 'EVs per parish are not available to Tropos (no vehicle-registry feed). The ratio test is shown as NO EV DATA rather than estimated.';
     o.natKpis = out.natKpis.map((k: any) => ({ ...k, ...({ 'EVS REGISTERED': { value: String(n.adoption.tropoRegisteredEvs), note: 'on Tropos — not the national registry' }, 'PUBLIC SITES': { value: String(n.infrastructure.liveSites), note: `${n.infrastructure.connectors} connectors` }, 'ENERGY YTD': { value: n.utilisation.energyKwh == null ? '—' : kwhS(n.utilisation.energyKwh), note: n.utilisation.suppressed ? 'withheld: fewer than five sessions' : `metered at Tropos charge points${n.utilisation.simulated ? ' (simulated chargers)' : ''}` }, 'CO₂ AVOIDED YTD': { value: n.emissions.avoidedKgCo2 == null ? '—' : (n.emissions.avoidedKgCo2 / 1000).toFixed(1) + ' t', note: `estimated · factor ${n.emissions.emissionFactorId} (to verify)` } } as any)[k.label] }));
@@ -507,6 +519,8 @@ export function applyLive(out: any, live: Live, h: Helpers): any {
     const st = d.statement;
     const sites = st.sites as any[];
     const f2 = (m: any) => money(xcd(m), 2);
+    o.periodLabel = monthToDate(String(d.statement.period.from).slice(0, 10));
+    o.hostSiteName = sites[0]?.name ?? null;
     o.hostSites = sites.map((x) => ({ name: x.name, meta: `${x.agreementRef} · ${x.hostSharePct}% of net`, util: pct(x.utilisation), net: f2(x.net), vat: f2(x.tax), gross: f2(x.gross), bg: 'transparent', font: '600 13.5px Archivo,sans-serif' }));
     const sum = (k: string) => ({ amountMinor: sites.reduce((a, x) => a + x[k].amountMinor, 0) });
     if (sites.length > 1) o.hostSites.push({ name: 'All hosted sites', meta: 'Period total', util: '—', net: f2(sum('net')), vat: f2(sum('tax')), gross: f2(sum('gross')), bg: '#FBFAF8', font: '600 14px Archivo,sans-serif' });
@@ -536,7 +550,7 @@ export function applyLive(out: any, live: Live, h: Helpers): any {
 
   // ── Admin ──
   if (live.role === 'admin') {
-    o.orgs = (d.tenants as any[]).map((t) => ({ name: t.name, type: t.kind.replace('_', ' '), market: t.territory === 'GD' ? 'Grenada' : t.territory, sites: '—', chargers: '—', energy: '—', access: t.kind === 'platform' ? 'ADMIN' : 'READ-ONLY', dot: '#174C4F', aBg: t.kind === 'platform' ? '#E7F0EE' : '#F2F0EB', aFg: t.kind === 'platform' ? '#0E3336' : '#54576A' }));
+    o.orgs = (d.tenants as any[]).map((t) => ({ name: t.name, type: t.kind.replace('_', ' '), market: t.territory === 'GD' ? 'Grenada' : t.territory, sites: String(t.chargingSites ?? 0), chargers: String(t.chargers ?? 0), energy: String(t.energySites ?? 0), members: String(t.members ?? 0), access: t.kind === 'platform' ? 'ADMIN' : 'READ-ONLY', dot: '#174C4F', aBg: t.kind === 'platform' ? '#E7F0EE' : '#F2F0EB', aFg: t.kind === 'platform' ? '#0E3336' : '#54576A' }));
     const hl = d.health;
     const row = (name: string, ok: boolean, note: string) => ({ name, state: ok ? 'OPERATIONAL' : 'DEGRADED', note, bg: ok ? '#E6F4F0' : '#FDF6E7', fg: ok ? '#0A6E55' : '#7A4E06' });
     o.services = [

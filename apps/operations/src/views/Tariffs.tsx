@@ -50,7 +50,7 @@ export function Tariffs({ v }: { v: V }) {
           </div>
           {v.tariffLive ? (
             <div style={{ "marginTop": "12px", "display": "flex", "alignItems": "center", "gap": "10px", "flexWrap": "wrap" }}>
-              <label htmlFor="tariff-energy" style={{ "font": "600 12.5px Archivo,sans-serif" }}>New energy price (EC$/kWh, VAT-inclusive)</label>
+              <label htmlFor="tariff-energy" style={{ "font": "600 12.5px Archivo,sans-serif" }}>New energy price ({v.tariffCurrency ?? "EC$"}/kWh, VAT-inclusive)</label>
               <input id="tariff-energy" inputMode="decimal" value={v.tariffDraft} onChange={v.setTariffDraft} style={{ "width": "90px", "height": "34px", "padding": "0 10px", "border": "1px solid #D8D5CF", "borderRadius": "8px", "font": "600 13px 'JetBrains Mono',monospace" }} />
               <button onClick={v.publishTariff} style={{ "height": "34px", "padding": "0 13px", "background": "#174C4F", "border": "1px solid #174C4F", "color": "#F1F5F3", "borderRadius": "8px", "font": "600 12.5px Archivo,sans-serif", "cursor": "pointer" }}>
                 Publish new version

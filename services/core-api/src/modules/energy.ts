@@ -36,7 +36,9 @@ export async function summarise(q: Queryable, sites: Row[], from: Date, to: Date
   // Each channel is summed independently over usable intervals; a channel with no data stays NULL (never 0).
   // Ratios use paired sums: only intervals where both inputs exist (docs/53 §1).
   const ok = `quality NOT IN ('missing','suspect')`;
-  const src = (col: string) => `CASE WHEN bool_or(source='estimated') FILTER (WHERE ${col} IS NOT NULL AND ${ok}) THEN 'estimated'
+  // Any simulated interval behind a total makes it "simulated" (synthetic data must never read as measured).
+  const src = (col: string) => `CASE WHEN bool_or(quality='simulated') FILTER (WHERE ${col} IS NOT NULL AND ${ok}) THEN 'simulated'
+      WHEN bool_or(source='estimated') FILTER (WHERE ${col} IS NOT NULL AND ${ok}) THEN 'estimated'
       WHEN bool_or(source='calculated') FILTER (WHERE ${col} IS NOT NULL AND ${ok}) THEN 'calculated'
       WHEN bool_or(source='reported') FILTER (WHERE ${col} IS NOT NULL AND ${ok}) THEN 'reported'
       WHEN count(${col}) FILTER (WHERE ${ok}) > 0 THEN 'measured' ELSE 'unavailable' END`;

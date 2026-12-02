@@ -81,7 +81,7 @@ export interface EnergySiteSummaryDto {
   /** null = no data for that channel in the period (never 0). Each channel is independent. */
   generationKwh: number | null; consumptionKwh: number | null; gridImportKwh: number | null; gridExportKwh: number | null;
   /** Weakest provenance among the intervals behind each total (docs/53 §1). */
-  provenance: Record<'generation' | 'consumption' | 'gridImport' | 'gridExport', 'measured' | 'reported' | 'calculated' | 'estimated' | 'unavailable'>;
+  provenance: Record<'generation' | 'consumption' | 'gridImport' | 'gridExport', 'measured' | 'reported' | 'calculated' | 'estimated' | 'simulated' | 'unavailable'>;
   /** Site time zone (IANA). */
   timezone: string;
   selfConsumption: number | null; selfSufficiency: number | null; specificYield: number | null; performanceRatio: number | null;

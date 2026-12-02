@@ -32,7 +32,7 @@ export interface ReportInput {
 
 const TITLES: Record<ReportKind, string> = { performance: 'Performance report', annual: 'Annual performance review', maintenance: 'Maintenance and reliability report', inspection: 'Inspection report' };
 const BASIS_CHIP: Record<DataBasis, string> = { none: 'NO TELEMETRY IN PERIOD', synthetic: 'SYNTHETIC DATA · SANDBOX REPORT', mixed: 'PARTLY SYNTHETIC DATA', measured: 'RECEIVED TELEMETRY' };
-const PROV: Record<string, string> = { measured: 'Measured', reported: 'Reported', calculated: 'Calculated', estimated: 'Estimated', unavailable: 'Not available' };
+const PROV: Record<string, string> = { measured: 'Measured', simulated: 'Simulated', reported: 'Reported', calculated: 'Calculated', estimated: 'Estimated', unavailable: 'Not available' };
 
 const esc = (s: unknown) => String(s ?? '—').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 /** Empty cell for missing data (never 0). */

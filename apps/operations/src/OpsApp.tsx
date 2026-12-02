@@ -5,12 +5,15 @@
 // via `this.props.data` (see data.ts and docs/13-operations-parity.md).
 import { Component } from 'react';
 import { Template } from './Template';
+import { navFor, screenTitle } from './model/screens';
 import { TroposApiError } from '@tropos/api-client';
 import { applyLive, fetchCapabilities, AUTH, clientFor, initAuth, loadLive, rolesFor, signIn, signOut, CONNECTED_VIEWS, ROLE_ACCOUNTS, type Live, type LiveExtras, type Role } from './live';
 import { SignIn } from './SignIn';
 
 export interface OpsProps {
   startRole?: string;
+  /** Screen to open (validated against the role's own navigation; anything else falls back to its first screen). */
+  startView?: string;
   /** 'live' (default): connected screens read and write Tropos Core. 'demo': design samples only. */
   mode?: 'live' | 'demo';
 }
@@ -22,6 +25,8 @@ export class OpsApp extends Component<OpsProps, any> {
   _tid = 0;
   _seq = 0;
   _onKey: any;
+  _onPop: any;
+  _fromPop = false;
   _init: any;
 
   override state: any = {
@@ -82,6 +87,15 @@ export class OpsApp extends Component<OpsProps, any> {
     } catch (e) {}
     const r = (this.props || {}).startRole;
     if (r && r !== 'fleet') { next.role = r; next.view = this.navFor(r)[0][0]; }
+    const sv = (this.props || {}).startView;
+    if (sv && this.navFor(next.role || this.state.role).some((n) => n[0] === sv)) next.view = sv;
+    // Browser Back/Forward move between screens (the URL carries ?role=&view=).
+    this._onPop = () => {
+      const q = new URLSearchParams(location.search);
+      const role = q.get('role') || this.state.role, view = q.get('view');
+      if (view && this.navFor(role).some((n) => n[0] === view)) { this._fromPop = true; this.setRole(role, view); }
+    };
+    window.addEventListener('popstate', this._onPop);
     if (Object.keys(next).length) this.setState(next);
     if (this.liveMode()) {
       void this.startAuth(next.role || this.state.role);
@@ -96,7 +110,7 @@ export class OpsApp extends Component<OpsProps, any> {
     try { window.addEventListener('keydown', this._onKey); } catch (e) {}
   }
   override componentWillUnmount() {
-    try { window.removeEventListener('keydown', this._onKey); } catch (e) {}
+    try { window.removeEventListener('keydown', this._onKey); window.removeEventListener('popstate', this._onPop); } catch (e) {}
     clearTimeout(this._busyT);
     clearInterval(this._poll);
     (this._cmdT || []).forEach(clearTimeout);
@@ -236,7 +250,19 @@ export class OpsApp extends Component<OpsProps, any> {
   setRole(role, view) {
     if (this.state.allowedRoles && !this.state.allowedRoles.includes(role)) { this.toast('Your account does not have this role.', 'warn'); return; }
     this.setState({ role, view, modal: null, confirm: null, sent: false, panel: null, fvEdit: null, refundKind: null, cmdFail: '' });
+    this.syncUrl(role, view);
     if (this.liveMode() && !this.state.live[role]) this.loadRole(role);
+  }
+
+  /** Keep ?role=&view= in the address bar so a reload or a shared link opens the same screen, and Back works. */
+  syncUrl(role, view) {
+    if (this._fromPop) { this._fromPop = false; return; }
+    try {
+      const q = new URLSearchParams(location.search);
+      if (q.get('role') === role && q.get('view') === view) return;
+      q.set('role', role); q.set('view', view);
+      history.pushState(null, '', `${location.pathname}?${q.toString()}${location.hash}`);
+    } catch (e) { /* history unavailable */ }
   }
 
   // ── Tropos Core connection ──
@@ -280,29 +306,8 @@ export class OpsApp extends Component<OpsProps, any> {
   }
 
 
-  navFor(role) {
-    const M = 'MVP', P = 'POST-MVP', F = 'FUTURE';
-    if (role === 'fleet') return [
-      ['fleet-overview', 'Overview', M], ['vehicles', 'Vehicles', M], ['readiness', 'Vehicle readiness', P],
-      ['schedule', 'Charging schedule', M], ['fleet-access', 'Roles & data access', M],
-      ['depot', 'Depot', P], ['costs', 'Cost analytics', P],
-    ];
-    if (role === 'operator') return [
-      ['op-overview', 'Overview', M], ['chargers', 'Chargers', M], ['sessions', 'Sessions', M],
-      ['disputes', 'Refunds & disputes', M], ['support', 'Support inbox', M],
-      ['tariffs', 'Tariffs', M], ['revenue', 'Revenue', M], ['reconciliation', 'Payment reconciliation', M], ['csms-review', 'Charger transactions', M],
-    ];
-    if (role === 'orgrole') return [
-      ['portfolio', 'Portfolio', M], ['departments', 'Departments & budget', P], ['access', 'Users & access', M],
-    ];
-    if (role === 'ministry') return [
-      ['national', 'National overview', M], ['emissions', 'Decarbonisation report', M], ['grid', 'Grid impact', P],
-    ];
-    if (role === 'host') return [['host-site', 'Site performance', M]];
-    if (role === 'admin') return [['admin', 'Organisations', M], ['approvals', 'Approvals & access', M], ['incidents', 'Incidents & security', M], ['integrations', 'Integrations & jobs', M], ['subscriptions', 'Subscriptions', M], ['territories', 'Territories', M], ['health', 'System health', M], ['audit', 'Audit log', M]];
-    if (role === 'driver') return [['driver', 'My vehicle', M], ['notice', 'Privacy notice', M]];
-    return [['energy', 'Energy flow', F]];
-  }
+  navFor(role) { return navFor(role); }
+
 
   designVals() {
     const s = this.state;
@@ -465,7 +470,7 @@ export class OpsApp extends Component<OpsProps, any> {
     const shownTag = (tag: string) => (this.liveMode() ? (tag === 'MVP' ? '' : 'PREVIEW') : tag);
     const nav = this.navFor(s.role).map(([id, label, tag]: any) => ({
       label, tag: shownTag(tag),
-      go: () => this.setState({ view: id, fvEdit: null, refundKind: null }),
+      go: () => { this.setState({ view: id, fvEdit: null, refundKind: null }); this.syncUrl(s.role, id); },
       current: s.view === id ? 'page' : undefined,
       bg: s.view === id ? '#F1F3FE' : 'transparent',
       color: s.view === id ? '#2B54D8' : '#54576A',
@@ -473,43 +478,7 @@ export class OpsApp extends Component<OpsProps, any> {
       tagColor: tag === 'MVP' ? '#5F6270' : (tag === 'FUTURE' ? '#8A5A08' : '#54576A'),
     }));
 
-    const titles = {
-      'fleet-overview': ['Fleet overview', 'Three questions, answered above the fold: what needs charging, what is charging, what it will cost.', 'MVP'],
-      'vehicles': ['Vehicles', '28 vehicles across Grand Anse and True Blue depots. Sort by state of charge, departure time or priority.', 'MVP'],
-      'schedule': ['Charging schedule', 'Automatic plan with manual override. Every vehicle reaches its minimum state of charge before its departure deadline.', 'MVP'],
-      'readiness': ['Vehicle readiness', 'What the vehicles say about themselves, next to what the chargers are doing. Every reading carries its source and its age.', 'POST-MVP'],
-      'fleet-access': ['Roles & data access', 'Who in the organisation sees which category of data. Operational need, not general availability.', 'MVP'],
-      'notice': ['Privacy notice', 'What the driver is told when they are assigned a connected vehicle.', 'MVP'],
-      'approvals': ['Approvals & access', 'Two-person decisions and time-boxed support access. No standing access to customer data.', 'MVP'],
-      'incidents': ['Incidents & security', 'Incident timelines, security events and audit-chain verification.', 'MVP'],
-      'integrations': ['Integrations & jobs', 'Vendor connections across organisations and background jobs that need a person.', 'MVP'],
-      'territories': ['Territories', 'Versioned regional configuration: currency, time zone, tax and emission factor.', 'MVP'],
-      'subscriptions': ['Subscriptions', 'Plans, licensed quantities and usage per organisation. No prices are held in Tropos.', 'MVP'],
-      'csms-review': ['Charger transactions', 'Transactions reported by the charging system that need a decision: unmatched, energy mismatch or silent.', 'MVP'],
-      'reconciliation': ['Payment reconciliation', 'Daily comparison of Tropos payments and refunds with provider settlement.', 'MVP'],
-      'audit': ['Audit log', 'Who looked at what, who changed what, and when. Telemetry access is logged like any other action.', 'MVP'],
-      'depot': ['Depot', 'Physical view of a charging site: bays, connector state, vehicles plugged in and the site load limit.', 'POST-MVP'],
-      'costs': ['Cost analytics', 'Energy and cost by vehicle and depot, with cost per kilometre. Export to CSV or PDF.', 'POST-MVP'],
-      'op-overview': ['Operator overview', 'Uptime, faults, active sessions and revenue for every site you operate.', 'MVP'],
-      'chargers': ['Chargers', 'OCPP state for every charge point, with confirmed remote start, stop and reset.', 'MVP'],
-      'sessions': ['Sessions', 'Every transaction with its meter values, tariff applied and payment state.', 'MVP'],
-      'disputes': ['Refunds & disputes', 'Every contested session with the meter evidence beside it. A refund is a decision with a reason, not a button.', 'MVP'],
-      'support': ['Support inbox', 'Driver contacts across every channel, each one linked to the session it is about.', 'MVP'],
-      'tariffs': ['Tariffs', 'Energy price, connection fee, idle fee and per-customer rates, assignable by site or charger.', 'MVP'],
-      'revenue': ['Revenue', 'Gross charging revenue down to net operator revenue, with the site-host share and Tropos fee itemised.', 'MVP'],
-      'portfolio': ['Charging portfolio', 'One account, many sites. For a ministry, utility, hotel group or campus operating chargers across several locations.', 'MVP'],
-      'departments': ['Departments & budget', 'Energy and spend allocated to the department that incurred it, against its quarterly allocation.', 'POST-MVP'],
-      'access': ['Users & access', 'Delegated administration: who can see which sites, and who is allowed to spend.', 'MVP'],
-      'admin': ['Organisations', 'Every tenant on Tropos. Read-only by default; elevation is explicit and audited.', 'MVP'],
-      'driver': ['Fleet driver', 'The deliberately small surface a depot driver sees on their phone.', 'MVP'],
-      'host-site': ['Site performance', 'What the owner of the land sees: their own site, its uptime, and the share of revenue due to them. Nothing about drivers, nothing about other sites.', 'MVP'],
-      'health': ['System health', 'Platform services as Tropos staff see them. Degradation is described to customers in plain language on the screen it affects.', 'MVP'],
-      'energy': ['Energy orchestration', 'Where Tropos goes after EV charging: solar, storage, building load and grid export in the same shell.', 'FUTURE'],
-      'national': ['National overview', 'The whole country, across every licensed operator: where charging exists, where it does not, and how far the transport target has moved.', 'MVP'],
-      'emissions': ['Decarbonisation report', 'The figures a ministry has to defend, each one shown with the method and assumptions behind it.', 'MVP'],
-      'grid': ['Grid impact', 'What charging does to the national load curve today, and what it would do at the 2030 target.', 'POST-MVP'],
-    };
-    const t = titles[s.view] || titles['fleet-overview'];
+    const t = screenTitle(s.view, this.liveMode());
     const phaseStyles = { 'MVP': ['#EEF1FE', '#2B54D8'], 'POST-MVP': ['#F1F0EC', '#5F6270'], 'FUTURE': ['#E3E52C', '#174C4F'] };
     const ph = phaseStyles[t[2]];
 

@@ -22,7 +22,7 @@ export function Vehicles({ v }: { v: V }) {
             {v.vehCountLabel}
           </div>
         </div>
-        <div style={{ "overflowX": "auto" }}>
+        <div className="ops-scroll" tabIndex={0} role="region" aria-label="Table (scrolls sideways)" style={{ "overflowX": "auto" }}>
           <table style={{ "width": "100%", "borderCollapse": "collapse", "minWidth": "900px" }}>
             <thead>
               <tr>

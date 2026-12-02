@@ -221,7 +221,17 @@ export function Template({ v }: { v: V }) {
               <p style={{ "margin": "0 0 18px", "font": "400 14px/1.5 Archivo,sans-serif", "color": "#54576A" }}>
                 {v.site.sub}
               </p>
-              <div style={{ "display": "grid", "gridTemplateColumns": "repeat(auto-fit,minmax(min(100%,170px),1fr))", "gap": "12px" }}>
+              {v.tabs ? (
+                <nav aria-label="Site sections" className="en-tabs" style={{ display: 'flex', gap: '4px', flexWrap: 'wrap', margin: '0 0 16px', paddingBottom: '2px', borderBottom: '1px solid #E4E2DD' }}>
+                  {v.tabs.map((t: any) => (
+                    <a key={t.id} href={t.href} aria-current={t.current ? 'page' : undefined}
+                      style={{ padding: '8px 12px', borderRadius: '8px 8px 0 0', font: `${t.current ? 600 : 500} 13px Archivo,sans-serif`, color: t.current ? '#0E3336' : '#54576A', textDecoration: 'none', background: t.current ? '#fff' : 'transparent', border: t.current ? '1px solid #E4E2DD' : '1px solid transparent', borderBottom: t.current ? '1px solid #fff' : '1px solid transparent', marginBottom: '-3px' }}>
+                      {t.label}{t.count ? <span style={{ marginLeft: '6px', padding: '0 6px', borderRadius: '999px', background: '#FDF1EF', color: '#8E2B20', font: '600 11px \'JetBrains Mono\',monospace' }}>{t.count}</span> : null}
+                    </a>
+                  ))}
+                </nav>
+              ) : null}
+              <div style={{ "display": v.show.tiles ? "grid" : "none", "gridTemplateColumns": "repeat(auto-fit,minmax(min(100%,170px),1fr))", "gap": "12px" }}>
                 {(v.siteTiles ?? []).map((t: any, t$i: number) => (
                   <Fragment key={t$i}>
                     <div style={{ "background": "#fff", "border": "1px solid #E4E2DD", "borderRadius": "14px", "padding": "16px", "minWidth": "0" }}>
@@ -243,7 +253,7 @@ export function Template({ v }: { v: V }) {
                   </Fragment>
                 ))}
               </div>
-              <div style={{ "marginTop": "16px", "background": "#fff", "border": "1px solid #E4E2DD", "borderRadius": "14px", "padding": "16px" }}>
+              <div style={{ "display": v.show.chart ? "block" : "none", "marginTop": "16px", "background": "#fff", "border": "1px solid #E4E2DD", "borderRadius": "14px", "padding": "16px" }}>
                 <div style={{ "display": "flex", "alignItems": "center", "justifyContent": "space-between", "gap": "8px", "flexWrap": "wrap" }}>
                   <h2 style={{ "margin": "0", "font": "600 16px Archivo,sans-serif" }}>
                     {v.chartTitle ?? 'Daily generation and consumption'}
@@ -268,7 +278,7 @@ export function Template({ v }: { v: V }) {
                 </div>
                 {v.showChart ? (
                   <>
-                    <div role="img" aria-label={v.chartLabel} style={{ "marginTop": "30px", "position": "relative", "height": "230px", "paddingLeft": "44px" }}>
+                    <div role="group" aria-label={v.chartLabel} style={{ "marginTop": "30px", "position": "relative", "height": "230px", "paddingLeft": "44px" }}>
                       {(v.ticks ?? []).map((tk: any, tk$i: number) => (
                         <Fragment key={tk$i}>
                           <div aria-hidden="true" style={{ "position": "absolute", "left": "44px", "right": "0", "bottom": `${tk.pos}`, "borderTop": "1px solid #EFEDE8" }}></div>
@@ -376,7 +386,7 @@ export function Template({ v }: { v: V }) {
                 ) : null}
               </div>
               <div style={{ "marginTop": "16px", "display": "grid", "gridTemplateColumns": "repeat(auto-fit,minmax(min(100%,340px),1fr))", "gap": "12px", "alignItems": "start" }}>
-                <div style={{ "background": "#fff", "border": "1px solid #E4E2DD", "borderRadius": "14px", "padding": "16px" }}>
+                <div tabIndex={0} role="region" aria-label="Equipment and integrations (scrolls sideways on small screens)" style={{ "display": v.show.equipment ? "block" : "none", "background": "#fff", "border": "1px solid #E4E2DD", "borderRadius": "14px", "padding": "16px", "minWidth": "0", "overflowX": "auto" }}>
                   <h2 style={{ "margin": "0 0 4px", "font": "600 16px Archivo,sans-serif" }}>
                     Equipment & integrations
                   </h2>
@@ -454,7 +464,7 @@ export function Template({ v }: { v: V }) {
                   ) : null}
                 </div>
                 <div style={{ "display": "grid", "gap": "12px" }}>
-                  <div style={{ "background": "#fff", "border": "1px solid #E4E2DD", "borderRadius": "14px", "padding": "16px" }}>
+                  <div style={{ "display": v.show.alarms ? "block" : "none", "background": "#fff", "border": "1px solid #E4E2DD", "borderRadius": "14px", "padding": "16px" }}>
                     <h2 style={{ "margin": "0 0 12px", "font": "600 16px Archivo,sans-serif" }}>
                       Alarms
                     </h2>
@@ -486,7 +496,7 @@ export function Template({ v }: { v: V }) {
                       ))}
                     </div>
                   </div>
-                  <div style={{ "background": "#fff", "border": "1px solid #E4E2DD", "borderRadius": "14px", "padding": "16px" }}>
+                  <div style={{ "display": v.show.workOrders ? "block" : "none", "background": "#fff", "border": "1px solid #E4E2DD", "borderRadius": "14px", "padding": "16px" }}>
                     <h2 style={{ "margin": "0 0 12px", "font": "600 16px Archivo,sans-serif" }}>
                       Work orders
                     </h2>
@@ -540,7 +550,7 @@ export function Template({ v }: { v: V }) {
                       </div>
                     ) : null}
                   </div>
-                  <div style={card}>
+                  <div style={{ ...card, display: v.show.clientReport ? 'block' : 'none' }}>
                     <h2 style={h2}>Client report</h2>
                     <p style={note}>Branded performance report with provenance, data quality and methodology. Figures are synthetic in this build and say so on the report.</p>
                     <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
@@ -549,7 +559,7 @@ export function Template({ v }: { v: V }) {
                     </div>
                   </div>
                   {v.canWriteEnergy && !v.isPlanned ? (
-                    <div style={card}>
+                    <div style={{ ...card, display: v.show.ingestion ? 'block' : 'none' }}>
                       <h2 style={h2}>Data ingestion</h2>
                       <p style={note}>Simulates a vendor platform payload for this site. It is stored raw (SHA-256, duplicates ignored), then normalised to 15-minute intervals marked REPORTED. No real vendor account is connected.</p>
                       <form onSubmit={(e) => { e.preventDefault(); v.simulate(); }} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(min(100%,150px),1fr))', gap: '8px', alignItems: 'end' }}>
@@ -568,7 +578,7 @@ export function Template({ v }: { v: V }) {
                       </div>
                     </div>
                   ) : null}
-                  {v.hasRec ? (
+                  {v.hasRec && v.show.recommendation ? (
                     <>
                       <div style={{ "background": "#fff", "border": "1px solid #E4E2DD", "borderRadius": "14px", "padding": "16px" }}>
                         <div style={{ "display": "flex", "alignItems": "center", "gap": "8px", "flexWrap": "wrap" }}>

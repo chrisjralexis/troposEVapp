@@ -226,3 +226,57 @@ test('Experience Centre links every app and demonstration role', async ({ page }
   await expect(page.getByRole('heading', { name: 'Organisations' })).toBeVisible();
   await expect(page.getByText('MVP', { exact: true })).toHaveCount(0); // release-planning tags are not shown in the live console
 });
+
+test('screens are addressable: ?view= opens a screen, Back returns, and a view outside the role is ignored', async ({ page }) => {
+  await page.goto(`${OPS}/?role=operator&view=tariffs`);
+  await signedIn(page);
+  await expect(page.getByRole('heading', { name: 'Tariffs', level: 1 })).toBeVisible();
+  await page.getByRole('button', { name: /^Revenue/ }).first().click();
+  await expect(page).toHaveURL(/view=revenue/);
+  await page.goBack();
+  await expect(page.getByRole('heading', { name: 'Tariffs', level: 1 })).toBeVisible();
+  // An administrator-only screen requested for the operator role falls back to the operator's own overview.
+  await page.goto(`${OPS}/?role=operator&view=admin`);
+  await signedIn(page);
+  await expect(page.getByRole('heading', { name: 'Operator overview', level: 1 })).toBeVisible();
+});
+
+test('every guided demonstration link in the Experience Centre opens its screen', async ({ page }) => {
+  await page.goto(`${OPS}/start.html`);
+  const links = await page.locator('.flow a[href^="/?role="]').evaluateAll((as) => [...new Set(as.map((a) => a.getAttribute('href')!))]);
+  expect(links.length).toBeGreaterThanOrEqual(15);
+  for (const href of links) {
+    const view = new URL(href, 'http://x').searchParams.get('view');
+    await page.goto(`${OPS}${href}`);
+    await expect(page.locator('h1').first(), href).toBeVisible();
+    await expect(page.locator('nav.ops-side button[aria-current="page"]'), href).toHaveCount(1);
+    if (view) await expect(page, href).toHaveURL(new RegExp(`view=${view}`));
+  }
+  const energy = await page.goto(`${OPS}/start.html`).then(() => page.locator('.flow a[data-hash]').evaluateAll((as) => as.map((a) => (a as HTMLAnchorElement).href)));
+  expect(energy.length).toBeGreaterThanOrEqual(7);
+});
+
+test('live descriptions never claim national coverage or utility data', async ({ page }) => {
+  await page.goto(`${OPS}/?role=ministry&view=national`);
+  await signedIn(page);
+  await expect(page.getByText(/Not a census of all chargers and not national statistics/)).toBeVisible();
+  await expect(page.locator('main')).not.toContainText('The whole country, across every licensed operator');
+  await page.goto(`${OPS}/?role=ministry&view=grid`);
+  await signedIn(page);
+  await expect(page.getByText(/Tropos has no utility data/).first()).toBeVisible();
+  await expect(page.locator('main')).not.toContainText('What charging does to the national load curve today');
+});
+
+test('responsive and accessible: key Operations screens at laptop and tablet sizes', async ({ page }) => {
+  for (const [role, view] of [['operator', 'op-overview'], ['operator', 'sessions'], ['fleet', 'fleet-overview'], ['ministry', 'national'], ['admin', 'admin']]) {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`${OPS}/?role=${role}&view=${view}`);
+    await signedIn(page);
+    for (const [w, h] of [[1280, 800], [1024, 768], [768, 1024]]) {
+      await page.setViewportSize({ width: w, height: h });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), `${view} @${w}`).toBe(true);
+    }
+    const r = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).include('main').analyze();
+    expect(r.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical').map((v) => `${view}: ${v.id}`)).toEqual([]);
+  }
+});

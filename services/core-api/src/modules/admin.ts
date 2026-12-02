@@ -25,9 +25,14 @@ export function registerAdmin(app: Hono<Env>, deps: Deps) {
   app.get('/v1/tenants', async (c) => {
     const p = requireAuth(c);
     if (!hasPerm(p, 'tenants.manage')) throw new ApiError('forbidden', 'tenants.manage required');
+    // Inventory counts only (the quantities licences are based on, docs/49): no sessions, energy or money.
     const rows = (await deps.db.query<Row>(`SELECT t.id, t.slug, t.name, t.kind, t.territory, t.plan_id, t.products,
-      (SELECT count(*) FROM memberships m WHERE m.tenant_id=t.id) members FROM tenants t ORDER BY t.id`)).rows;
-    return c.json({ data: rows.map((r) => ({ ...r, members: num(r.members) })) });
+      (SELECT count(*) FROM memberships m WHERE m.tenant_id=t.id) members,
+      (SELECT count(*) FROM sites s WHERE s.tenant_id=t.id) charging_sites,
+      (SELECT count(*) FROM chargers ch WHERE ch.tenant_id=t.id) chargers,
+      (SELECT count(*) FROM energy_sites e WHERE e.tenant_id=t.id) energy_sites
+      FROM tenants t ORDER BY t.id`)).rows;
+    return c.json({ data: rows.map((r) => ({ ...r, members: num(r.members), chargingSites: num(r.charging_sites), chargers: num(r.chargers), energySites: num(r.energy_sites), charging_sites: undefined, energy_sites: undefined })) });
   });
 
   app.get('/v1/users', async (c) => {

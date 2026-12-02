@@ -11,7 +11,7 @@ export function Revenue({ v }: { v: V }) {
     <>
       <div style={{ "background": "#fff", "border": "1px solid #D8D5CF", "borderRadius": "12px", "padding": "20px", "maxWidth": "620px" }}>
         <div style={{ "font": "600 15px Archivo,sans-serif" }}>
-          {"Settlement waterfall · September ("}{v.currency}{")"}
+          {`Settlement waterfall · ${v.periodLabel ?? "September"} (`}{v.currency}{")"}
         </div>
         <div style={{ "marginTop": "18px", "display": "flex", "flexDirection": "column" }}>
           {(v.waterfall ?? []).map((w: any, w$i: number) => (

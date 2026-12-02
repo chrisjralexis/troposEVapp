@@ -27,3 +27,4 @@ button[disabled]{cursor:not-allowed!important;opacity:.6}
 body,.ops-root{background:#fff!important}
 }
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
+.ops-scroll:focus-visible{outline:3px solid #2B54D8;outline-offset:-3px}

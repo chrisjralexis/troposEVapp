@@ -61,6 +61,7 @@ Read in order. Each document states what is **implemented**, **simulated**,
 | Phase 5 | Pilot and beta programme: separate phases | [60-beta-programme.md](60-beta-programme.md) |
 | Phase 5 | Audit (P5-01–P5-11) · feature matrix · backlog · SBOM and licences | [41-engineering-audit.md](41-engineering-audit.md), [26-feature-status.md](26-feature-status.md), [11-backlog.md](11-backlog.md), [sbom/licences.md](sbom/licences.md) |
 | **Phase 5.2** | **Integrity and reliability: completion report** · progress checkpoint | [phase5.2-completion-report.md](phase5.2-completion-report.md), [phase5.2-progress.md](phase5.2-progress.md) |
+| **Phase 5.3** | **Enterprise experience: completion report** · progress checkpoint | [phase5.3-completion-report.md](phase5.3-completion-report.md), [phase5.3-progress.md](phase5.3-progress.md) |
 
 Operations-specific prototype documentation from the original handoff remains in
 [`apps/operations/docs/`](../apps/operations/docs/).

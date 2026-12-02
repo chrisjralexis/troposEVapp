@@ -5,7 +5,7 @@
   const base = (app) => `${location.protocol}//${location.hostname}:${ports[app]}`;
   for (const a of document.querySelectorAll('a[data-app]')) {
     const app = a.dataset.app;
-    a.href = app === 'energy' && a.dataset.as ? `${base('energy')}/?as=${encodeURIComponent(a.dataset.as)}` : app === 'api' ? `/api${a.dataset.path}` : base(app) + '/';
+    a.href = app === 'energy' && a.dataset.as ? `${base('energy')}/?as=${encodeURIComponent(a.dataset.as)}${a.dataset.hash ?? ''}` : app === 'api' ? `/api${a.dataset.path}` : base(app) + '/';
   }
   const mark = (el, ok, text) => { el.className = `pill ${ok ? 'up' : 'down'}`; el.innerHTML = `<i></i>${text}`; };
   fetch('/api/healthz').then((r) => mark(document.getElementById('api'), r.ok, r.ok ? 'CORE API ONLINE' : 'CORE API UNAVAILABLE'))

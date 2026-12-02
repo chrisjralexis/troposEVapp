@@ -166,6 +166,11 @@ describe('dashboard summary: no invented values, real provenance, planned sites 
     expect(csv).toMatch(/grid_export_kwh,\r?\n|grid_export_kwh,$/m);
     expect(csv).not.toMatch(/grid_export_kwh,0\.000/);
   });
+  it('totals built on synthetic (simulated) intervals are labelled simulated, never measured', async () => {
+    const t = await h.token(U.energyMgr);
+    const s: any = await (await fetchApp('/v1/energy/sites/esite_coral_resort', { headers: { authorization: `Bearer ${t}` } })).json();
+    expect(s.provenance.generation).toBe('simulated');
+  });
   it('a planned facility shows no performance at all', async () => {
     const t = await h.token(U.energyMgr);
     const list: any = await (await fetchApp('/v1/energy/sites', { headers: { authorization: `Bearer ${t}` } })).json();

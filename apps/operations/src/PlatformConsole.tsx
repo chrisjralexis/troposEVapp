@@ -39,7 +39,7 @@ function useLoad<T>(client: ConsoleProps['client'], path: string | null) {
 
 function Table({ cols, rows, empty, label }: { cols: string[]; rows: ReactNode[][]; empty: string; label: string }) {
   return (
-    <div style={{ marginTop: '12px', overflowX: 'auto' }}>
+    <div className="ops-scroll" tabIndex={0} role="region" aria-label="Table (scrolls sideways)" style={{ marginTop: '12px', overflowX: 'auto' }}>
       <table aria-label={label} style={{ width: '100%', borderCollapse: 'collapse' }}>
         <thead><tr>{cols.map((c) => <th key={c} scope="col" style={th}>{c}</th>)}</tr></thead>
         <tbody>
