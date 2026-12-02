@@ -465,9 +465,10 @@ export function applyLive(out: any, live: Live, h: Helpers): any {
     o.readyScope = `${ready.length} vehicles · ${ready.filter((r) => r.soc.value == null).length} have no telematics integration and show no battery figure.`;
 
     // Costs
-    const rows = (d.costs.data as any[]).filter((r) => r.sessions > 0).sort((a, b) => b.cost.amountMinor - a.cost.amountMinor);
-    const maxC = Math.max(1, ...rows.map((r) => r.cost.amountMinor));
-    o.costRows = rows.slice(0, 10).map((r) => ({ name: `${r.plate} · ${r.model}`, w: Math.round((r.cost.amountMinor / maxC) * 100) + '%', value: money(xcd(r.cost)), perKm: r.costPerKm ? money(xcd(r.costPerKm), 2) : '—' }));
+    // A vehicle charged in more than one currency has no single cost (cost = null): shown as "—", never summed.
+    const rows = (d.costs.data as any[]).filter((r) => r.sessions > 0).sort((a, b) => (b.cost?.amountMinor ?? 0) - (a.cost?.amountMinor ?? 0));
+    const maxC = Math.max(1, ...rows.map((r) => r.cost?.amountMinor ?? 0));
+    o.costRows = rows.slice(0, 10).map((r) => ({ name: `${r.plate} · ${r.model}`, w: Math.round(((r.cost?.amountMinor ?? 0) / maxC) * 100) + '%', value: r.cost ? money(xcd(r.cost)) : '— (mixed currency)', perKm: r.costPerKm ? money(xcd(r.costPerKm), 2) : '—' }));
     const t = d.costsMtd.totals;
     const km = (d.costsMtd.data as any[]).reduce((a, r) => a + r.estKm, 0);
     o.costKpis = out.costKpis.map((k: any) => ({ ...k, ...({ 'ENERGY MTD': { value: Math.round(t.energyKwh).toLocaleString('en-GB').replace(/,/g, ' '), note: 'kWh' }, 'COST MTD': { value: money(xcd(t.cost)), note: cur }, 'COST / VEHICLE': { value: money(xcd(t.cost) / Math.max(1, ready.length)), note: cur + ' · average' }, 'COST / KM': { value: km ? money(xcd(t.cost) / km, 2) : '—', note: cur + ' · estimated km' } } as any)[k.label] }));

@@ -1,5 +1,5 @@
 import type { Hono } from 'hono';
-import { freshness, money, STALE_AFTER_S, type ConnectorDto, type SiteDto } from '@tropos/shared';
+import { freshness, money, STALE_AFTER_S, type ConnectorDto, type CurrencyCode, type SiteDto } from '@tropos/shared';
 import type { Deps, Env } from './common';
 import { iso, num, principal } from './common';
 import type { Queryable } from '../db/db';
@@ -26,8 +26,8 @@ export async function loadSites(q: Queryable, now: Date, siteId?: string): Promi
       name: s.name as string, address: s.address as string, parish: s.parish as string,
       lat: num(s.lat), lng: num(s.lng), access: s.access as 'public', lifecycle: s.lifecycle as 'live',
       hours: s.hours as string, amenities: (s.amenities as string[]) ?? [], why: (s.why as string) ?? null, accessNote: (s.access_note as string) ?? null,
-      priceDisplay: priced ? money(num(t!.energy_price_minor_per_kwh), t!.currency as 'XCD') : null,
-      idleFeeDisplay: priced ? money(num(t!.idle_fee_minor_per_min), t!.currency as 'XCD') : null,
+      priceDisplay: priced ? money(num(t!.energy_price_minor_per_kwh), t!.currency as CurrencyCode) : null,
+      idleFeeDisplay: priced ? money(num(t!.idle_fee_minor_per_min), t!.currency as CurrencyCode) : null,
       dataSource: s.data_source as 'reported',
       chargers: chargers.filter((c) => c.site_id === s.id).map((c) => ({
         id: c.id as string, ocppId: c.ocpp_id as string, protocol: c.protocol as string, lastSeenAt: iso(c.last_seen_at),

@@ -22,7 +22,7 @@ export async function chargerRef(q: Queryable, chargerId: string, connectorNo: n
 }
 
 export function tariffOf(r: Row): TariffVersion {
-  return { id: r.id as string, currency: r.currency as 'XCD', energyPriceMinorPerKwh: num(r.energy_price_minor_per_kwh), idleFeeMinorPerMin: num(r.idle_fee_minor_per_min),
+  return { id: r.id as string, currency: r.currency as CurrencyCode, energyPriceMinorPerKwh: num(r.energy_price_minor_per_kwh), idleFeeMinorPerMin: num(r.idle_fee_minor_per_min),
     idleGraceMin: num(r.idle_grace_min), sessionFeeMinor: num(r.session_fee_minor), taxRate: num(r.tax_rate), effectiveFrom: iso(r.effective_from)!, effectiveTo: iso(r.effective_to) };
 }
 

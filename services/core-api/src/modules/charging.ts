@@ -10,6 +10,14 @@ import { allocateReceipt, decideRefund, processOutbox } from '../services/paymen
 
 type Row = Record<string, unknown>;
 
+/** A wallet keeps the currency it was opened in; a new wallet takes the public tenant's configured currency
+ *  (set per deployment from its home territory). Never a hard-coded currency. */
+export async function walletCurrency(deps: Deps, userId: string): Promise<CurrencyCode> {
+  const r = (await deps.db.sys((q) => q.query<Row>(`SELECT coalesce((SELECT currency FROM wallets WHERE user_id=$1), (SELECT currency FROM tenants WHERE id='ten_public')) AS c`, [userId]))).rows[0];
+  if (!r?.c) throw new ApiError('unprocessable', 'wallet currency is not configured for this deployment');
+  return r.c as CurrencyCode;
+}
+
 export function registerCharging(app: Hono<Env>, deps: Deps, svc: ChargingService) {
   const { sysFor } = svc;
 
@@ -230,7 +238,7 @@ export function registerCharging(app: Hono<Env>, deps: Deps, svc: ChargingServic
         FROM ledger_entries l LEFT JOIN charging_sessions s ON s.id=l.session_id LEFT JOIN payments p ON p.id = coalesce(l.payment_id, (SELECT id FROM payments WHERE session_id=l.session_id LIMIT 1))
         WHERE l.user_id=$1 ORDER BY l.created_at DESC, l.id DESC LIMIT 100`, [p.userId])).rows,
     }));
-    return c.json({ balance: { amountMinor: num(r.w?.balance_minor), currency: (r.w?.currency as string) ?? 'XCD' },
+    return c.json({ balance: { amountMinor: num(r.w?.balance_minor), currency: (r.w?.currency as string) ?? await walletCurrency(deps, p.userId) },
       ledger: r.l.map((e) => ({ kind: e.kind, amountMinor: num(e.amount_minor), currency: e.currency, sessionId: e.session_id ?? null, paymentId: e.payment_id ?? null, siteId: e.site_id ?? null, receiptNumber: e.receipt_number ?? null, createdAt: iso(e.created_at),
         // legacy field names kept for older clients
         amount_minor: num(e.amount_minor), created_at: iso(e.created_at) })),
@@ -242,23 +250,24 @@ export function registerCharging(app: Hono<Env>, deps: Deps, svc: ChargingServic
     const p = requireAuth(c);
     const req = await body(c, Topup);
     const out = await idempotent(deps, p, 'POST /v1/wallet/topups', req.idempotencyKey, req, async () => {
+      const cur = await walletCurrency(deps, p.userId);
       // Test hook: method card_sandbox_decline forces a decline (sandbox only).
-      const r = await deps.payments.capture({ amountMinor: req.method === 'card_sandbox_decline' ? 13 : req.amountMinor, currency: 'XCD', reference: `topup:${p.userId}`, method: 'card_sandbox' });
+      const r = await deps.payments.capture({ amountMinor: req.method === 'card_sandbox_decline' ? 13 : req.amountMinor, currency: cur, reference: `topup:${p.userId}`, method: 'card_sandbox' });
       if (r.status !== 'captured') {
         await deps.db.sys((q) => audit(q, c, { tenantId: 'ten_public', action: 'wallet.topup.declined', category: 'money', targetType: 'wallet', targetId: p.userId }));
         return { status: 422, body: { error: { code: 'unprocessable', message: 'payment_declined: ' + r.detail, correlationId: c.get('cid'), details: { reason: 'card_declined' } } } as unknown };
       }
       await deps.db.sys(async (q) => {
-        await q.query(`INSERT INTO wallets (user_id, tenant_id, currency, balance_minor) VALUES ($1,'ten_public','XCD',0) ON CONFLICT DO NOTHING`, [p.userId]);
+        await q.query(`INSERT INTO wallets (user_id, tenant_id, currency, balance_minor) VALUES ($1,'ten_public',$2,0) ON CONFLICT DO NOTHING`, [p.userId, cur]);
         await q.query('UPDATE wallets SET balance_minor = balance_minor + $2 WHERE user_id=$1', [p.userId, req.amountMinor]);
         const payId = newId('pay');
         const receipt = await allocateReceipt(q, 'ten_public', deps.now());
-        await q.query(`INSERT INTO payments (id,tenant_id,user_id,provider,provider_ref,amount_minor,currency,status,receipt_number,created_at) VALUES ($1,'ten_public',$2,$3,$4,$5,'XCD','captured',$6,$7)`, [payId, p.userId, deps.payments.key, r.providerRef, req.amountMinor, receipt, deps.now().toISOString()]);
-        await q.query(`INSERT INTO ledger_entries (tenant_id,user_id,kind,amount_minor,currency,payment_id) VALUES ('ten_public',$1,'topup',$2,'XCD',$3)`, [p.userId, req.amountMinor, payId]);
+        await q.query(`INSERT INTO payments (id,tenant_id,user_id,provider,provider_ref,amount_minor,currency,status,receipt_number,created_at) VALUES ($1,'ten_public',$2,$3,$4,$5,$8,'captured',$6,$7)`, [payId, p.userId, deps.payments.key, r.providerRef, req.amountMinor, receipt, deps.now().toISOString(), cur]);
+        await q.query(`INSERT INTO ledger_entries (tenant_id,user_id,kind,amount_minor,currency,payment_id) VALUES ('ten_public',$1,'topup',$2,$4,$3)`, [p.userId, req.amountMinor, payId, cur]);
         await audit(q, c, { tenantId: 'ten_public', action: 'wallet.topup', category: 'money', targetType: 'wallet', targetId: p.userId, detail: { amountMinor: req.amountMinor, receipt } });
       });
       const w = (await deps.db.sys((q) => q.query<Row>('SELECT balance_minor FROM wallets WHERE user_id=$1', [p.userId]))).rows[0]!;
-      return { status: 201, body: { balance: { amountMinor: num(w.balance_minor), currency: 'XCD' }, simulated: deps.payments.simulated } as unknown };
+      return { status: 201, body: { balance: { amountMinor: num(w.balance_minor), currency: cur }, simulated: deps.payments.simulated } as unknown };
     });
     return c.json(out.body as object, out.status as 201);
   });

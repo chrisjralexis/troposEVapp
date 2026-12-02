@@ -4,7 +4,7 @@
 import { notify } from './driver';
 import type { Hono } from 'hono';
 import { z } from 'zod';
-import { freshness, STALE_AFTER_S, money } from '@tropos/shared';
+import { freshness, STALE_AFTER_S, money, type CurrencyCode, type Money } from '@tropos/shared';
 import type { Deps, Env } from './common';
 import { audit, body, iso, num, queryParams, requireAuth } from './common';
 import { ctxFor, hasPerm, tenantsWith, type Principal } from '../auth/principal';
@@ -118,7 +118,8 @@ export function registerFleet(app: Hono<Env>, deps: Deps) {
     const to = per.to ? new Date(`${per.to}T00:00:00Z`) : new Date(Math.floor(deps.now().getTime() / 86_400_000 + 1) * 86_400_000) // default: through the end of today (UTC);
     const from = per.from ? new Date(`${per.from}T00:00:00Z`) : new Date(to.getTime() - 30 * 86_400_000);
     const rows = (await deps.db.tx(ctxFor(p, 'vehicles.read'), (q) => q.query<Row>(
-      `SELECT v.id, v.plate, v.model, v.km_per_kwh, d.name AS department, count(s.id) AS sessions, coalesce(sum(s.meter_stop_wh - s.meter_start_wh),0) AS wh, coalesce(sum(s.gross_minor),0) AS gross
+      `SELECT v.id, v.plate, v.model, v.km_per_kwh, d.name AS department, count(s.id) AS sessions, coalesce(sum(s.meter_stop_wh - s.meter_start_wh),0) AS wh, coalesce(sum(s.gross_minor),0) AS gross,
+         min(s.currency) AS cur, count(DISTINCT s.currency) AS ncur, (SELECT t.currency FROM tenants t WHERE t.id=v.tenant_id) AS tcur
        FROM vehicles v LEFT JOIN departments d ON d.id=v.department_id
        LEFT JOIN charging_sessions s ON s.vehicle_id=v.id AND s.state='completed' AND s.ended_at >= $1 AND s.ended_at < $2
        WHERE v.owner_user_id IS NULL GROUP BY v.id, v.plate, v.model, v.km_per_kwh, d.name ORDER BY v.id`, [from.toISOString(), to.toISOString()]))).rows;
@@ -126,9 +127,16 @@ export function registerFleet(app: Hono<Env>, deps: Deps) {
       const kwh = num(r.wh) / 1000;
       const km = kwh * num(r.km_per_kwh);
       return { vehicleId: r.id, plate: r.plate, model: r.model, department: r.department ?? null, sessions: num(r.sessions), energyKwh: Math.round(kwh * 10) / 10,
-        cost: money(num(r.gross), 'XCD'), estKm: Math.round(km), costPerKm: km > 0 ? money(Math.round(num(r.gross) / km), 'XCD') : null };
+        // Currency from the vehicle's sessions, else the fleet owner's; mixed currencies are not summed.
+        ...((): { cost: Money | null; costPerKm: Money | null; mixedCurrency: boolean } => {
+          const cur = (r.cur ?? r.tcur) as CurrencyCode;
+          if (num(r.ncur) > 1) return { cost: null, costPerKm: null, mixedCurrency: true };
+          return { cost: money(num(r.gross), cur), costPerKm: km > 0 ? money(Math.round(num(r.gross) / km), cur) : null, mixedCurrency: false };
+        })(), estKm: Math.round(km) };
     });
-    const totals = { sessions: data.reduce((a, x) => a + x.sessions, 0), energyKwh: Math.round(data.reduce((a, x) => a + x.energyKwh, 0) * 10) / 10, cost: money(data.reduce((a, x) => a + x.cost.amountMinor, 0), 'XCD') };
+    const curs = [...new Set(data.map((x) => x.cost?.currency ?? 'mixed'))];
+    const totals = { sessions: data.reduce((a, x) => a + x.sessions, 0), energyKwh: Math.round(data.reduce((a, x) => a + x.energyKwh, 0) * 10) / 10,
+      cost: curs.length === 1 && curs[0] !== 'mixed' ? money(data.reduce((a, x) => a + (x.cost?.amountMinor ?? 0), 0), curs[0] as CurrencyCode) : null, mixedCurrency: curs.length > 1 || curs[0] === 'mixed' };
     return c.json({ period: { from: from.toISOString(), to: to.toISOString() }, data, totals, methodology: 'Energy from meter delta; cost from priced sessions; km estimated from vehicle efficiency (estimated).' });
   });
 
@@ -141,12 +149,13 @@ export function registerFleet(app: Hono<Env>, deps: Deps) {
     const from = per.from ? new Date(`${per.from}T00:00:00Z`) : new Date(Date.UTC(to.getUTCFullYear(), Math.floor(to.getUTCMonth() / 3) * 3, 1));
     const rows = (await deps.db.tx(ctxFor(p, 'reports.tenant'), (q) => q.query<Row>(
       `SELECT d.*, (SELECT count(*) FROM vehicles v WHERE v.department_id=d.id) AS vehicles,
-         coalesce((SELECT sum(s.gross_minor) FROM charging_sessions s JOIN vehicles v ON v.id=s.vehicle_id WHERE v.department_id=d.id AND s.state='completed' AND s.ended_at >= $1 AND s.ended_at < $2),0) AS spend,
+         coalesce((SELECT sum(s.gross_minor) FROM charging_sessions s JOIN vehicles v ON v.id=s.vehicle_id WHERE v.department_id=d.id AND s.state='completed' AND s.currency=d.currency AND s.ended_at >= $1 AND s.ended_at < $2),0) AS spend,
+         (SELECT count(*) FROM charging_sessions s JOIN vehicles v ON v.id=s.vehicle_id WHERE v.department_id=d.id AND s.state='completed' AND s.currency<>d.currency AND s.ended_at >= $1 AND s.ended_at < $2) AS other_currency_sessions,
          coalesce((SELECT sum(s.meter_stop_wh - s.meter_start_wh) FROM charging_sessions s JOIN vehicles v ON v.id=s.vehicle_id WHERE v.department_id=d.id AND s.state='completed' AND s.ended_at >= $1 AND s.ended_at < $2),0) AS wh
        FROM departments d ORDER BY d.name`, [from.toISOString(), to.toISOString()]))).rows;
     return c.json({ period: { from: from.toISOString(), to: to.toISOString() }, data: rows.map((d) => {
       const budget = num(d.budget_minor), spend = num(d.spend);
-      return { id: d.id, tenantId: d.tenant_id, name: d.name, vehicles: num(d.vehicles), budget: money(budget, 'XCD'), spend: money(spend, 'XCD'), energyKwh: Math.round(num(d.wh) / 100) / 10,
+      return { id: d.id, tenantId: d.tenant_id, name: d.name, vehicles: num(d.vehicles), budget: money(budget, d.currency as CurrencyCode), spend: money(spend, d.currency as CurrencyCode), otherCurrencySessions: num(d.other_currency_sessions), energyKwh: Math.round(num(d.wh) / 100) / 10,
         usedPct: budget > 0 ? Math.round((spend / budget) * 1000) / 10 : null, overBudget: budget > 0 && spend > budget };
     }) });
   });
@@ -161,7 +170,7 @@ export function registerFleet(app: Hono<Env>, deps: Deps) {
       await q.query('UPDATE departments SET budget_minor=$2 WHERE id=$1', [d.id, req.budgetMinor]);
       await audit(q, c, { tenantId: d.tenant_id as string, action: 'department.budget.changed', category: 'money', targetType: 'department', targetId: d.id as string, detail: { from: num(d.budget_minor), to: req.budgetMinor, reason: req.reason } });
     });
-    return c.json({ id: d.id, budget: money(req.budgetMinor, 'XCD') });
+    return c.json({ id: d.id, budget: money(req.budgetMinor, d.currency as CurrencyCode) });
   });
 
   // Enterprise billing record: fleet-account sessions grouped by month and department (statement, not a tax invoice).
@@ -169,12 +178,13 @@ export function registerFleet(app: Hono<Env>, deps: Deps) {
     const p = requireAuth(c);
     if (!hasPerm(p, 'reports.tenant')) throw new ApiError('forbidden', 'reports.tenant required');
     const rows = (await deps.db.tx(ctxFor(p, 'reports.tenant'), (q) => q.query<Row>(
-      `SELECT to_char(date_trunc('month', s.ended_at AT TIME ZONE 'America/Grenada'),'YYYY-MM') AS month, coalesce(d.name,'Unallocated') AS department, s.tenant_id AS operator,
+      `SELECT to_char(date_trunc('month', s.ended_at AT TIME ZONE coalesce((SELECT tr.timezone FROM tenants tn JOIN territories tr ON tr.code=tn.territory WHERE tn.id=s.driver_tenant_id),'UTC')),'YYYY-MM') AS month,
+         coalesce(d.name,'Unallocated') AS department, s.tenant_id AS operator, s.currency AS currency,
          count(*) AS sessions, sum(s.meter_stop_wh - s.meter_start_wh) AS wh, sum(s.gross_minor) AS gross, sum(s.net_minor) AS net, sum(s.tax_minor) AS tax
        FROM charging_sessions s LEFT JOIN vehicles v ON v.id=s.vehicle_id LEFT JOIN departments d ON d.id=v.department_id
        WHERE s.state='completed' AND s.payment_method='fleet_account' AND tropos_visible(s.driver_tenant_id)
-       GROUP BY 1,2,3 ORDER BY 1 DESC, 2`))).rows;
+       GROUP BY 1,2,3,4 ORDER BY 1 DESC, 2`))).rows;
     return c.json({ data: rows.map((r) => ({ month: r.month, department: r.department, operatorTenantId: r.operator, sessions: num(r.sessions), energyKwh: Math.round(num(r.wh) / 100) / 10,
-      gross: money(num(r.gross), 'XCD'), net: money(num(r.net), 'XCD'), tax: money(num(r.tax), 'XCD') })), note: 'Statement of fleet-account charging. Not a tax invoice; invoicing rules to be confirmed with an accountant.' });
+      gross: money(num(r.gross), r.currency as CurrencyCode), net: money(num(r.net), r.currency as CurrencyCode), tax: money(num(r.tax), r.currency as CurrencyCode) })), note: 'Statement of fleet-account charging. Not a tax invoice; invoicing rules to be confirmed with an accountant.' });
   });
 }
