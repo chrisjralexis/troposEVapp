@@ -114,8 +114,8 @@
       "pattern": "reporter's own cases; operator queues after support.manage on the case tenant; reporter display names"
     },
     "src/modules/vehicles.ts": {
-      "count": 2,
-      "pattern": "consent grant/revoke for the caller's own vehicle"
+      "count": 4,
+      "pattern": "consent grant/revoke for the caller's own vehicle; audit writes after the caller registered or archived their own vehicle (data written through RLS)"
     },
     "src/server.ts": {
       "count": 1,

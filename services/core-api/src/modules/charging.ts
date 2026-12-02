@@ -82,8 +82,12 @@ export function registerCharging(app: Hono<Env>, deps: Deps, svc: ChargingServic
       const ref = await deps.db.sys((q) => chargerRef(q, charger.id as string, chargerConnector));
       let vehicleTenant: string | null = null;
       if (req.vehicleId) {
-        const v = (await deps.db.tx(ctx, (q) => q.query<Row>('SELECT * FROM vehicles WHERE id=$1', [req.vehicleId]))).rows[0];
+        // The caller's own vehicle or one assigned to them. RLS alone is not enough: every member of the public
+        // driver tenant can see that tenant's rows, so ownership is checked explicitly (Phase 5.4 finding).
+        const v = (await deps.db.tx(ctx, (q) => q.query<Row>(`SELECT * FROM vehicles v WHERE v.id=$1 AND (v.owner_user_id=$2 OR EXISTS (SELECT 1 FROM vehicle_assignments a
+          WHERE a.vehicle_id=v.id AND a.user_id=$2 AND (a.valid_to IS NULL OR a.valid_to > now())))`, [req.vehicleId, p.userId]))).rows[0];
         if (!v) throw notFound('vehicle');
+        if (v.archived_at) throw new ApiError('unprocessable', 'this vehicle was removed from your garage');
         if (!isCompatible(v.inlet as string, ref.standard)) throw new ApiError('unprocessable', `${v.model} (${v.inlet}) cannot use a ${ref.standard} connector`);
         vehicleTenant = v.tenant_id as string;
       }

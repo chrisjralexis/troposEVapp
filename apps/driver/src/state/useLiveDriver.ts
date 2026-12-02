@@ -12,8 +12,8 @@
 //  - Signing out clears every account-specific value and discards responses still in flight.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState as RNAppState } from 'react-native';
-import type { VehicleDto } from '@tropos/shared';
-import { idempotencyKey, type LedgerEntry, type ResolvedCharger } from '@tropos/api-client';
+import type { VehicleCreateRequest, VehicleDto } from '@tropos/shared';
+import { idempotencyKey, TroposApiError, type LedgerEntry, type ResolvedCharger } from '@tropos/api-client';
 import { api, API_URL, describeError, fetchSites, IS_LIVE, pickConnector, type LiveSession } from '../data/live';
 import { oidcSignIn, signInSandbox, signOut as authSignOut } from '../data/auth';
 import { deliverFile } from '../data/files';
@@ -319,7 +319,9 @@ export function useLiveDriver() {
     signIn: async () => {
       try {
         clearAccount();
-        if ((await oidcSignIn()) === 'signed-in') { setAuth('signed-in'); await load(); return true; }
+        // Sandbox (dev) deployments sign in with the synthetic account; others use the identity provider.
+        const r = (await signInSandbox()) === 'signed-in' ? 'signed-in' : await oidcSignIn();
+        if (r === 'signed-in') { setAuth('signed-in'); await load(); return true; }
         return false;
       } catch (e) { setError(describeError(e)); return false; }
     },
@@ -344,6 +346,20 @@ export function useLiveDriver() {
       const veh = vehiclesRef.current[vehicleIx] ?? vehiclesRef.current[0];
       if (!veh) { setError('Add a vehicle before connecting its data.'); return false; }
       try { await api.grantConsent({ vehicleId: veh.id, provider: veh.telematics.provider ?? 'sim.oem', scopes }); await refresh(); return true; } catch (e) { setError(describeError(e)); return false; }
+    },
+    /** Register one of the driver's own vehicles. Returns its id, or an error message for the form. */
+    addVehicle: async (req: VehicleCreateRequest): Promise<{ id: string } | { error: string }> => {
+      try { const v = await api.createVehicle(req); await refresh(); return { id: v.id }; }
+      catch (e) { return { error: e instanceof TroposApiError && e.code === 'conflict' ? 'A vehicle with this registration is already in Tropos. Check the plate, or remove the old entry first.' : describeError(e) }; }
+    },
+    /** Remove one of the driver's own vehicles (archived; receipts keep it). */
+    archiveVehicle: async (id: string): Promise<string | null> => {
+      try { await api.archiveVehicle(id); await refresh(); return null; }
+      catch (e) {
+        const reason = e instanceof TroposApiError ? (e.details as { reason?: string } | undefined)?.reason : undefined;
+        return reason === 'consent_active' ? 'This vehicle is sharing data with Tropos. Disconnect it in Privacy & data first.'
+          : reason === 'active_session' ? 'This vehicle has a charging session in progress.' : describeError(e);
+      }
     },
     revokeConsent: async (consentId: string) => { try { await api.revokeConsent(consentId); await refresh(); return true; } catch (e) { setError(describeError(e)); return false; } },
     resolveCode: async (code: string): Promise<ResolvedCharger | null> => { try { return await api.resolveCharger(code); } catch (e) { setError(describeError(e)); return null; } },

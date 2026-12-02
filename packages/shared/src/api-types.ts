@@ -71,7 +71,7 @@ export interface SessionDto {
 export interface CommandDto { id: string; chargerId: string; command: CommandType; state: CommandState; createdAt: string; updatedAt: string; detail: string | null }
 
 export interface VehicleDto {
-  id: string; make: string; model: string; plate: string; batteryKwh: number; inlet: string; kmPerKwh: number;
+  id: string; make: string; model: string; plate: string; batteryKwh: number; inlet: string; /** null = not known (driver-added vehicle). */ kmPerKwh: number | null;
   soc: DataPoint<number>;
   range: DataPoint<number>;
   telematics: { linked: boolean; provider: string | null; consentId: string | null; scopes: string[] };

@@ -114,7 +114,13 @@ paths:
     get: { summary: Support inbox (support.manage), responses: { '200': { description: ok } } }
     post: { summary: Report an issue — routed to the site operator, responses: { '201': { description: created } } }
   /v1/vehicles:
-    get: { summary: Vehicles — scope=mine (owned/assigned) or scope=tenant (vehicles.read). SoC/range are DataPoints gated by active consent, parameters: [{ name: scope, in: query, schema: { type: string, enum: [mine, tenant] } }], responses: { '200': { description: ok } } }
+    get: { summary: Vehicles — scope=mine (owned/assigned) or scope=tenant (vehicles.read). SoC/range are DataPoints gated by active consent. Archived vehicles are not listed; kmPerKwh is null when unknown, parameters: [{ name: scope, in: query, schema: { type: string, enum: [mine, tenant] } }], responses: { '200': { description: ok } } }
+    post:
+      summary: The caller registers their own vehicle (personal, no telematics). Fleet vehicles are created in Operations
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [make, model, plate, batteryKwh, inlet], properties: { make: { type: string }, model: { type: string }, plate: { type: string }, batteryKwh: { type: number }, inlet: { type: string, enum: [CCS2, CCS1, Type 2, CHAdeMO, CHAdeMO+Type2, GBT, NACS] }, kmPerKwh: { type: number, description: optional; unknown is stored as unknown } } } } } }
+      responses: { '201': { description: registered }, '400': { description: invalid }, '409': { description: plate_registered } }
+  /v1/vehicles/{id}/archive:
+    post: { summary: Remove one of the caller's own vehicles (archived; receipts keep it). Refused while charging or while its data sharing is active, parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: archived }, '404': { description: not found, not yours, or a fleet vehicle }, '409': { description: active_session or consent_active } } }
   /v1/consents:
     get: { summary: Caller's consents, responses: { '200': { description: ok } } }
     post: { summary: Grant vehicle-data consent (scoped), responses: { '201': { description: granted } } }

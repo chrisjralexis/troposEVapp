@@ -113,6 +113,9 @@ export interface Vehicle {
   linkLabel: string;
   /** Fleet assignment set in Tropos Operations (live mode). */
   assignment?: string;
+  /** Live: Core vehicle id and whether the driver owns it or it is a fleet vehicle assigned to them. */
+  id?: string;
+  ownership?: 'personal' | 'fleet';
 }
 
 export interface Scope {
@@ -411,6 +414,8 @@ interface AppContextValue {
   resetUnread: () => void;
   copyCode: () => void;
   selectVehicle: (index: number) => void;
+  /** Live: make this vehicle active once it appears in the list (e.g. just registered). */
+  selectVehicleId: (id: string) => void;
   toggleSchedule: () => void;
   toggleSolar: () => void;
   toggleScope: (key: Scope['key']) => void;
@@ -464,6 +469,13 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
 
   // Vehicle, consent and home-charging preferences.
   const [activeVehicle, setActiveVehicle] = useState(0);
+  const [wantVehicleId, setWantVehicleId] = useState<string | null>(null);
+  // Live: keep the active vehicle valid when the list changes (registered, removed, assignment ended).
+  useEffect(() => {
+    if (!IS_LIVE) return;
+    if (wantVehicleId) { const ix = live.vehicles.findIndex((v) => v.id === wantVehicleId); if (ix >= 0) { setActiveVehicle(ix); setWantVehicleId(null); return; } }
+    if (activeVehicle >= live.vehicles.length && activeVehicle !== 0) setActiveVehicle(0);
+  }, [live.vehicles, wantVehicleId, activeVehicle]);
   const [schedule, setSchedule] = useState(true);
   const [solar, setSolar] = useState(false);
   const [perms, setPerms] = useState({ info: true, odo: true, loc: false, ctrl: false });
@@ -604,7 +616,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     // Estimated vs 8.1 L/100 km petrol, grid factor gd-grid-cm-2014 (to verify). Demo: the design's Kona (6.1 km/kWh);
     // live: the session vehicle's own efficiency, or no estimate when the session has no vehicle.
     const lsVehicle = ls?.vehicleId ? live.vehicles.find((v) => v.id === ls.vehicleId) ?? null : null;
-    const co2Kg = ls ? (lsVehicle ? avoidedTransportKg(finalKwhNum, lsVehicle.kmPerKwh, 8.1, emissionFactor()) : null) : avoidedTransportKg(finalKwhNum, 6.1, 8.1, emissionFactor());
+    const co2Kg = ls ? (lsVehicle?.kmPerKwh != null ? avoidedTransportKg(finalKwhNum, lsVehicle.kmPerKwh, 8.1, emissionFactor()) : null) : avoidedTransportKg(finalKwhNum, 6.1, 8.1, emissionFactor());
     const phaseLabel = ls ? PHASE_LABEL[phaseOf(ls)] : null;
 
     // Live views: built from the session Tropos Core returned (never the design's sample values).
@@ -649,8 +661,11 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     })() : null;
     const siteCur = curLabel(priceSite?.currency ?? live.walletCurrency ?? null);
 
-    const stale = scenario === 'stale';
-    const lost = scenario === 'lost';
+    // Live: the active vehicle's own data points. No telemetry link → unavailable (never a figure).
+    const liveVeh = IS_LIVE ? live.vehicles[activeVehicle] ?? live.vehicles[0] ?? null : null;
+    const liveFresh = liveVeh && liveVeh.telematics.linked ? freshness(liveVeh.soc.observedAt, 3600) : null;
+    const stale = IS_LIVE ? liveFresh === 'stale' : scenario === 'stale';
+    const lost = IS_LIVE ? liveFresh == null || liveFresh === 'unavailable' || liveVeh?.soc.value == null : scenario === 'lost';
     const dataState: DataState = lost ? 'unavailable' : stale ? 'stale' : 'live';
     const primaryLink: VehicleLink = lost ? 'lost' : stale ? 'stale' : 'live';
 
@@ -696,6 +711,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
           const simulated = (v.telematics.provider ?? '').startsWith('sim.') || v.soc.quality === 'simulated';
           const fresh = link === 'live' ? (simulated ? 'SIMULATED DATA' : 'CONNECTED') : link === 'stale' ? 'DATA STALE' : 'NO RECENT DATA';
           return {
+            id: v.id, ownership: v.ownership ?? 'personal',
             name: v.model, plate: v.plate, battery: `${v.batteryKwh} kWh`, connector: v.inlet,
             soc: v.soc.value == null || link === 'lost' ? null : Math.round(v.soc.value),
             monthKwh: mine.kwh.toFixed(0), monthCostXcd: mine.grossMinor / 100, sessions: String(mine.sessions),
@@ -814,18 +830,21 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       dataState,
       dataStale: stale,
       dataLost: lost,
-      freshLabel: stale ? 'DATA STALE · 3 H 40 M OLD' : lost ? 'CONNECTION LOST · 11 SEP' : 'LIVE',
-      sourceLabel: 'Hyundai Bluelink',
+      freshLabel: IS_LIVE
+        ? (!liveVeh ? 'NO VEHICLE' : !liveVeh.telematics.linked ? 'NO DATA LINK' : lost ? 'NO RECENT DATA' : `${stale ? 'DATA STALE' : 'UPDATED'} · ${at(liveVeh.soc.observedAt, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).toUpperCase()}`)
+        : stale ? 'DATA STALE · 3 H 40 M OLD' : lost ? 'CONNECTION LOST · 11 SEP' : 'LIVE',
+      sourceLabel: IS_LIVE ? (!liveVeh?.telematics.linked ? 'NO PROVIDER' : (liveVeh.telematics.provider ?? '').startsWith('sim.') ? 'SIMULATED DATA FEED' : (liveVeh.telematics.provider ?? '—').toUpperCase()) : 'Hyundai Bluelink',
       // When the connection is lost the readings are withheld, never shown as a
       // last-known number. This is a hard requirement of the design.
-      evSoc: lost ? '—' : String(roundedSoc),
-      evSocPct: lost ? '0%' : `${roundedSoc}%`,
-      evRange: lost ? '—' : String(Math.round(roundedSoc * 3.9)),
-      evStatus: lost ? 'Unknown' : charging ? 'Charging' : 'Not charging',
-      evPlug: lost ? 'No data from the car' : charging ? 'Plugged in · 57.2 kW' : 'Unplugged',
-      evLimit: '80',
-      evUpdated: stale ? '3 h 40 m ago' : lost ? '11 Sep, 08:14' : '2 minutes ago',
-      evOdo: '18 412',
+      evSoc: IS_LIVE ? (lost || liveVeh?.soc.value == null ? '—' : String(Math.round(liveVeh.soc.value))) : lost ? '—' : String(roundedSoc),
+      evSocPct: IS_LIVE ? (lost || liveVeh?.soc.value == null ? '0%' : `${Math.round(liveVeh.soc.value)}%`) : lost ? '0%' : `${roundedSoc}%`,
+      evRange: IS_LIVE ? (lost || liveVeh?.range.value == null ? '—' : String(Math.round(liveVeh.range.value))) : lost ? '—' : String(Math.round(roundedSoc * 3.9)),
+      // Live: a Tropos session for this vehicle is the only charging status Tropos knows; the car's own plug state is not read.
+      evStatus: IS_LIVE ? (ls && !isTerminal(phaseOf(ls)) && ls.vehicleId === liveVeh?.id ? 'Charging at a Tropos charger' : 'Not reported') : lost ? 'Unknown' : charging ? 'Charging' : 'Not charging',
+      evPlug: IS_LIVE ? 'Not reported by the vehicle' : lost ? 'No data from the car' : charging ? 'Plugged in · 57.2 kW' : 'Unplugged',
+      evLimit: IS_LIVE ? '—' : '80',
+      evUpdated: IS_LIVE ? (liveVeh?.soc.observedAt ? at(liveVeh.soc.observedAt, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—') : stale ? '3 h 40 m ago' : lost ? '11 Sep, 08:14' : '2 minutes ago',
+      evOdo: IS_LIVE ? '—' : '18 412',
       scopes,
       scopeSummary: `${scopes.filter((s) => s.on).length} of ${scopes.length}`,
 
@@ -940,7 +959,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       liveSessionView, liveCompleteView, sessionOpen: !!ls && !isTerminal(phaseOf(ls)),
       sessionWindow: ls ? `${lsSite?.name ?? ls.siteId} · connector ${ls.connectorNo}\n${day(ls.startedAt)}, ${hhmm(ls.startedAt)} — ${hhmm(ls.endedAt)}` : '',
       invoiceLine: ls ? `Sandbox receipt ${(ls as { receiptNumber?: string | null }).receiptNumber ?? ls.id} · tariff ${ls.price?.tariffVersionId ?? '—'} · not a tax invoice` : 'Tax invoice INV-90418 · REAP Charge Ltd. · TIN 473-00-1182',
-      co2Line: ls ? (co2Kg == null ? 'No CO₂ estimate: no vehicle was selected for this session' : `≈ ${Math.round(co2Kg)} kg CO₂ avoided vs petrol`) : `≈ 18 kg CO₂ avoided vs petrol`,
+      co2Line: ls ? (co2Kg == null ? 'No CO₂ estimate: the vehicle or its efficiency is not known' : `≈ ${Math.round(co2Kg)} kg CO₂ avoided vs petrol`) : `≈ 18 kg CO₂ avoided vs petrol`,
       paidLine: liveCompleteView ? liveCompleteView.payment.text : 'Paid with Visa ···· 4417',
       settledLabel: liveCompleteView ? liveCompleteView.payment.tag : 'SETTLED',
       phase: livePhase,
@@ -971,6 +990,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       resetUnread: () => setUnread(2),
       copyCode,
       selectVehicle: setActiveVehicle,
+      selectVehicleId: setWantVehicleId,
       toggleSchedule: () => setSchedule((v) => !v),
       toggleSolar: () => setSolar((v) => !v),
       toggleScope: (key: Scope['key']) => {

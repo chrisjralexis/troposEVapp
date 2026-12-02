@@ -7,8 +7,8 @@
 | # | Workstream | State |
 |---|---|---|
 | 1 | Charging lifecycle and financial correctness | **Done** |
-| 2 | Onboarding, vehicle management and account security | Next |
-| 3 | Map, offline functionality and regional settings | Pending |
+| 2 | Onboarding, vehicle management and account security | **Done** |
+| 3 | Map, offline functionality and regional settings | Next |
 | 4 | Interface, navigation and accessibility | Pending |
 | 5 | Cross-platform tests and handover | Pending |
 
@@ -107,3 +107,65 @@
   - `npm run check`: pass (Core 322, shared 23, API client 4, Driver 39);
   - full Playwright suite 61/61;
   - Core charging, driver, interop, workflow and privileged-path tests on PostgreSQL 16 with RLS: 54/54.
+
+## 2 · Onboarding, vehicle management and account security
+
+### Confirmed defects
+
+| Severity | Where | Defect |
+|---|---|---|
+| Critical (security) | Core `POST /v1/sessions` | A driver could start a session tagged with **another person's** vehicle. RLS makes every personal vehicle in the shared public-driver tenant visible to that tenant's members, and the start route checked only visibility. Found by the new cross-tenant test |
+| High | `VehicleScreen` | Prototype "Hyundai Kona Electric 2023, 64 kWh, G 4182"; "Save vehicle" only navigated Home. No registration existed in the API |
+| High | `AppState` vehicles | A live account with no vehicles was shown the design's Kona and Leaf |
+| High | Vehicle statistics | Matched sessions to vehicles by **model name** and summed all history as "this month" |
+| High | My EV (live) | Showed the demo battery (42 %), range, odometer "18 412", plug "57.2 kW" and "Hyundai Bluelink" for real accounts |
+| High | Consent (live) | Sample "BYD Atto 3", "sign in at BYD", and a "Remote charging controls" scope that Tropos does not have |
+| Medium | Garage | Simulated telematics labelled "LIVE · SIM.OEM"; no way to remove a vehicle; fleet assignment not shown; "2 vehicles" hard-coded in Account |
+| Medium | Sign-in after sign-out (sandbox) | "Sign in" went to the OIDC flow, which the sandbox does not configure |
+| Medium | Devices & sign-ins (live) | Sample devices under a "not available" banner, although the API lists and revokes real sessions |
+
+### Corrections
+
+**Core**
+- `POST /v1/vehicles`: the caller registers their own vehicle (validated make, model, plate, battery 5–250 kWh, inlet from the supported list, optional efficiency).
+- `POST /v1/vehicles/:id/archive`: own personal vehicles only. Refused while charging or while data sharing is active. Archived, not deleted, so receipts keep it. Archived vehicles are not listed and cannot start a session.
+- Migration `0020_driver_vehicles.sql`:
+  - efficiency becomes optional (unknown stays unknown);
+  - `archived_at`;
+  - plate unique among vehicles in use.
+- Start requires the caller's own vehicle or one assigned to them (fixes the security finding).
+- `kmPerKwh` is `null` when unknown. CO₂ estimates are omitted then.
+
+**Driver**
+- Live vehicle form: nothing pre-filled, plain-language port choices, validation, keyboard-safe scrolling. The new vehicle becomes active.
+- Garage:
+  - empty state;
+  - "Remove vehicle" with confirmation;
+  - fleet assignment line;
+  - labels MANUAL, SIMULATED DATA, CONNECTED, DATA STALE, NO RECENT DATA, FLEET.
+- Home: "+ Add your vehicle" when the account has none. Statistics are per vehicle id, current month.
+- My EV (live): values only from the active vehicle's data points; otherwise "—" with the reason ("no data link" or "not reported recently"). No odometer, plug state or charge limit is invented.
+- Connect and Consent (live): "Simulated vehicle data (beta)", read-only, "cannot start, stop, unlock or otherwise control your vehicle". The control scope is never offered. The fleet route explains that assignment happens in Operations.
+- Devices & sign-ins (live): the account's real sessions from `GET /v1/auth/sessions`, each with "Sign out".
+- Sign-out and account switch: every account value is cleared, polling stops, in-flight responses are discarded, the offline cache is deleted, and the active vehicle and navigation history are reset. Sign-in after sign-out works in the sandbox.
+
+### Tests
+- **Core** `driver-vehicles.test.ts` (7):
+  - registration;
+  - validation;
+  - duplicate plate;
+  - cross-tenant: cannot see, use or remove another driver's vehicle;
+  - fleet vehicle not removable;
+  - consent blocks removal;
+  - archive then reuse;
+  - unauthenticated.
+- **Browser** `driver-account.spec.ts` (5):
+  - no-vehicle account;
+  - register, then remove;
+  - account switch;
+  - consent wording;
+  - real devices list.
+- **Results:**
+  - `npm run check` pass (Core 329, Driver 39);
+  - Playwright 66/66;
+  - PostgreSQL RLS: vehicles, charging, privileged paths 28/28.

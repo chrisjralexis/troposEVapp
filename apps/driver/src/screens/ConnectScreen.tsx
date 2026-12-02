@@ -9,7 +9,7 @@ import { ScreenHeader } from '../components/ui';
 const BRANDS = ['BYD', 'Hyundai', 'Tesla', 'BMW', 'Mercedes-Benz', 'Riddara'];
 
 export default function ConnectScreen() {
-  const { goGarage, goConsent, goVehicle } = useApp();
+  const { goGarage, goBack, goConsent, goVehicle, live } = useApp();
   const insets = useSafeAreaInsets();
 
   return (
@@ -19,7 +19,7 @@ export default function ConnectScreen() {
       showsVerticalScrollIndicator={false}
     >
       <LiveDeferred what="Choosing a car brand (the beta uses a simulated vehicle-data provider)" />
-      <ScreenHeader title="Connect a vehicle" onBack={goGarage} />
+      <ScreenHeader title="Connect a vehicle" onBack={() => { if (!goBack()) goGarage(); }} />
 
       <Text style={styles.intro}>
         Connecting lets Tropos read your battery level and charging status so estimates stop being guesses. Not every
@@ -27,6 +27,21 @@ export default function ConnectScreen() {
       </Text>
 
       <View style={styles.routes}>
+        {live ? (
+          <Pressable style={styles.routeCard} onPress={goConsent} accessibilityRole="button">
+            <View style={styles.routeHead}>
+              <Text style={styles.routeTitle}>Simulated vehicle data</Text>
+              <View style={[styles.pill, styles.pillAmber]}>
+                <Text style={[styles.pillText, styles.pillTextAmber]}>BETA · SIMULATED</Text>
+              </View>
+            </View>
+            <Text style={styles.routeBody}>
+              No carmaker integration is connected yet. For testing, Tropos can link a simulated data feed to your
+              active vehicle; its battery level is generated, not read from your car, and is labelled as simulated.
+            </Text>
+          </Pressable>
+        ) : null}
+        {!live ? (
         <Pressable style={styles.routeCard} onPress={goConsent}>
           <View style={styles.routeHead}>
             <Text style={styles.routeTitle}>Manufacturer account</Text>
@@ -50,7 +65,9 @@ export default function ConnectScreen() {
           </View>
         </Pressable>
 
-        <Pressable style={styles.routeCard} onPress={goConsent}>
+        ) : null}
+
+        <Pressable style={styles.routeCard} onPress={live ? undefined : goConsent} disabled={live}>
           <View style={styles.routeHead}>
             <Text style={styles.routeTitle}>Fleet or telematics account</Text>
             <View style={[styles.pill, styles.pillAmber]}>
@@ -58,8 +75,7 @@ export default function ConnectScreen() {
             </View>
           </View>
           <Text style={styles.routeBody}>
-            For organisation vehicles already on Geotab or Samsara. Your fleet administrator authorises this once for
-            the whole fleet.
+            {live ? 'Not available in the beta. Fleet vehicles are assigned to you by your fleet manager in Tropos Operations and appear in Garage.' : 'For organisation vehicles already on Geotab or Samsara. Your fleet administrator authorises this once for the whole fleet.'}
           </Text>
         </Pressable>
 

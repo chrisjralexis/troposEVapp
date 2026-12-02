@@ -6,7 +6,10 @@ import { useApp } from '../state/AppState';
 import { Toggle } from '../components/ui';
 
 export default function ConsentScreen() {
-  const { goConnect, goGarage, scopes, toggleScope, authoriseVehicle } = useApp();
+  const { goConnect, goBack, goGarage, scopes: allScopes, toggleScope, authoriseVehicle, live, vehicles, activeVehicleIndex } = useApp();
+  // Live: Tropos has no vehicle-control capability, so the control scope is never offered.
+  const scopes = live ? allScopes.filter((x) => x.key !== 'ctrl') : allScopes;
+  const veh = vehicles[activeVehicleIndex] ?? vehicles[0] ?? null;
   const insets = useSafeAreaInsets();
 
   return (
@@ -16,7 +19,7 @@ export default function ConsentScreen() {
       showsVerticalScrollIndicator={false}
     >
       <View style={styles.headerRow}>
-        <Pressable style={styles.backBtn} onPress={goConnect} hitSlop={6}>
+        <Pressable style={styles.backBtn} onPress={() => { if (!goBack()) goConnect(); }} hitSlop={6} accessibilityRole="button" accessibilityLabel="Back">
           <Text style={styles.backChevron}>‹</Text>
         </Pressable>
         <Text style={styles.title}>What Tropos would{'\n'}like to access</Text>
@@ -24,11 +27,11 @@ export default function ConsentScreen() {
 
       <View style={styles.providerCard}>
         <View style={styles.providerChip}>
-          <Text style={styles.providerChipText}>BYD</Text>
+          <Text style={styles.providerChipText}>{live ? 'SIM' : 'BYD'}</Text>
         </View>
-        <View>
-          <Text style={styles.providerName}>BYD Atto 3</Text>
-          <Text style={styles.providerNote}>You will sign in at BYD, not here</Text>
+        <View style={{ flex: 1 }}>
+          <Text style={styles.providerName}>{live ? (veh ? `${veh.name} · ${veh.plate}` : 'No vehicle selected') : 'BYD Atto 3'}</Text>
+          <Text style={styles.providerNote}>{live ? 'Simulated data feed (beta). Nothing is read from your car.' : 'You will sign in at BYD, not here'}</Text>
         </View>
       </View>
 
@@ -55,15 +58,15 @@ export default function ConsentScreen() {
 
       <View style={styles.notice}>
         <Text style={styles.noticeText}>
-          Location and remote control are off by default and the app works without them. Granting a permission is
+          {live ? 'Read-only. Tropos cannot start, stop, unlock or otherwise control your vehicle. Location is off by default and the app works without it. ' : 'Location and remote control are off by default and the app works without them. '}Granting a permission is
           recorded with the date and the version of the notice you agreed to — you can see that record, and change your
           mind, in Privacy &amp; data.
         </Text>
       </View>
 
       <View style={styles.actions}>
-        <Pressable style={styles.primaryBtn} onPress={authoriseVehicle}>
-          <Text style={styles.primaryBtnText}>Continue to BYD to sign in</Text>
+        <Pressable style={[styles.primaryBtn, live && !veh && { opacity: 0.5 }]} onPress={authoriseVehicle} disabled={live && !veh} accessibilityRole="button">
+          <Text style={styles.primaryBtnText}>{live ? (veh ? 'Share simulated data for this vehicle' : 'Add a vehicle first') : 'Continue to BYD to sign in'}</Text>
         </Pressable>
         <Pressable style={styles.ghostBtn} onPress={goGarage}>
           <Text style={styles.ghostBtnText}>Not now</Text>

@@ -10,6 +10,7 @@ export default function HomeScreen() {
     goAccount,
     goSession,
     goMap,
+    goVehicle,
     openStation,
     nearestSite,
     goWallet,
@@ -115,6 +116,13 @@ export default function HomeScreen() {
         <Text style={styles.lastCharged}>{homeVehicle.lastCharged}</Text>
       </View>
 
+      {live && liveDriver.vehiclesLoaded && liveDriver.vehicles.length === 0 ? (
+        <Pressable style={styles.addVehicleBtn} onPress={goVehicle} accessibilityRole="button">
+          <Text style={styles.addVehicleText}>+ Add your vehicle</Text>
+          <Text style={styles.addVehicleSub}>So Tropos can show the connectors it can use</Text>
+        </Pressable>
+      ) : null}
+
       <Pressable style={styles.findBtn} onPress={goMap}>
         <Text style={styles.findBtnText}>Find a charger</Text>
         <Text style={styles.findBtnMap}>MAP ›</Text>
@@ -213,6 +221,9 @@ export default function HomeScreen() {
 }
 
 const styles = StyleSheet.create({
+  addVehicleBtn: { marginTop: 12, padding: 16, borderRadius: radii.lg, borderWidth: 1, borderStyle: 'dashed', borderColor: colors.teal, backgroundColor: colors.cardBg },
+  addVehicleText: { fontFamily: fonts.archivo.semibold, fontSize: 15.5, color: colors.teal },
+  addVehicleSub: { marginTop: 3, fontFamily: fonts.archivo.regular, fontSize: 13, color: colors.textMuted },
   container: { flex: 1, backgroundColor: colors.screenBg },
   content: { paddingHorizontal: 20, gap: 16 },
   headerRow: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between' },

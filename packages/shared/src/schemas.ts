@@ -40,6 +40,16 @@ export const ConsentGrantRequest = z.object({
   scopes: z.array(z.enum(['soc', 'range', 'charge_state', 'location', 'odometer', 'trips'])).min(1).max(6),
 });
 
+/** A vehicle the driver adds themselves. Efficiency is optional: unknown is stored as unknown, never guessed. */
+export const VehicleCreateRequest = z.object({
+  make: z.string().trim().min(1).max(40),
+  model: z.string().trim().min(1).max(60),
+  plate: z.string().trim().min(1).max(16).regex(/^[A-Za-z0-9 -]+$/, 'letters, digits, spaces and hyphens only'),
+  batteryKwh: z.number().min(5).max(250),
+  inlet: z.enum(['CCS2', 'CCS1', 'Type 2', 'CHAdeMO', 'CHAdeMO+Type2', 'GBT', 'NACS']),
+  kmPerKwh: z.number().min(2).max(12).optional(),
+});
+
 export const ReportQuery = z.object({
   from: z.iso.date(),
   to: z.iso.date(),
@@ -58,6 +68,7 @@ export const SupportCaseRequest = z.object({
 });
 
 export type StartSessionRequest = z.infer<typeof StartSessionRequest>;
+export type VehicleCreateRequest = z.infer<typeof VehicleCreateRequest>;
 export type ChargerCommandRequest = z.infer<typeof ChargerCommandRequest>;
 export type RefundRequest = z.infer<typeof RefundRequest>;
 export type ConsentGrantRequest = z.infer<typeof ConsentGrantRequest>;

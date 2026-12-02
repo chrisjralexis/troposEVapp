@@ -4,7 +4,7 @@
 
 import type {
   ApiError, CommandDto, EnergySiteSummaryDto, ErrorCode, Me, Money, SessionDto, SiteDto, TariffSummary, VehicleDto,
-  StartSessionRequest, ChargerCommandRequest, RefundRequest, ConsentGrantRequest, SupportCaseRequest,
+  StartSessionRequest, VehicleCreateRequest, ChargerCommandRequest, RefundRequest, ConsentGrantRequest, SupportCaseRequest,
 } from '@tropos/shared';
 
 export class TroposApiError extends Error {
@@ -124,6 +124,8 @@ export function createTroposClient(opts: ClientOptions) {
     wallet: () => call<{ balance: Money; ledger: LedgerEntry[]; simulated: boolean }>('GET', '/v1/wallet'),
     topup: (amountMinor: number, key = idempotencyKey('top'), method?: 'card_sandbox' | 'card_sandbox_decline') => call<{ balance: Money; receiptNumber?: string }>('POST', '/v1/wallet/topups', { amountMinor, idempotencyKey: key, ...(method ? { method } : {}) }),
     vehicles: (scope: 'mine' | 'tenant' = 'mine') => call<{ data: VehicleDto[] }>('GET', `/v1/vehicles${qs({ scope })}`),
+    createVehicle: (req: VehicleCreateRequest) => call<{ id: string; make: string; model: string; plate: string; batteryKwh: number; inlet: string; kmPerKwh: number | null; ownership: 'personal' }>('POST', '/v1/vehicles', req),
+    archiveVehicle: (id: string) => call<{ id: string; archived: true }>('POST', `/v1/vehicles/${encodeURIComponent(id)}/archive`, {}),
     grantConsent: (req: ConsentGrantRequest) => call<{ id: string }>('POST', '/v1/consents', req),
     revokeConsent: (id: string) => call<{ id: string; revokedAt: string; telemetryRowsErased: number }>('POST', `/v1/consents/${encodeURIComponent(id)}/revoke`),
     chargerCommand: (chargerId: string, req: Omit<ChargerCommandRequest, 'idempotencyKey'> & { idempotencyKey?: string }) =>
