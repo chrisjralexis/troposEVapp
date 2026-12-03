@@ -16,7 +16,7 @@
 | 7 | Experience Centre and demonstrations | **Done** |
 | 8 | Acceptance run: all suites, Docker, backup and restore, load baseline | **Done** (Docker via CI) |
 | 9 | Developer handover index, readiness matrix, merge sequence, risk register | **Done** |
-| 10 | Phase 6 roadmap; completion report; PR | Next (roadmap done) |
+| 10 | Phase 6 roadmap; completion report; PR | **Done** (docs/65, docs/phase5.5-completion-report.md, PR #10) |
 
 ## 1 · Charging and transaction integrity (P0)
 
