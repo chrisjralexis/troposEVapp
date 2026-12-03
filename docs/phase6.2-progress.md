@@ -19,7 +19,7 @@
 | 4 | Submission templates and wizard (§8) | Per-jurisdiction templates; preview; workshop package | **Done** | `0760e4d` |
 | 5 | NDC and project intelligence (§5, §9) | Milestones, actions, policies; project stages and pipeline | **Done** | `381cd13` |
 | 6 | Operations finance and reconciliation (§11) | Typed view models; reconciliation case workflow with an immutable history | **Done** | WS6 commit |
-| 7 | Reports, Energy and Driver regressions, release docs, advisories (§10, §12–15) | | | |
+| 7 | Reports, Energy and Driver regressions, release docs, advisories (§10, §12–15) | Reports, samples, regressions green, docs reconciled, consolidation plan | **Done** | `d7c6919`, `09b9656`, WS7c |
 
 ## 1. Release-manifest integrity (§3): done
 
@@ -267,3 +267,11 @@ See `docs/72-transition-reporting.md`.
 **Tests:**
 - `transition-reports.test.ts` (5, on PGlite and PostgreSQL), including 404s for other countries and commercial users and 401 without sign-in on every export;
 - a new e2e reports journey (the Transition e2e suite is now 13 of 13).
+
+## 7b–c. Energy pilot, regressions, release docs, acceptance: done
+
+- **Energy:** docs/73 (onboarding by segment) and `docs/samples/energy/` (3 synthetic files, tested by `energy-samples`). The REAP facility is still planned.
+- **Driver:** unit tests 45/45 and all Driver browser specs pass.
+- **Docs:** 63, 64, 65, 66 (§6: PRs #1–#13 ancestry verified, consolidation plan, advisories re-checked) and 69 (§2b, §3, §7).
+- **Acceptance:** PostgreSQL 463/463; Playwright 91/91; backup drill, profile, staging and demo smokes all pass; upgrade drill from Phase 6.1 through 0033 passes.
+- **Report:** `docs/phase6.2-completion-report.md`.

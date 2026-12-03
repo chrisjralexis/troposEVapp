@@ -192,3 +192,28 @@ Live charging and live payments stay **off** until Stage C's entry criteria are 
 - **1,240–2,380 h (≈ 31–60 person-weeks);**
 - **US$63.7k–201.4k; XCD 172.0k–543.7k.**
 - Assumptions as above: general US$45–75/h, specialist US$90–140/h, ±40 %.
+
+## Update at the end of Phase 6.2 (3 Dec 2026)
+
+**Done in code:**
+- Transition release integrity, monthly analytics, methodology governance, stated uncertainty and data quality;
+- templates and the wizard, plus a workshop package;
+- policy and project intelligence;
+- reports and exports;
+- Operations finance view models and payment reconciliation cases;
+- Energy onboarding by segment, with synthetic samples.
+
+**Effect on the estimates:**
+
+| Stage | Phase 6 estimate | Revised | Why |
+|---|---|---|---|
+| A · Energy pilot | 140–320 h | 136–312 h | Onboarding checklist and samples exist. Pilot support unchanged |
+| B · Operations pilot | unchanged | unchanged, minus 4–8 h | The reconciliation workflow exists. A provider integration is still needed and is unchanged |
+| 6T · Transition Grenada pilot | 300–580 h | **220–470 h** | docs/69 §7 |
+
+**Revised total for A + B + C + 6T (without optional items):**
+- **≈ 1,152–2,254 h (≈ 29–56 person-weeks);**
+- **≈ US$59.7k–192.0k; XCD 161.3k–518.4k.**
+- Same assumptions: general US$45–75/h, specialist US$90–140/h, ±40 %.
+
+Nothing has been provisioned, purchased or authorised.

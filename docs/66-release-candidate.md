@@ -100,3 +100,70 @@ CI fails on any high or critical advisory (`npm audit --omit=dev --audit-level=h
 - [ ] Synthetic data is labelled and excluded from official reports (Phase 6 WS3).
 
 **Sign-off:** reviewer name, date, findings, decision. Recorded in the PR, not in this file.
+
+## 6 · Phase 6.2 update: all stacked pull requests and the consolidation plan (3 Dec 2026)
+
+**Verified 3 Dec 2026** with `git merge-base --is-ancestor`, after fetching:
+
+```
+main e4e9e09 ⊂ #1 380a2c9 ⊂ #2 d8d1a97 ⊂ #3 641fccb ⊂ #4 6ab5aa7 ⊂ #5 2e6df24 ⊂ #6 1f3b458 ⊂ #7 a3169ad
+  ⊂ #8 8e847c2 ⊂ #9 e3576ae ⊂ #10 15e89c5 (RC-1) ⊂ #11 f627591 ⊂ #12 1366353 ⊂ #13 (Phase 6.2 head)
+```
+
+- All 13 PRs are open and in draft. None is merged. `main` is untouched.
+- Each PR targets the branch before it.
+- Release protections have not been changed.
+
+| PR | Branch | Phase | Head |
+|---|---|---|---|
+| #1 | `feature/tropos-ecosystem-foundation` → `main` | Foundation | `380a2c9` |
+| #2 | `feature/tropos-ecosystem-beta-readiness` | Phase 2 | `d8d1a97` |
+| #3 | `feature/tropos-closed-beta-readiness` | Phase 3 | `641fccb` |
+| #4 | `feature/tropos-phase4-production-engineering` | Phase 4 | `6ab5aa7` |
+| #5 | `feature/tropos-phase5-pilot-commercial-readiness` | Phase 5 | `2e6df24` |
+| #6 | `feature/tropos-phase5.1-product-polish` | Phase 5.1 | `1f3b458` |
+| #7 | `feature/tropos-phase5.2-integrity-polish` | Phase 5.2 | `a3169ad` |
+| #8 | `feature/tropos-phase5.3-enterprise-experience` | Phase 5.3 | `8e847c2` |
+| #9 | `feature/tropos-phase5.4-driver-experience` | Phase 5.4 | `e3576ae` |
+| #10 | `feature/tropos-phase5.5-ecosystem-acceptance` | Phase 5.5 (RC-1) | `15e89c5` |
+| #11 | `feature/tropos-phase6-pilot-transition` | Phase 6 | `f627591` |
+| #12 | `feature/tropos-phase6.1-integrity` | Phase 6.1 | `1366353` |
+| #13 | `feature/tropos-phase6.2-intelligence` | Phase 6.2 | the tested commit in `docs/phase6.2-completion-report.md` §12 |
+
+### Consolidation plan (recommended; REAP decides)
+
+**Option A, recommended: one merge of the top of the stack.**
+1. An independent review of RC-2, the tested Phase 6.2 commit, using §5 plus the Phase 6.2 items below.
+2. Retarget #13 to `main` and merge it with a **merge commit**. That brings in every phase with its history.
+3. Close #1–#12 as "included in #13", each with a link.
+4. Tag the merge commit (for example `v0.6.2-rc2`) and build `tropos:<sha>` from the tag.
+
+**Option B, if REAP wants phase-by-phase sign-off:**
+- merge #1 into `main`, then retarget #2 to `main` and merge it, and so on up to #13;
+- always use merge commits and never squash;
+- because the stack is linear, each retarget shows exactly one phase's diff.
+
+**Under either option:**
+- never squash or rebase (later branches contain the earlier commits);
+- run the database preflight (§3) and the backup drill on a copy of the target before migrating;
+- migrations 0026–0033 are forward-only and additive. The rollback notes are in each phase's completion report, and the Phase 6.2 notes are below.
+
+**Phase 6.2 migrations and older code (rollback compatibility):**
+
+| Migration | Effect on Phase 6.1 code running against the new schema |
+|---|---|
+| 0030 | Older publish code writes no manifest, so the **commit-time check refuses the publication**. This is intended: there is no silent publication without a manifest. Roll back the code only together with a publishing freeze |
+| 0031 | New nullable observation columns and new tables. Older code ignores them. Row hashes are unchanged for rows without the new fields |
+| 0032 | Kind and status checks are widened, and a new table added. Older code ignores them |
+| 0033 | New tables. Older code ignores them. Payments are unchanged unless a case is resolved |
+
+**Additional review items for Phase 6.2:**
+- [ ] Manifests can be inserted only in the publishing transaction: `transition-release`, as the app role on PostgreSQL.
+- [ ] Method decisions are append-only and need two people: `transition-governance`.
+- [ ] A reconciliation resolution requires provider evidence and a second person, is applied once, and the history is append-only: `recon-cases`.
+- [ ] Every export is jurisdiction-scoped and audited: `transition-reports`.
+- [ ] Every new `db.sys(` is in the inventory (`recon-cases.ts` 8, `transition.ts` 11).
+
+**Dependency review, re-checked 3 Dec 2026:** unchanged from §4.
+- `expo@57.0.34` is the latest SDK 57 release, and `@expo/fingerprint` latest still requires `minimatch ^10.2.6`, so no compatible fix exists.
+- The 3 moderate advisories stay accepted as build-time only. There are no high or critical advisories.
