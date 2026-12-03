@@ -144,6 +144,11 @@ It is isolated by jurisdiction (not commercial tenancy) and switched off outside
 12. Operations Revenue MTD and waterfall counted mixed-currency sites as 0, under one currency.
 13. EAS development profile pointed the emulator at the CitrineOS lab port.
 14. (Found while building Transition) a nested transaction deadlocked on PGlite. Also, `FOR UPDATE` without the UPDATE policy returned 404 instead of 403.
+15. (Found by CI on the first push) the Driver map's single-network cluster badges failed WCAG AA contrast: light text on the base Green Power colour, with the small label at 75 % opacity. Clusters now use each network's own `deep` shade, and the label is fully opaque.
+    - The CI accessibility check was also intermittent: it audited the map while Leaflet pop-ups and clusters were still fading in.
+    - The test now waits for a stable, fully opaque marker layer, runs axe once, and reports the offending elements by name.
+    - Verified 60/60 over 10 repetitions.
+16. (Found by CI) the licence inventory flagged the new `@tropos/transition` workspace package as unknown. Our own packages are allow-listed by name, so it was added (proprietary, `UNLICENSED`, as for the other apps).
 
 **Assertions corrected because they encoded defects, not weakened:**
 - `planning.test`: "measured" became "simulated", plus the data basis;
