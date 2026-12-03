@@ -139,22 +139,40 @@ export async function reproduce(q: Queryable, manifest: any) {
  * How an annual figure is obtained (Phase 6.2 §4): from the annual dataset; derived from twelve months; or a
  * YEAR-TO-DATE figure through the latest reported month (never presented as a full year).
  */
-export async function yearInputs(q: Queryable, used: Row[], year: string, systems?: string[]) {
-  const annual = used.some((d) => OBS_KINDS.includes(d.kind as string) && d.period_label === year);
+/**
+ * How a calendar year can be presented (Phase 6.3 §8). Generation decides, because every share indicator divides by
+ * it: the year is an `annual_dataset` only when generation itself was published annually, and `derived_12_months`
+ * only when all twelve monthly generation datasets exist. An annual dataset of ANOTHER kind (say, year-end capacity
+ * from the regulator) does not make a part year of monthly generation a full year. Otherwise it is year to date (or
+ * none). Pure: takes the published dataset rows.
+ */
+export function yearBasis(used: Row[], year: string): { basis: 'annual_dataset' | 'derived_12_months' | 'year_to_date' | 'none'; months: string[] } {
   const months = [...new Set(used.filter((d) => OBS_KINDS.includes(d.kind as string) && (d.period_label as string).startsWith(`${year}-`)).map((d) => d.period_label as string))].sort();
-  const fullMonths = months.filter((m) => used.some((d) => d.kind === 'generation' && d.period_label === m)).length;
-  if (annual || fullMonths === 12) {
+  if (used.some((d) => d.kind === 'generation' && d.period_label === year)) return { basis: 'annual_dataset', months };
+  if (months.filter((m) => used.some((d) => d.kind === 'generation' && d.period_label === m)).length === 12) return { basis: 'derived_12_months', months };
+  if (months.length) return { basis: 'year_to_date', months };
+  // Annual datasets of other kinds only (no generation for the year at all): present what exists for the year.
+  return { basis: used.some((d) => OBS_KINDS.includes(d.kind as string) && d.period_label === year) ? 'annual_dataset' : 'none', months };
+}
+
+export async function yearInputs(q: Queryable, used: Row[], year: string, systems?: string[]) {
+  const { basis, months } = yearBasis(used, year);
+  if (basis === 'annual_dataset' || basis === 'derived_12_months') {
     const inp = await periodInputs(q, used, year);
-    return { ...inp, basis: (annual ? 'annual_dataset' : 'derived_12_months') as 'annual_dataset' | 'derived_12_months', through: `${year}-12` };
+    return { ...inp, basis: basis as 'annual_dataset' | 'derived_12_months', through: `${year}-12` };
   }
-  if (!months.length) return { obs: [] as Observation[], notes: [`No published data for ${year}.`], datasets: [] as Row[], basis: 'none' as const, through: null };
+  if (basis === 'none') return { obs: [] as Observation[], notes: [`No published data for ${year}.`], datasets: [] as Row[], basis: 'none' as const, through: null };
   // Year to date runs through the latest month whose generation coverage is complete for the given systems; later,
   // incomplete months are named, not silently dropped.
   const last = Number(months.at(-1)!.slice(5));
   for (let m = last; m >= 1; m--) {
     const r = await rangeInputs(q, used, year, m);
     const ok = !systems || computeIndicators(r.obs, systems, { allSystems: systems }).find((i) => i.indicator === 're_generation_share')!.status === 'calculated';
-    if (ok || m === 1) {
+    if (!ok && m === 1) {
+      // No month of the year has complete coverage: say so, rather than implying January is complete.
+      return { ...r, notes: [`No month of ${year} has complete coverage for the selected systems; year-to-date indicators are unavailable.`, ...r.notes], basis: 'year_to_date' as const, through: `${year}-01` };
+    }
+    if (ok) {
       const skipped = m < last ? [`Year to date stops at ${year}-${String(m).padStart(2, '0')}: ${months.filter((x) => Number(x.slice(5)) > m).join(', ')} ${last - m === 1 ? 'is' : 'are'} incomplete for the selected systems.`] : [];
       return { ...r, notes: [...skipped, ...r.notes], basis: 'year_to_date' as const, through: `${year}-${String(m).padStart(2, '0')}` };
     }

@@ -4,8 +4,7 @@ import {
   isCurrency,
   avoidedSolarKg, estimatedSavingsMinor, expectedGenerationKwh, money, performanceRatio, selfConsumption, selfSufficiency,
   specificYield, underperformance, vendor, type EnergySiteSummaryDto, type EnergyTotals,
-  MIN_COVERAGE,
-} from '@tropos/shared';
+  MIN_COVERAGE, DEFAULT_TIMEZONE } from '@tropos/shared';
 import type { Deps, Env } from './common';
 import { localRange, audit, body, iso, newId, num, queryParams, requireAuth } from './common';
 import { ctxFor, hasPerm, siteAllowed, type Principal } from '../auth/principal';
@@ -17,7 +16,7 @@ type Row = Record<string, unknown>;
 const Period = z.object({ from: z.iso.date().optional(), to: z.iso.date().optional() });
 
 /** Report periods are LOCAL calendar days in the site's (or, for a portfolio, the requested) time zone. */
-export const DEFAULT_REPORT_ZONE = 'America/Grenada';
+export const DEFAULT_REPORT_ZONE = DEFAULT_TIMEZONE;
 function period(deps: Deps, q: { from?: string; to?: string }, long = false, timeZone = DEFAULT_REPORT_ZONE) {
   const r = localRange(q, timeZone, deps.now());
   if (!(r.from < r.to)) throw new ApiError('bad_request', 'from must be before to');

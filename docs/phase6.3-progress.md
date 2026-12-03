@@ -1,0 +1,71 @@
+# Phase 6.3 progress: developer experience, documentation and codebase polish
+
+**Branch:** `feature/tropos-phase6.3-handover`, from `0a34f32` (Phase 6.2 head; CI runs #172–173 green on all four jobs).
+**Draft PR:** to be opened against `feature/tropos-phase6.2-intelligence`.
+
+**If the session stops:** resume from the first workstream below that is not **Done**. Each one ends with a commit.
+
+## Baseline (3 Dec 2026)
+
+**Pull requests:** #1–#13 are open, in draft and form a linear stack (docs/66 §6). `main` is untouched.
+
+**Code:**
+- Core API: about 10.7k lines; migrations 0001–0033.
+- Apps: Operations (about 6.8k lines, `OpsApp.tsx` 1,455), Driver (about 9.7k), Energy (1.6k), Transition (0.9k).
+- Shared package: 2.8k lines.
+
+**Docs:** 88 files in `docs/`, written phase by phase. There is no single current entry point:
+- `docs/README.md` lists documents in the order they were written;
+- `62-developer-handover.md` (Phase 5.5) and `29-developer-onboarding.md` (Phase 3) both claim to be the starting point;
+- older matrices (10, 26) are superseded but not marked as historical.
+
+**Existing generated reference:** `docs/57-reference.md` (roles, profiles, integrations, settings), checked by `npm run check`.
+
+## Workstreams
+
+| # | Workstream (brief §) | Status | Checkpoint |
+|---|---|---|---|
+| 1 | Targeted safety fixes from the independent evaluation (§8) | **Done** | WS1 commit |
+| 2 | Source-code documentation of critical modules (§2) | | |
+| 3 | Developer handbook, diagrams, product guides, generated schema and API references, doc checks (§3–7, §10) | | |
+| 4 | README, setup, demo verification, quality gates, report, PR (§9, §11–12) | | |
+
+## 1. Targeted safety fixes (§8): done
+
+Each fix has a regression test.
+
+| Finding | Result | Change | Test |
+|---|---|---|---|
+| Operations showed design samples when Tropos Core was unreachable or still connecting (live mode) | **Confirmed and fixed** | `model/live-state.ts` (`liveScreen`); `CoreUnavailable.tsx`. Live mode shows "Connecting…" or "Tropos Core is unavailable" with **no figures**, plus Try again, other roles, and a link to demo mode. Design samples appear only with `?mode=demo` | `tests/live-state.test.ts`; e2e "when Tropos Core cannot be reached…" |
+| Stale data while switching organisation | **Confirmed and fixed** | The previous organisation's data is cleared on switch. `LatestOnly` makes the latest request win per role, so a slow answer for organisation A is never applied after a switch to B | `tests/live-state.test.ts` |
+| Validation of payment-provider evidence | **Two gaps fixed** | (1) Evidence citing a different provider reference from the one on the payment is a discrepancy. (2) Conflicting outcomes (one record shows a capture, another shows none) block resolution until the case is escalated; from then on, only evidence recorded after the escalation decides. Earlier records stay in the history | `recon-cases` (6, on PGlite and PostgreSQL) |
+| Transition monthly and annual coverage | **Edge case fixed** | `yearBasis()`: the year's basis follows generation. An annual dataset of another kind (for example year-end capacity) no longer turns nine months of generation into a "complete year". If no month has complete coverage, the note now says so instead of implying January was complete | `transition-year-basis` (4) |
+| Regional time-zone assumptions | **Partly fixed; proposal for the rest** | The server's default zone now comes from one constant (`DEFAULT_TIMEZONE`, shared) in place of 13 literals. Sites and reports already use the site's own zone. The clients' display zone is still Grenada (proposal P-2 below) | typecheck, existing tests |
+| Public wallet reconciliation permissions | **Owner decision** (R-49) | Proposal P-1 below | — |
+| Large frontend modules | **Reviewed; no refactor this phase** | Further extraction from `OpsApp.tsx` is listed in the handbook's technical-debt section, with an approach. It is not done now: no regression net covers the design-template bindings well enough for a mechanical split | — |
+
+### Proposal P-1: who reconciles wallet top-ups (REAP decision)
+
+Wallet top-ups belong to the consumer organisation `ten_public`. Nobody holds `payments.refund` there, so nobody can open a reconciliation case for a top-up.
+
+**Recommended option:** a named REAP finance role with membership of `ten_public`.
+- It is limited to `payments.refund`, with read access to payments only: no driver profiles and no vehicles.
+- It is granted by two platform administrators, as for support grants.
+- It is audited.
+
+**Alternative:** a time-limited support grant (the existing four-eyes mechanism) for each investigation. This is safer by default but slower.
+
+**What to decide:** which option, and who holds the role.
+
+### Proposal P-2: display time zone per organisation (needs approval before a second territory)
+
+The clients format times in `America/Grenada`:
+- Operations: `model/format.ts`, `live.ts`;
+- Driver: `liveMapping.ts`, `AppState.tsx` (the session receipt already uses the site's zone).
+
+That is correct while every live tenant is in Grenada. Before a tenant in another zone (docs/47), the steps are:
+1. Add `timeZone` to each membership in `GET /v1/me` (from `tenants.timezone`).
+2. Format with the selected organisation's zone in Operations, and with the site's zone in Driver.
+3. Add tests with `America/Jamaica` (UTC−5) data.
+
+Estimated effort: 6–10 h.

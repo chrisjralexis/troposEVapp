@@ -11,7 +11,7 @@ import type { ObjectStore } from '../storage/objects';
 import type { ChargingAdapter } from '../integrations/charging/types';
 import type { PaymentProvider } from '../integrations/payments/types';
 import { ApiError } from '../http/errors';
-import { localDate, localPeriod } from '@tropos/shared';
+import { localDate, localPeriod, DEFAULT_TIMEZONE } from '@tropos/shared';
 
 export interface Deps {
   cfg: Config;
@@ -166,7 +166,7 @@ export function localRange(q: { from?: string; to?: string }, timeZone: string, 
 }
 
 /** Default reporting zone (Grenada, the launch territory) where no site or territory zone applies. */
-export const REPORT_ZONE = 'America/Grenada';
+export const REPORT_ZONE = DEFAULT_TIMEZONE;
 /** UTC instant of local midnight at the start of a YYYY-MM-DD date in a zone. */
 export function localStart(date: string, timeZone = REPORT_ZONE): Date {
   const p = localPeriod(date, timeZone);

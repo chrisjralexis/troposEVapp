@@ -2,7 +2,7 @@
 import type { Context, Hono } from 'hono';
 import { z } from 'zod';
 import { createHash } from 'node:crypto';
-import { GRENADA_PARISHES, VENDORS, zoneOffsetHours } from '@tropos/shared';
+import { GRENADA_PARISHES, VENDORS, zoneOffsetHours, DEFAULT_TIMEZONE } from '@tropos/shared';
 import { ENERGY_SITES } from '@tropos/shared/fixtures';
 import type { Deps, Env } from './common';
 import { audit, body, encodeCursor, iso, newId, num, pageParams, queryParams, requireAuth, systemActor, localStart, localStartOfToday } from './common';
@@ -28,7 +28,7 @@ export async function buildReportInput(deps: Deps, ctx: import('../db/db').DbCon
   const out = await run(async (q) => {
     const s = (await q.query<Row>(`${SITE_SQL} WHERE e.id=$1`, [siteId])).rows[0];
     if (!s) return null;
-    const tz = String(s.timezone ?? 'America/Grenada');
+    const tz = String(s.timezone ?? DEFAULT_TIMEZONE);
     const [summary] = await summarise(q, [s], from, to, (to.getTime() - from.getTime()) / 86_400_000);
     const perfRow = (await q.query<Row>(PERF_SITE_SQL, [siteId])).rows[0]!;
     const perf = await sitePerformance(q, perfRow, from, to);

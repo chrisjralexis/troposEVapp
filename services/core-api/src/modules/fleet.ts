@@ -4,7 +4,7 @@
 import { notify } from './driver';
 import type { Hono } from 'hono';
 import { z } from 'zod';
-import { freshness, STALE_AFTER_S, money, type CurrencyCode, type Money } from '@tropos/shared';
+import { freshness, STALE_AFTER_S, money, type CurrencyCode, type Money, DEFAULT_TIMEZONE } from '@tropos/shared';
 import type { Deps, Env } from './common';
 import { audit, body, iso, num, queryParams, requireAuth, localStart, localEndOfToday, localMonthStart } from './common';
 import { ctxFor, hasPerm, tenantsWith, type Principal } from '../auth/principal';
@@ -87,7 +87,7 @@ export function registerFleet(app: Hono<Env>, deps: Deps) {
       await audit(q, c, { tenantId: v.tenant_id as string, action: 'fleet.vehicle.assigned', category: 'config', targetType: 'vehicle', targetId: v.id as string, detail: { driver: req.userId, departureAt: req.departureAt ?? null, requiredSocPct: req.requiredSocPct ?? null } });
     });
       await notify(deps, { userId: req.userId, tenantId: v.tenant_id as string, kind: 'fleet', title: `${v.plate} assigned to you`,
-      body: `${req.departureAt ? 'Departure ' + new Date(req.departureAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Grenada' }) : 'No departure set'}${req.requiredSocPct != null ? ` · charge to ${req.requiredSocPct}%` : ''}`, refType: 'vehicle', refId: v.id as string });
+      body: `${req.departureAt ? 'Departure ' + new Date(req.departureAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: DEFAULT_TIMEZONE }) : 'No departure set'}${req.requiredSocPct != null ? ` · charge to ${req.requiredSocPct}%` : ''}`, refType: 'vehicle', refId: v.id as string });
     return c.json({ vehicleId: v.id, userId: req.userId, departureAt: req.departureAt ?? null, requiredSocPct: req.requiredSocPct ?? null }, 201);
   });
 

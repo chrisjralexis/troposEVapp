@@ -9,6 +9,11 @@ import { navFor, screenTitle } from './model/screens';
 import { TroposApiError } from '@tropos/api-client';
 import { applyLive, fetchCapabilities, AUTH, clientFor, initAuth, loadLive, rolesFor, signIn, signOut, CONNECTED_VIEWS, ROLE_ACCOUNTS, type Live, type LiveExtras, type Role } from './live';
 import { SignIn } from './SignIn';
+import { CoreUnavailable } from './CoreUnavailable';
+import { LatestOnly, liveScreen } from './model/live-state';
+
+/** Role names as on the role bar (used by the Tropos Core unavailable screen). */
+const ROLE_LABELS: Record<Role, string> = { fleet: 'Fleet manager', operator: 'Charge operator', orgrole: 'Organisation / government', admin: 'Tropos admin', driver: 'Fleet driver', ministry: 'Ministry / national', host: 'Site owner', energy: 'Energy orchestration' };
 
 export interface OpsProps {
   startRole?: string;
@@ -293,12 +298,17 @@ export class OpsApp extends Component<OpsProps, any> {
     }
   }
   isDemo() { return !this.liveMode() || AUTH.profile === 'demo'; }
+  /** Latest-request-wins per role: a slow answer for an earlier organisation is never applied (model/live-state). */
+  _loads = new LatestOnly();
+  /** Load Tropos Core data for a role in the organisation now selected for it. A failed refresh keeps data already
+   *  loaded for THAT organisation; an organisation switch clears it first (cycleOrg), so nothing stale is shown. */
   loadRole(role: string, quiet = false) {
     const r = role as Role;
+    const current = this._loads.start(r);
     if (!quiet) this.setState((st) => ({ liveStatus: { ...st.liveStatus, [r]: st.live[r] ? 'live' : 'loading' } }));
     loadLive(r, this.state.liveTenant[r] ?? null)
-      .then((l) => this.setState((st) => ({ live: { ...st.live, [r]: l }, liveStatus: { ...st.liveStatus, [r]: 'live' }, liveErr: { ...st.liveErr, [r]: '' } })))
-      .catch((e) => this.setState((st) => ({ liveStatus: { ...st.liveStatus, [r]: st.live[r] ? 'live' : 'offline' }, liveErr: { ...st.liveErr, [r]: this.apiError(e) } })));
+      .then((l) => { if (current()) this.setState((st) => ({ live: { ...st.live, [r]: l }, liveStatus: { ...st.liveStatus, [r]: 'live' }, liveErr: { ...st.liveErr, [r]: '' } })); })
+      .catch((e) => { if (current()) this.setState((st) => ({ liveStatus: { ...st.liveStatus, [r]: st.live[r] ? 'live' : 'offline' }, liveErr: { ...st.liveErr, [r]: this.apiError(e) } })); });
   }
   apiError(e: unknown) {
     if (e instanceof TroposApiError) return `${e.message}${e.correlationId ? ' (ref ' + String(e.correlationId).slice(0, 8) + ')' : ''}`;
@@ -1394,11 +1404,8 @@ export class OpsApp extends Component<OpsProps, any> {
     };
     if (!this.liveMode()) return { ...base, ...defaults, dataNotice: 'Demo mode · design sample data only (add ?mode=live to connect to Tropos Core).', dataNoticeBg: '#F3F1EC' };
     const live: Live | undefined = s.live[role];
-    if (!live) {
-      return { ...base, ...defaults,
-        dataNotice: status === 'offline' ? `Tropos Core unavailable — showing design samples. ${s.liveErr[role] ?? ''}` : `Connecting to Tropos Core as ${ROLE_ACCOUNTS[role]}…`,
-        dataNoticeBg: status === 'offline' ? '#FDF6E7' : '#F3F1EC' };
-    }
+    // Unreachable in practice: render() shows <CoreUnavailable> until this role has Tropos Core data (live-state.ts).
+    if (!live) return { ...base, ...defaults, dataNotice: `Connecting to Tropos Core as ${ROLE_ACCOUNTS[role]}…`, dataNoticeBg: '#F3F1EC' };
     const client = clientFor(live.email, live.tenantId);
     const out = applyLive({ ...base, ...defaults, ...(AUTH.profile === 'demo' ? { bannerTitle: 'DEVELOPMENT SANDBOX', bannerText: 'Synthetic data from Tropos Core. Chargers and payments are simulated; equipment control is disabled.' }
       : { bannerTitle: AUTH.profile === 'staging' ? 'CLOSED BETA · STAGING' : 'TROPOS', bannerText: 'Chargers, payments and vendor data are simulated. Equipment control is disabled.' }) }, live, {
@@ -1412,7 +1419,8 @@ export class OpsApp extends Component<OpsProps, any> {
         if (live.tenants.length < 2) { this.toast(`${live.me.user.displayName} belongs to one organisation only.`, 'info'); return; }
         const ix = live.tenants.findIndex((t) => t.id === (live.tenantId ?? live.tenants[0]!.id));
         const next = live.tenants[(ix + 1) % live.tenants.length]!;
-        this.setState((st) => ({ liveTenant: { ...st.liveTenant, [role]: next.id } }), () => this.loadRole(role));
+        // Drop the previous organisation's data before loading the next: nothing from A may appear under B.
+        this.setState((st) => ({ liveTenant: { ...st.liveTenant, [role]: next.id }, live: { ...st.live, [role]: undefined } }), () => this.loadRole(role));
         this.toast(`Switched to ${next.name}. Data is re-scoped by Tropos Core.`, 'info');
       };
     }
@@ -1448,6 +1456,13 @@ export class OpsApp extends Component<OpsProps, any> {
   override render() {
     const s = this.state;
     if (this.liveMode() && s.authRequired) return <SignIn profile={AUTH.profile} notice={AUTH.notice} error={s.authError} onSignIn={() => void signIn()} />;
+    const role = s.role as Role;
+    const screen = liveScreen(this.liveMode() ? 'live' : 'demo', !!s.live[role], s.liveStatus[role]);
+    if (screen === 'connecting' || screen === 'unavailable') {
+      const roles = (Object.keys(ROLE_LABELS) as Role[]).filter((r) => r !== role && (!s.allowedRoles || s.allowedRoles.includes(r)));
+      return <CoreUnavailable state={screen} account={ROLE_ACCOUNTS[role] ?? ''} error={s.liveErr[role] ?? ''} onRetry={() => this.loadRole(role)}
+        roles={roles.map((r) => ({ id: r, label: ROLE_LABELS[r] }))} onRole={(r) => this.setRole(r, this.navFor(r)[0][0])} />;
+    }
     return <Template v={this.renderVals()} />;
   }
 }

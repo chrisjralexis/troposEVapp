@@ -2,7 +2,7 @@
 //   performance (monthly / custom period), annual (adds month-by-month trend), maintenance, inspection.
 // Every figure carries its provenance and method; the data basis (synthetic / mixed / received) is stated
 // on the cover, never assumed. Recommendations are advisory and say why, what data, assumptions and limits.
-import { formatMoney, KPI_METHODS, type EnergySiteSummaryDto, type KpiValue } from '@tropos/shared';
+import { formatMoney, KPI_METHODS, type EnergySiteSummaryDto, type KpiValue, DEFAULT_TIMEZONE } from '@tropos/shared';
 
 export type ReportKind = 'performance' | 'annual' | 'maintenance' | 'inspection';
 export type DataBasis = 'none' | 'synthetic' | 'mixed' | 'measured';
@@ -119,7 +119,7 @@ export function reportHtml(r: ReportInput): string {
   const kind = r.kind ?? 'performance';
   const basis = r.dataBasis ?? 'synthetic';
   const s = r.site;
-  const tz = r.timezone ?? 'America/Grenada';
+  const tz = r.timezone ?? DEFAULT_TIMEZONE;
   const incomplete = r.daily.filter((d) => !d.complete).length;
   const recs = r.recommendations ?? deriveRecommendations(r);
   const showPerf = kind === 'performance' || kind === 'annual';
@@ -201,7 +201,7 @@ export function reportCsv(r: ReportInput): string {
   const q = (v: unknown) => { const t = String(v ?? ''); return /[",\n]/.test(t) || /^[=+\-@]/.test(t) ? `"${t.replace(/^([=+\-@])/, "'$1").replace(/"/g, '""')}"` : t; };
   const lines: unknown[][] = [
     [`# Tropos Energy ${TITLES[r.kind ?? 'performance'].toLowerCase()} (data basis: ${r.dataBasis ?? 'synthetic'})`],
-    ['site_id', s.id], ['site', s.name], ['period_from', s.period.from], ['period_to', s.period.to], ['timezone', r.timezone ?? 'America/Grenada'], ['dc_kwp', s.dcKwp],
+    ['site_id', s.id], ['site', s.name], ['period_from', s.period.from], ['period_to', s.period.to], ['timezone', r.timezone ?? DEFAULT_TIMEZONE], ['dc_kwp', s.dcKwp],
     ['generation_kwh', f3(s.generationKwh)], ['generation_provenance', s.provenance.generation], ['consumption_kwh', f3(s.consumptionKwh)], ['grid_import_kwh', f3(s.gridImportKwh)], ['grid_export_kwh', f3(s.gridExportKwh)], ['grid_export_provenance', s.provenance.gridExport],
     ['performance_ratio', s.performanceRatio == null ? '' : s.performanceRatio.toFixed(4)], ['self_consumption', s.selfConsumption?.toFixed(4) ?? ''], ['self_sufficiency', s.selfSufficiency?.toFixed(4) ?? ''],
     ['data_completeness', s.dataCompleteness.toFixed(4)], ['emission_factor_id', s.emissionFactorId], ['methodology', 'tropos.energy.v1'],

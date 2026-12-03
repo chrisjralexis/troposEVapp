@@ -139,6 +139,19 @@ test('demo mode keeps the design samples and labels them', async ({ page }) => {
   await expect(page.getByText('TEST BUILD')).toBeVisible();
 });
 
+test('Phase 6.3: when Tropos Core cannot be reached, live mode shows no design samples, and recovers on retry', async ({ page }) => {
+  let block = true;
+  await page.route('**/api/**', (r) => (block ? r.abort() : r.continue()));
+  await page.goto(`${OPS}/?role=operator`);
+  await expect(page.getByRole('heading', { name: 'Tropos Core is unavailable' })).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText('TEST BUILD')).toHaveCount(0);
+  await expect(page.getByText('GND-AIR-01')).toHaveCount(0); // a design-sample charger
+  await expect(page.getByRole('link', { name: /design samples \(demo mode\)/ })).toHaveAttribute('href', '?mode=demo');
+  block = false;
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await signedIn(page);
+});
+
 test('ministry analyst sees suppressed small counts and no personal data in the React console', async ({ page }) => {
   await page.goto(`${OPS}/?role=ministry`);
   await signedIn(page);

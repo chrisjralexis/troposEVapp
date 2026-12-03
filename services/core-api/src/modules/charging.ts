@@ -1,6 +1,6 @@
 import type { Hono, Context } from 'hono';
 import { z } from 'zod';
-import { localMonthOf, localPeriod, ChargerCommandRequest, isCompatible, idempotencyKey, RefundRequest, StartSessionRequest, freshness, STALE_AFTER_S, type SessionState, type CommandDto, formatMoney, money, type CurrencyCode } from '@tropos/shared';
+import { localMonthOf, localPeriod, ChargerCommandRequest, isCompatible, idempotencyKey, RefundRequest, StartSessionRequest, freshness, STALE_AFTER_S, type SessionState, type CommandDto, formatMoney, money, type CurrencyCode, DEFAULT_TIMEZONE } from '@tropos/shared';
 import type { Deps, Env } from './common';
 import { actorOf, audit, body, idempotent, iso, newId, num, requireAuth } from './common';
 import { ctxFor, hasPerm, siteAllowed, tenantsWith } from '../auth/principal';
@@ -196,7 +196,7 @@ export function registerCharging(app: Hono<Env>, deps: Deps, svc: ChargingServic
   // Personal spend (wallet, card) is separated from charging billed to a fleet account.
   const SpendingQuery = z.object({
     period: z.string().regex(/^\d{4}(-\d{2}){0,2}$/).optional(),
-    timeZone: z.string().max(64).default('America/Grenada'),
+    timeZone: z.string().max(64).default(DEFAULT_TIMEZONE),
   });
   app.get('/v1/me/spending', async (c) => {
     const p = requireAuth(c);
