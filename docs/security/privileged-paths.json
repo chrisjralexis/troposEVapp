@@ -158,8 +158,8 @@
       "pattern": "count of owner memberships of the organisation that owns a site the caller was just allowed to read (siteAllowed energy.read); returns a number only (Phase 6)"
     },
     "src/modules/transition.ts": {
-      "count": 10,
-      "pattern": "audit writes after the jurisdiction role check; regional comparison reads ONLY published datasets of jurisdictions that opted in (no row-level data returned); sharing decision written after the publisher check (the app role has no write grant on transition_jurisdictions) (Phase 6); Phase 6.2: two audit writes (methodology decision proposed / confirmed) after the role check and the append-only insert through RLS. Regional reads now aggregate monthly datasets through the same published-and-opted-in filter."
+      "count": 11,
+      "pattern": "audit writes after the jurisdiction role check; regional comparison reads ONLY published datasets of jurisdictions that opted in (no row-level data returned); sharing decision written after the publisher check (the app role has no write grant on transition_jurisdictions) (Phase 6); Phase 6.2: two audit writes (methodology decision proposed / confirmed) after the role check and the append-only insert through RLS. Regional reads now aggregate monthly datasets through the same published-and-opted-in filter. Phase 6.2 §10: one audit write for every CSV export (download helper), after the jurisdiction role check."
     },
     "src/modules/recon-cases.ts": {
       "count": 8,

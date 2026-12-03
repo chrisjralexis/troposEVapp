@@ -243,3 +243,27 @@ The latest *comparable* value comes from complete years only. Policies (versione
 **Owner decision needed: top-ups on the public tenant.** Wallet top-ups belong to `ten_public`, but no seeded role holds `payments.refund` there, not even the platform administrator. The test therefore grants a finance membership explicitly. Who reconciles driver top-ups in production is an owner decision.
 
 **External dependency.** Real settlement resolution needs a verified payment provider with a documented lookup and settlement-report API. The sandbox lookup is a simulation.
+
+## 7a. Reports and exports (§10): done
+
+See `docs/72-transition-reporting.md`.
+
+**Downloads** (every one jurisdiction-scoped, audited and ending with its data basis and disclaimer):
+- monthly national report (CSV, gaps marked);
+- annual series (CSV, by basis);
+- data-quality report (CSV);
+- project pipeline report (CSV, installed and pipeline never added together);
+- methodology and evidence package (JSON, with full release manifests);
+- release history (current and superseded releases, hashes re-checked by the database; legacy releases marked) and a manifest download for each release.
+
+**Report card:** a print layout.
+
+**Regional comparison:** a compatibility statement covering boundary, period basis, method versions and comparable/issues.
+
+**Public release page:** designed but disabled. No route exists, and the preconditions are documented.
+
+**CCREEE/ICAT/ETF:** an indicative mapping, explicitly not reviewed by any of these bodies.
+
+**Tests:**
+- `transition-reports.test.ts` (5, on PGlite and PostgreSQL), including 404s for other countries and commercial users and 401 without sign-in on every export;
+- a new e2e reports journey (the Transition e2e suite is now 13 of 13).

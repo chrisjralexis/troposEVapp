@@ -194,3 +194,22 @@ test('project register: stages apart, pipeline scenario labelled as a projection
   await expect(page.getByRole('row').filter({ hasText: 'Planned pipeline (synthetic)' })).toContainText('2027: 20 %');
   await expect(page.getByRole('row').filter({ hasText: 'National energy policy (synthetic)' }).first()).toContainText('superseded');
 });
+
+test('reports: monthly, quality, pipeline and evidence downloads; release history with verified manifests; public page disabled; accessible', async ({ page }) => {
+  await as(page, 'transition.viewer@example.invalid', '#/reports/GD');
+  const dl = page.getByRole('region', { name: 'Report downloads' });
+  for (const [button, file] of [['Monthly CSV', 'tropos-transition-GD-2025-monthly.csv'], ['Quality CSV', 'tropos-transition-GD-data-quality.csv'], ['Pipeline CSV', 'tropos-transition-GD-pipeline.csv'], ['Evidence JSON', 'tropos-transition-GD-2025-evidence.json']]) {
+    const d = page.waitForEvent('download');
+    await dl.getByRole('button', { name: button }).click();
+    expect((await d).suggestedFilename()).toBe(file);
+  }
+  const hist = page.getByRole('region', { name: 'Release history' });
+  await expect(hist.getByText('verified').first()).toBeVisible();
+  await expect(hist.getByText('hash mismatch')).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Public release page' }).getByRole('button', { name: 'Publish public page' })).toBeDisabled();
+  const r = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
+  expect(r.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical').map((v) => v.id)).toEqual([]);
+  await as(page, 'transition.regional@example.invalid', '#/regional');
+  await expect(page.getByRole('note', { name: 'Comparability' })).toBeVisible();
+  await expect(page.getByRole('row').filter({ hasText: 'Grenada' }).first()).toContainText('GD-MAIN');
+});

@@ -596,16 +596,24 @@ function Methodology({ methods, factors }: { methods: any[]; factors?: any[] }) 
 
 function Reports({ client, code, bearer }: { client: Client; code: string; bearer: () => Promise<string | null> }) {
   const [period, setPeriod] = useState('2025');
+  const [msg, setMsg] = useState<string | null>(null);
   const valid = PERIOD_RE.test(period);
   const r = useLoad<any>(valid ? () => client.request('GET', `/v1/transition/jurisdictions/${code}/report?period=${period}`) : null, [code, period]);
-  const download = async () => {
-    const res = await fetch(`${API}/v1/transition/jurisdictions/${code}/report?period=${period}&format=csv`, { headers: { authorization: `Bearer ${(await bearer()) ?? ''}` } });
-    if (!res.ok) return;
-    const url = URL.createObjectURL(await res.blob()); const a = document.createElement('a'); a.href = url; a.download = `tropos-transition-${code}-${period}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  const hist = useLoad<any>(() => client.request('GET', `/v1/transition/jurisdictions/${code}/releases`), [code]);
+  const save = async (path: string, name: string) => {
+    setMsg(null);
+    const res = await fetch(`${API}${path}`, { headers: { authorization: `Bearer ${(await bearer()) ?? ''}` } });
+    if (!res.ok) { setMsg(`Download failed (${res.status}).`); return; }
+    const url = URL.createObjectURL(await res.blob()); const a = document.createElement('a'); a.href = url; a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(url), 10_000);
   };
-  return (
-    <section className="card"><h2>Annual energy report card</h2>
-      <div className="row" style={{ alignItems: 'flex-end' }}><label>Period (YYYY or YYYY-MM)<input value={period} onChange={(e) => setPeriod(e.target.value)} size={8} aria-invalid={!valid} /></label><button onClick={download} disabled={!valid}>Download CSV</button></div>
+  const base = `/v1/transition/jurisdictions/${code}`;
+  const year = period.slice(0, 4);
+  return (<>
+    <section className="card report-print"><h2>Energy report card</h2>
+      <div className="row no-print" style={{ alignItems: 'flex-end' }}><label>Period (YYYY or YYYY-MM)<input value={period} onChange={(e) => setPeriod(e.target.value)} size={8} aria-invalid={!valid} /></label>
+        <button onClick={() => save(`${base}/report?period=${period}&format=csv`, `tropos-transition-${code}-${period}.csv`)} disabled={!valid}>Download CSV</button>
+        <button onClick={() => window.print()} disabled={!valid || !r.data}>Print</button></div>
+      <p className="print-only sub">Tropos Transition · {code} · {period} · printed {new Date().toISOString().slice(0, 10)}. Not official statistics.</p>
       {!valid ? <p className="sub" role="alert">Enter a year (2025) or a month (2025-06).</p> : r.data ? (
         <>
           <Basis b={r.data.dataBasis} />
@@ -613,11 +621,34 @@ function Reports({ client, code, bearer }: { client: Client; code: string; beare
           <table style={{ marginTop: 10 }}><thead><tr><th>Indicator</th><th className="num">Value</th><th>Input</th><th>Coverage</th><th>Method</th></tr></thead>
             <tbody>{r.data.indicators.map((i: any) => <tr key={i.indicator}><td>{i.name}{i.reason ? <div className="sub">{i.status === 'partial' ? 'Partial' : 'Unavailable'}: {i.reason}</div> : null}</td><td className="num">{i.value == null ? '—' : `${i.value.toLocaleString('en-GB')} ${i.unit}`}</td><td><Status s={i.inputStatus} /></td><td><Coverage c={i.coverage?.level} /></td><td><MethodLink m={i.method} /></td></tr>)}</tbody></table>
           <h3 style={{ fontSize: 14 }}>Datasets and approvals (evidence package)</h3>
-          <ul className="sub">{r.data.datasets.map((d: any) => <li key={d.id}>{d.title} · v{d.version} · {d.source} · {d.approvals.map((a: any) => `${a.step} by ${a.role}`).join(', ')}{d.release ? <> · release manifest <span className="mono">{d.release.manifestSha256.slice(0, 12)}…</span></> : ' · no release manifest (published before manifests were recorded)'}</li>)}</ul>
+          <ul className="sub">{r.data.datasets.map((d: any) => <li key={d.id}>{d.title} · v{d.version} · {d.source} · {d.approvals.map((a: any) => `${a.step} by ${a.role}`).join(', ')}{d.release?.manifestSha256 ? <> · release manifest <span className="mono">{d.release.manifestSha256.slice(0, 12)}…</span></> : ' · no release manifest (published before manifests were recorded)'}</li>)}</ul>
+          <p className="sub print-only">{r.data.disclaimer}</p>
         </>
       ) : <p className="sub">{r.error ?? 'Loading…'}</p>}
     </section>
-  );
+    <section className="card no-print" aria-label="Report downloads"><h2>Reports and exports</h2>
+      <p className="sub">Each download is limited to this jurisdiction, is recorded in the audit log and ends with its data basis and disclaimer. Unknown values are left empty, never 0.</p>
+      <table><thead><tr><th>Report</th><th>Contents</th><th></th></tr></thead><tbody>
+        <tr><td>Monthly national report</td><td className="sub">Every month of {year}: indicators with coverage, method and source datasets; missing months are marked as gaps.</td><td><button onClick={() => save(`${base}/series?granularity=monthly&from=${year}-01&to=${year}-12&format=csv`, `tropos-transition-${code}-${year}-monthly.csv`)}>Monthly CSV</button></td></tr>
+        <tr><td>Annual series</td><td className="sub">Each year with its basis (annual dataset, twelve months, or year to date).</td><td><button onClick={() => save(`${base}/series?granularity=annual&format=csv`, `tropos-transition-${code}-annual.csv`)}>Annual CSV</button></td></tr>
+        <tr><td>Data-quality report</td><td className="sub">Expected datasets and illustrative deadlines, coverage gaps, method approvals, revisions, unavailable indicators.</td><td><button onClick={() => save(`${base}/quality?format=csv`, `tropos-transition-${code}-data-quality.csv`)}>Quality CSV</button></td></tr>
+        <tr><td>Project pipeline report</td><td className="sub">Projects by stage; installed and pipeline listed separately; the scenario is labelled as such.</td><td><button onClick={() => save(`${base}/register?format=csv`, `tropos-transition-${code}-pipeline.csv`)}>Pipeline CSV</button></td></tr>
+        <tr><td>Methodology and evidence package</td><td className="sub">The {period} report with the method register, factors, recorded approvals and the full release manifests.</td><td><button disabled={!valid} onClick={() => save(`${base}/report?period=${period}&format=evidence`, `tropos-transition-${code}-${period}-evidence.json`)}>Evidence JSON</button></td></tr>
+      </tbody></table>
+      {msg ? <p className="sub" role="alert">{msg}</p> : null}
+    </section>
+    <section className="card no-print" aria-label="Release history"><h2>Release history</h2>
+      <p className="sub">{hist.data?.note ?? ''}</p>
+      {hist.data ? <table><thead><tr><th>Period</th><th>Dataset</th><th>Version</th><th>State</th><th>Manifest</th><th></th></tr></thead>
+        <tbody>{hist.data.releases.map((x: any) => <tr key={x.datasetId}><td>{x.period}</td><td>{x.title}{x.synthetic ? <> <span className="pill warn">SYNTHETIC</span></> : null}</td><td>v{x.version}</td><td>{x.state}</td>
+          <td>{x.legacy ? <span className="sub">Legacy: no manifest</span> : <><span className="mono">{x.manifestSha256.slice(0, 12)}…</span> {x.verified ? <span className="pill ok">verified</span> : <span className="pill warn">hash mismatch</span>}</>}</td>
+          <td>{x.legacy ? null : <button onClick={() => save(`/v1/transition/releases/${x.datasetId}`, `tropos-release-${x.datasetId}.json`)}>Manifest</button>}</td></tr>)}</tbody></table> : <p className="sub">{hist.error ?? 'Loading…'}</p>}
+    </section>
+    <section className="card no-print" aria-label="Public release page"><h2>Public release page <span className="pill">disabled</span></h2>
+      <p className="sub">Design only. A public page would show the published indicators, their data basis, method versions and release hashes, with no row-level data and no names. It stays disabled until the jurisdiction's institutions decide to publish, agree what appears and where it is hosted (docs/72-transition-reporting.md).</p>
+      <button disabled title="Disabled until an institution decides to publish">Publish public page</button>
+    </section>
+  </>);
 }
 
 function Regional({ client }: { client: Client }) {
@@ -632,10 +663,12 @@ function Regional({ client }: { client: Client }) {
         <>
           <p className="sub">{r.data.note}</p><Basis b={r.data.dataBasis} />
           {!r.data.harmonised ? <p className="sub" role="note">Not harmonised: datasets were submitted under different methodology registers ({r.data.methodologyVersions.join(', ')}).</p> : null}
-          <table style={{ marginTop: 10 }}><thead><tr><th>Jurisdiction</th><th>Renewable generation share</th><th>Renewable capacity share</th><th>Fossil-fuel share of generation</th><th>Electric vehicles</th></tr></thead>
+          {r.data.compatibility ? <div role="note" aria-label="Comparability" className="sub" style={{ marginTop: 8 }}><strong>{r.data.compatibility.comparable ? 'Comparable: same method versions and period construction.' : 'Compare with care:'}</strong>
+            {r.data.compatibility.issues.length ? <ul>{r.data.compatibility.issues.map((t: string) => <li key={t}>{t}</li>)}</ul> : null} {r.data.compatibility.boundaryNote}</div> : null}
+          <table style={{ marginTop: 10 }}><thead><tr><th>Jurisdiction</th><th>Renewable generation share</th><th>Renewable capacity share</th><th>Fossil-fuel share of generation</th><th>Electric vehicles</th><th>Boundary and period</th></tr></thead>
             <tbody>{r.data.jurisdictions.map((j: any) => j.included
-              ? <tr key={j.jurisdiction}><td>{j.name}{j.synthetic ? <> <span className="pill warn">SYNTHETIC</span></> : null}</td><td>{v(j.reGenerationShare)}</td><td>{v(j.reCapacityShare)}</td><td>{v(j.fossilGenerationShare)}</td><td>{v(j.evStock)}</td></tr>
-              : <tr key={j.jurisdiction}><td>{j.name}</td><td colSpan={4} className="sub">{j.reason}</td></tr>)}</tbody></table>
+              ? <tr key={j.jurisdiction}><td>{j.name}{j.synthetic ? <> <span className="pill warn">SYNTHETIC</span></> : null}</td><td>{v(j.reGenerationShare)}</td><td>{v(j.reCapacityShare)}</td><td>{v(j.fossilGenerationShare)}</td><td>{v(j.evStock)}</td><td className="sub">{j.compatibility ? <>{j.compatibility.boundary.join(', ')} · {j.compatibility.periodBasis} · generation share v{j.compatibility.methods.re_generation_share ?? '—'}</> : '—'}</td></tr>
+              : <tr key={j.jurisdiction}><td>{j.name}</td><td colSpan={5} className="sub">{j.reason}</td></tr>)}</tbody></table>
         </>
       ) : <p className="sub">{r.error ?? 'Loading…'}</p>}
     </section>

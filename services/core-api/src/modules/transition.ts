@@ -5,7 +5,7 @@
 // memberships. Nothing here reads charging, payment, wallet, vehicle or private Energy-client tables.
 // Workflow: submitted → validated → reviewed → approved → published → superseded (or returned), with distinct
 // contributor, reviewer and publisher roles; published data is immutable (migration 0027 trigger).
-import type { Hono } from 'hono';
+import type { Context, Hono } from 'hono';
 import { z } from 'zod';
 import { computeIndicators, CURRENT_METHODS, DATASET_KINDS, deriveAnnual, monthRange, GENERATION_TECH, granularityOf, METHOD_REGISTER_VERSION, ndcProgress, PERIOD_RE, RENEWABLE_TECH, methodFor,
   TRANSITION_FACTORS, TRANSITION_METHODS, validateSubmission, CSV_HEADERS, INSTALLED_STAGES, PIPELINE_STAGES, PROJECT_STAGES, type CoverageDecl, type DataStatus, type IndicatorValue, type Observation } from '@tropos/shared';
@@ -37,6 +37,12 @@ export function registerTransition(app: Hono<Env>, deps: Deps) {
     if (!rows.length) throw notFound('jurisdiction');
     return new Set(rows.map((r) => r.role as Role));
   }
+  /** A CSV download, audited, with the data basis and disclaimer as trailing lines (never silently dropped). */
+  const download = async (c: Context<Env>, code: string, kind: string, detail: Record<string, unknown>, lines: unknown[][], b: { official: boolean; reasons: string[] }) => {
+    await deps.db.sys((q) => audit(q, c, { tenantId: null, action: `transition.export.${kind}`, category: 'data_access', targetType: 'jurisdiction', targetId: code, detail }));
+    const all = [...lines, [], ['data_basis', b.official ? 'official' : `not official: ${b.reasons.join(' ')}`], ['disclaimer', DISCLAIMER]];
+    return c.body(toCsv(all), 200, { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': `attachment; filename="tropos-transition-${code}-${kind}.csv"` });
+  };
   const need = (roles: Set<Role>, r: Role) => { if (!roles.has(r)) throw new ApiError('forbidden', `the ${r} role is required for this jurisdiction`); };
 
   /** Published (non-superseded) datasets of a jurisdiction, optionally of one kind and period. Synthetic ones are
@@ -202,12 +208,22 @@ export function registerTransition(app: Hono<Env>, deps: Deps) {
       }
       return { granularity: 'annual', from: fromY, to: toY, points, systems, sel, pub, months: avail.monthly };
     });
+    const dataBasis = basis(r.pub.used, r.pub.excludedSynthetic);
+    if (c.req.query('format') === 'csv') {
+      const lines: unknown[][] = [['jurisdiction', 'period', 'basis', 'indicator', 'value', 'unit', 'status', 'coverage', 'input_status', 'method', 'reason', 'datasets']];
+      for (const pt of r.points as any[]) {
+        const b = r.granularity === 'monthly' ? (pt.hasData ? 'month' : 'gap') : pt.basis;
+        for (const k of SERIES_KEYS) { const i = pt.indicators[k];
+          lines.push([code, pt.period, b, k, i?.value ?? null, i?.unit ?? null, i?.status ?? 'unavailable', i?.coverage ?? null, i?.inputStatus ?? null, i?.method ?? null, i?.reason ?? pt.reason ?? null, (pt.datasets ?? []).map((d: any) => `${d.id} v${d.version}`).join(' ')]); }
+      }
+      return download(c, code, `${r.granularity}-series`, { from: r.from ?? null, to: r.to ?? null }, lines, dataBasis);
+    }
     return c.json({
       jurisdiction: code, granularity: r.granularity, from: r.from ?? null, to: r.to ?? null, systems: r.systems.map((s) => ({ id: s.id, name: s.name, selected: r.sel.includes(s.id as string) })),
       availableMonths: r.months, points: r.points,
       rules: ['Missing months are gaps, never zero or interpolated.', 'Capacity, storage and vehicles are end-of-period levels and are never summed across months.', 'A year-to-date figure covers January to the stated month and is not a full year.',
         'Annual figures come from the annual dataset, or from twelve monthly datasets only when every month is present.'],
-      dataBasis: basis(r.pub.used, r.pub.excludedSynthetic), disclaimer: DISCLAIMER,
+      dataBasis, disclaimer: DISCLAIMER,
     });
   });
 
@@ -322,6 +338,17 @@ export function registerTransition(app: Hono<Env>, deps: Deps) {
       };
     });
     const year = String(deps.now().getUTCFullYear());
+    if (c.req.query('format') === 'csv') {
+      const lines: unknown[][] = [['section', 'subject', 'period', 'status', 'detail']];
+      for (const d of r.datasets) lines.push(['dataset', d.kind, d.period, d.overdue ? `${d.state} (overdue)` : d.state, `illustrative deadline ${d.dueBy}`]);
+      for (const g of r.coverage) lines.push(['coverage_gap', g.indicator, g.period, g.level, g.reason]);
+      for (const m of CURRENT_METHODS) { const a = approvalFor(r.approvals, m.indicator, m.version, year); lines.push(['method_approval', `${m.indicator}@${m.version}`, year, a.status, (a as { reference?: string }).reference ?? null]); }
+      for (const v of r.revisions) lines.push(['revision', `${v.kind} v${v.version}`, v.period, v.state, v.supersedesId ? `supersedes ${v.supersedesId}` : null]);
+      for (const i of r.latestInd.filter((x) => x.status !== 'calculated')) lines.push(['unavailable_indicator', i.indicator, r.latest, i.status, i.reason]);
+      lines.push(['uncertainty', 'latest month values', r.uncertainty.period, `${r.uncertainty.withStatedUncertainty} of ${r.uncertainty.values} with stated uncertainty`, `${r.uncertainty.verified} third-party verified`]);
+      lines.push(['note', 'deadlines', null, null, 'Deadlines are illustrative until agreed with the institutions.']);
+      return download(c, code, 'data-quality', { asOf: today }, lines, basis(r.pub.used, r.pub.excludedSynthetic));
+    }
     return c.json({
       jurisdiction: code, asOf: today, deadlinesNote: 'Deadlines are illustrative until agreed with the institutions.',
       summary: { overdue: r.datasets.filter((d) => d.overdue).length, awaitingReview: r.awaitingReview.length, coverageGaps: r.coverage.length, revisions: r.revisions.length,
@@ -366,6 +393,14 @@ export function registerTransition(app: Hono<Env>, deps: Deps) {
     let add = 0;
     const scenario = r.baseline ? years.map((y) => { add += firm.filter((x) => String(x.planned_commissioning).startsWith(y)).reduce((a, x) => a + num(x.ac_mw), 0);
       return { year: y, addedReMw: Math.round(add * 100) / 100, projectedReCapacityShare: Math.round(((r.baseline!.reMw + add) / (r.baseline!.totalMw + add)) * 1000) / 10 }; }) : [];
+    if (c.req.query('format') === 'csv') {
+      const n = (v: unknown) => (v == null ? null : num(v));
+      const lines: unknown[][] = [['name', 'system', 'technology', 'segment', 'stage', 'stage_group', 'ac_mw', 'dc_mwp', 'storage_mw', 'storage_mwh', 'commissioned_year', 'planned_commissioning', 'responsible_org', 'data_status'],
+        ...r.rows.map((x) => [x.name, x.system_id, x.technology, x.segment, x.status, installed(x) ? 'installed' : pipe(x) ? 'pipeline' : x.status, n(x.ac_mw), n(x.dc_mwp), n(x.storage_mw), n(x.storage_mwh), x.commissioned_year ?? null, x.planned_commissioning ?? null, x.responsible_org ?? null, x.data_status]),
+        [], ['note', 'Installed and pipeline capacity are listed separately and never added together. AC, DC, storage power and storage energy are separate columns.'],
+        ['scenario', r.baseline ? `SCENARIO, not installed capacity: ${scenario.map((x) => `${x.year} ${x.projectedReCapacityShare}%`).join('; ') || 'no approved-or-later projects with a planned date'}` : 'no complete baseline year']];
+      return download(c, code, 'pipeline', { dataset: r.latest?.id ?? null }, lines, basis(r.latest ? [r.latest] : [], r.pub.excludedSynthetic));
+    }
     return c.json({
       jurisdiction: code, dataset: r.latest ? { id: r.latest.id, period: r.latest.period_label, version: num(r.latest.version) } : null,
       stages: PROJECT_STAGES.filter((st) => st !== 'planned' || r.rows.some((x) => x.status === 'planned')).map((st) => ({ stage: st, projects: r.rows.filter((x) => x.status === st).length, ...totalsFor((x) => x.status === st) })),
@@ -676,6 +711,23 @@ export function registerTransition(app: Hono<Env>, deps: Deps) {
       hashBasis: 'SHA-256 of the manifest as PostgreSQL jsonb text, computed by the database', verified: row.recomputed === row.manifest_sha256, reproduction, publishedAt: iso(row.published_at) });
   });
 
+  // Release history: every issued release of the jurisdiction (current and superseded), each with its manifest hash
+  // checked against the database, or marked legacy. Each manifest downloads from /releases/:datasetId.
+  app.get('/v1/transition/jurisdictions/:code/releases', async (c) => {
+    const p = requireAuth(c);
+    const code = CODE.parse(c.req.param('code'));
+    await rolesIn(p, code);
+    const rows = await tx(p, async (q) => (await q.query<Row>(`SELECT d.id, d.kind, d.title, d.period_label, d.version, d.state, d.synthetic, d.methodology_version, d.supersedes_id,
+        r.manifest_sha256, r.published_at, transition_manifest_sha256(r.manifest) = r.manifest_sha256 AS verified, l.reason AS legacy_reason
+      FROM transition_datasets d LEFT JOIN transition_releases r ON r.dataset_id=d.id LEFT JOIN transition_legacy_releases l ON l.dataset_id=d.id
+      WHERE d.jurisdiction=$1 AND d.state IN ('published','superseded') ORDER BY d.period_label DESC, d.kind, d.version DESC`, [code])).rows);
+    const shown = includeSynthetic() ? rows : rows.filter((d) => !d.synthetic);
+    return c.json({ jurisdiction: code, releases: shown.map((d) => ({ datasetId: d.id, kind: d.kind, title: d.title, period: d.period_label, version: num(d.version), state: d.state, synthetic: !!d.synthetic,
+      methodologyVersion: d.methodology_version, supersedesId: d.supersedes_id ?? null, manifestSha256: d.manifest_sha256 ?? null, publishedAt: iso(d.published_at), verified: d.manifest_sha256 ? d.verified === true : null,
+      legacy: d.legacy_reason != null, legacyReason: d.legacy_reason ?? null })), excludedSyntheticReleases: rows.length - shown.length,
+      note: 'A superseded release stays readable and is never overwritten. Legacy releases were issued before manifests were recorded and have none.' });
+  });
+
   // Country-owned regional sharing decision (publishers only).
   const Share = z.object({ optIn: z.boolean(), reason: z.string().min(3).max(300) });
   app.post('/v1/transition/jurisdictions/:code/sharing', async (c) => {
@@ -715,12 +767,23 @@ export function registerTransition(app: Hono<Env>, deps: Deps) {
       const systems = r.sys.filter((s) => s.jurisdiction === j.code).map((s) => s.id as string);
       const ind = computeIndicators(perJ.get(j.code as string)!.obs, systems, { allSystems: systems });
       const pick = (k: string) => { const x = ind.find((i) => i.indicator === k)!; return { value: x.value, unit: x.unit, inputStatus: x.inputStatus, reason: x.reason, coverage: x.coverage.level, method: x.method }; };
+      const periods = [...new Set(mine.filter((d) => OBS_KINDS.includes(d.kind as string)).map((d) => d.period_label as string))].sort();
       return { jurisdiction: j.code, name: j.name, included: true, synthetic: mine.some((d) => d.synthetic), methodologyVersions: [...new Set(mine.map((d) => d.methodology_version))],
+        compatibility: { periodBasis: periods.includes(period) ? (period.length === 4 ? 'annual dataset' : 'monthly dataset') : periods.length ? `${periods.length} monthly datasets` : 'none', boundary: systems,
+          methods: Object.fromEntries(['re_generation_share', 're_capacity_share'].map((k) => [k, ind.find((i) => i.indicator === k)?.method ?? null])) },
         reGenerationShare: pick('re_generation_share'), reSupplyShare: pick('re_supply_share'), reCapacityShare: pick('re_capacity_share'), fossilGenerationShare: pick('fossil_generation_share'), evStock: pick('ev_stock') };
     });
+    const inc = rows.filter((x) => x.included) as { synthetic: boolean; compatibility: { periodBasis: string; methods: Record<string, unknown> } }[];
+    const issues = [
+      ...(versions.size > 1 ? [`Different methodology registers: ${[...versions].join(', ')}.`] : []),
+      ...(new Set(inc.map((x) => x.compatibility.periodBasis.replace(/^\d+ /, ''))).size > 1 ? ['Periods are built differently (an annual dataset in one country, monthly datasets in another).'] : []),
+      ...(new Set(inc.map((x) => JSON.stringify(x.compatibility.methods))).size > 1 ? ['Indicator method versions differ between countries.'] : []),
+      ...(inc.some((x) => x.synthetic) && inc.some((x) => !x.synthetic) ? ['Synthetic and submitted data are mixed.'] : []),
+    ];
     await deps.db.sys((q) => audit(q, c, { tenantId: null, action: 'transition.regional.viewed', category: 'data_access', targetType: 'region', targetId: 'CARICOM', detail: { period } }));
     return c.json({
       period, region: 'CARICOM', harmonised: versions.size <= 1, methodologyVersions: [...versions], jurisdictions: rows,
+      compatibility: { comparable: issues.length === 0, issues, boundaryNote: 'Each country is shown for its own declared electricity systems; boundaries are listed per country and are not adjusted.' },
       dataBasis: basis(ds, r.ds.length - ds.length),
       note: 'Only published data that each country has chosen to share regionally, calculated with one methodology version. Not official regional statistics unless stated by the institutions concerned.',
     });
@@ -732,7 +795,7 @@ export function registerTransition(app: Hono<Env>, deps: Deps) {
     const code = CODE.parse(c.req.param('code'));
     await rolesIn(p, code);
     const period = PERIOD.parse(c.req.query('period') ?? '');
-    const format = c.req.query('format') === 'csv' ? 'csv' : 'json';
+    const format = c.req.query('format') === 'csv' ? 'csv' : c.req.query('format') === 'evidence' ? 'evidence' : 'json';
     const r = await tx(p, async (q) => {
       const all = await published(q, code);
       const inputs = await periodInputs(q, all.used, period);
@@ -745,7 +808,8 @@ export function registerTransition(app: Hono<Env>, deps: Deps) {
       const approvals = used.length ? (await q.query<Row>(`SELECT dataset_id, to_state, actor_role, at FROM transition_reviews WHERE dataset_id = ANY($1) AND to_state IN ('reviewed','approved','published') ORDER BY at`, [ids])).rows : [];
       const releases = used.length ? (await q.query<Row>('SELECT dataset_id, manifest_sha256, published_at, manifest FROM transition_releases WHERE dataset_id = ANY($1) ORDER BY published_at', [ids])).rows : [];
       const legacy = used.length ? (await q.query<Row>('SELECT dataset_id FROM transition_legacy_releases WHERE dataset_id = ANY($1)', [ids])).rows.map((x) => x.dataset_id) : [];
-      return { pub, ind, approvals, releases, legacy, notes: inputs.notes };
+      const decisions = format === 'evidence' ? await methodApprovals(q, code) : [];
+      return { pub, ind, approvals, releases, legacy, notes: inputs.notes, decisions };
     });
     const datasets = r.pub.used.map((d) => ({ id: d.id, kind: d.kind, title: d.title, period: d.period_label, version: num(d.version), methodologyVersion: d.methodology_version, source: d.source_statement, evidenceRef: d.evidence_ref ?? null, synthetic: !!d.synthetic,
       approvals: r.approvals.filter((a) => a.dataset_id === d.id).map((a) => ({ step: a.to_state, role: a.actor_role, at: iso(a.at) })),
@@ -760,12 +824,18 @@ export function registerTransition(app: Hono<Env>, deps: Deps) {
     }) } : null;
     const report = { jurisdiction: code, period, granularity: granularityOf(period), periodNotes: r.notes, indicators: r.ind, asIssued, datasets, methodRegister: METHOD_REGISTER_VERSION, methodologyRegister: TRANSITION_METHODS, factors: TRANSITION_FACTORS, dataBasis: basis(r.pub.used, r.pub.excludedSynthetic), disclaimer: DISCLAIMER, generatedAt: deps.now().toISOString() };
     await deps.db.sys((q) => audit(q, c, { tenantId: null, action: `transition.report.${format}`, category: 'data_access', targetType: 'jurisdiction', targetId: code, detail: { period } }));
+    if (format === 'evidence') {
+      // Methodology and evidence package: everything a reviewer needs to re-check the figures, with full manifests.
+      return c.json({ ...report, packageKind: 'tropos.transition.evidence/1', methodApprovals: r.decisions,
+        manifests: r.releases.map((x) => ({ datasetId: x.dataset_id, sha256: x.manifest_sha256, manifest: typeof x.manifest === 'string' ? JSON.parse(x.manifest as string) : x.manifest })),
+        verify: 'Each manifest hash is the SHA-256 of the manifest as PostgreSQL jsonb text; GET /v1/transition/releases/{datasetId} re-checks it and reproduces the outputs.' }, 200,
+        { 'content-disposition': `attachment; filename="tropos-transition-${code}-${period}-evidence.json"` });
+    }
     if (format === 'csv') {
-      const esc = (v: unknown) => { const s = v == null ? '' : String(v); const t = /^[=+\-@]/.test(s) ? `'${s}` : s; return /[",\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
       const lines = [['jurisdiction', 'period', 'indicator', 'value', 'unit', 'status', 'coverage', 'input_status', 'numerator', 'denominator', 'method', 'factor', 'reason'],
         ...r.ind.map((i) => [code, period, i.indicator, i.value, i.unit, i.status, i.coverage.level, i.inputStatus, i.numerator, i.denominator, i.method, i.factor ? `${i.factor.id} (${i.factor.status})` : null, i.reason]),
         [], ['data_basis', report.dataBasis.official ? 'official' : `not official: ${report.dataBasis.reasons.join(' ')}`], ['disclaimer', DISCLAIMER]];
-      return c.body(lines.map((l) => l.map(esc).join(',')).join('\n'), 200, { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': `attachment; filename="tropos-transition-${code}-${period}.csv"` });
+      return c.body(toCsv(lines), 200, { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': `attachment; filename="tropos-transition-${code}-${period}.csv"` });
     }
     return c.json(report);
   });
@@ -782,6 +852,11 @@ function dbRule(e: unknown): never {
   throw e;
 }
 
+/** CSV with spreadsheet formula injection neutralised (a leading = + - @ is quoted). Unknown values stay empty. */
+export function toCsv(lines: unknown[][]): string {
+  const esc = (v: unknown) => { const s = v == null ? '' : String(v); const t = /^[=+\-@]/.test(s) ? `'${s}` : s; return /[",\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
+  return lines.map((l) => l.map(esc).join(',')).join('\n');
+}
 const sha256 = (s: string) => createHash('sha256').update(s).digest('hex');
 /** Canonical JSON: keys sorted at every level, so the same manifest always hashes the same. */
 function canonical(v: unknown): string {
