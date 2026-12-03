@@ -11,7 +11,18 @@ const WEAKEST: DataStatus[] = ['simulated', 'projected', 'estimated', 'reported'
 export const RENEWABLE_TECH = ['solar_utility', 'solar_distributed', 'solar_ci', 'wind', 'geothermal', 'hydro', 'other_renewable'] as const;
 export const FOSSIL_TECH = ['diesel', 'hfo', 'other_fossil'] as const;
 export const GENERATION_TECH = [...RENEWABLE_TECH, ...FOSSIL_TECH] as const;
-export const DATASET_KINDS = ['generation', 'capacity', 'projects', 'ndc', 'ev'] as const;
+export const DATASET_KINDS = ['generation', 'capacity', 'projects', 'ndc', 'ev', 'policy'] as const;
+/** Project stages (Phase 6.2 §9). 'planned' is kept for records submitted before the stages were refined. */
+export const PIPELINE_STAGES = ['proposed', 'feasibility', 'approved', 'procurement', 'under_construction', 'planned'] as const;
+export const INSTALLED_STAGES = ['commissioned', 'operational'] as const;
+export const PROJECT_STAGES = ['proposed', 'feasibility', 'approved', 'procurement', 'under_construction', 'commissioned', 'operational', 'decommissioned', 'planned'] as const;
+/** Policy-workspace record types and the statuses each may DECLARE (declared, not calculated). */
+export const POLICY_STATUS: Record<string, readonly string[]> = {
+  milestone: ['declared'], action: ['planned', 'in_progress', 'implemented', 'discontinued'], deadline: ['upcoming', 'submitted', 'missed'],
+  policy: ['draft', 'adopted', 'superseded', 'withdrawn'], projection: ['scenario'], contribution: ['planned', 'in_progress', 'delivered'],
+};
+export interface PolicyItem { recordType: string; ref: string; targetCode: string | null; title: string; date: string | null; period: string | null; value: number | null; unit: string | null; status: string;
+  responsible: string | null; evidenceRef: string | null; conditionality: string | null; policyVersion: string | null; scenario: string | null; note: string | null }
 export type DatasetKind = (typeof DATASET_KINDS)[number];
 
 export const COVERAGES = ['complete', 'partial', 'not_applicable'] as const;
@@ -115,6 +126,10 @@ export interface Observation {
   /** null = a jurisdiction-wide (national) figure, allowed only for ev_stock. */
   systemId: string | null; period: string; metric: string; technology: string; value: number | null; dataStatus: DataStatus;
   coverage?: CoverageDecl;
+  /** Stated measurement uncertainty (Phase 6.2): explicit bounds, or ± percent. */
+  lower?: number | null; upper?: number | null; uncertaintyPct?: number | null;
+  confidence?: 'high' | 'medium' | 'low' | null;
+  estimationMethod?: string | null; sourceReliability?: string | null; verification?: string | null; missingReason?: string | null; coveragePct?: number | null;
 }
 export interface SystemCoverage { systemId: string; level: 'complete' | 'partial' | 'missing'; missing: string[]; partial: string[]; notApplicable: string[]; confirmedZero: string[] }
 /** How completely the inputs of one indicator are covered. */
@@ -137,7 +152,25 @@ export interface IndicatorValue {
   /** For storage: energy in MWh beside power in MW. */
   secondary?: { value: number | null; unit: string };
   factor?: { id: string; value: number; unit: string; status: TransitionFactor['status'] };
+  uncertainty?: { lower: number | null; upper: number | null; quantified: boolean; method: string; note: string; confidence: 'high' | 'medium' | 'low' | null };
 }
+
+export type Bound = [number, number];
+export const UNCERTAINTY_METHOD = 'Worst-case interval arithmetic over the bounds stated by submitters (lower/upper, or ± stated %). Sums add bounds; shares take the extreme combinations (lowest numerator with highest other terms, and the reverse). No independence between errors is assumed, so intervals are conservative; a confirmed zero is exact; any contributing value without a stated uncertainty makes the interval "not quantified".';
+/** Stated bounds of one observation: explicit bounds, else ± stated %, else an exact confirmed zero; otherwise unknown. */
+export function boundOf(o: Observation): Bound | null {
+  if (o.value == null) return null;
+  if (o.lower != null && o.upper != null) return [o.lower, o.upper];
+  if (o.uncertaintyPct != null) return [o.value * (1 - o.uncertaintyPct / 100), o.value * (1 + o.uncertaintyPct / 100)];
+  if (o.value === 0) return [0, 0];
+  return null;
+}
+function sumB(rows: Observation[]): Bound | null {
+  let lo = 0, hi = 0;
+  for (const o of rows) { const b = boundOf(o); if (!b) return null; lo += b[0]; hi += b[1]; }
+  return [lo, hi];
+}
+const addB = (a: Bound | null, b: Bound | null): Bound | null => (a && b ? [a[0] + b[0], a[1] + b[1]] : null);
 
 function weakest(list: DataStatus[]): DataStatus | null {
   return WEAKEST.find((s) => list.includes(s)) ?? null;
@@ -288,6 +321,33 @@ export function computeIndicators(obs: Observation[], systems: string[], opts: {
     if (c.level === 'unavailable') out.push(unavailable('ev_stock', national.length && !everySystem ? 'only a national registry total exists; it cannot be split by system' : `no vehicle-registry data for ${describeMissing(c.systems)}`, c));
     else out.push({ ...base('ev_stock'), value: sum(evPer.flatMap((x) => x.rows)), status: 'calculated', inputStatus: st(evPer.flatMap((x) => x.rows)), numerator: null, denominator: null, reason: null, notes: ['Sum of island-level registry rows for the selected systems.'], coverage: c });
   }
+  // ── stated measurement uncertainty, propagated by worst-case interval arithmetic (Phase 6.2 §6) ──
+  const gR = genRows.filter((o) => (RENEWABLE_TECH as readonly string[]).includes(o.technology)), gF = genRows.filter((o) => (FOSSIL_TECH as readonly string[]).includes(o.technology));
+  const iRows = imp.flatMap((x) => x.rows), eRows = exp.flatMap((x) => x.rows);
+  const cR = capRows.filter((o) => (RENEWABLE_TECH as readonly string[]).includes(o.technology)), cF = capRows.filter((o) => (FOSSIL_TECH as readonly string[]).includes(o.technology));
+  const ratio = (num: Bound | null, other: Bound | null): Bound | null => (num && other && num[0] + other[1] > 0 && num[1] + other[0] > 0 ? [num[0] / (num[0] + other[1]) * 100, num[1] / (num[1] + other[0]) * 100] : null);
+  const evRows = national.length && (!opts.allSystems || opts.allSystems.every((s) => systems.includes(s))) ? national : evPer.flatMap((x) => x.rows);
+  const unc: Record<string, Bound | null> = {
+    re_generation_share: ratio(sumB(gR), sumB(gF)),
+    fossil_generation_share: ratio(sumB(gF), sumB(gR)),
+    re_supply_share: ratio(sumB(gR), addB(sumB(gF), sumB(iRows))),
+    electricity_supplied: (() => { const a = addB(addB(sumB(gR), sumB(gF)), sumB(iRows)), e = sumB(eRows); return a && e ? [a[0] - e[1], a[1] - e[0]] as Bound : null; })(),
+    re_capacity_share: ratio(sumB(cR), sumB(cF)),
+    storage_capacity: sumB(sMw.flatMap((x) => x.rows)),
+    diesel_generation_co2: (() => { const l = sumB(fuel.flatMap((f) => f.rows)); return l ? [l[0] * DIESEL_FACTOR.value / 1000, l[1] * DIESEL_FACTOR.value / 1000] as Bound : null; })(),
+    ev_stock: sumB(evRows),
+  };
+  unc.power_sector_co2 = unc.diesel_generation_co2 ?? null;
+  const confidences = (k: string) => (k.includes('capacity') ? capRows : k === 'storage_capacity' ? sMw.flatMap((x) => x.rows) : k === 'ev_stock' ? evRows : k.includes('co2') ? fuel.flatMap((f) => f.rows) : [...genRows, ...iRows, ...eRows]).filter((o) => o.value !== 0).map((o) => o.confidence ?? null); // a confirmed zero is exact: no confidence needed
+  for (const i of out) {
+    if (i.value == null) { i.uncertainty = { lower: null, upper: null, quantified: false, method: UNCERTAINTY_METHOD, note: 'No value, so no interval.', confidence: null }; continue; }
+    const b = unc[i.indicator] ?? null;
+    const cs = confidences(i.indicator);
+    const confidence = cs.length && cs.every((c) => c) ? (cs.includes('low') ? 'low' : cs.includes('medium') ? 'medium' : 'high') : null;
+    i.uncertainty = b ? { lower: r1(Math.min(b[0], i.value)), upper: r1(Math.max(b[1], i.value)), quantified: true, method: UNCERTAINTY_METHOD,
+        note: i.factor ? 'Measurement uncertainty of fuel use only: the emission factor\'s own uncertainty is not quantified (factor unverified).' : 'Interval from the bounds stated by the submitters.', confidence }
+      : { lower: null, upper: null, quantified: false, method: UNCERTAINTY_METHOD, note: 'Not quantified: at least one contributing value has no stated uncertainty. No interval is assumed.', confidence };
+  }
   return out;
 }
 
@@ -297,7 +357,18 @@ export function computeIndicators(obs: Observation[], systems: string[], opts: {
  * summed. Anything less is unavailable for the year.
  */
 export function deriveAnnual(monthly: Observation[], year: string): { rows: Observation[]; notes: string[] } {
-  const months = Array.from({ length: 12 }, (_, i) => `${year}-${String(i + 1).padStart(2, '0')}`);
+  const r = derivePeriod(monthly, year, 12);
+  return { rows: r.rows, notes: r.complete ? ['Annual figures derived from twelve monthly datasets (flows summed; stocks at December).'] : r.notes };
+}
+
+/**
+ * Derive figures for January..`throughMonth` of `year` from monthly observations (year-to-date; 12 = full year).
+ * Flows are summed only when every month in the range is present for the same system, metric and technology;
+ * stocks take the level at `throughMonth` and are never summed. Anything less is unavailable — never interpolated.
+ */
+export function derivePeriod(monthly: Observation[], year: string, throughMonth: number): { rows: Observation[]; notes: string[]; complete: boolean } {
+  const months = Array.from({ length: throughMonth }, (_, i) => `${year}-${String(i + 1).padStart(2, '0')}`);
+  const last = months.at(-1)!;
   const inYear = monthly.filter((o) => months.includes(o.period));
   const keys = [...new Set(inYear.map((o) => `${o.systemId ?? ''}|${o.metric}|${o.technology}`))];
   const rows: Observation[] = []; const incomplete: string[] = [];
@@ -307,42 +378,56 @@ export function deriveAnnual(monthly: Observation[], year: string): { rows: Obse
     const base = { systemId: sys || null, period: year, metric, technology };
     if (isFlow(metric)) {
       const byMonth = months.map((m) => series.filter((o) => o.period === m));
-      if (byMonth.some((x) => x.length !== 1)) { incomplete.push(`${k} (${byMonth.filter((x) => x.length === 1).length}/12 months)`); rows.push({ ...base, value: null, dataStatus: 'unavailable', coverage: 'complete' }); continue; }
+      if (byMonth.some((x) => x.length !== 1)) { incomplete.push(`${k} (${byMonth.filter((x) => x.length === 1).length}/${throughMonth} months)`); rows.push({ ...base, value: null, dataStatus: 'unavailable', coverage: 'complete' }); continue; }
       const xs = byMonth.map((x) => x[0]!);
       if (xs.every((o) => declOf(o) === 'not_applicable')) { rows.push({ ...base, value: null, dataStatus: 'reported', coverage: 'not_applicable' }); continue; }
       if (xs.some((o) => o.value == null && declOf(o) !== 'not_applicable')) { rows.push({ ...base, value: null, dataStatus: 'unavailable', coverage: 'complete' }); continue; }
       rows.push({ ...base, value: sum(xs), dataStatus: weakest(xs.filter((o) => o.value != null).map((o) => o.dataStatus)) ?? 'reported', coverage: xs.some((o) => declOf(o) === 'partial') ? 'partial' : 'complete' });
     } else {
-      const dec = series.filter((o) => o.period === `${year}-12`);
-      if (dec.length !== 1) { incomplete.push(`${k} (no December level)`); rows.push({ ...base, value: null, dataStatus: 'unavailable', coverage: 'complete' }); continue; }
-      rows.push({ ...dec[0]!, period: year });
+      const end = series.filter((o) => o.period === last);
+      if (end.length !== 1) { incomplete.push(`${k} (no ${last} level)`); rows.push({ ...base, value: null, dataStatus: 'unavailable', coverage: 'complete' }); continue; }
+      rows.push({ ...end[0]!, period: year });
     }
   }
-  return { rows, notes: incomplete.length ? [`Annual figures derived from months are unavailable where months are missing: ${incomplete.slice(0, 6).join(', ')}${incomplete.length > 6 ? '…' : ''}.`] : ['Annual figures derived from twelve monthly datasets (flows summed; stocks at December).'] };
+  const label = throughMonth === 12 ? 'Annual figures derived from months' : `Year-to-date figures (January–${last})`;
+  return { rows, complete: incomplete.length === 0, notes: incomplete.length ? [`${label} are unavailable where months are missing: ${incomplete.slice(0, 6).join(', ')}${incomplete.length > 6 ? '…' : ''}.`] : [`${label}: flows summed over ${throughMonth} month(s); stocks at ${last}.`] };
+}
+
+/** Months between two YYYY-MM labels inclusive (max 120). */
+export function monthRange(from: string, to: string): string[] {
+  const out: string[] = []; let [y, m] = from.split('-').map(Number) as [number, number];
+  const [ty, tm] = to.split('-').map(Number) as [number, number];
+  while ((y < ty || (y === ty && m <= tm)) && out.length < 120) { out.push(`${y}-${String(m).padStart(2, '0')}`); m++; if (m > 12) { m = 1; y++; } }
+  return out;
 }
 
 // ── Submission CSV validation ──
 export interface ValidationIssue { line: number; message: string }
 export type ParsedRows =
   | { kind: 'observations'; rows: Observation[] }
-  | { kind: 'projects'; rows: { systemId: string; name: string; technology: string; segment: string; status: string; acMw: number | null; dcMwp: number | null; storageMw: number | null; storageMwh: number | null; commissionedYear: number | null; dataStatus: DataStatus }[] }
+  | { kind: 'projects'; rows: { systemId: string; name: string; technology: string; segment: string; status: string; acMw: number | null; dcMwp: number | null; storageMw: number | null; storageMwh: number | null; commissionedYear: number | null; dataStatus: DataStatus;
+    responsibleOrg: string | null; plannedCommissioning: string | null; milestones: { name: string; period: string; status: string }[] | null }[] }
+  | { kind: 'policy'; rows: PolicyItem[] }
   | { kind: 'ndc'; rows: { ndcVersion: string; code: string; scope: string; description: string; conditionality: string; baselineYear: number | null; targetYear: number; indicator: string | null; targetValue: number | null; unit: string | null; responsibleAgency: string | null; implementationStatus: string; evidenceRef: string | null;
     baselineValue: number | null; targetDirection: 'increase' | 'decrease' | 'maintain' | null }[] };
 
-const METRICS_FOR: Record<Exclude<DatasetKind, 'projects' | 'ndc'>, string[]> = {
+const METRICS_FOR: Record<Exclude<DatasetKind, 'projects' | 'ndc' | 'policy'>, string[]> = {
   generation: ['generation_mwh', 'imports_mwh', 'exports_mwh', 'demand_mwh', 'diesel_litres'],
   capacity: ['capacity_mw_ac', 'capacity_mwp_dc', 'storage_mw', 'storage_mwh'],
   ev: ['ev_stock'],
 };
 export const CSV_HEADERS: Record<DatasetKind, string[]> = {
-  generation: ['system_id', 'period', 'metric', 'technology', 'value', 'data_status', 'note', 'coverage'],
-  capacity: ['system_id', 'period', 'metric', 'technology', 'value', 'data_status', 'note', 'coverage'],
-  ev: ['system_id', 'period', 'metric', 'technology', 'value', 'data_status', 'note', 'coverage'],
-  projects: ['system_id', 'name', 'technology', 'segment', 'status', 'ac_mw', 'dc_mwp', 'storage_mw', 'storage_mwh', 'commissioned_year', 'data_status'],
+  generation: ['system_id', 'period', 'metric', 'technology', 'value', 'data_status', 'note', 'coverage', 'lower', 'upper', 'uncertainty_pct', 'confidence', 'estimation_method', 'source_reliability', 'verification', 'missing_reason', 'coverage_pct'],
+  capacity: ['system_id', 'period', 'metric', 'technology', 'value', 'data_status', 'note', 'coverage', 'lower', 'upper', 'uncertainty_pct', 'confidence', 'estimation_method', 'source_reliability', 'verification', 'missing_reason', 'coverage_pct'],
+  ev: ['system_id', 'period', 'metric', 'technology', 'value', 'data_status', 'note', 'coverage', 'lower', 'upper', 'uncertainty_pct', 'confidence', 'estimation_method', 'source_reliability', 'verification', 'missing_reason', 'coverage_pct'],
+  projects: ['system_id', 'name', 'technology', 'segment', 'status', 'ac_mw', 'dc_mwp', 'storage_mw', 'storage_mwh', 'commissioned_year', 'data_status', 'responsible_org', 'planned_commissioning', 'milestones'],
+  policy: ['record_type', 'ref', 'target_code', 'title', 'date', 'period', 'value', 'unit', 'status', 'responsible', 'evidence_ref', 'conditionality', 'policy_version', 'scenario', 'note'],
   ndc: ['ndc_version', 'code', 'scope', 'description', 'conditionality', 'baseline_year', 'target_year', 'indicator', 'target_value', 'unit', 'responsible_agency', 'implementation_status', 'evidence_ref', 'baseline_value', 'target_direction'],
 };
 /** Trailing columns that older files may omit (backwards compatible with Phase 6 templates). */
-const OPTIONAL_TRAILING: Record<DatasetKind, number> = { generation: 1, capacity: 1, ev: 1, projects: 0, ndc: 2 };
+const OPTIONAL_TRAILING: Record<DatasetKind, number> = { generation: 10, capacity: 10, ev: 10, projects: 3, ndc: 2, policy: 0 };
+export const SOURCE_RELIABILITY = ['metered', 'billing', 'survey', 'model', 'expert_judgement', 'unknown'] as const;
+export const VERIFICATION = ['unverified', 'self_checked', 'third_party_verified'] as const;
 export const PERIOD_RE = /^\d{4}(-(0[1-9]|1[0-2]))?$/;
 export const granularityOf = (period: string): 'annual' | 'monthly' => (period.length === 4 ? 'annual' : 'monthly');
 const TECH = [...GENERATION_TECH, 'battery', 'all', 'ev_bev', 'ev_phev'];
@@ -360,7 +445,7 @@ function splitCsv(text: string): string[][] {
 const numOrNull = (s: string | undefined): number | null | 'bad' => { const t = (s ?? '').trim(); if (t === '') return null; const n = Number(t); return Number.isFinite(n) && n >= 0 ? n : 'bad'; };
 
 /** Parse and validate a submission. `period` is the dataset's period label (YYYY or YYYY-MM); rows must fall in it. */
-export function validateSubmission(kind: DatasetKind, csv: string, ctx: { systems: string[]; period: string; synthetic?: boolean }): { ok: boolean; issues: ValidationIssue[]; parsed: ParsedRows | null; rowCount: number } {
+export function validateSubmission(kind: DatasetKind, csv: string, ctx: { systems: string[]; period: string; synthetic?: boolean; targets?: { code: string; unit: string | null }[] }): { ok: boolean; issues: ValidationIssue[]; parsed: ParsedRows | null; rowCount: number } {
   const lines = splitCsv(csv);
   const issues: ValidationIssue[] = [];
   if (lines.length < 2) return { ok: false, issues: [{ line: 1, message: 'the file needs a header row and at least one data row' }], parsed: null, rowCount: 0 };
@@ -408,7 +493,24 @@ export function validateSubmission(kind: DatasetKind, csv: string, ctx: { system
       if (metric === 'ev_stock' && typeof v === 'number' && !Number.isInteger(v)) issues.push({ line: r.line, message: 'a vehicle count is a whole number' });
       const key = `${sys}|${period}|${metric}|${tech}`;
       if (seen.has(key)) issues.push({ line: r.line, message: `duplicate row for ${sys || 'national'} ${period} ${metric} ${tech}` }); seen.add(key);
-      if (st && v !== 'bad') rows.push({ systemId: sys || null, period, metric, technology: tech, value: v, dataStatus: st, coverage: cov });
+      // Stated uncertainty and data-quality fields (all optional; never generated by Tropos).
+      const lo = numOrNull(r.get('lower')), hi = numOrNull(r.get('upper')), pct = numOrNull(r.get('uncertainty_pct')), cpct = numOrNull(r.get('coverage_pct'));
+      const conf = r.get('confidence'), rel = r.get('source_reliability'), ver = r.get('verification'), why = r.get('missing_reason');
+      if ([lo, hi, pct, cpct].includes('bad')) issues.push({ line: r.line, message: 'lower, upper, uncertainty_pct and coverage_pct must be non-negative numbers or empty' });
+      if ((lo === null) !== (hi === null)) issues.push({ line: r.line, message: 'give both lower and upper bounds, or neither' });
+      if (typeof lo === 'number' && typeof hi === 'number' && (typeof v !== 'number' || lo > v || v > hi)) issues.push({ line: r.line, message: 'bounds need a value with lower ≤ value ≤ upper' });
+      if (typeof pct === 'number' && (typeof v !== 'number' || pct > 100)) issues.push({ line: r.line, message: 'uncertainty_pct needs a value and must be at most 100' });
+      if (typeof pct === 'number' && typeof lo === 'number') issues.push({ line: r.line, message: 'give bounds or uncertainty_pct, not both' });
+      if (conf && !['high', 'medium', 'low'].includes(conf)) issues.push({ line: r.line, message: 'confidence must be high, medium or low' });
+      if (rel && !(SOURCE_RELIABILITY as readonly string[]).includes(rel)) issues.push({ line: r.line, message: `source_reliability must be one of ${SOURCE_RELIABILITY.join(', ')}` });
+      if (ver && !(VERIFICATION as readonly string[]).includes(ver)) issues.push({ line: r.line, message: `verification must be one of ${VERIFICATION.join(', ')}` });
+      if (why && (v !== null || cov === 'not_applicable')) issues.push({ line: r.line, message: 'missing_reason is for an unavailable value only' });
+      if (typeof cpct === 'number' && (cov !== 'partial' || cpct <= 0 || cpct >= 100)) issues.push({ line: r.line, message: 'coverage_pct is for a partial row only, between 0 and 100 (exclusive)' });
+      if (r.get('estimation_method').length > 300) issues.push({ line: r.line, message: 'estimation_method is at most 300 characters' });
+      if (st && v !== 'bad') rows.push({ systemId: sys || null, period, metric, technology: tech, value: v, dataStatus: st, coverage: cov,
+        lower: typeof lo === 'number' ? lo : null, upper: typeof hi === 'number' ? hi : null, uncertaintyPct: typeof pct === 'number' ? pct : null,
+        confidence: (conf || null) as Observation['confidence'], estimationMethod: r.get('estimation_method') || null, sourceReliability: rel || null, verification: ver || null,
+        missingReason: why || null, coveragePct: typeof cpct === 'number' ? cpct : null });
     }
     return { ok: issues.length === 0, issues, parsed: issues.length ? null : { kind: 'observations', rows }, rowCount: body.length };
   }
@@ -419,18 +521,57 @@ export function validateSubmission(kind: DatasetKind, csv: string, ctx: { system
       if (!ctx.systems.includes(sys)) issues.push({ line: r.line, message: `unknown electricity system ${sys || '(empty)'}` });
       if (!r.get('name')) issues.push({ line: r.line, message: 'name is required' });
       if (!['residential_distributed', 'commercial_industrial', 'utility_scale'].includes(seg)) issues.push({ line: r.line, message: 'segment must be residential_distributed, commercial_industrial or utility_scale' });
-      if (!['planned', 'under_construction', 'operational', 'decommissioned'].includes(stt)) issues.push({ line: r.line, message: 'status must be planned, under_construction, operational or decommissioned' });
+      if (!(PROJECT_STAGES as readonly string[]).includes(stt) || stt === 'planned') issues.push({ line: r.line, message: `status must be one of ${PROJECT_STAGES.filter((x) => x !== 'planned').join(', ')}` });
       if (![...GENERATION_TECH, 'battery'].includes(tech)) issues.push({ line: r.line, message: `unknown technology ${tech || '(empty)'}` });
       const n = { ac: numOrNull(r.get('ac_mw')), dc: numOrNull(r.get('dc_mwp')), sMw: numOrNull(r.get('storage_mw')), sMwh: numOrNull(r.get('storage_mwh')), yr: numOrNull(r.get('commissioned_year')) };
       if (Object.values(n).includes('bad')) issues.push({ line: r.line, message: 'capacities and year must be non-negative numbers or empty' });
       if (tech === 'battery' && (n.sMw == null || n.sMwh == null)) issues.push({ line: r.line, message: 'a battery project needs both storage_mw and storage_mwh' });
       if (tech !== 'battery' && n.ac == null) issues.push({ line: r.line, message: 'a generation project needs ac_mw (AC capacity)' });
-      if (stt === 'operational' && n.yr == null) issues.push({ line: r.line, message: 'an operational project needs commissioned_year' });
-      if (stt !== 'operational' && stt !== 'decommissioned' && n.yr != null) issues.push({ line: r.line, message: 'commissioned_year is only for operational or decommissioned projects (pipeline is kept separate)' });
+      const installed = ['commissioned', 'operational', 'decommissioned'].includes(stt);
+      if ((stt === 'operational' || stt === 'commissioned') && n.yr == null) issues.push({ line: r.line, message: 'a commissioned or operational project needs commissioned_year' });
+      if (!installed && n.yr != null) issues.push({ line: r.line, message: 'commissioned_year is only for commissioned, operational or decommissioned projects (pipeline is kept separate)' });
+      const pc = r.get('planned_commissioning');
+      if (pc && (!PERIOD_RE.test(pc) || installed)) issues.push({ line: r.line, message: 'planned_commissioning (YYYY or YYYY-MM) is for pipeline projects only' });
+      const ms = r.get('milestones') ? r.get('milestones').split(';').map((x) => x.trim()).filter(Boolean).map((x) => { const [name, period, status] = x.split('@').map((y) => y.trim()); return { name: name ?? '', period: period ?? '', status: status ?? '' }; }) : null;
+      if (ms && ms.some((m) => !m.name || !PERIOD_RE.test(m.period) || !['completed', 'scheduled', 'delayed'].includes(m.status))) issues.push({ line: r.line, message: 'milestones are "name@YYYY-MM@completed|scheduled|delayed" separated by ";"' });
       const st = status(r.line, r.get('data_status'));
-      if (st && !Object.values(n).includes('bad')) rows.push({ systemId: sys, name: r.get('name'), technology: tech, segment: seg, status: stt, acMw: n.ac as number | null, dcMwp: n.dc as number | null, storageMw: n.sMw as number | null, storageMwh: n.sMwh as number | null, commissionedYear: n.yr as number | null, dataStatus: st });
+      if (st && !Object.values(n).includes('bad')) rows.push({ systemId: sys, name: r.get('name'), technology: tech, segment: seg, status: stt, acMw: n.ac as number | null, dcMwp: n.dc as number | null, storageMw: n.sMw as number | null, storageMwh: n.sMwh as number | null, commissionedYear: n.yr as number | null, dataStatus: st,
+        responsibleOrg: r.get('responsible_org') || null, plannedCommissioning: pc || null, milestones: ms });
     }
     return { ok: issues.length === 0, issues, parsed: issues.length ? null : { kind: 'projects', rows }, rowCount: body.length };
+  }
+  if (kind === 'policy') {
+    const rows: PolicyItem[] = []; const refs = new Set<string>();
+    for (const r of body) {
+      const t = r.get('record_type'), ref = r.get('ref'), code = r.get('target_code'), per = r.get('period'), date = r.get('date'), val = numOrNull(r.get('value')), unit = r.get('unit'), stt = r.get('status');
+      if (!POLICY_STATUS[t]) { issues.push({ line: r.line, message: `record_type must be one of ${Object.keys(POLICY_STATUS).join(', ')}` }); continue; }
+      if (!ref) issues.push({ line: r.line, message: 'ref is required' });
+      if (refs.has(`${t}|${ref}`)) issues.push({ line: r.line, message: `duplicate ${t} ref ${ref}` }); refs.add(`${t}|${ref}`);
+      if (r.get('title').length < 3) issues.push({ line: r.line, message: 'title is required' });
+      if (!POLICY_STATUS[t]!.includes(stt)) issues.push({ line: r.line, message: `a ${t} status must be ${POLICY_STATUS[t]!.join(', ')} (declared by the institution, not calculated)` });
+      if (val === 'bad') issues.push({ line: r.line, message: 'value must be a non-negative number or empty' });
+      if (per && !PERIOD_RE.test(per)) issues.push({ line: r.line, message: 'period must be YYYY or YYYY-MM' });
+      if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) issues.push({ line: r.line, message: 'date must be YYYY-MM-DD' });
+      if (['milestone', 'projection', 'contribution'].includes(t) && !code) issues.push({ line: r.line, message: `a ${t} names the NDC target_code it relates to` });
+      if (['milestone', 'projection'].includes(t) && (!per || val === null)) issues.push({ line: r.line, message: `a ${t} needs a period and a value` });
+      if (t === 'projection' && !r.get('scenario')) issues.push({ line: r.line, message: 'a projection names its scenario (projections are never observations)' });
+      if (t === 'deadline' && !date) issues.push({ line: r.line, message: 'a deadline needs a date' });
+      if (t === 'policy' && !r.get('policy_version')) issues.push({ line: r.line, message: 'a policy needs policy_version' });
+      const cond = r.get('conditionality');
+      if (cond && !['conditional', 'unconditional'].includes(cond)) issues.push({ line: r.line, message: 'conditionality must be conditional or unconditional' });
+      // Milestones and projections are compared with their target: the unit must be the target's (checked against the
+      // published NDC when given). Contributions and actions carry their own units (e.g. MW of a project).
+      if (code && ctx.targets && ['milestone', 'projection'].includes(t)) {
+        const tg = ctx.targets.find((x) => x.code === code);
+        if (!tg) issues.push({ line: r.line, message: `target_code ${code} is not in the published NDC tracker` });
+        else if (val !== null && unit !== (tg.unit ?? '')) issues.push({ line: r.line, message: `unit "${unit || '(empty)'}" is not comparable with target ${code} (${tg.unit ?? 'no unit'})` });
+        else if (tg.unit === '%' && typeof val === 'number' && val > 100) issues.push({ line: r.line, message: 'a percentage cannot exceed 100' });
+      }
+      if (code && ctx.targets && !['milestone', 'projection'].includes(t) && !ctx.targets.some((x) => x.code === code)) issues.push({ line: r.line, message: `target_code ${code} is not in the published NDC tracker` });
+      rows.push({ recordType: t, ref, targetCode: code || null, title: r.get('title'), date: date || null, period: per || null, value: typeof val === 'number' ? val : null, unit: unit || null, status: stt,
+        responsible: r.get('responsible') || null, evidenceRef: r.get('evidence_ref') || null, conditionality: cond || null, policyVersion: r.get('policy_version') || null, scenario: r.get('scenario') || null, note: r.get('note') || null });
+    }
+    return { ok: issues.length === 0, issues, parsed: issues.length ? null : { kind: 'policy', rows }, rowCount: body.length };
   }
   const rows: Extract<ParsedRows, { kind: 'ndc' }>['rows'] = [];
   const indicators = CURRENT_METHODS.map((m) => m.indicator);

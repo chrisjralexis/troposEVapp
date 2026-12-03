@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { beginSignIn, completeSignIn, createBffSessionHolder, createTroposClient, TroposApiError, type KeyValueStore, type OidcSettings } from '@tropos/api-client';
 import { MixChart, TrendChart } from './charts';
+import { fmt, SeriesChart } from './analytics';
 import { authUnreachable, COVERAGE_TEXT, createLatest, PERIOD_RE, periodChoices, resolveAuth, type AuthState, type CoverageLevel } from './state';
 
 const API = (import.meta.env.VITE_TROPOS_API_URL as string | undefined) ?? '/api';
@@ -27,8 +28,8 @@ export const ACCOUNTS = [
   { email: 'transition.regional@example.invalid', label: 'Regional analyst (synthetic)', note: 'CARICOM comparison only' },
 ];
 
-type Section = 'dashboard' | 'register' | 'ndc' | 'submissions' | 'review' | 'methodology' | 'reports' | 'regional';
-const SECTIONS: [Section, string][] = [['dashboard', 'Country dashboard'], ['register', 'Project register'], ['ndc', 'NDC tracker'], ['submissions', 'Data submissions'], ['review', 'Review queue'],
+type Section = 'dashboard' | 'analytics' | 'quality' | 'register' | 'ndc' | 'submissions' | 'review' | 'methodology' | 'reports' | 'regional';
+const SECTIONS: [Section, string][] = [['dashboard', 'Country dashboard'], ['analytics', 'Monthly analytics'], ['quality', 'Data quality'], ['register', 'Project register'], ['ndc', 'NDC tracker'], ['submissions', 'Data submissions'], ['review', 'Review queue'],
   ['methodology', 'Methodology'], ['reports', 'Reports'], ['regional', 'Regional comparison']];
 const parse = (): { section: Section; code: string | null } => {
   const m = /^#\/(\w+)(?:\/([A-Z]{2}))?/.exec(location.hash);
@@ -131,11 +132,13 @@ export function TransitionApp() {
         {me.data.synthetic ? <div className="banner" role="note"><b>Synthetic demonstration data.</b> Nothing here was supplied by a government, utility or regulator. Grenada figures are invented; Islands A and B are fictional.</div> : null}
         {toast ? <div role="status" className={`banner`} style={toast.tone === 'ok' ? { background: 'var(--ok-bg)', color: 'var(--ok-fg)' } : undefined}>{toast.msg}</div> : null}
         {section === 'dashboard' && code ? <Dashboard client={client} code={code} /> : null}
+        {section === 'analytics' && code ? <Analytics client={client} code={code} /> : null}
+        {section === 'quality' && code ? <Quality client={client} code={code} /> : null}
         {section === 'register' && code ? <Register client={client} code={code} /> : null}
         {section === 'ndc' && code ? <Ndc client={client} code={code} /> : null}
         {section === 'submissions' && j ? <Submissions client={client} j={j} canSubmit={roles.has('contributor')} notify={notify} /> : null}
         {section === 'review' && code ? <Review client={client} code={code} roles={roles} notify={notify} /> : null}
-        {section === 'methodology' ? <Methodology methods={me.data.methods} factors={(me.data as any).factors} /> : null}
+        {section === 'methodology' ? <>{code ? <Approvals client={client} code={code} notify={notify} /> : null}<Methodology methods={me.data.methods} factors={(me.data as any).factors} /></> : null}
         {section === 'reports' && code ? <Reports client={client} code={code} bearer={bearer} /> : null}
         {section === 'regional' ? <Regional client={client} /> : null}
         <p className="sub" style={{ margin: 0 }}>{me.data.disclaimer}</p>
@@ -201,6 +204,9 @@ function Dashboard({ client, code }: { client: Client; code: string }) {
         <div className="v">{i.value == null ? '—' : `${i.status === 'partial' ? '≥ ' : ''}${i.value.toLocaleString('en-GB')}${i.unit === '%' ? ' %' : ` ${i.unit}`}`}{i.secondary?.value != null ? <span className="sub"> / {i.secondary.value} {i.secondary.unit}</span> : null}</div>
         <div className="row" style={{ gap: 6 }}><Status s={i.inputStatus} /><Coverage c={i.coverage?.level} /><MethodLink m={i.method} /></div>
         <div className="sub" style={{ marginTop: 6 }}>{i.reason ? `${i.status === 'partial' ? 'Partial' : 'Unavailable'}: ${i.reason}` : i.denominator != null ? `${n(i.numerator)} of ${n(i.denominator)}` : i.notes[0] ?? ''}</div>
+        {i.uncertainty?.quantified ? <div className="sub">Range {i.uncertainty.lower}–{i.uncertainty.upper}{i.unit === '%' ? ' %' : ` ${i.unit}`} (stated uncertainty{i.uncertainty.confidence ? `, ${i.uncertainty.confidence} confidence` : ''})</div>
+          : i.value != null ? <div className="sub">Uncertainty not quantified</div> : null}
+        {i.approval ? <div className="sub">{i.approval.status === 'approved' ? `Approved here: ${i.approval.institution} (${i.approval.reference})${i.approval.synthetic ? ' — SYNTHETIC' : ''}` : 'Definition not approved in this jurisdiction'}</div> : null}
         {i.factor ? <div className="sub">Factor {i.factor.id} ({i.factor.status})</div> : null}
       </div>
     );
@@ -230,6 +236,150 @@ function Dashboard({ client, code }: { client: Client; code: string }) {
   );
 }
 
+const BASIS: Record<string, string> = { annual_dataset: 'Complete year (annual dataset)', derived_12_months: 'Complete year (twelve monthly datasets)', year_to_date: 'Year to date', none: 'No data' };
+function Analytics({ client, code }: { client: Client; code: string }) {
+  const [g, setG] = useState<'monthly' | 'annual'>('monthly');
+  const [from, setFrom] = useState(''); const [to, setTo] = useState(''); const [sys, setSys] = useState('');
+  const qs = new URLSearchParams({ granularity: g, ...(from ? { from } : {}), ...(to ? { to } : {}), ...(sys ? { systems: sys } : {}), bySystem: '1' }).toString();
+  const d = useLoad<any>(() => client.request('GET', `/v1/transition/jurisdictions/${code}/series?${qs}`), [code, qs]);
+  const x = d.data;
+  const v = (p: any, k: string) => p.indicators?.[k] ?? null;
+  const val = (p: any, k: string, field: 'value' | 'numerator' | 'denominator' = 'value') => { const i = v(p, k); return i && i.status === 'calculated' ? i[field] : null; };
+  const why = (p: any, k: string) => (!p.hasData && p.hasData !== undefined ? p.reason : v(p, k)?.reason ?? (v(p, k)?.status === 'partial' ? 'partial coverage' : null));
+  const pts = (x?.points ?? []) as any[];
+  const label = (p: any) => (p.basis === 'year_to_date' ? `${p.period} (to ${p.through?.slice(5)})` : p.period);
+  const months = (x?.availableMonths ?? []) as string[];
+  return (
+    <>
+      <section className="card">
+        <div className="row" style={{ justifyContent: 'space-between', alignItems: 'flex-end' }}>
+          <div><h2>Monthly and annual analytics</h2><div className="sub">Published data only. Gaps are months without data or with incomplete coverage — never zero, never interpolated. Capacity and storage are end-of-period levels.</div></div>
+          <div className="row" style={{ alignItems: 'flex-end' }}>
+            <label>View<select value={g} onChange={(e) => { setG(e.target.value as 'monthly' | 'annual'); setFrom(''); setTo(''); }}><option value="monthly">Monthly</option><option value="annual">Annual</option></select></label>
+            <label>From<input value={from} onChange={(e) => setFrom(e.target.value)} placeholder={g === 'monthly' ? 'YYYY-MM' : 'YYYY'} size={8} aria-invalid={!!from && !(g === 'monthly' ? /^\d{4}-(0[1-9]|1[0-2])$/ : /^\d{4}$/).test(from)} /></label>
+            <label>To<input value={to} onChange={(e) => setTo(e.target.value)} placeholder={g === 'monthly' ? 'YYYY-MM' : 'YYYY'} size={8} aria-invalid={!!to && !(g === 'monthly' ? /^\d{4}-(0[1-9]|1[0-2])$/ : /^\d{4}$/).test(to)} /></label>
+            <label>Boundary<select value={sys} onChange={(e) => setSys(e.target.value)}><option value="">National (all systems)</option>{(x?.systems ?? []).map((s: any) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
+          </div>
+        </div>
+        {x ? <div className="sub" style={{ marginTop: 6 }}>{x.granularity === 'monthly' ? `${x.from} to ${x.to}` : `${x.from ?? '—'} to ${x.to ?? '—'}`} · {months.length} published month(s) available · {x.rules.join(' ')}</div> : null}
+        {x ? <Basis b={x.dataBasis} /> : null}
+      </section>
+      {d.error ? <p className="sub" role="alert">{d.error}</p> : !x ? <p className="sub" role="status">Loading analytics…</p> : pts.length === 0 ? <p className="sub">No published data in this range.</p> : (
+        <>
+          <SeriesChart id="an-share" title="Renewable share of generation" sub="% of net generation (re_generation_share@2.0). Battery discharge and imports excluded." unit="%" dp={1}
+            points={pts.map((p) => ({ period: label(p), value: val(p, 're_generation_share'), note: why(p, 're_generation_share') }))} />
+          <SeriesChart id="an-mix" title="Generation by source" sub="MWh. Renewable and fossil stacked; technology detail in the table view of the country dashboard." unit="MWh"
+            legend={[{ color: 'var(--renewable)', label: 'Renewable' }, { color: 'var(--fossil)', label: 'Fossil fuel' }]}
+            points={pts.map((p) => { const re = val(p, 're_generation_share', 'numerator'), all = val(p, 're_generation_share', 'denominator');
+              return { period: label(p), value: all, note: why(p, 're_generation_share'), segments: all == null ? undefined : [{ value: re, color: 'var(--renewable)', label: 'Renewable' }, { value: all - re, color: 'var(--fossil)', label: 'Fossil fuel' }] }; })} />
+          <SeriesChart id="an-supply" title="Electricity supplied" sub="MWh: generation + imports − exports (electricity_supplied@1.0). Not measured customer demand." unit="MWh"
+            points={pts.map((p) => ({ period: label(p), value: val(p, 'electricity_supplied'), note: why(p, 'electricity_supplied') }))} />
+          <SeriesChart id="an-cap" title="Installed generating capacity (level at period end)" sub="MW AC, operational. A stock: reported at quarter ends here; months without a reported level are gaps (never carried forward)." unit="MW" dp={1}
+            legend={[{ color: 'var(--renewable)', label: 'Renewable' }, { color: 'var(--fossil)', label: 'Fossil fuel' }]}
+            points={pts.map((p) => { const re = val(p, 're_capacity_share', 'numerator'), all = val(p, 're_capacity_share', 'denominator');
+              return { period: label(p), value: all, note: why(p, 're_capacity_share'), segments: all == null ? undefined : [{ value: re, color: 'var(--renewable)', label: 'Renewable' }, { value: all - re, color: 'var(--fossil)', label: 'Fossil fuel' }] }; })} />
+          <SeriesChart id="an-storage" title="Battery storage (level at period end)" sub="MW (energy in MWh in the table note). Not generation capacity." unit="MW" dp={1}
+            points={pts.map((p) => { const i = v(p, 'storage_capacity'); return { period: label(p), value: i?.status === 'calculated' ? i.value : null, note: i?.status === 'calculated' ? (i.secondary?.value != null ? `${i.secondary.value} MWh` : null) : why(p, 'storage_capacity') }; })} />
+          <SeriesChart id="an-co2" title="CO₂ from diesel generation (estimate)" sub="t CO₂ = litres × diesel_ipcc2006_v1 (factor UNVERIFIED). Diesel generation only — not total power-sector or economy-wide emissions." unit="t CO₂"
+            points={pts.map((p) => ({ period: label(p), value: val(p, 'diesel_generation_co2'), note: why(p, 'diesel_generation_co2') }))} />
+          {x.granularity === 'monthly' ? (
+            <section className="card"><h2>Year-on-year and by electricity system</h2>
+              <table><thead><tr><th>Month</th><th className="num">Renewable share</th><th className="num">Same month, previous year</th><th className="num">Change (points)</th>{(x.systems as any[]).map((s) => <th key={s.id} className="num">{s.name}</th>)}</tr></thead>
+                <tbody>{pts.map((p) => { const a = val(p, 're_generation_share'), b = p.previousYear?.reGenerationShare ?? null;
+                  return <tr key={p.period}><td>{p.period}</td><td className="num">{fmt(a, 1)}</td><td className="num">{fmt(b, 1)}</td><td className="num">{a != null && b != null ? fmt(Math.round((a - b) * 10) / 10, 1) : '—'}</td>
+                    {(x.systems as any[]).map((s) => <td key={s.id} className="num">{p.bySystem?.[s.id]?.value == null ? <span title={p.bySystem?.[s.id]?.reason ?? 'no data'}>—</span> : fmt(p.bySystem[s.id].value, 1)}</td>)}</tr>; })}</tbody></table>
+              <p className="sub">"—" means no data or incomplete coverage for that month (hover for the reason). Changes are shown only when both months are complete.</p>
+            </section>
+          ) : (
+            <section className="card"><h2>Annual and year-to-date</h2>
+              <table><thead><tr><th>Year</th><th>Basis</th><th className="num">Renewable share</th><th className="num">Supply share</th><th className="num">Supplied (MWh)</th><th className="num">Capacity share</th><th>Comparable period, previous year</th></tr></thead>
+                <tbody>{pts.map((p) => <tr key={p.period}><td>{p.period}</td><td>{BASIS[p.basis] ?? p.basis}{p.basis === 'year_to_date' ? ` (January–${p.through?.slice(5)})` : ''}{p.notes?.[0] && p.basis === 'year_to_date' ? <div className="sub">{p.notes[0]}</div> : null}</td>
+                  <td className="num">{fmt(val(p, 're_generation_share'), 1)}</td><td className="num">{fmt(val(p, 're_supply_share'), 1)}</td><td className="num">{fmt(val(p, 'electricity_supplied'))}</td><td className="num">{fmt(val(p, 're_capacity_share'), 1)}</td>
+                  <td>{p.ytdComparison ? <>{p.ytdComparison.period}: {fmt(p.ytdComparison.indicators.re_generation_share?.status === 'calculated' ? p.ytdComparison.indicators.re_generation_share.value : null, 1)} %</> : '—'}</td></tr>)}</tbody></table>
+              <p className="sub">A year-to-date figure is never a full year; it is compared only with the same months of the previous year.</p>
+            </section>
+          )}
+        </>
+      )}
+    </>
+  );
+}
+
+function Approvals({ client, code, notify }: { client: Client; code: string; notify: (m: string, t?: 'ok' | 'warn') => void }) {
+  const d = useLoad<any>(() => client.request('GET', `/v1/transition/jurisdictions/${code}/methods`), [code]);
+  const [f, setF] = useState({ key: 're_supply_share@1.0', institution: '', reference: '', evidenceRef: '', decidedOn: '', effectiveFrom: '' });
+  if (!d.data) return <section className="card"><p className="sub" role="status">{d.error ?? 'Loading approvals…'}</p></section>;
+  const x = d.data;
+  const propose = async () => {
+    const sub = x.subjects.find((s: any) => `${s.subject}@${s.version}` === f.key);
+    try { const r: any = await client.request('POST', `/v1/transition/jurisdictions/${code}/method-decisions`, { subjectKind: sub.kind, subject: sub.subject, version: sub.version, decision: 'approved',
+      institution: f.institution, reference: f.reference, evidenceRef: f.evidenceRef || undefined, decidedOn: f.decidedOn, effectiveFrom: f.effectiveFrom });
+      notify(`Recorded as decision ${r.id}; it takes effect only when another publisher confirms it.`); d.reload(); } catch (e) { notify(errText(e), 'warn'); }
+  };
+  const confirm = async (id: number) => { try { await client.request('POST', `/v1/transition/method-decisions/${id}/confirm`); notify(`Decision ${id} confirmed.`); d.reload(); } catch (e) { notify(errText(e), 'warn'); } };
+  return (
+    <section className="card"><h2>Approvals in this jurisdiction</h2>
+      <p className="sub">{x.note}{x.demonstration ? ' This is a demonstration jurisdiction: every decision here is SYNTHETIC.' : ''}</p>
+      <table><thead><tr><th>Definition or factor</th><th>Global status</th><th>Here ({x.period})</th></tr></thead>
+        <tbody>{x.subjects.filter((s: any) => s.globalStatus !== 'retired').map((s: any) => <tr key={`${s.subject}@${s.version}`}><td className="mono">{s.subject}@{s.version}</td><td>{s.globalStatus}</td>
+          <td>{s.approval.status === 'approved' ? <><span className="pill ok">APPROVED</span> {s.approval.institution} · {s.approval.reference} · {s.approval.decidedOn}{s.approval.synthetic ? <> <span className="pill warn">SYNTHETIC</span></> : null}</> : <span className="pill">{s.approval.status.replace('_', ' ').toUpperCase()}</span>}</td></tr>)}</tbody></table>
+      <h3 style={{ fontSize: 14 }}>Decision record (append-only)</h3>
+      {x.decisions.length === 0 ? <p className="sub">No decisions recorded.</p> : (
+        <table><thead><tr><th>#</th><th>Subject</th><th>Decision</th><th>Institution · reference</th><th>Effective</th><th>State</th></tr></thead>
+          <tbody>{x.decisions.map((r: any) => <tr key={r.id}><td>{r.id}</td><td className="mono">{r.subject}@{r.version}</td><td>{r.decision}{r.synthetic ? ' (synthetic)' : ''}</td><td>{r.institution} · {r.reference}{r.evidenceRef ? <div className="sub">{r.evidenceRef}</div> : null}</td>
+            <td>{r.effectiveFrom}{r.effectiveTo ? ` to ${r.effectiveTo}` : ' onwards'}</td>
+            <td>{r.state === 'confirmed' ? 'confirmed' : x.canConfirm && !r.proposedByYou ? <button onClick={() => confirm(r.id)}>Confirm</button> : 'awaiting confirmation by another publisher'}</td></tr>)}</tbody></table>
+      )}
+      {x.canPropose ? (
+        <details style={{ marginTop: 10 }}><summary>Record an institution's approval</summary>
+          <p className="sub">Record only a decision the institution has actually taken, with its reference. It takes effect when a different publisher confirms it.</p>
+          <div className="row" style={{ alignItems: 'flex-end' }}>
+            <label>Definition<select value={f.key} onChange={(e) => setF({ ...f, key: e.target.value })}>{x.subjects.filter((s: any) => s.globalStatus !== 'retired').map((s: any) => <option key={`${s.subject}@${s.version}`}>{s.subject}@{s.version}</option>)}</select></label>
+            <label>Institution<input value={f.institution} onChange={(e) => setF({ ...f, institution: e.target.value })} /></label>
+            <label>Reference<input value={f.reference} onChange={(e) => setF({ ...f, reference: e.target.value })} /></label>
+            <label>Evidence<input value={f.evidenceRef} onChange={(e) => setF({ ...f, evidenceRef: e.target.value })} /></label>
+            <label>Decided on<input type="date" value={f.decidedOn} onChange={(e) => setF({ ...f, decidedOn: e.target.value })} /></label>
+            <label>Effective from<input value={f.effectiveFrom} onChange={(e) => setF({ ...f, effectiveFrom: e.target.value })} placeholder="YYYY" size={6} /></label>
+            <button onClick={propose} disabled={f.institution.length < 3 || f.reference.length < 2 || !f.decidedOn || !PERIOD_RE.test(f.effectiveFrom)}>Record</button>
+          </div>
+        </details>) : null}
+    </section>
+  );
+}
+
+function Quality({ client, code }: { client: Client; code: string }) {
+  const d = useLoad<any>(() => client.request('GET', `/v1/transition/jurisdictions/${code}/quality`), [code]);
+  if (!d.data) return <section className="card"><p className="sub" role="status">{d.error ?? 'Loading data quality…'}</p></section>;
+  const x = d.data, s = x.summary;
+  const overdue = x.datasets.filter((r: any) => r.overdue);
+  return (
+    <>
+      <section className="card"><h2>National data quality · as of {x.asOf}</h2><Basis b={x.dataBasis} />
+        <div className="grid" style={{ marginTop: 10 }}>
+          {[['Overdue datasets', s.overdue], ['Awaiting review', s.awaitingReview], ['Coverage gaps', s.coverageGaps], ['Revisions', s.revisions], ['Definitions approved here', `${s.methodsApproved} of ${s.methodsTotal}`]].map(([l, v]) => (
+            <div key={l as string} className="card tile"><div className="l">{l}</div><div className="v">{v}</div></div>))}
+        </div>
+        <p className="sub">{x.deadlinesNote}</p>
+      </section>
+      <section className="card"><h2>Expected datasets</h2>
+        <table><thead><tr><th>Dataset</th><th>Period</th><th>Due by</th><th>State</th></tr></thead>
+          <tbody>{[...overdue, ...x.datasets.filter((r: any) => !r.overdue && r.state !== 'published').slice(0, 10)].map((r: any) => <tr key={`${r.kind}${r.period}`}><td>{r.kind}</td><td>{r.period}</td><td>{r.dueBy}</td><td>{r.overdue ? <span className="pill warn">OVERDUE</span> : null} {r.state}</td></tr>)}</tbody></table>
+        <p className="sub">{x.datasets.filter((r: any) => r.state === 'published').length} expected dataset(s) are published.</p>
+      </section>
+      <section className="card"><h2>Coverage gaps and unavailable indicators</h2>
+        <table><thead><tr><th>Period</th><th>Indicator</th><th>Coverage</th><th>Why</th></tr></thead>
+          <tbody>{x.coverageGaps.map((g: any, i: number) => <tr key={i}><td>{g.period}</td><td className="mono">{g.indicator}</td><td><Coverage c={g.level} /></td><td className="sub">{g.reason}</td></tr>)}</tbody></table>
+        {x.unavailableIndicators.period ? <p className="sub">Latest complete year {x.unavailableIndicators.period}: {x.unavailableIndicators.indicators.length ? x.unavailableIndicators.indicators.map((i: any) => i.indicator).join(', ') + ' unavailable' : 'every indicator available'}.</p> : null}
+      </section>
+      <section className="card"><h2>Awaiting review, revisions and stated uncertainty</h2>
+        <p className="sub">{x.awaitingReview.length ? `${x.awaitingReview.length} dataset(s) awaiting review: ${x.awaitingReview.map((r: any) => r.title).join('; ')}` : 'Nothing awaiting review that your role can see.'}</p>
+        <p className="sub">{x.revisions.length} revision(s): {x.revisions.map((r: any) => `${r.kind} ${r.period} v${r.version} (${r.state})`).join(', ') || 'none'}.</p>
+        <p className="sub">Latest month {x.uncertainty.period ?? '—'}: {x.uncertainty.withStatedUncertainty} of {x.uncertainty.values} values have stated uncertainty; {x.uncertainty.withConfidence} state a confidence; {x.uncertainty.verified} are third-party verified.</p>
+      </section>
+    </>
+  );
+}
+
 function Register({ client, code }: { client: Client; code: string }) {
   const d = useLoad<any>(() => client.request('GET', `/v1/transition/jurisdictions/${code}/register`), [code]);
   if (!d.data) return <p className="sub" role="status">{d.error ?? 'Loading…'}</p>;
@@ -242,8 +392,19 @@ function Register({ client, code }: { client: Client; code: string }) {
         <div className="card tile"><div className="l">Pipeline (planned, under construction)</div><div className="v">{n(t.pipeline.acMw, 'MW AC')}</div><div className="sub">{n(t.pipeline.dcMwp, 'MWp DC')} · storage {n(t.pipeline.storageMw, 'MW')} / {n(t.pipeline.storageMwh, 'MWh')}</div></div>
       </div>
       <p className="sub">{t.note}</p>
+      <h3 style={{ fontSize: 14 }}>By stage</h3>
+      <table><thead><tr><th>Stage</th><th className="num">Projects</th><th className="num">MW AC</th><th className="num">MWp DC</th><th className="num">Storage MW / MWh</th></tr></thead>
+        <tbody>{d.data.stages.map((x: any) => <tr key={x.stage}><td>{x.stage.replace(/_/g, ' ')}</td><td className="num">{x.projects}</td><td className="num">{n(x.acMw)}</td><td className="num">{n(x.dcMwp)}</td><td className="num">{x.storageMw == null ? '—' : `${x.storageMw} / ${n(x.storageMwh)}`}</td></tr>)}</tbody></table>
+      {d.data.pipelineScenario?.baseline ? (
+        <div className="card" style={{ margin: '12px 0', borderStyle: 'dashed' }} role="note" aria-label="Pipeline scenario">
+          <b>{d.data.pipelineScenario.label}</b>
+          <div className="sub">Baseline {d.data.pipelineScenario.baseline.period}: renewable capacity share {d.data.pipelineScenario.baseline.share} % ({n(d.data.pipelineScenario.baseline.reMw)} of {n(d.data.pipelineScenario.baseline.totalMw)} MW AC, operational).{d.data.pipelineScenario.target ? ` Target ${d.data.pipelineScenario.target.code}: ${d.data.pipelineScenario.target.value} ${d.data.pipelineScenario.target.unit} by ${d.data.pipelineScenario.target.year}.` : ''}</div>
+          <table><thead><tr><th>Year</th><th className="num">Renewable MW added (cumulative, if built as planned)</th><th className="num">Projected renewable capacity share</th></tr></thead>
+            <tbody>{d.data.pipelineScenario.steps.map((x: any) => <tr key={x.year}><td>{x.year}</td><td className="num">{x.addedReMw}</td><td className="num">{x.projectedReCapacityShare} % <span className="pill warn">PROJECTION</span></td></tr>)}</tbody></table>
+          <ul className="sub">{d.data.pipelineScenario.assumptions.map((a: string) => <li key={a}>{a}</li>)}</ul>
+        </div>) : null}
       <table><thead><tr><th>Project</th><th>System</th><th>Technology</th><th>Segment</th><th>Status</th><th className="num">MW AC</th><th className="num">MWp DC</th><th className="num">Storage MW / MWh</th><th>Year</th><th>Data</th></tr></thead>
-        <tbody>{d.data.projects.map((p: any, i: number) => <tr key={i}><td>{p.name}</td><td>{p.systemId}</td><td>{p.technology}</td><td>{p.segment.replace(/_/g, ' ')}</td><td>{p.status.replace(/_/g, ' ')}</td><td className="num">{n(p.acMw)}</td><td className="num">{n(p.dcMwp)}</td><td className="num">{p.storageMw == null ? '—' : `${p.storageMw} / ${n(p.storageMwh)}`}</td><td>{p.commissionedYear ?? '—'}</td><td><Status s={p.dataStatus} /></td></tr>)}</tbody></table>
+        <tbody>{d.data.projects.map((p: any, i: number) => <tr key={i}><td>{p.name}</td><td>{p.systemId}</td><td>{p.technology}</td><td>{p.segment.replace(/_/g, ' ')}</td><td>{p.status.replace(/_/g, ' ')}{p.plannedCommissioning ? <div className="sub">planned {p.plannedCommissioning}</div> : null}{p.responsibleOrg ? <div className="sub">{p.responsibleOrg}</div> : null}{p.milestones?.length ? <div className="sub">{p.milestones.map((m: any) => `${m.name} ${m.period} (${m.status})`).join('; ')}</div> : null}</td><td className="num">{n(p.acMw)}</td><td className="num">{n(p.dcMwp)}</td><td className="num">{p.storageMw == null ? '—' : `${p.storageMw} / ${n(p.storageMwh)}`}</td><td>{p.commissionedYear ?? '—'}</td><td><Status s={p.dataStatus} /></td></tr>)}</tbody></table>
     </section>
   );
 }
@@ -262,46 +423,97 @@ function Ndc({ client, code }: { client: Client; code: string }) {
             <td>{t.progress.assessed ? <><b>{n(t.progress.value)} {t.progress.unit}</b> <span className="sub">({t.progress.period})</span> <Status s={t.progress.inputStatus} /> <Coverage c={t.progress.coverage} /><div><MethodLink m={t.progress.method} /></div>
               {t.progress.laterUnavailable ? <div className="sub">{t.progress.laterUnavailable.period}: unavailable ({t.progress.laterUnavailable.reason})</div> : null}</> : <span className="sub">{t.progress.reason ?? t.progress.note}</span>}</td>
             <td>{t.progress.gap != null ? <>{n(t.progress.gap)} {t.progress.unit} to go{t.progress.progressPct != null ? <div className="sub">{n(t.progress.progressPct)} % of the way from the {t.progress.baseline?.source === 'observed' ? 'observed' : 'declared'} baseline</div> : null}</> : '—'}</td>
-            <td>{t.implementationStatus.replace(/_/g, ' ')}<div className="sub">declared, not calculated</div></td></tr>))}</tbody></table>
+            <td>{t.implementationStatus.replace(/_/g, ' ')}<div className="sub">declared, not calculated</div>
+              {t.actions?.length ? <div className="sub">Actions: {t.actions.map((a: any) => `${a.title} (${a.status.replace(/_/g, ' ')}, declared)`).join('; ')}</div> : null}</td></tr>))}</tbody></table>
+      <h3 style={{ fontSize: 14 }}>Trajectories, interim milestones and projections</h3>
+      <table><thead><tr><th>Target</th><th>Observed (complete years)</th><th>Year to date (not comparable)</th><th>Interim milestones (declared)</th><th>Projections (scenarios, not observations)</th><th>Contributions</th></tr></thead>
+        <tbody>{d.data.targets.filter((t: any) => t.group === 'energy_and_transport').map((t: any) => { const tr = t.progress?.trajectory ?? [];
+          return <tr key={t.code}><td className="mono">{t.code}</td>
+            <td>{tr.filter((x: any) => x.kind === 'observed_complete_year').map((x: any) => `${x.period}: ${x.value == null ? '—' : x.value}`).join(' · ') || '—'}</td>
+            <td>{tr.filter((x: any) => x.kind === 'observed_year_to_date').map((x: any) => `${x.period}: ${x.value == null ? '—' : x.value}`).join(' · ') || '—'}</td>
+            <td>{(t.milestones ?? []).map((m: any) => `${m.period}: ${m.value} ${m.unit}`).join(' · ') || '—'}</td>
+            <td>{(t.projections ?? []).map((m: any) => `${m.period}: ${m.value} ${m.unit} (${m.scenario})`).join(' · ') || '—'}</td>
+            <td>{(t.contributions ?? []).map((m: any) => `${m.title}: ${m.value ?? '—'} ${m.unit ?? ''} (${m.status})`).join(' · ') || '—'}</td></tr>; })}</tbody></table>
+      <p className="sub">Economy-wide and other-sector commitments are listed above but tracked separately: they need the national greenhouse-gas inventory.</p>
+      {d.data.policy ? (<>
+        <h3 style={{ fontSize: 14 }}>Policies, deadlines and actions {d.data.policy.dataset.synthetic ? <span className="pill warn">SYNTHETIC</span> : null}</h3>
+        <table><thead><tr><th>Type</th><th>Title</th><th>Version or date</th><th>Status (declared)</th><th>Responsible</th></tr></thead>
+          <tbody>{[...d.data.policy.policies, ...d.data.policy.deadlines, ...d.data.policy.actions].map((x: any) => <tr key={`${x.type}${x.ref}`}><td>{x.type}</td><td>{x.title}</td><td>{x.policyVersion ? `v${x.policyVersion}` : ''} {x.date ?? ''}</td>
+            <td>{x.status.replace(/_/g, ' ')}{x.overdue ? <> <span className="pill warn">OVERDUE</span></> : null}</td><td>{x.responsible ?? '—'}</td></tr>)}</tbody></table>
+        <p className="sub">{d.data.policy.distinctions.observations}; projections are {d.data.policy.distinctions.projections}; {d.data.policy.distinctions.declaredStatus}.</p>
+      </>) : null}
     </section>
   );
 }
 
-const TEMPLATES: Record<string, string> = {
-  generation: 'system_id,period,metric,technology,value,data_status,note,coverage\nGD-MAIN,2026,generation_mwh,diesel,,unavailable,,\nGD-MAIN,2026,generation_mwh,wind,,reported,,not_applicable\nGD-MAIN,2026,imports_mwh,all,,reported,,not_applicable\n',
-  capacity: 'system_id,period,metric,technology,value,data_status,note,coverage\nGD-MAIN,2026,capacity_mw_ac,solar_utility,,unavailable,,\n',
-  ev: 'system_id,period,metric,technology,value,data_status,note,coverage\nGD-MAIN,2026,ev_stock,ev_bev,,unavailable,,\n',
-  projects: 'system_id,name,technology,segment,status,ac_mw,dc_mwp,storage_mw,storage_mwh,commissioned_year,data_status\n',
-  ndc: 'ndc_version,code,scope,description,conditionality,baseline_year,target_year,indicator,target_value,unit,responsible_agency,implementation_status,evidence_ref,baseline_value,target_direction\n',
-};
 
+const SCOPES: [string, string, string][] = [['generation', 'generation', 'Generation by technology + diesel fuel'], ['imports_exports', 'generation', 'Imports and exports (generation dataset)'],
+  ['capacity', 'capacity', 'Installed capacity and storage'], ['ev', 'ev', 'Electric vehicle registrations'], ['projects', 'projects', 'Renewable project register'], ['ndc', 'ndc', 'NDC targets'],
+  ['policy', 'policy', 'Policy workspace: milestones, actions, deadlines, policies, projections']];
+
+/** Guided submission (Phase 6.2 §8): choose → template → file → check (nothing stored) → submit. */
 function Submissions({ client, j, canSubmit, notify }: { client: Client; j: { code: string; agencyId: string; agency: string }; canSubmit: boolean; notify: (m: string, t?: 'ok' | 'warn') => void }) {
   const list = useLoad<any>(() => client.request('GET', `/v1/transition/submissions?jurisdiction=${j.code}`), [j.code]);
-  const [f, setF] = useState({ kind: 'generation', period: String(new Date().getUTCFullYear()), title: '', sourceStatement: '', csv: TEMPLATES.generation!, synthetic: true });
-  const [issues, setIssues] = useState<{ line: number; message: string }[] | null>(null);
+  const [scope, setScope] = useState('generation');
+  const kind = SCOPES.find((x) => x[0] === scope)![1];
+  const [f, setF] = useState({ period: String(new Date().getUTCFullYear() - 1), title: '', sourceStatement: '', csv: '', synthetic: true });
+  const [issues, setIssues] = useState<{ line: number; message: string; guidance?: string | null }[] | null>(null);
+  const [preview, setPreview] = useState<any>(null);
   const [busy, setBusy] = useState(false);
+  const change = (patch: Partial<typeof f>) => { setF({ ...f, ...patch }); setPreview(null); setIssues(null); };
+  const template = async () => {
+    try {
+      const text: any = await client.request('GET', `/v1/transition/jurisdictions/${j.code}/templates/${scope}?period=${f.period}`);
+      const url = URL.createObjectURL(new Blob([String(text)], { type: 'text/csv' })); const a = document.createElement('a'); a.href = url; a.download = `tropos-${j.code}-${scope}-${f.period}-template.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(url), 10_000);
+      if (!f.csv) change({ csv: String(text) });
+    } catch (e) { notify(errText(e), 'warn'); }
+  };
+  const upload = async (file: File | undefined) => { if (file) change({ csv: await file.text() }); };
+  const check = async () => {
+    setBusy(true);
+    try { const r: any = await client.request('POST', '/v1/transition/submissions/preview', { jurisdiction: j.code, kind, period: f.period, csv: f.csv, synthetic: f.synthetic }); setPreview(r); setIssues(r.issues.length ? r.issues : null); }
+    catch (e) { notify(errText(e), 'warn'); } finally { setBusy(false); }
+  };
   const submit = async () => {
     setBusy(true); setIssues(null);
-    try { const r: any = await client.request('POST', '/v1/transition/submissions', { ...f, jurisdiction: j.code, agencyId: j.agencyId }); notify(`Submitted and validated (version ${r.version}, ${r.rows} rows). It now waits for review.`); list.reload(); }
+    try { const r: any = await client.request('POST', '/v1/transition/submissions', { ...f, kind, jurisdiction: j.code, agencyId: j.agencyId }); notify(`Submitted and validated (version ${r.version}, ${r.rows} rows). It now waits for review.`); setPreview(null); list.reload(); }
     catch (e) { if (e instanceof TroposApiError && (e.details as any)?.issues) setIssues((e.details as any).issues); else notify(errText(e), 'warn'); }
     finally { setBusy(false); }
   };
+  const step = (n: number, t: string) => <h3 style={{ fontSize: 14, margin: '14px 0 6px' }}><span className="pill">{n}</span> {t}</h3>;
   return (
     <>
       {canSubmit ? (
         <section className="card" aria-labelledby="sub-h">
           <h2 id="sub-h">New submission · {j.agency}</h2>
-          <p className="sub">Upload a CSV. It is validated before anything is stored. Leave a value empty only with data_status <span className="mono">unavailable</span>: missing data is never zero. Declare every technology for every system: a value, <span className="mono">0</span> (confirmed zero), or coverage <span className="mono">not_applicable</span>. Monthly data goes in a monthly dataset (period YYYY-MM). A correction is a new version.</p>
+          <p className="sub">Nothing is stored until step 5. Declare every row: a value, <span className="mono">0</span> for a confirmed zero, <span className="mono">unavailable</span> (with a reason if you can), or coverage <span className="mono">not_applicable</span> where the technology does not exist in that system. Missing data is never zero, and nothing is marked not applicable for you.</p>
+          {step(1, 'Choose the dataset and period')}
           <div className="row" style={{ alignItems: 'flex-end' }}>
-            <label>Dataset<select value={f.kind} onChange={(e) => setF({ ...f, kind: e.target.value, csv: TEMPLATES[e.target.value]! })}>{Object.keys(TEMPLATES).map((k) => <option key={k}>{k}</option>)}</select></label>
-            <label>Period (YYYY or YYYY-MM)<input value={f.period} onChange={(e) => setF({ ...f, period: e.target.value })} size={8} aria-invalid={!PERIOD_RE.test(f.period)} /></label>
+            <label>Dataset<select value={scope} onChange={(e) => { setScope(e.target.value); change({ csv: '' }); }}>{SCOPES.map(([k, , l]) => <option key={k} value={k}>{l}</option>)}</select></label>
+            <label>Period (YYYY or YYYY-MM)<input value={f.period} onChange={(e) => change({ period: e.target.value })} size={8} aria-invalid={!PERIOD_RE.test(f.period)} /></label>
+          </div>
+          {step(2, 'Get the template for this country\'s electricity systems')}
+          <button onClick={template} disabled={!PERIOD_RE.test(f.period)}>Download template</button> <span className="sub">Lists every system and technology; values and statuses are blank for you to complete.</span>
+          {step(3, 'Fill it in and paste or upload it')}
+          <label>Upload a file<input type="file" accept=".csv,text/csv" onChange={(e) => upload(e.target.files?.[0])} /></label>
+          <label style={{ marginTop: 8 }}>CSV<textarea className="mono" rows={8} value={f.csv} onChange={(e) => change({ csv: e.target.value })} /></label>
+          {step(4, 'Check the file (nothing is stored)')}
+          <button onClick={check} disabled={busy || f.csv.length < 10 || !PERIOD_RE.test(f.period)}>Check file</button>
+          {preview ? (
+            <div role="status" style={{ marginTop: 8 }}>
+              <b>{preview.ok ? 'Ready to submit.' : `Not ready: ${preview.issues.length} issue(s)${preview.provenance ? '; ' + preview.provenance : ''}.`}</b>
+              <div className="sub">This would be version {preview.wouldCreate.version}{preview.wouldCreate.supersedesOnPublication ? `, superseding published version ${preview.wouldCreate.supersedesOnPublication.version} only if it is approved and published` : ''}. {preview.note}</div>
+              {preview.indicatorPreview.length ? <ul className="sub">{preview.indicatorPreview.map((i: any) => <li key={i.indicator}><span className="mono">{i.indicator}</span>: {i.status === 'calculated' ? 'would be calculated' : `${i.status} — ${i.reason}`}</li>)}</ul> : null}
+            </div>) : null}
+          {issues ? <div role="alert" style={{ marginTop: 10 }}><b>Not stored: {issues.length} issue(s)</b>
+            <table><thead><tr><th>Line</th><th>Problem</th><th>How to fix it</th></tr></thead><tbody>{issues.slice(0, 50).map((i, k) => <tr key={k}><td>{i.line}</td><td>{i.message}</td><td className="sub">{i.guidance ?? ''}</td></tr>)}</tbody></table></div> : null}
+          {step(5, 'Describe and submit')}
+          <div className="row" style={{ alignItems: 'flex-end' }}>
             <label style={{ flex: 1, minWidth: 220 }}>Title<input value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} /></label>
           </div>
           <label style={{ marginTop: 10 }}>Source of the data (who produced it, how)<input value={f.sourceStatement} onChange={(e) => setF({ ...f, sourceStatement: e.target.value })} /></label>
-          <label style={{ marginTop: 10 }}>CSV<textarea className="mono" rows={8} value={f.csv} onChange={(e) => setF({ ...f, csv: e.target.value })} /></label>
-          <label style={{ marginTop: 10, display: 'flex', gap: 8, alignItems: 'center' }}><input type="checkbox" checked={f.synthetic} onChange={(e) => setF({ ...f, synthetic: e.target.checked })} /> This is synthetic test data</label>
-          <div className="row" style={{ marginTop: 10 }}><button className="primary" disabled={busy || f.title.length < 5 || f.sourceStatement.length < 10 || !PERIOD_RE.test(f.period)} onClick={submit}>{busy ? 'Validating…' : 'Validate and submit'}</button></div>
-          {issues ? <div role="alert" style={{ marginTop: 10 }}><b>Not stored: {issues.length} issue(s)</b><ul className="sub">{issues.slice(0, 30).map((i, k) => <li key={k}>Line {i.line}: {i.message}</li>)}</ul></div> : null}
+          <label style={{ marginTop: 10, display: 'flex', gap: 8, alignItems: 'center' }}><input type="checkbox" checked={f.synthetic} onChange={(e) => change({ synthetic: e.target.checked })} /> This is synthetic test data</label>
+          <div className="row" style={{ marginTop: 10 }}><button className="primary" disabled={busy || f.title.length < 5 || f.sourceStatement.length < 10 || !PERIOD_RE.test(f.period) || f.csv.length < 10} onClick={submit}>{busy ? 'Validating…' : 'Validate and submit'}</button></div>
         </section>
       ) : null}
       <DatasetTable client={client} rows={list.data?.data ?? []} title="Datasets" loading={list.loading} error={list.error} />
@@ -384,16 +596,24 @@ function Methodology({ methods, factors }: { methods: any[]; factors?: any[] }) 
 
 function Reports({ client, code, bearer }: { client: Client; code: string; bearer: () => Promise<string | null> }) {
   const [period, setPeriod] = useState('2025');
+  const [msg, setMsg] = useState<string | null>(null);
   const valid = PERIOD_RE.test(period);
   const r = useLoad<any>(valid ? () => client.request('GET', `/v1/transition/jurisdictions/${code}/report?period=${period}`) : null, [code, period]);
-  const download = async () => {
-    const res = await fetch(`${API}/v1/transition/jurisdictions/${code}/report?period=${period}&format=csv`, { headers: { authorization: `Bearer ${(await bearer()) ?? ''}` } });
-    if (!res.ok) return;
-    const url = URL.createObjectURL(await res.blob()); const a = document.createElement('a'); a.href = url; a.download = `tropos-transition-${code}-${period}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  const hist = useLoad<any>(() => client.request('GET', `/v1/transition/jurisdictions/${code}/releases`), [code]);
+  const save = async (path: string, name: string) => {
+    setMsg(null);
+    const res = await fetch(`${API}${path}`, { headers: { authorization: `Bearer ${(await bearer()) ?? ''}` } });
+    if (!res.ok) { setMsg(`Download failed (${res.status}).`); return; }
+    const url = URL.createObjectURL(await res.blob()); const a = document.createElement('a'); a.href = url; a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(url), 10_000);
   };
-  return (
-    <section className="card"><h2>Annual energy report card</h2>
-      <div className="row" style={{ alignItems: 'flex-end' }}><label>Period (YYYY or YYYY-MM)<input value={period} onChange={(e) => setPeriod(e.target.value)} size={8} aria-invalid={!valid} /></label><button onClick={download} disabled={!valid}>Download CSV</button></div>
+  const base = `/v1/transition/jurisdictions/${code}`;
+  const year = period.slice(0, 4);
+  return (<>
+    <section className="card report-print"><h2>Energy report card</h2>
+      <div className="row no-print" style={{ alignItems: 'flex-end' }}><label>Period (YYYY or YYYY-MM)<input value={period} onChange={(e) => setPeriod(e.target.value)} size={8} aria-invalid={!valid} /></label>
+        <button onClick={() => save(`${base}/report?period=${period}&format=csv`, `tropos-transition-${code}-${period}.csv`)} disabled={!valid}>Download CSV</button>
+        <button onClick={() => window.print()} disabled={!valid || !r.data}>Print</button></div>
+      <p className="print-only sub">Tropos Transition · {code} · {period} · printed {new Date().toISOString().slice(0, 10)}. Not official statistics.</p>
       {!valid ? <p className="sub" role="alert">Enter a year (2025) or a month (2025-06).</p> : r.data ? (
         <>
           <Basis b={r.data.dataBasis} />
@@ -401,11 +621,34 @@ function Reports({ client, code, bearer }: { client: Client; code: string; beare
           <table style={{ marginTop: 10 }}><thead><tr><th>Indicator</th><th className="num">Value</th><th>Input</th><th>Coverage</th><th>Method</th></tr></thead>
             <tbody>{r.data.indicators.map((i: any) => <tr key={i.indicator}><td>{i.name}{i.reason ? <div className="sub">{i.status === 'partial' ? 'Partial' : 'Unavailable'}: {i.reason}</div> : null}</td><td className="num">{i.value == null ? '—' : `${i.value.toLocaleString('en-GB')} ${i.unit}`}</td><td><Status s={i.inputStatus} /></td><td><Coverage c={i.coverage?.level} /></td><td><MethodLink m={i.method} /></td></tr>)}</tbody></table>
           <h3 style={{ fontSize: 14 }}>Datasets and approvals (evidence package)</h3>
-          <ul className="sub">{r.data.datasets.map((d: any) => <li key={d.id}>{d.title} · v{d.version} · {d.source} · {d.approvals.map((a: any) => `${a.step} by ${a.role}`).join(', ')}{d.release ? <> · release manifest <span className="mono">{d.release.manifestSha256.slice(0, 12)}…</span></> : ' · no release manifest (published before manifests were recorded)'}</li>)}</ul>
+          <ul className="sub">{r.data.datasets.map((d: any) => <li key={d.id}>{d.title} · v{d.version} · {d.source} · {d.approvals.map((a: any) => `${a.step} by ${a.role}`).join(', ')}{d.release?.manifestSha256 ? <> · release manifest <span className="mono">{d.release.manifestSha256.slice(0, 12)}…</span></> : ' · no release manifest (published before manifests were recorded)'}</li>)}</ul>
+          <p className="sub print-only">{r.data.disclaimer}</p>
         </>
       ) : <p className="sub">{r.error ?? 'Loading…'}</p>}
     </section>
-  );
+    <section className="card no-print" aria-label="Report downloads"><h2>Reports and exports</h2>
+      <p className="sub">Each download is limited to this jurisdiction, is recorded in the audit log and ends with its data basis and disclaimer. Unknown values are left empty, never 0.</p>
+      <table><thead><tr><th>Report</th><th>Contents</th><th></th></tr></thead><tbody>
+        <tr><td>Monthly national report</td><td className="sub">Every month of {year}: indicators with coverage, method and source datasets; missing months are marked as gaps.</td><td><button onClick={() => save(`${base}/series?granularity=monthly&from=${year}-01&to=${year}-12&format=csv`, `tropos-transition-${code}-${year}-monthly.csv`)}>Monthly CSV</button></td></tr>
+        <tr><td>Annual series</td><td className="sub">Each year with its basis (annual dataset, twelve months, or year to date).</td><td><button onClick={() => save(`${base}/series?granularity=annual&format=csv`, `tropos-transition-${code}-annual.csv`)}>Annual CSV</button></td></tr>
+        <tr><td>Data-quality report</td><td className="sub">Expected datasets and illustrative deadlines, coverage gaps, method approvals, revisions, unavailable indicators.</td><td><button onClick={() => save(`${base}/quality?format=csv`, `tropos-transition-${code}-data-quality.csv`)}>Quality CSV</button></td></tr>
+        <tr><td>Project pipeline report</td><td className="sub">Projects by stage; installed and pipeline listed separately; the scenario is labelled as such.</td><td><button onClick={() => save(`${base}/register?format=csv`, `tropos-transition-${code}-pipeline.csv`)}>Pipeline CSV</button></td></tr>
+        <tr><td>Methodology and evidence package</td><td className="sub">The {period} report with the method register, factors, recorded approvals and the full release manifests.</td><td><button disabled={!valid} onClick={() => save(`${base}/report?period=${period}&format=evidence`, `tropos-transition-${code}-${period}-evidence.json`)}>Evidence JSON</button></td></tr>
+      </tbody></table>
+      {msg ? <p className="sub" role="alert">{msg}</p> : null}
+    </section>
+    <section className="card no-print" aria-label="Release history"><h2>Release history</h2>
+      <p className="sub">{hist.data?.note ?? ''}</p>
+      {hist.data ? <table><thead><tr><th>Period</th><th>Dataset</th><th>Version</th><th>State</th><th>Manifest</th><th></th></tr></thead>
+        <tbody>{hist.data.releases.map((x: any) => <tr key={x.datasetId}><td>{x.period}</td><td>{x.title}{x.synthetic ? <> <span className="pill warn">SYNTHETIC</span></> : null}</td><td>v{x.version}</td><td>{x.state}</td>
+          <td>{x.legacy ? <span className="sub">Legacy: no manifest</span> : <><span className="mono">{x.manifestSha256.slice(0, 12)}…</span> {x.verified ? <span className="pill ok">verified</span> : <span className="pill warn">hash mismatch</span>}</>}</td>
+          <td>{x.legacy ? null : <button onClick={() => save(`/v1/transition/releases/${x.datasetId}`, `tropos-release-${x.datasetId}.json`)}>Manifest</button>}</td></tr>)}</tbody></table> : <p className="sub">{hist.error ?? 'Loading…'}</p>}
+    </section>
+    <section className="card no-print" aria-label="Public release page"><h2>Public release page <span className="pill">disabled</span></h2>
+      <p className="sub">Design only. A public page would show the published indicators, their data basis, method versions and release hashes, with no row-level data and no names. It stays disabled until the jurisdiction's institutions decide to publish, agree what appears and where it is hosted (docs/72-transition-reporting.md).</p>
+      <button disabled title="Disabled until an institution decides to publish">Publish public page</button>
+    </section>
+  </>);
 }
 
 function Regional({ client }: { client: Client }) {
@@ -420,10 +663,12 @@ function Regional({ client }: { client: Client }) {
         <>
           <p className="sub">{r.data.note}</p><Basis b={r.data.dataBasis} />
           {!r.data.harmonised ? <p className="sub" role="note">Not harmonised: datasets were submitted under different methodology registers ({r.data.methodologyVersions.join(', ')}).</p> : null}
-          <table style={{ marginTop: 10 }}><thead><tr><th>Jurisdiction</th><th>Renewable generation share</th><th>Renewable capacity share</th><th>Fossil-fuel share of generation</th><th>Electric vehicles</th></tr></thead>
+          {r.data.compatibility ? <div role="note" aria-label="Comparability" className="sub" style={{ marginTop: 8 }}><strong>{r.data.compatibility.comparable ? 'Comparable: same method versions and period construction.' : 'Compare with care:'}</strong>
+            {r.data.compatibility.issues.length ? <ul>{r.data.compatibility.issues.map((t: string) => <li key={t}>{t}</li>)}</ul> : null} {r.data.compatibility.boundaryNote}</div> : null}
+          <table style={{ marginTop: 10 }}><thead><tr><th>Jurisdiction</th><th>Renewable generation share</th><th>Renewable capacity share</th><th>Fossil-fuel share of generation</th><th>Electric vehicles</th><th>Boundary and period</th></tr></thead>
             <tbody>{r.data.jurisdictions.map((j: any) => j.included
-              ? <tr key={j.jurisdiction}><td>{j.name}{j.synthetic ? <> <span className="pill warn">SYNTHETIC</span></> : null}</td><td>{v(j.reGenerationShare)}</td><td>{v(j.reCapacityShare)}</td><td>{v(j.fossilGenerationShare)}</td><td>{v(j.evStock)}</td></tr>
-              : <tr key={j.jurisdiction}><td>{j.name}</td><td colSpan={4} className="sub">{j.reason}</td></tr>)}</tbody></table>
+              ? <tr key={j.jurisdiction}><td>{j.name}{j.synthetic ? <> <span className="pill warn">SYNTHETIC</span></> : null}</td><td>{v(j.reGenerationShare)}</td><td>{v(j.reCapacityShare)}</td><td>{v(j.fossilGenerationShare)}</td><td>{v(j.evStock)}</td><td className="sub">{j.compatibility ? <>{j.compatibility.boundary.join(', ')} · {j.compatibility.periodBasis} · generation share v{j.compatibility.methods.re_generation_share ?? '—'}</> : '—'}</td></tr>
+              : <tr key={j.jurisdiction}><td>{j.name}</td><td colSpan={5} className="sub">{j.reason}</td></tr>)}</tbody></table>
         </>
       ) : <p className="sub">{r.error ?? 'Loading…'}</p>}
     </section>

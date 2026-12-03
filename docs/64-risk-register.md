@@ -85,3 +85,25 @@ This register replaces the scattered risk notes in the phase reports.
 | R-44 | **Coverage declarations add submission burden** (every technology per system declared) | M | M | REAP, institutions | Templates and guidance in the app; agree a declaration template with the utility before the pilot |
 | R-45 | **Upgraded databases lose indicators** until data is resubmitted with declarations (correct behaviour, but surprising) | L | M | Eng | Documented in the upgrade notes; reseed demo databases |
 | R-46 | **Owner path is still privileged**: the database owner can disable triggers. Mitigated by role separation, not eliminated | L | H | REAP (DBA access), Eng | Restrict owner credentials to migrations; audit owner sessions at the provider |
+
+## Phase 6.2 update (3 Dec 2026)
+
+**Closed or mitigated:**
+
+| ID | Risk | Now | Evidence |
+|---|---|---|---|
+| R-47 | Transition release manifests: input row hashes missing, publication without a manifest, manifests forged afterwards, contents not checked against the database (all reproduced) | **Closed** (migration 0030) | `transition-release` |
+| R-48 | Operations revenue waterfall mixed currencies and subtracted VAT-inclusive refunds from ex-VAT revenue | **Closed** | `finance.test.ts` |
+| R-42 | Unconfirmed payment outcomes | **Further mitigated**: a case workflow with provider evidence only, four eyes, applied once and an append-only history. Matching against a real provider is still pending | `recon-cases` |
+| R-34 | `OpsApp.tsx` size | **Mitigated further**: finance view models extracted (`model/finance.ts`) | |
+
+**New or changed open risks:**
+
+| ID | Risk | L | I | Owner | Mitigation, next step |
+|---|---|---|---|---|---|
+| R-49 | **No one may reconcile driver top-ups**: wallet top-ups belong to `ten_public`, where no role holds `payments.refund` | H | M | REAP | Decide who reconciles top-ups (a finance role on the public tenant) before any real money flows |
+| R-50 | **Uncertainty is only as good as what institutions state**: worst-case bounds can be wide, and absent statements give "not quantified" | M | M | Institutions | Agree uncertainty guidance in the workshop (docs/71 §5) |
+| R-51 | **The regional mapping or the public page design is read as an endorsement** | M | H | REAP | Docs/72 states that no body has reviewed it. Do not present it externally without the bodies' review |
+| R-52 | **Synthetic method approvals mistaken for real ones** | L | H | Eng | Labelled SYNTHETIC everywhere. The database refuses non-synthetic decisions in a demonstration jurisdiction |
+| R-53 | **The sandbox provider lookup is a simulation** | M | H | REAP, Eng | No real settlement resolution until a verified provider API and an authorised integration-test plan exist |
+| R-54 | **Moderate advisories in Expo build tooling** (minimatch) | L | L | Eng | Build-time only. No compatible fix as of 3 Dec 2026 (docs/66 §4). Revisit on the next Expo 57 patch |

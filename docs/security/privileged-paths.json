@@ -31,7 +31,7 @@
     },
     "src/modules/assets.ts": {
       "count": 15,
-      "pattern": "load owner row \u2192 ownerTenant() \u2192 canRead/canWriteOwner() before use; audit writes; scan state updates; report and work-order acknowledgement load the site or work order then check siteAllowed() (Phase 5)"
+      "pattern": "load owner row → ownerTenant() → canRead/canWriteOwner() before use; audit writes; scan state updates; report and work-order acknowledgement load the site or work order then check siteAllowed() (Phase 5)"
     },
     "src/modules/auth.ts": {
       "count": 8,
@@ -67,11 +67,11 @@
     },
     "src/modules/integrations.ts": {
       "count": 8,
-      "pattern": "connection lookup \u2192 siteAllowed(energy.read/write) before use; backfill reads the site's time zone and moves the cursor only after siteAllowed(energy.write) (Phase 6)"
+      "pattern": "connection lookup → siteAllowed(energy.read/write) before use; backfill reads the site's time zone and moves the cursor only after siteAllowed(energy.write) (Phase 6)"
     },
     "src/modules/maintenance.ts": {
       "count": 12,
-      "pattern": "eligible assignees and plan/WO/alarm lookups \u2192 siteAllowed() before use; scheduled jobs (system actor)"
+      "pattern": "eligible assignees and plan/WO/alarm lookups → siteAllowed() before use; scheduled jobs (system actor)"
     },
     "src/modules/network.ts": {
       "count": 5,
@@ -158,8 +158,12 @@
       "pattern": "count of owner memberships of the organisation that owns a site the caller was just allowed to read (siteAllowed energy.read); returns a number only (Phase 6)"
     },
     "src/modules/transition.ts": {
+      "count": 11,
+      "pattern": "audit writes after the jurisdiction role check; regional comparison reads ONLY published datasets of jurisdictions that opted in (no row-level data returned); sharing decision written after the publisher check (the app role has no write grant on transition_jurisdictions) (Phase 6); Phase 6.2: two audit writes (methodology decision proposed / confirmed) after the role check and the append-only insert through RLS. Regional reads now aggregate monthly datasets through the same published-and-opted-in filter. Phase 6.2 §10: one audit write for every CSV export (download helper), after the jurisdiction role check."
+    },
+    "src/modules/recon-cases.ts": {
       "count": 8,
-      "pattern": "audit writes after the jurisdiction role check; regional comparison reads ONLY published datasets of jurisdictions that opted in (no row-level data returned); sharing decision written after the publisher check (the app role has no write grant on transition_jurisdictions) (Phase 6)"
+      "pattern": "Phase 6.2 reconciliation cases: payment and case lookups by id are checked against payments.refund for the payment's organisation before anything is returned (404 otherwise); unconfirmed list filtered to that organisation; case, event and payment writes after the same check, in one transaction, under the append-only and state-machine triggers of migration 0033; a capture is applied only on matching provider evidence by a second person (as for every other payment mutation, payments are written on the reviewed system path)"
     }
   }
 }

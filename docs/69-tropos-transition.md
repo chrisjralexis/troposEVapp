@@ -102,18 +102,27 @@ The full detail is in docs/phase6.1-progress.md §1–4. In summary:
 - Approved by the institution's designated officer.
 - Official national statistic: always "no". Only the national statistics authority can designate one.
 
+## 2b · Phase 6.2 changes (3 Dec 2026)
+
+- **Release integrity (migration 0030).** The database computes row hashes and manifest hashes. A manifest can be written only in the transaction that publishes its dataset, and every published release has a manifest or an explicit legacy record. Reproduction never substitutes newer methods.
+- **Monthly analytics.** There is a series API and charts. Missing months are gaps, never zeros. Stocks are never summed. A part year is labelled year to date.
+- **Methodology governance (0031).** Approvals are recorded per jurisdiction, are append-only, and need two different people. Approvals in the demonstration jurisdiction are synthetic.
+- **Stated uncertainty and data quality.** Uncertainty uses conservative interval arithmetic with no independence assumed; if any contributing input has no stated uncertainty, the result is "not quantified". A national data-quality dashboard was added.
+- **Submissions.** Per-country templates, a check that stores nothing, a five-step wizard, and a workshop package (docs/71).
+- **Policy and projects (0032).** A policy workspace covers milestones, actions, deadlines, versioned policies, projections and contributions. Project stages run from proposed to decommissioned, and a pipeline scenario is labelled as a scenario.
+- **Reports and exports.** Monthly, quality, pipeline and evidence downloads; release history; print layout; regional compatibility statement; public page designed and disabled (docs/72).
+
 ## 3 · Not built (identified as future)
 
 - Direct API ingestion from a utility or SCADA.
-- Monthly series beyond the annual MVP.
-- Uncertainty ranges.
 - Avoided-emissions methodology approved by an authority.
 - An energy-efficiency indicator set.
 - Translations.
-- Public (unauthenticated) publication pages.
+- Public (unauthenticated) publication pages: designed, but disabled until an institution decides (docs/72 §3).
 - Configurable small-count suppression for Transition (the MVP shows only national aggregates).
 - Hosting in-country.
-- Exports formatted to a specific external platform's template.
+- Exports formatted to a specific external platform's template. The CCREEE/ICAT mapping in docs/72 §4 is indicative and has not been reviewed by either.
+- Statistical (non-worst-case) uncertainty propagation, which needs evidence about correlations from the institutions.
 
 ## 4 · Interoperability (to assess with the institutions; nothing integrated)
 
@@ -171,12 +180,16 @@ Tropos should **feed**, not duplicate, existing institutional platforms. Before 
 
 ## 7 · Effort to take the MVP to a Grenada pilot (indicative; human-engineer hours)
 
-| Package | Hours |
-|---|---|
-| Hardening: monthly series, uncertainty fields, small-count rules, translations if needed, public release pages (if wanted) | 120–200 |
-| Institution onboarding: methodology workshops, data-template support, user set-up | 60–120 |
-| Hosting variant (if in-country or dedicated) and security review | 40–100 |
-| Pilot support (12 weeks) | 80–160 |
-| **Total** | **300–580 h** (US$13.5k–43.5k at US$45–75/h; XCD 36.5k–117.5k) |
+Revised in Phase 6.2:
+- monthly series, uncertainty fields, templates, a workshop package and report exports now exist;
+- the public page is designed but not built.
+
+| Package | Phase 6.1 estimate | Revised (Phase 6.2) |
+|---|---|---|
+| Hardening: small-count rules, translations if needed, public release page (if wanted), review of the Phase 6.2 features with the institutions | 120–200 | **50–110** |
+| Institution onboarding: methodology workshops (package exists), data-template support, user set-up | 60–120 | **50–100** |
+| Hosting variant (if in-country or dedicated) and security review | 40–100 | 40–100 |
+| Pilot support (12 weeks) | 80–160 | 80–160 |
+| **Total** | 300–580 h | **220–470 h** (US$9.9k–35.3k at US$45–75/h; XCD 26.7k–95.2k) |
 
 **Excluded:** institutional time; legal agreements; any in-country hosting costs.

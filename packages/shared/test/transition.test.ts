@@ -244,3 +244,37 @@ describe('NDC targets', () => {
     expect(ndcProgress(t, null, null)).toMatchObject({ gap: null, progressPct: null });
   });
 });
+
+describe('Phase 6.2: stated uncertainty, propagated conservatively', () => {
+  const withB = (rows: Observation[], f: (o: Observation) => Partial<Observation>) => rows.map((o) => (o.value != null && o.value !== 0 ? { ...o, ...f(o) } : o));
+  it('worst-case interval for a share: lowest numerator with highest other terms, and the reverse', () => {
+    const rows = withB(MAIN, () => ({ uncertaintyPct: 10 }));
+    const g = ind(computeIndicators(rows, ['GD-MAIN']), 're_generation_share');
+    // renewable 100 ±10 %, fossil 900 ±10 %: lower = 90/(90+990), upper = 110/(110+810)
+    expect(g.uncertainty).toMatchObject({ quantified: true, lower: 8.3, upper: 12 });
+    expect(g.value).toBe(10);
+  });
+  it('one contributing value without stated uncertainty makes the interval "not quantified" (never assumed)', () => {
+    const rows = withB(MAIN, (o) => (o.technology === 'solar_distributed' ? {} : { lower: o.value! * 0.98, upper: o.value! * 1.02 }));
+    expect(ind(computeIndicators(rows, ['GD-MAIN']), 're_generation_share').uncertainty).toMatchObject({ quantified: false, lower: null });
+  });
+  it('a confirmed zero is exact; totals add bounds; confidence is the weakest stated', () => {
+    const rows = withB(MAIN, (o) => ({ uncertaintyPct: 1, confidence: o.technology === 'solar_distributed' ? 'low' : 'high' }));
+    const s = ind(computeIndicators(rows, ['GD-MAIN']), 'electricity_supplied');
+    expect(s.uncertainty).toMatchObject({ quantified: true, lower: 990, upper: 1010, confidence: 'low' });
+  });
+  it('CSV: bounds both or neither, around the value; bounds or %, not both; enumerations; missing reason and coverage % only where meaningful', () => {
+    const H = 'system_id,period,metric,technology,value,data_status,note,coverage,lower,upper,uncertainty_pct,confidence,estimation_method,source_reliability,verification,missing_reason,coverage_pct';
+    const c = { systems: ['GD-MAIN'], period: '2025' };
+    const msgs = (row: string) => validateSubmission('generation', `${H}\n${row}`, c).issues.map((i) => i.message).join(' | ');
+    expect(msgs('GD-MAIN,2025,generation_mwh,diesel,100,reported,,,95,105,,high,,metered,self_checked,,')).toBe('');
+    expect(msgs('GD-MAIN,2025,generation_mwh,diesel,100,reported,,,95,,,,,,,,')).toMatch(/both lower and upper/);
+    expect(msgs('GD-MAIN,2025,generation_mwh,diesel,100,reported,,,101,105,,,,,,,')).toMatch(/lower ≤ value ≤ upper/);
+    expect(msgs('GD-MAIN,2025,generation_mwh,diesel,100,reported,,,95,105,5,,,,,,')).toMatch(/not both/);
+    expect(msgs('GD-MAIN,2025,generation_mwh,diesel,100,reported,,,,,,certain,,satellite,maybe,,')).toMatch(/confidence.*source_reliability.*verification/s);
+    expect(msgs('GD-MAIN,2025,generation_mwh,diesel,100,reported,,,,,,,,,,meter broken,')).toMatch(/missing_reason is for an unavailable value/);
+    expect(msgs('GD-MAIN,2025,generation_mwh,diesel,,unavailable,,,,,,,,,,meter broken,')).toBe('');
+    expect(msgs('GD-MAIN,2025,generation_mwh,diesel,100,reported,,,,,,,,,,,60')).toMatch(/coverage_pct is for a partial row/);
+    expect(msgs('GD-MAIN,2025,generation_mwh,solar_distributed,100,estimated,,partial,,,,,,,,,60')).toBe('');
+  });
+});

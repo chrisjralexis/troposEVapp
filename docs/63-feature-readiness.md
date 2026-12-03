@@ -148,3 +148,21 @@ Test paths:
 | Energy portfolio excludes synthetic facilities outside demo | IT | `report-integrity` §11 |
 | Unconfirmed payment outcomes listed in daily reconciliation | IT / EXT | `ambiguous-outcomes`; matching to a real provider's records needs a provider |
 | Transition monthly analytics, uncertainty fields, API ingestion, public release pages, institutional approval of methods | OUT / OWN | docs/69 §3 |
+
+## Phase 6.2 additions (3 Dec 2026)
+
+| Function | Status | Evidence |
+|---|---|---|
+| Release manifests computed and checked by the database; written only in the publishing transaction; legacy releases explicit | IT | `transition-release` (7), PostgreSQL 16 app role; upgrade drill (10 legacy, none invented) |
+| Monthly and annual analytics: gaps not zeros, stocks never summed, year to date labelled | IT | shared `transition` (periods), `transition` (analytics), e2e `transition` |
+| Per-jurisdiction methodology approvals (append-only, two people, synthetic in demo) | IT / OWN | `transition-governance`; real approval needs the national institutions |
+| Stated uncertainty (conservative intervals, "not quantified" when any input lacks it) and data-quality dashboard | IT | `transition-governance`, shared `transition`, e2e |
+| Submission templates, a check that stores nothing, five-step wizard, workshop package | IT / OWN | `transition-governance` §8, e2e; docs/71 (workshop not held) |
+| Policy workspace and project stages; pipeline scenario labelled | IT | `transition-governance` §5/§9, e2e |
+| Reports: monthly, quality, pipeline, evidence package, release history, print, regional compatibility | IT | `transition-reports` (5), e2e `transition` (13) |
+| Public release page | OUT (designed, disabled) / OWN | docs/72 §3 |
+| CCREEE / ICAT / ETF mapping | OWN | docs/72 §4: indicative, not reviewed by these bodies |
+| Operations revenue by currency and tax basis | IT | `apps/operations/tests/finance.test.ts` |
+| Payment reconciliation cases (provider evidence, four eyes, applied once, append-only history) | IT / EXT | `recon-cases` (4), e2e `operations`; real settlement needs a verified provider lookup |
+| Energy onboarding by segment, validated synthetic import samples | IT / OWN | `energy-samples` (3), docs/73; pilot clients to be selected |
+| REAP 200 kW AC / 223.2 kWp DC facility | Planned (unchanged) | `energy-ops` (telemetry unavailable, no interval) |

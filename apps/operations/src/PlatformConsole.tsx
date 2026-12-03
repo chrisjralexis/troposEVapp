@@ -2,6 +2,7 @@
 // Same card, type and colour system as the Claude Design screens (see AdminForms.tsx); no new visual language.
 // Every action goes through the API, which enforces least privilege, the two-person rule and audit.
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { caseEventText, reconExceptions, resolutionHint, type CaseEvent, type ReconReport } from './model/finance';
 
 export interface ConsoleProps { client: { request: <T = any>(m: 'GET' | 'POST', p: string, b?: unknown) => Promise<T> }; toast: (m: string, tone?: string) => void; userId: string; tenants?: { id: string; name: string }[] }
 
@@ -220,11 +221,11 @@ export function PlatformIntegrations({ client }: ConsoleProps) {
 }
 
 // ── Payment reconciliation (charge operator) ───────────────────────────────────────────────
-export function PaymentReconciliation({ client, tenants = [] }: ConsoleProps) {
+export function PaymentReconciliation({ client, tenants = [], toast }: ConsoleProps) {
   const [tenantId, setTenantId] = useState(tenants[0]?.id ?? '');
   const [date, setDate] = useState(new Date(Date.now() - 86_400_000).toISOString().slice(0, 10));
   const [r, reload, err] = useLoad<any>(client, tenantId ? `/v1/payments/reconciliation?date=${date}&tenantId=${tenantId}` : null);
-  const ex = r ? [...r.missingAtProvider.map((x: any) => ['Missing at provider', { ...x, troposMinor: x.amountMinor }]), ...r.missingInTropos.map((x: any) => ['Missing in Tropos', { ...x, providerMinor: x.amountMinor }]), ...r.amountMismatches.map((x: any) => ['Amount mismatch', x]), ...r.refundMismatches.map((x: any) => ['Refund mismatch', x])] : [];
+  const ex = r ? reconExceptions(r as ReconReport) : [];
   return (
     <Wrap>
       <div style={card}>
@@ -241,12 +242,61 @@ export function PaymentReconciliation({ client, tenants = [] }: ConsoleProps) {
               <Pill k={r.balanced ? 'balanced' : 'exceptions'} />
               <span style={sub}>Provider <span style={mono}>{r.provider}</span>{r.simulated ? ' (sandbox)' : ''} · {r.matched} matched · {ex.length} exception{ex.length === 1 ? '' : 's'}</span>
             </div>
-            <Table label="Reconciliation exceptions" cols={['Exception', 'Reference', 'Tropos', 'Provider']} empty="No exceptions for this day."
-              rows={ex.map(([kind, x]: any) => [kind, <span style={mono}>{x.paymentId ?? x.providerRef ?? '—'}</span>, x.troposMinor != null ? (x.troposMinor / 100).toFixed(2) : '—', x.providerMinor != null ? (x.providerMinor / 100).toFixed(2) : '—'])} />
+            <Table label="Reconciliation exceptions" cols={['Exception', 'Reference', 'Tropos', 'Provider', 'What to do']} empty="No exceptions for this day."
+              rows={ex.map((x) => [x.kind, <span style={mono}>{x.reference}</span>, x.tropos != null ? x.tropos.toFixed(2) : '—', x.provider != null ? x.provider.toFixed(2) : '—', <span style={sub}>{x.action}</span>])} />
           </>
         )}
       </div>
+      {tenantId ? <ReconCases client={client} tenantId={tenantId} toast={toast} /> : null}
     </Wrap>
+  );
+}
+
+/** Payments whose provider outcome is unknown, and their reconciliation cases (Phase 6.2 §11). The API enforces every
+ *  rule (provider evidence only, matching amount and currency, four eyes, applied once); this screen explains them. */
+function ReconCases({ client, tenantId, toast }: { client: ConsoleProps['client']; tenantId: string; toast: ConsoleProps['toast'] }) {
+  const [u, reloadU, errU] = useLoad<{ data: any[]; note: string }>(client, `/v1/payments/unconfirmed?tenantId=${tenantId}`);
+  const [cases, reloadC] = useLoad<{ data: any[] }>(client, `/v1/payments/recon-cases?tenantId=${tenantId}`);
+  const [open, setOpen] = useState<string | null>(null);
+  const [k, reloadK] = useLoad<any>(client, open ? `/v1/payments/recon-cases/${open}` : null);
+  const [ev, setEv] = useState({ source: 'provider_settlement_report', providerStatus: 'captured', providerRef: '', amount: '', currency: 'XCD', documentRef: '' });
+  const all = () => { reloadU(); reloadC(); reloadK(); };
+  const act = async (fn: () => Promise<unknown>, ok: string) => { try { await fn(); toast(ok); all(); } catch (e) { toast(errText(e), 'warn'); } };
+  const hint = k ? resolutionHint(k.state, k.events as CaseEvent[]) : null;
+  return (
+    <div style={card}>
+      <div style={h}>Unknown payment outcomes</div>
+      <div style={sub}>{u?.note ?? 'The provider may or may not have taken the money. Never retried; no receipt until provider evidence resolves it.'}</div>
+      {!u ? <Loading err={errU} /> : <Table label="Payments with an unknown outcome" cols={['Payment', 'What', 'Amount', 'Since', '']} empty="No payment with an unknown outcome."
+        rows={u.data.map((x) => [<span style={mono}>{x.paymentId}</span>, x.kind, `${(x.amount.amountMinor / 100).toFixed(2)} ${x.amount.currency}`, t16(x.createdAt),
+          x.case ? <button style={btn} onClick={() => setOpen(x.case.id)}>Case ({x.case.state})</button> : <button style={btn} onClick={() => void act(async () => { const r: any = await client.request('POST', `/v1/payments/${x.paymentId}/recon-cases`); setOpen(r.id); }, 'Case opened.')}>Open case</button>])} />}
+      {cases?.data.length ? <Table label="Reconciliation cases" cols={['Case', 'Payment', 'State', 'Payment status', '']} empty=""
+        rows={cases.data.map((c) => [<span style={mono}>{c.id}</span>, <span style={mono}>{c.paymentId}</span>, <Pill k={c.state === 'resolved' ? 'resolved' : c.state === 'escalated' ? 'warning' : 'open'}>{c.state.toUpperCase()}</Pill>, c.paymentStatus, <button style={btn} onClick={() => setOpen(c.id)}>View</button>])} /> : null}
+      {k ? (
+        <div style={{ marginTop: '14px', borderTop: '1px solid #EFEDE8', paddingTop: '12px' }} aria-label="Reconciliation case">
+          <div style={h}>Case <span style={mono}>{k.id}</span> · {k.amount ? `${(k.amount.amountMinor / 100).toFixed(2)} ${k.amount.currency}` : ''} · payment {k.paymentStatus}{k.receiptNumber ? ` · receipt ${k.receiptNumber}` : ''}</div>
+          <ol style={{ ...sub, paddingLeft: '18px' }}>{k.events.map((e: CaseEvent, i: number) => <li key={i}>{t16(e.at)} · {caseEventText(e)}{e.actorIsYou ? ' (you)' : ''}</li>)}</ol>
+          {k.state !== 'resolved' ? (<>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginTop: '8px' }}>
+              <button style={btn} onClick={() => void act(() => client.request('POST', `/v1/payments/recon-cases/${k.id}/lookup`), 'Provider searched; the result is recorded as evidence.')}>Search provider by our references</button>
+              {k.state === 'open' ? <button style={btn} onClick={() => { const reason = window.prompt('Why escalate to the provider? (at least 10 characters)'); if (reason) void act(() => client.request('POST', `/v1/payments/recon-cases/${k.id}/escalate`, { reason }), 'Escalated.'); }}>Escalate</button> : null}
+              <button style={hint?.canResolve ? dark : btn} disabled={!hint?.canResolve} onClick={() => { const note = window.prompt(`Resolve as ${hint!.resolution!.replace(/_/g, ' ')}. Note for the record (at least 10 characters):`); if (note) void act(() => client.request('POST', `/v1/payments/recon-cases/${k.id}/resolve`, { resolution: hint!.resolution, note }), 'Case resolved.'); }}>Resolve</button>
+            </div>
+            <div style={{ ...sub, marginTop: '6px' }}>{hint?.reason}</div>
+            <form onSubmit={(e) => { e.preventDefault(); void act(() => client.request('POST', `/v1/payments/recon-cases/${k.id}/evidence`, { source: ev.source, providerStatus: ev.providerStatus, documentRef: ev.documentRef,
+              ...(ev.providerRef ? { providerRef: ev.providerRef } : {}), ...(ev.amount ? { amountMinor: Math.round(Number(ev.amount) * 100), currency: ev.currency } : {}) }), 'Evidence recorded.'); }}
+              style={{ marginTop: '10px', display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(150px,1fr))', gap: '8px', alignItems: 'end' }}>
+              <label style={lbl}>Evidence from<select style={input} value={ev.source} onChange={(e) => setEv({ ...ev, source: e.target.value })}><option value="provider_settlement_report">Provider settlement report</option><option value="provider_portal_record">Provider portal record</option><option value="signed_webhook">Signed provider webhook</option></select></label>
+              <label style={lbl}>Provider says<select style={input} value={ev.providerStatus} onChange={(e) => setEv({ ...ev, providerStatus: e.target.value })}>{['captured', 'declined', 'not_found', 'unknown'].map((x) => <option key={x}>{x}</option>)}</select></label>
+              <label style={lbl}>Provider reference<input style={input} value={ev.providerRef} onChange={(e) => setEv({ ...ev, providerRef: e.target.value })} /></label>
+              <label style={lbl}>Amount<input style={input} inputMode="decimal" value={ev.amount} onChange={(e) => setEv({ ...ev, amount: e.target.value })} /></label>
+              <label style={lbl}>Currency<input style={input} value={ev.currency} onChange={(e) => setEv({ ...ev, currency: e.target.value.toUpperCase() })} maxLength={3} /></label>
+              <label style={lbl}>Document or record id<input style={input} required minLength={3} value={ev.documentRef} onChange={(e) => setEv({ ...ev, documentRef: e.target.value })} /></label>
+              <button style={btn} type="submit">Record evidence</button>
+            </form>
+          </>) : null}
+        </div>) : null}
+    </div>
   );
 }
 

@@ -1,6 +1,7 @@
 // Synthetic development seed. Idempotent: wipes and reloads fixture tenants.
 // Single source: @tropos/shared/fixtures (the same data the Driver app ships).
-import { CHARGING_SITES, ENERGY_SITES, FLEET_ASSIGNMENTS, NETWORK_TENANT, SITE_AGREEMENTS, TENANTS, TRANSITION_AGENCIES, TRANSITION_DATASETS, TRANSITION_JURISDICTIONS, TRANSITION_OPT_IN, TRANSITION_SYSTEMS, TRANSITION_USERS, USERS, VEHICLES } from '@tropos/shared/fixtures';
+import { CHARGING_SITES, ENERGY_SITES, FLEET_ASSIGNMENTS, NETWORK_TENANT, SITE_AGREEMENTS, TENANTS, TRANSITION_AGENCIES, TRANSITION_DATASETS, TRANSITION_MONTHLY_DATASETS, TRANSITION_JURISDICTIONS, TRANSITION_OPT_IN, TRANSITION_SYSTEMS, TRANSITION_USERS, USERS, VEHICLES } from '@tropos/shared/fixtures';
+import { insertObservation, writeManifest } from '../services/transition-data';
 import { priceSession, tariffFromDecimal, validateSubmission, METHOD_REGISTER_VERSION } from '@tropos/shared';
 import type { Db, Queryable } from './db';
 import { generateIntervals, SYNTHETIC_SCENARIOS } from '../integrations/energy/synthetic';
@@ -16,7 +17,10 @@ async function insertMany(q: Queryable, table: string, cols: string[], rows: unk
 
 const OCPP_ABBR = (id: string) => id.replace(/^(reap|gp|gog)-/, '').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 6);
 
-export interface SeedOptions { now?: Date; energyDays?: number }
+export interface SeedOptions { now?: Date; energyDays?: number;
+  /** Demo/e2e only: leave one recent anonymous card payment with an UNKNOWN provider outcome (status 'authorised', no
+   *  provider reference, no receipt) for the reconciliation-case journey. API test harnesses leave it off. */
+  unconfirmedDemoPayment?: boolean }
 
 export async function seed(db: Db, opts: SeedOptions = {}) {
   const now = opts.now ?? new Date();
@@ -150,6 +154,10 @@ export async function seed(db: Db, opts: SeedOptions = {}) {
     }
     await insertMany(q, 'charging_sessions', ['id', 'tenant_id', 'driver_tenant_id', 'user_id', 'vehicle_id', 'site_id', 'charger_id', 'connector_no', 'state', 'tariff_version_id', 'payment_method',
       'meter_start_wh', 'meter_stop_wh', 'requested_at', 'started_at', 'ended_at', 'gross_minor', 'net_minor', 'tax_minor', 'currency', 'simulated'], sessions, 200);
+    if (opts.unconfirmedDemoPayment) {
+      const last = [...payments].reverse().find((x) => x[1] === 'ten_reap' && x[4] === 'pay.sandbox');
+      if (last) { last[5] = null; last[8] = 'authorised'; }
+    }
     await insertMany(q, 'payments', ['id', 'tenant_id', 'session_id', 'user_id', 'provider', 'provider_ref', 'amount_minor', 'currency', 'status', 'created_at'], payments, 300);
 
     // Gap-free receipt numbers for historical captured payments, then continue the sequences.
@@ -192,7 +200,16 @@ async function seedTransition(q: Queryable, now: Date) {
   await insertMany(q, 'transition_regional_members', ['user_id', 'agency_id'], TRANSITION_USERS.filter((u) => !u.jurisdiction).map((u) => [u.id, u.agency]));
   const reviewer = (j: string) => TRANSITION_USERS.find((u) => u.jurisdiction === j && (u.roles as readonly string[]).includes('reviewer'))!.id;
   const publisher = (j: string) => TRANSITION_USERS.find((u) => u.jurisdiction === j && (u.roles as readonly string[]).includes('publisher'))!.id;
-  for (const [i, d] of TRANSITION_DATASETS.entries()) {
+  // SYNTHETIC per-jurisdiction methodology approvals (Grenada only; Island A has none, so nothing carries over).
+  // Proposed by the regulator analyst, confirmed by the ministry director: two different people.
+  for (const [subject, version] of [['re_generation_share', '2.0'], ['re_capacity_share', '1.0']] as const) {
+    const id = (await q.query<{ id: number }>(`INSERT INTO transition_method_decisions (jurisdiction,subject_kind,subject,version,decision,institution,reference,evidence_ref,decided_on,effective_from,applicability,limitations,synthetic,proposed_by,created_at)
+      VALUES ('GD','method',$1,$2,'approved','Ministry responsible for energy (synthetic account)',$3,'synthetic demonstration — no real decision exists','2026-06-30','2023',
+      'National reporting of the electricity sector, all three electricity systems','Synthetic demonstration approval: not a decision of the Government of Grenada',true,'usr_tr_review',$4) RETURNING id`,
+      [subject, version, `SYNTHETIC-APPROVAL-${subject.toUpperCase()}`, at(300)])).rows[0]!.id;
+    await q.query(`INSERT INTO transition_method_confirmations (decision_id,jurisdiction,confirmed_by,confirmed_at) VALUES ($1,'GD','usr_tr_publish',$2)`, [id, at(299)]);
+  }
+  for (const [i, d] of [...TRANSITION_DATASETS, ...TRANSITION_MONTHLY_DATASETS].entries()) {
     const systems = TRANSITION_SYSTEMS.filter((x) => x.jurisdiction === d.jurisdiction).map((x) => x.id);
     const v = validateSubmission(d.kind, d.csv, { systems, period: d.period, synthetic: true });
     if (!v.ok || !v.parsed) throw new Error(`synthetic Transition dataset ${d.id} is invalid: ${v.issues.map((x) => `${x.line}: ${x.message}`).join('; ')}`);
@@ -209,15 +226,22 @@ async function seedTransition(q: Queryable, now: Date) {
         JSON.stringify({ ok: true, rows: v.rowCount, issues: [] }), d.submittedBy, at(200 - i), METHOD_REGISTER_VERSION]);
     await record(0);
     const p = v.parsed;
-    if (p.kind === 'observations') for (const o of p.rows) await q.query(`INSERT INTO transition_observations (dataset_id,jurisdiction,system_id,period_label,metric,technology,value,data_status,coverage) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
-      [d.id, d.jurisdiction, o.systemId, o.period, o.metric, o.technology, o.value, o.dataStatus, o.coverage ?? 'complete']);
-    if (p.kind === 'projects') for (const o of p.rows) await q.query(`INSERT INTO transition_projects (dataset_id,jurisdiction,system_id,name,technology,segment,status,ac_mw,dc_mwp,storage_mw,storage_mwh,commissioned_year,data_status) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
-      [d.id, d.jurisdiction, o.systemId, o.name, o.technology, o.segment, o.status, o.acMw, o.dcMwp, o.storageMw, o.storageMwh, o.commissionedYear, o.dataStatus]);
+    if (p.kind === 'observations') for (const o of p.rows) await insertObservation(q, d.id, d.jurisdiction, o);
+    if (p.kind === 'projects') for (const o of p.rows) await q.query(`INSERT INTO transition_projects (dataset_id,jurisdiction,system_id,name,technology,segment,status,ac_mw,dc_mwp,storage_mw,storage_mwh,commissioned_year,data_status,responsible_org,planned_commissioning,milestones) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
+        [d.id, d.jurisdiction, o.systemId, o.name, o.technology, o.segment, o.status, o.acMw, o.dcMwp, o.storageMw, o.storageMwh, o.commissionedYear, o.dataStatus, o.responsibleOrg, o.plannedCommissioning, o.milestones ? JSON.stringify(o.milestones) : null]);
+      if (p.kind === 'policy') for (const o of p.rows) await q.query(`INSERT INTO transition_policy_items (dataset_id,jurisdiction,record_type,ref,target_code,title,item_date,period_label,value,unit,status,responsible,evidence_ref,conditionality,policy_version,scenario,note) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
+      [d.id, d.jurisdiction, o.recordType, o.ref, o.targetCode, o.title, o.date, o.period, o.value, o.unit, o.status, o.responsible, o.evidenceRef, o.conditionality, o.policyVersion, o.scenario, o.note]);
+
     if (p.kind === 'ndc') for (const o of p.rows) await q.query(`INSERT INTO transition_ndc_targets (dataset_id,jurisdiction,ndc_version,code,scope,description,conditionality,baseline_year,target_year,indicator,target_value,unit,responsible_agency,implementation_status,evidence_ref,baseline_value,target_direction) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
       [d.id, d.jurisdiction, o.ndcVersion, o.code, o.scope, o.description, o.conditionality, o.baselineYear, o.targetYear, o.indicator, o.targetValue, o.unit, o.responsibleAgency, o.implementationStatus, o.evidenceRef, o.baselineValue, o.targetDirection]);
     for (let k = 1; k < steps.length; k++) {
       await q.query('UPDATE transition_datasets SET state=$2 WHERE id=$1', [d.id, steps[k]![1]]);
       await record(k);
+    }
+    // A published release always has its manifest (migration 0030), written in the publishing transaction.
+    if (d.state === 'published') {
+      const row = (await q.query<Record<string, unknown>>('SELECT * FROM transition_datasets WHERE id=$1', [d.id])).rows[0]!;
+      await writeManifest(q, row, publisher(d.jurisdiction), at(200 - i - 0.5));
     }
   }
 }

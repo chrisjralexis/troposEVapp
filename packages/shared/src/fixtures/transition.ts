@@ -44,7 +44,7 @@ export const TRANSITION_USERS = [
   { id: 'usr_tr_regional', email: 'transition.regional@example.invalid', displayName: 'Regional analyst (synthetic)', jurisdiction: null, agency: 'tag_regional', roles: [] },
 ] as const;
 
-const G = 'system_id,period,metric,technology,value,data_status,note,coverage';
+const G = 'system_id,period,metric,technology,value,data_status,note,coverage,lower,upper,uncertainty_pct,confidence,estimation_method,source_reliability,verification,missing_reason,coverage_pct';
 /** Technologies that do not exist in these (synthetic) systems are DECLARED not applicable, so that coverage is
  *  explicit: a missing declaration makes national indicators unavailable (Phase 6.1 coverage rules). */
 const NA_GEN = ['wind', 'geothermal', 'hydro', 'other_renewable', 'hfo', 'other_fossil'];
@@ -77,21 +77,39 @@ export const TRANSITION_DATASETS: TransitionDatasetFixture[] = [
   { id: 'tds_gd_ev_2025', jurisdiction: 'GD', agency: 'tag_gd_stats', kind: 'ev', title: 'Electric vehicles registered, end of 2025 (synthetic)', period: '2025', version: 1, state: 'published', submittedBy: 'usr_tr_contrib_stats',
     csv: `${G}\nGD-MAIN,2025,ev_stock,ev_bev,212,reported,\nGD-MAIN,2025,ev_stock,ev_phev,48,reported,\nGD-CARRIACOU,2025,ev_stock,ev_bev,6,reported,\nGD-PM,2025,ev_stock,ev_bev,0,reported,` },
   { id: 'tds_gd_proj_2025', jurisdiction: 'GD', agency: 'tag_gd_regulator', kind: 'projects', title: 'Renewable energy project register 2025 (synthetic)', period: '2025', version: 1, state: 'published', submittedBy: 'usr_tr_contrib_reg',
-    csv: `system_id,name,technology,segment,status,ac_mw,dc_mwp,storage_mw,storage_mwh,commissioned_year,data_status
-GD-MAIN,Synthetic utility PV 1,solar_utility,utility_scale,operational,2.5,3.0,,,2023,reported
-GD-MAIN,Synthetic utility PV 2,solar_utility,utility_scale,operational,2.0,2.4,,,2025,reported
-GD-MAIN,Distributed rooftop solar (aggregate),solar_distributed,residential_distributed,operational,6.8,7.6,,,2025,estimated
-GD-MAIN,Commercial rooftops (aggregate),solar_ci,commercial_industrial,operational,2.9,3.3,,,2025,reported
-GD-MAIN,Synthetic grid battery,battery,utility_scale,operational,,,2,4,2025,reported
-GD-MAIN,Synthetic solar park (pipeline),solar_utility,utility_scale,planned,10,12,,,,projected
-GD-MAIN,Synthetic geothermal exploration,geothermal,utility_scale,planned,15,,,,,projected
-GD-CARRIACOU,Synthetic hybrid PV + BESS,solar_utility,utility_scale,under_construction,1.2,1.4,,,,reported` },
+    csv: `system_id,name,technology,segment,status,ac_mw,dc_mwp,storage_mw,storage_mwh,commissioned_year,data_status,responsible_org,planned_commissioning,milestones
+GD-MAIN,Synthetic utility PV 1,solar_utility,utility_scale,operational,2.5,3.0,,,2023,reported,Utility (synthetic),,
+GD-MAIN,Synthetic utility PV 2,solar_utility,utility_scale,operational,2.0,2.4,,,2025,reported,Utility (synthetic),,
+GD-MAIN,Distributed rooftop solar (aggregate),solar_distributed,residential_distributed,operational,6.8,7.6,,,2025,estimated,,,
+GD-MAIN,Commercial rooftops (aggregate),solar_ci,commercial_industrial,operational,2.9,3.3,,,2025,reported,,,
+GD-MAIN,Synthetic grid battery,battery,utility_scale,operational,,,2,4,2025,reported,Utility (synthetic),,
+GD-MAIN,Synthetic solar park (pipeline),solar_utility,utility_scale,approved,10,12,,,,projected,Independent power producer (synthetic),2028,EIA approved@2026-03@completed;Financial close@2027-03@scheduled;Commissioning@2028-06@scheduled
+GD-MAIN,Synthetic geothermal exploration,geothermal,utility_scale,feasibility,15,,,,,projected,Ministry (synthetic),2031,Exploration drilling@2027-12@scheduled
+GD-MAIN,Synthetic wind study,wind,utility_scale,proposed,4,,,,,projected,Developer (synthetic),,
+GD-MAIN,Synthetic grid battery 2,battery,utility_scale,procurement,,,4,8,,projected,Utility (synthetic),2027,Tender award@2026-09@delayed
+GD-CARRIACOU,Synthetic hybrid PV + BESS,solar_utility,utility_scale,under_construction,1.2,1.4,,,,reported,Utility (synthetic),2027,Civil works@2026-06@completed;Energisation@2027-02@scheduled` },
   { id: 'tds_gd_ndc_2025', jurisdiction: 'GD', agency: 'tag_gd_ministry', kind: 'ndc', title: 'NDC tracker (illustrative example — not Grenada\'s NDC)', period: '2025', version: 1, state: 'published', submittedBy: 'usr_tr_contrib_min',
     csv: `ndc_version,code,scope,description,conditionality,baseline_year,target_year,indicator,target_value,unit,responsible_agency,implementation_status,evidence_ref,baseline_value,target_direction
 Illustrative example (synthetic),E-1,electricity,Raise renewable electricity generation share,conditional,2010,2030,re_generation_share,50,%,Ministry responsible for energy,in_progress,synthetic,2,increase
 Illustrative example (synthetic),E-2,electricity,Raise renewable installed capacity share,unconditional,2010,2030,re_capacity_share,60,%,Ministry responsible for energy,in_progress,synthetic,3,increase
 Illustrative example (synthetic),T-1,transport,Electric vehicles in use,conditional,2020,2030,ev_stock,2000,vehicles,Transport authority,in_progress,synthetic,20,increase
 Illustrative example (synthetic),X-1,economy_wide,Economy-wide greenhouse gas reduction against baseline,conditional,2010,2030,,40,% below baseline,Ministry responsible for climate,unknown,synthetic,,decrease` },
+  // Policy workspace (Phase 6.2 §5): SYNTHETIC milestones, actions, a reporting deadline, versioned policies, a
+  // scenario projection and contributions. Not Grenada's policy, NDC or reporting calendar.
+  { id: 'tds_gd_policy_2025', jurisdiction: 'GD', agency: 'tag_gd_ministry', kind: 'policy', title: 'Energy policy workspace (illustrative example — synthetic)', period: '2025', version: 1, state: 'published', submittedBy: 'usr_tr_contrib_min',
+    csv: `record_type,ref,target_code,title,date,period,value,unit,status,responsible,evidence_ref,conditionality,policy_version,scenario,note
+milestone,M-E1-2027,E-1,Interim milestone for renewable generation share,,2027,20,%,declared,Ministry responsible for energy,synthetic,conditional,,,illustrative
+milestone,M-E2-2028,E-2,Interim milestone for renewable capacity share,,2028,35,%,declared,Ministry responsible for energy,synthetic,unconditional,,,illustrative
+milestone,M-T1-2027,T-1,Interim milestone for electric vehicles,,2027,600,vehicles,declared,Transport authority,synthetic,conditional,,,illustrative
+action,A-01,E-2,Utility-scale solar procurement programme,,,,,in_progress,Ministry responsible for energy,synthetic,,,,declared status
+action,A-02,T-1,Duty concession for electric vehicles,,,,,implemented,Ministry of finance (synthetic),synthetic,,,,declared status
+action,A-03,E-1,Net-metering reform,,,,,planned,Regulator (synthetic),synthetic,,,,declared status
+deadline,D-BTR-1,,Transparency report submission (illustrative date only),2026-12-31,,,,upcoming,Ministry responsible for climate,synthetic,,,,not a real reporting calendar
+policy,P-NEP,,National energy policy (synthetic),2011-01-01,,,,superseded,Ministry responsible for energy,synthetic,,1.0,,illustrative
+policy,P-NEP-2,,National energy policy (synthetic),2025-07-01,,,,draft,Ministry responsible for energy,synthetic,,2.0,,illustrative
+projection,PR-E1-2030,E-1,Renewable generation share if the pipeline is built,,2030,38,%,scenario,Ministry responsible for energy,synthetic,,,Planned pipeline (synthetic),a scenario not an observation
+contribution,C-01,E-2,Synthetic solar park (pipeline),,,10,MW,planned,Independent power producer (synthetic),synthetic,,,,MW AC once commissioned
+contribution,C-02,E-2,Synthetic hybrid PV + BESS,,,1.2,MW,in_progress,Utility (synthetic),synthetic,,,,MW AC once commissioned` },
   // Awaiting review: must never be visible to viewers, other countries or regional views.
   { id: 'tds_gd_gen_2025_v2', jurisdiction: 'GD', agency: 'tag_gd_utility', kind: 'generation', title: 'Electricity generation 2025, revised (synthetic, awaiting review)', period: '2025', version: 2, state: 'validated', submittedBy: 'usr_tr_contrib',
     csv: `${G}\n${gen('GD-MAIN', '2025', 199500, 6400, 8100, 3500, 47100000, 1800)}\n${gen('GD-CARRIACOU', '2025', 9300, 900, 420, 0, 2280000, 150)}\n${gen('GD-PM', '2025', 1250, 0, 90, 0, 316000)}` },
@@ -101,4 +119,41 @@ Illustrative example (synthetic),X-1,economy_wide,Economy-wide greenhouse gas re
     csv: `${G}\n${cap('XA-MAIN', '2025', 34, 14, 7, 3)}` },
   { id: 'tds_xb_gen_2025', jurisdiction: 'XB', agency: 'tag_xb_ministry', kind: 'generation', title: 'Island B generation 2025 (fictional)', period: '2025', version: 1, state: 'published', submittedBy: 'usr_tr_xb',
     csv: `${G}\n${gen('XB-MAIN', '2025', 80000, 2000, 1500, 500, 19000000)}` },
+];
+
+// ── Monthly series (Phase 6.2): SYNTHETIC. 2025 months sum exactly to the published 2025 annual figures; 2026 runs
+// January–October with October deliberately INCOMPLETE (Petite Martinique did not report), so the latest month is a
+// gap and year-to-date figures stop at September. Capacity is a stock: reported at quarter ends only (other months
+// are gaps, never carried forward).
+const SOLAR_W = [0.075, 0.082, 0.093, 0.092, 0.088, 0.080, 0.083, 0.084, 0.077, 0.079, 0.081, 0.086];
+const LOAD_W = [0.080, 0.075, 0.083, 0.082, 0.086, 0.085, 0.088, 0.089, 0.084, 0.085, 0.082, 0.081];
+const split = (total: number, w: number[]) => { const t = w.reduce((a, b) => a + b, 0); const v = w.map((x) => Math.round((total * x) / t)); v[11]! += total - v.reduce((a, b) => a + b, 0); return v; };
+type Annual = { d: number; su: number; sd: number; sci: number; l: number; b: number };
+const SYS_2025: Record<string, Annual> = {
+  'GD-MAIN': { d: 199000, su: 6400, sd: 7900, sci: 3500, l: 47000000, b: 1800 }, 'GD-CARRIACOU': { d: 9300, su: 900, sd: 420, sci: 0, l: 2280000, b: 150 }, 'GD-PM': { d: 1250, su: 0, sd: 90, sci: 0, l: 316000, b: 0 },
+};
+const grow = (a: Annual): Annual => ({ d: Math.round(a.d * 0.97), su: Math.round(a.su * 1.3), sd: Math.round(a.sd * 1.2), sci: Math.round(a.sci * 1.15), l: Math.round(a.l * 0.97), b: Math.round(a.b * 1.1) });
+const mm = (y: number, m: number) => `${y}-${String(m + 1).padStart(2, '0')}`;
+function monthlyGeneration(y: number, months: number, missing: { month: number; system: string } | null): TransitionDatasetFixture[] {
+  const out: TransitionDatasetFixture[] = [];
+  const per = Object.fromEntries(Object.entries(SYS_2025).map(([k, a]) => { const x = y === 2025 ? a : grow(a); return [k, { d: split(x.d, LOAD_W), su: split(x.su, SOLAR_W), sd: split(x.sd, SOLAR_W), sci: split(x.sci, SOLAR_W), l: split(x.l, LOAD_W), b: split(x.b, LOAD_W) }]; }));
+  for (let m = 0; m < months; m++) {
+    const p = mm(y, m);
+    const rows = Object.entries(per).filter(([k]) => !(missing && missing.month === m && missing.system === k)).map(([k, v]) => gen(k, p, v.d[m]!, v.su[m]!, v.sd[m]!, v.sci[m]!, v.l[m]!, v.b[m]!));
+    // 2026 months carry STATED measurement uncertainty (synthetic): metered diesel ±1 %, utility solar ±2 %, C&I ±5 %,
+    // distributed solar ±15 % (export metered, self-use modelled). Confirmed zeros are exact; N/A rows carry none.
+    const U: Record<string, string> = { 'generation_mwh,diesel': '1,high,,metered,self_checked', 'generation_mwh,solar_utility': '2,high,,metered,self_checked', 'generation_mwh,solar_ci': '5,medium,,billing,unverified',
+      'generation_mwh,solar_distributed': '15,low,metered export + modelled self-consumption,model,unverified', 'generation_mwh,battery': '2,high,,metered,self_checked', 'diesel_litres,diesel': '1,high,,billing,self_checked' };
+    const withU = (csv: string) => (y < 2026 ? csv : csv.split('\n').map((l) => { const f = l.split(','); const u = U[`${f[2]},${f[3]}`]; return u && f.length === 7 && f[4] !== '0' ? `${l},,,,${u.split(',')[0]},${u.split(',').slice(1).join(',')}` : l; }).join('\n'));
+    out.push({ id: `tds_gd_gen_m_${p.replace('-', '_')}`, jurisdiction: 'GD', agency: 'tag_gd_utility', kind: 'generation', title: `Electricity generation ${p} (synthetic, monthly${missing && missing.month === m ? ', incomplete' : ''})`,
+      period: p, version: 1, state: 'published', submittedBy: 'usr_tr_contrib', csv: withU(`${G}\n${rows.join('\n')}`) });
+  }
+  return out;
+}
+const quarterCapacity = (p: string, suMain: number, bMw: number, bMwh: number): TransitionDatasetFixture => ({
+  id: `tds_gd_cap_m_${p.replace('-', '_')}`, jurisdiction: 'GD', agency: 'tag_gd_regulator', kind: 'capacity', title: `Installed capacity at end of ${p} (synthetic, quarterly)`, period: p, version: 1, state: 'published', submittedBy: 'usr_tr_contrib_reg',
+  csv: `${G}\n${cap('GD-MAIN', p, 52, suMain, 6.8, 2.9, bMw, bMwh)}\n${cap('GD-CARRIACOU', p, 3.2, 0.7, 0.35, 0, 0.5, 1)}\n${cap('GD-PM', p, 0.6, 0, 0.08, 0)}` });
+export const TRANSITION_MONTHLY_DATASETS: TransitionDatasetFixture[] = [
+  ...monthlyGeneration(2025, 12, null), ...monthlyGeneration(2026, 10, { month: 9, system: 'GD-PM' }),
+  quarterCapacity('2025-12', 4.5, 2, 4), quarterCapacity('2026-03', 4.5, 2, 4), quarterCapacity('2026-06', 6.0, 2, 4), quarterCapacity('2026-09', 6.0, 4, 8),
 ];

@@ -28,7 +28,14 @@ export interface PaymentProvider {
   verifyWebhook(rawBody: string, headers: Record<string, string | undefined>, secret: string, now: Date): WebhookEvent | null;
   /** Provider's settled transactions for one UTC day (for reconciliation). */
   settlement(dayUtc: string): Promise<SettlementLine[]>;
+  /**
+   * Look up what the provider recorded for OUR reference (the Tropos payment id sent as `reference`). Optional: a
+   * real provider's lookup is implemented only against its verified documentation. The result is provider EVIDENCE
+   * for a reconciliation case; it never changes a payment by itself.
+   */
+  lookup?(reference: string): Promise<ProviderLookup>;
 }
+export interface ProviderLookup { found: boolean; status: 'captured' | 'declined' | 'not_found' | 'unknown'; providerRef: string | null; amountMinor: number | null; currency: string | null; recordedAt: string | null }
 
 /**
  * Webhook signing secrets for one provider, newest first. Each provider has its own secret:

@@ -93,12 +93,13 @@ test('an incomplete national dataset gives unavailable indicators with the reaso
 
 test('NDC targets are compared with a comparable indicator; the declared status is kept apart', async ({ page }) => {
   await as(page, 'transition.viewer@example.invalid', '#/ndc/GD');
-  const e1 = page.getByRole('row').filter({ hasText: 'E-1' });
+  // The first E-1 row is the targets table (the trajectory table below also lists E-1).
+  const e1 = page.getByRole('row').filter({ hasText: 'E-1' }).first();
   await expect(e1).toContainText('8.4 %');
   await expect(e1).toContainText('41.6 % to go');
   await expect(e1).toContainText('declared baseline');
   await expect(e1).toContainText('declared, not calculated');
-  await expect(page.getByRole('row').filter({ hasText: 'X-1' })).toContainText('greenhouse-gas inventory');
+  await expect(page.getByRole('row').filter({ hasText: 'X-1' }).first()).toContainText('greenhouse-gas inventory');
 });
 
 test('a corrected dataset supersedes the earlier release, which stays readable; a manifest is recorded', async ({ page }) => {
@@ -130,4 +131,85 @@ test('a corrected dataset supersedes the earlier release, which stays readable; 
   await expect(page.getByRole('row').filter({ hasText: REV })).toContainText('published');
   await page.goto(`${BASE}/#/reports/GD`);
   await expect(page.getByText(/release manifest [0-9a-f]{12}…/)).toBeVisible();
+});
+
+// ── Phase 6.2 ──
+
+test('monthly analytics: an incomplete month is a gap, not zero; a part year is labelled year to date; accessible', async ({ page }) => {
+  await as(page, 'transition.viewer@example.invalid', '#/analytics/GD');
+  await expect(page.getByRole('heading', { name: 'Monthly and annual analytics' })).toBeVisible();
+  await page.getByRole('button', { name: 'Show table' }).first().click();
+  const oct = page.getByRole('row').filter({ hasText: '2026-10' }).first();
+  await expect(oct).toContainText('—');
+  await expect(oct).not.toContainText(/\b0\.0\b/);
+  await expect(page.getByRole('row').filter({ hasText: '2026-09' }).first()).toContainText(/\d+\.\d/);
+  const r = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
+  expect(r.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical').map((v) => v.id)).toEqual([]);
+  await page.getByLabel('View').selectOption('annual');
+  await expect(page.getByRole('row').filter({ hasText: /^2026/ }).last()).toContainText('Year to date (January–09)');
+  await expect(page.getByRole('row').filter({ hasText: /^2025/ }).last()).toContainText('Complete year');
+  await page.getByLabel('Boundary').selectOption({ label: 'Carriacou' });
+  await expect(page.getByText(/to 2026/).first()).toBeVisible();
+});
+
+test('data quality and per-country approvals: overdue data, gaps, synthetic approvals labelled; accessible', async ({ page }) => {
+  await as(page, 'transition.viewer@example.invalid', '#/quality/GD');
+  await expect(page.getByRole('heading', { name: /National data quality/ })).toBeVisible();
+  await expect(page.getByRole('row', { name: /^capacity 2023 / })).toContainText('OVERDUE');
+  await expect(page.getByText(/illustrative until agreed/)).toBeVisible();
+  const r = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
+  expect(r.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical').map((v) => v.id)).toEqual([]);
+  await page.goto(`${BASE}/#/methodology/GD`);
+  await expect(page.getByRole('heading', { name: 'Approvals in this jurisdiction' })).toBeVisible();
+  const row = page.getByRole('row').filter({ hasText: 're_generation_share@2.0' }).first();
+  await expect(row).toContainText('APPROVED');
+  await expect(row).toContainText('SYNTHETIC');
+  await expect(page.getByRole('row').filter({ hasText: 're_supply_share@1.0' }).first()).toContainText('NOT APPROVED');
+});
+
+test('guided submission: template for the country\'s systems, a check that stores nothing, row-level guidance', async ({ page }) => {
+  await as(page, 'transition.contributor@example.invalid', '#/submissions/GD');
+  await page.getByLabel(/^Period/).fill('2026-11');
+  const dl = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download template' }).click();
+  expect((await dl).suggestedFilename()).toBe('tropos-GD-generation-2026-11-template.csv');
+  await expect(page.getByLabel('CSV')).toHaveValue(/GD-CARRIACOU,2026-11,generation_mwh,wind,,,/);
+  await page.getByRole('button', { name: 'Check file' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Not ready' })).toContainText('would be version 1');
+  await expect(page.getByRole('alert')).toContainText('State every row');
+  const r = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
+  expect(r.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical').map((v) => v.id)).toEqual([]);
+});
+
+test('project register: stages apart, pipeline scenario labelled as a projection; NDC workspace shows milestones and policies', async ({ page }) => {
+  await as(page, 'transition.viewer@example.invalid', '#/register/GD');
+  await expect(page.getByRole('row', { name: /^approved 1 10/ })).toBeVisible();
+  const sc = page.getByRole('note', { name: 'Pipeline scenario' });
+  await expect(sc).toContainText('SCENARIO — not installed capacity');
+  await expect(sc).toContainText('PROJECTION');
+  const r = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
+  expect(r.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical').map((v) => v.id)).toEqual([]);
+  await page.goto(`${BASE}/#/ndc/GD`);
+  await expect(page.getByRole('heading', { name: 'Trajectories, interim milestones and projections' })).toBeVisible();
+  await expect(page.getByRole('row').filter({ hasText: 'Planned pipeline (synthetic)' })).toContainText('2027: 20 %');
+  await expect(page.getByRole('row').filter({ hasText: 'National energy policy (synthetic)' }).first()).toContainText('superseded');
+});
+
+test('reports: monthly, quality, pipeline and evidence downloads; release history with verified manifests; public page disabled; accessible', async ({ page }) => {
+  await as(page, 'transition.viewer@example.invalid', '#/reports/GD');
+  const dl = page.getByRole('region', { name: 'Report downloads' });
+  for (const [button, file] of [['Monthly CSV', 'tropos-transition-GD-2025-monthly.csv'], ['Quality CSV', 'tropos-transition-GD-data-quality.csv'], ['Pipeline CSV', 'tropos-transition-GD-pipeline.csv'], ['Evidence JSON', 'tropos-transition-GD-2025-evidence.json']]) {
+    const d = page.waitForEvent('download');
+    await dl.getByRole('button', { name: button }).click();
+    expect((await d).suggestedFilename()).toBe(file);
+  }
+  const hist = page.getByRole('region', { name: 'Release history' });
+  await expect(hist.getByText('verified').first()).toBeVisible();
+  await expect(hist.getByText('hash mismatch')).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Public release page' }).getByRole('button', { name: 'Publish public page' })).toBeDisabled();
+  const r = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
+  expect(r.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical').map((v) => v.id)).toEqual([]);
+  await as(page, 'transition.regional@example.invalid', '#/regional');
+  await expect(page.getByRole('note', { name: 'Comparability' })).toBeVisible();
+  await expect(page.getByRole('row').filter({ hasText: 'Grenada' }).first()).toContainText('GD-MAIN');
 });
