@@ -38,7 +38,8 @@ Verified by `scripts/profile-smoke.mjs` in CI.
 | Region | US East (New York, Virginia or Atlanta, depending on provider) | Lowest latency well-served region for the Eastern Caribbean. No data-residency requirement has been identified yet: REAP's counsel to confirm under Grenada's data-protection law |
 | Size | API 1× small (2 for zero-downtime deploys), worker 1× small, managed PostgreSQL small with PITR | Pilot load is a handful of sites; see the measured figures in docs/50 |
 | Indicative cost | **US$60–185/month (XCD 162–500)** | docs/43 "closed beta" row; the energy-only pilot sits at its lower end |
-| Not needed yet | CSMS hosting, payment provider, ClamAV (until uploads are opened to customers) | Capabilities are off |
+| Also required | **ClamAV (clamd)** beside the API, about 1–2 GB RAM | Production start-up refuses `UPLOAD_SCANNER=none` in every production profile, Energy included: Energy accepts site documents and CSV imports (`deploy/energy-production.env.example`). *Corrected in Phase 5.5; this row previously said ClamAV was not needed yet* |
+| Not needed yet | CSMS hosting, payment provider | Capabilities are off |
 
 **Industrial networks.** No monitoring or Modbus port is exposed to the internet. On-site gateways connect
 outbound only (docs/56).
@@ -47,8 +48,9 @@ outbound only (docs/56).
 
 Add the following to the pilot topology:
 - a **CitrineOS** instance (its own PostgreSQL and message broker), staging only at first;
-- the payment provider's **sandbox**;
-- ClamAV, for driver uploads.
+- the payment provider's **sandbox**.
+
+ClamAV is already part of the pilot topology (above).
 
 `DEPLOYMENT_PROFILE=beta_staging`: charging `simulated` until the hardware-in-the-loop (HIL) test passes,
 and payments `simulated`. Indicative cost: US$120–300/month, plus CSMS hosting. A separate staging

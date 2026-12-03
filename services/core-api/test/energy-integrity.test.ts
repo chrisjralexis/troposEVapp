@@ -87,6 +87,22 @@ describe('CSV import never displaces better data', () => {
     expect(r.json).toMatchObject({ written: 0, corrected: 0, keptMeasured: 1 });
     expect(Number((await row(site, at)).generation_kwh)).toBe(7.5);
   });
+  it('mixed sources coexist per channel: imported consumption fills a vendor-reported row without touching generation (migration 0024)', async () => {
+    const at3 = '2026-11-15T16:00:00.000Z'; // 12:00 Grenada
+    await h.deps.db.sys((q) => q.query(`UPDATE energy_intervals SET source='reported', quality='good', provider='huawei.fusionsolar', generation_kwh=6.25, consumption_kwh=NULL, channel_provenance='{}' WHERE energy_site_id=$1 AND interval_start=$2`, [site, at3]));
+    const r = await post(site, 'timestamp,generation_kwh,consumption_kwh\n2026-11-15 12:00,1.0,3.5\n');
+    expect(r.status).toBe(200);
+    expect(r.json).toMatchObject({ written: 0, keptMeasured: 1, mergedChannels: 1 });
+    const x = await row(site, at3);
+    expect(Number(x.generation_kwh)).toBe(6.25); // vendor value kept
+    expect(Number(x.consumption_kwh)).toBe(3.5); // imported channel filled
+    expect(x).toMatchObject({ source: 'reported', provider: 'huawei.fusionsolar' });
+    expect(x.channel_provenance.consumption).toMatchObject({ provider: 'csv_import' });
+    // The export shows the per-channel provenance next to the row's own.
+    const csv = await h.req('GET', `/v1/energy/sites/${site}/intervals.csv?from=2026-11-15&to=2026-11-16`, { as: U.energyMgr });
+    expect(csv.json ?? '').toMatch(/2026-11-15T16:00:00\.000Z,6\.25,3\.5,.*,reported,good,huawei\.fusionsolar,consumption=\w+\/\w+\/csv_import/);
+  });
+
   it('simulated intervals are replaced; a partial file keeps earlier imported channels and clears simulated ones', async () => {
     const at2 = '2026-11-15T15:00:00.000Z';
     const before = await row(site, at2);

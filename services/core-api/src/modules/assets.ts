@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { GRENADA_PARISHES, VENDORS, zoneOffsetHours } from '@tropos/shared';
 import { ENERGY_SITES } from '@tropos/shared/fixtures';
 import type { Deps, Env } from './common';
-import { audit, body, encodeCursor, iso, newId, num, pageParams, queryParams, requireAuth, systemActor } from './common';
+import { audit, body, encodeCursor, iso, newId, num, pageParams, queryParams, requireAuth, systemActor, localStart, localStartOfToday } from './common';
 import { recordSecurityEvent } from '../services/security';
 import { ctxFor, hasPerm, siteAllowed, type Principal } from '../auth/principal';
 import { ApiError, notFound } from '../http/errors';
@@ -290,8 +290,8 @@ export function registerAssets(app: Hono<Env>, deps: Deps) {
   const ReportQ = z.object({ from: z.iso.date().optional(), to: z.iso.date().optional(), format: z.enum(['html', 'csv']).default('html'), kind: z.enum(['performance', 'annual', 'maintenance', 'inspection']).default('performance') });
   type ReportReq = { from?: string; to?: string; kind: ReportKind };
   async function buildReport(p: Principal, siteId: string, rq: ReportReq) {
-    const to = rq.to ? new Date(`${rq.to}T00:00:00Z`) : new Date(Math.floor(deps.now().getTime() / 86_400_000) * 86_400_000);
-    const from = rq.from ? new Date(`${rq.from}T00:00:00Z`) : new Date(to.getTime() - (rq.kind === 'annual' ? 365 : 30) * 86_400_000);
+    const to = rq.to ? localStart(rq.to) : localStartOfToday(deps.now());
+    const from = rq.from ? localStart(rq.from) : new Date(to.getTime() - (rq.kind === 'annual' ? 365 : 30) * 86_400_000);
     if (!(from < to)) throw new ApiError('bad_request', 'from must be before to');
     if (to.getTime() - from.getTime() > 400 * 86_400_000) throw new ApiError('bad_request', 'period too long (max 400 days)');
     const site = (await deps.db.sys((q) => q.query<Row>('SELECT id, tenant_id FROM energy_sites WHERE id=$1', [siteId]))).rows[0];

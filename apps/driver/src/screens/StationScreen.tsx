@@ -103,7 +103,7 @@ export default function StationScreen() {
           <Pressable style={styles.directionsBtn} onPress={() => goDirections(s.id)}>
             <Text style={styles.directionsBtnText}>Directions</Text>
           </Pressable>
-          <Pressable style={[styles.favBtn, fav && styles.favBtnSet]} onPress={() => toggleFav(s.id)}>
+          <Pressable style={[styles.favBtn, fav && styles.favBtnSet]} onPress={() => toggleFav(s.id)} accessibilityRole="button" accessibilityState={{ selected: fav }} accessibilityLabel={fav ? 'Remove from favourites' : 'Add to favourites'}>
             <Text style={[styles.favStar, fav && styles.favStarSet]}>{fav ? '★' : '☆'}</Text>
           </Pressable>
         </View>

@@ -1,5 +1,7 @@
 # 18–21 · Known limitations, technical debt, backlog and acceptance criteria
 
+> **Superseded for current status (Phase 5.5, 3 Dec 2026).** This document is kept as the record of when it was written. For current status, read [62-developer-handover.md](62-developer-handover.md) and the feature-readiness matrix in [63-feature-readiness.md](63-feature-readiness.md).
+
 ## 18 · Known limitations
 
 - Everything is synthetic or simulated: chargers, payments, vehicle telemetry, inverter data, tariffs (energy-site import/export rates are placeholders), emission factor (2010–12 vintage, status *verify*).
@@ -38,8 +40,8 @@
 | TD-12 | Operations live screens fall back to design text when Core returns nothing | Remove fallbacks once every screen has a live empty state |
 | TD-13 | Payment simulator keeps its settlement ledger in memory (restarts lose it) | Real provider settlement API replaces it |
 | TD-14 | `ev-balance` assumes chargers are metered separately from site demand | Confirm metering topology per site |
-| SEC-08 | No malware scanning of uploads | ClamAV/sidecar or provider scanning |
-| SEC-10 | Rotating `SESSION_SECRET` signs everyone out | Dual-key verification window |
+| SEC-08 | ~~No malware scanning of uploads~~ | **Resolved (Phase 4)**: quarantine → ClamAV; required in production |
+| SEC-10 | ~~Rotating `SESSION_SECRET` signs everyone out~~ | **Resolved (Phase 4)**: dual-key rotation |
 | SEC-11 | Energy static hosting must set CSP/headers | Host config or a small server like Operations |
 | SEC-12 | Host-level views show small session counts | Decide suppression threshold for hosts |
 

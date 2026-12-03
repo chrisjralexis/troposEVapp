@@ -245,7 +245,7 @@ export function EnergyApp() {
       });
       const sx = series[sel]!;
       readout = { date: sx.t.slice(0, 10), gen: sx.generationKwh.toFixed(1) + ' kWh', con: sx.consumptionKwh.toFixed(1) + ' kWh', state: sx.complete ? 'complete day' : '◌ incomplete day — some intervals missing' };
-      chartLabel = `${BUCKET_TITLE[bucket]}, ${series.length} periods. Generation ${fmtKwh(d.generationKwh)}, consumption ${fmtKwh(d.consumptionKwh)}. Use Show table for values.`;
+      chartLabel = `${BUCKET_TITLE[bucket]}, ${series.length} periods in local time (${d.timezone}). Generation ${fmtKwh(d.generationKwh)}, consumption ${fmtKwh(d.consumptionKwh)}. Use Show table for values.`;
     } else {
       chartLabel = isPlanned ? 'No data: this facility is planned and has no telemetry yet.' : 'No intervals received in this period.';
     }
@@ -336,7 +336,7 @@ export function EnergyApp() {
       equipment: tab === 'equipment', alarms: tab === 'overview' || tab === 'maintenance', workOrders: tab === 'overview' || tab === 'maintenance',
       clientReport: tab === 'reports', ingestion: tab === 'data',
     },
-    site: d ? { name: d.name, sub: `${d.portfolio} · ${d.segment} · ${d.parish} · ${d.dcKwp.toFixed(1)} kWp · telemetry ${(d as any).telemetryFreshness === 'live' ? 'live' : (d as any).telemetryFreshness === 'stale' ? `stale (latest ${String((d as any).latestIntervalAt).slice(0, 16).replace('T', ' ')} UTC)` : 'not available'}${isPlanned ? ` · planned${d.commissionedOn ? ', target commissioning ' + d.commissionedOn : ', not yet commissioned'}` : d.commissionedOn ? ' · commissioned ' + d.commissionedOn : ''} · times in ${d.timezone}` } : { name: '', sub: '' },
+    site: d ? { name: d.name, sub: `${d.portfolio} · ${d.segment} · ${d.parish} · ${d.dcKwp.toFixed(1)} kWp · telemetry ${(d as any).telemetryFreshness === 'live' ? 'live' : (d as any).telemetryFreshness === 'stale' ? `stale (latest ${new Date(String((d as any).latestIntervalAt)).toLocaleString('en-GB', { timeZone: d.timezone, day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })} local)` : 'not available'}${isPlanned ? ` · planned${d.commissionedOn ? ', target commissioning ' + d.commissionedOn : ', not yet commissioned'}` : d.commissionedOn ? ' · commissioned ' + d.commissionedOn : ''} · times in ${d.timezone}` } : { name: '', sub: '' },
     siteTiles, days, ticks, readout, chartLabel,
     showChart: !ui.asTable && days.length > 0, showTable: ui.asTable && days.length > 0,
     tableLabel: ui.asTable ? 'Show chart' : 'Show table', tablePressed: ui.asTable ? 'true' : 'false',

@@ -28,7 +28,7 @@ the earlier suites `security.test.ts`, `oidc.test.ts`, `privacy.test.ts`, `payme
 | Authentication bypass | Controlled | OIDC via JWKS (issuer, audience, RS256); dev auth refused outside demo (config + smoke test); forged/unsigned tokens refused (smoke test); MFA (`amr`) required for privileged roles | IdP not yet chosen/configured; MFA enforcement depends on the IdP emitting `amr` |
 | Session revocation | Controlled | Tropos sessions: 15-min access token checked against session row and epoch on every request; logout/deactivate/recover revoke immediately; refresh rotation with reuse detection revokes the family | Access tokens stored in `sessionStorage` on web (XSS would expose them) — CSP on Operations; **Energy hosting must add CSP** |
 | Insecure object references | Controlled | Documents, payments, receipts, sessions, cases checked by owner/tenant; 404 for non-owners (tests) | — |
-| File upload security | Controlled | Type allowlist, magic-byte sniffing, 15 MB cap, safe names, SHA-256 integrity on download, served as attachment with sandbox CSP; private bucket with SSE | No malware scanning (backlog SEC-08) |
+| File upload security | Controlled | Type allowlist, magic-byte sniffing, 15 MB cap, safe names, SHA-256 integrity on download, served as attachment with sandbox CSP; private bucket with SSE | Resolved in Phase 4: quarantine → ClamAV (clamd INSTREAM) → release or reject; production requires `UPLOAD_SCANNER=clamav` (A-09). Real clamd is not run in CI (fake-clamd protocol test) |
 | Injection | Controlled | Parameterised SQL throughout; the only interpolated fragments are whitelisted constants (SR-03); CSV exports formula-escaped; receipt HTML escaped | — |
 | Payment integrity | Controlled (simulated) | Integer minor units; gap-free receipts; refunds via outbox, idempotent; capture only by verified webhook; amount/currency mismatch held; reversals manual; daily reconciliation; delete-protected financial tables | No live provider; PCI scope to be confirmed by a QSA once a provider is chosen |
 | Webhook spoofing | Controlled | HMAC-SHA256, timing-safe, 300 s replay window, schema validation, de-duplication, bearer tokens ignored on the route (SR-04) | One shared secret per environment; per-provider secrets when a provider is added |
@@ -46,5 +46,5 @@ the earlier suites `security.test.ts`, `oidc.test.ts`, `privacy.test.ts`, `payme
 2. Energy static hosting must set CSP and hardening headers (SEC-11).
 3. Host-level small-count suppression decision (SEC-12).
 4. Secret manager, IdP, error reporting and alerting endpoints not provisioned (REAP decisions).
-5. Malware scanning of uploads (SEC-08); dual-key session-secret rotation (SEC-10).
+5. ~~Malware scanning of uploads (SEC-08); dual-key session-secret rotation (SEC-10).~~ Both resolved in Phase 4 (docs/41 A-09; docs/26 Phase 4 additions). Current status: [62-developer-handover.md](62-developer-handover.md) §Security.
 6. Moderate Expo tooling advisories (monitor; update with the next Expo SDK).

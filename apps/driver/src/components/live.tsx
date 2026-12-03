@@ -57,7 +57,7 @@ export function RecoveredBanner({ onDismiss }: { onDismiss: () => void }) {
 
 export interface LiveNotification { id: string; kind: string; title: string; body: string; createdAt: string; readAt: string | null }
 
-export function LiveNotifications({ items, onMarkAll, prefs, onPref }: { items: LiveNotification[]; onMarkAll: () => void; prefs: Record<string, boolean> | null; onPref: (k: 'session' | 'receipts' | 'support' | 'fleet', on: boolean) => void }) {
+export function LiveNotifications({ items, onMarkAll, prefs, onPref, onOpen }: { items: (LiveNotification & { refType?: string | null; refId?: string | null })[]; onMarkAll: () => void; prefs: Record<string, boolean> | null; onPref: (k: 'session' | 'receipts' | 'support' | 'fleet', on: boolean) => void; onOpen?: (n: { refType: string | null; refId: string | null }) => void }) {
   return (
     <View style={{ gap: 12 }}>
       <View style={s.rowBetween}>
@@ -65,16 +65,22 @@ export function LiveNotifications({ items, onMarkAll, prefs, onPref }: { items: 
         <Pressable onPress={onMarkAll} accessibilityRole="button" style={{ minHeight: 44, justifyContent: 'center' }}><Text style={s.link}>Mark all read</Text></Pressable>
       </View>
       {items.length === 0 ? <Card style={{ padding: 16 }}><Text style={s.muted}>No notifications yet. You'll see charging, receipt, support and fleet updates here.</Text></Card> : null}
-      {items.map((n) => (
+      {items.map((n) => {
+        const opens = !!onOpen && n.refType === 'session' && !!n.refId;
+        const card = (
         <Card key={n.id} style={n.readAt ? { padding: 16 } : { padding: 16, borderColor: colors.teal }}>
           <View style={s.rowBetween}>
             <Text style={s.title}>{n.title}</Text>
             <Text style={s.tag}>{n.kind.toUpperCase()}</Text>
           </View>
           <Text style={s.body}>{n.body}</Text>
-          <Text style={s.mutedSmall}>{new Date(n.createdAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</Text>
+          <Text style={s.mutedSmall}>{new Date(n.createdAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}{opens ? ' · Open receipt ›' : ''}</Text>
         </Card>
-      ))}
+        );
+        return opens ? (
+          <Pressable key={n.id} onPress={() => onOpen!({ refType: n.refType ?? null, refId: n.refId ?? null })} accessibilityRole="button" accessibilityLabel={`${n.title}. ${n.body}. Open receipt`}>{card}</Pressable>
+        ) : card;
+      })}
       {prefs ? (
         <Card style={{ padding: 16 }}>
           <Text style={s.title}>Notification preferences</Text>

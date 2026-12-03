@@ -107,6 +107,28 @@
     </article>
   </section>
 
+  <h3>ECOSYSTEM JOURNEYS</h3>
+  <p class="lede">End-to-end stories across Energy, Operations and Driver. Everything is synthetic; see <code>docs/demo-guide.md</code> for a narrated script.</p>
+  <section class="flows">
+    <div class="flow"><b>Solar site onboarding and data import <small>Harbour Foods (fictional)</small></b><ol>
+      <li><a data-app="energy" data-as="energy.manager@example.invalid" data-hash="#/site/esite_harbour_cold/equipment" href="#">Energy · Equipment</a>: installed capacity, inverters and meters</li>
+      <li><a data-app="energy" data-as="energy.manager@example.invalid" data-hash="#/site/esite_harbour_cold/data" href="#">Data &amp; integrations</a>: check, then import a utility CSV; consumption is merged beside vendor-reported generation with its own label</li>
+      <li><a data-app="energy" data-as="energy.manager@example.invalid" data-hash="#/site/esite_harbour_cold/performance" href="#">Performance</a>: local-time days; missing data shown as gaps, never as zero</li>
+      <li><a data-app="energy" data-as="facilities@example.invalid" data-hash="#/site/esite_harbour_cold/reports" href="#">Client report</a>: what the business owner reviews and signs off</li></ol>
+      <p class="not">Not yet: no live inverter integration is enabled; vendor portals are prepared but switched off.</p></div>
+    <div class="flow"><b>Fault detection and maintenance response</b><ol>
+      <li><a data-app="energy" data-as="energy.manager@example.invalid" data-hash="#/site/esite_harbour_cold/maintenance" href="#">Alarms &amp; maintenance</a>: raise a work order from an alarm and assign the technician</li>
+      <li><a data-app="energy" data-as="technician@example.invalid" data-hash="#/site/esite_harbour_cold/maintenance" href="#">As the technician</a>: the assigned order; close it with findings (required)</li>
+      <li>The alarm clears and the device returns to service; the <a data-app="energy" data-as="facilities@example.invalid" data-hash="#/site/esite_harbour_cold/maintenance" href="#">client</a> confirms or disputes the work</li>
+      <li><a href="/?role=operator&amp;view=chargers">Operations · Chargers</a>: the same work-order flow for a charger</li></ol></div>
+    <div class="flow"><b>Organisations, users and ecosystem reporting</b><ol>
+      <li><a href="/?role=admin&amp;view=admin">Platform · Organisations</a> and <a href="/?role=admin&amp;view=subscriptions">Subscriptions</a></li>
+      <li><a href="/?role=orgrole&amp;view=access">Organisation · Users &amp; access</a>: roles; deactivation takes effect on the next request</li>
+      <li><a href="/?role=operator&amp;view=revenue">Operator revenue</a> · <a href="/?role=operator&amp;view=reconciliation">Payment reconciliation</a>: one currency per row, never summed across currencies</li>
+      <li><a href="/?role=ministry&amp;view=emissions">Ministry · Decarbonisation report</a>: aggregates with small groups withheld</li></ol>
+      <p class="not">Not national statistics: Tropos network data only.</p></div>
+  </section>
+
   <h3>DRIVER JOURNEYS</h3>
   <p class="lede">Seven journeys through Tropos Driver (web build of the mobile app, best at phone width) and Operations. Chargers and payments are simulated.</p>
   <section class="flows">

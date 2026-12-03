@@ -83,3 +83,37 @@ test('no serious accessibility violations on the main Driver screens at 320 × 5
   found.push(...(await serious(page)).map((v) => `vehicle:${v}`));
   expect(found).toEqual([]);
 });
+
+test('favourites are saved to the account and survive a reload (and appear in the Favourites filter)', async ({ page, request }) => {
+  const { token } = await (await request.post(`${API}/v1/auth/dev-login`, { data: { email: 'driver.demo@example.invalid' } })).json();
+  await request.post(`${API}/v1/me/favourites`, { headers: { authorization: `Bearer ${token}` }, data: { siteId: 'reap-grand-anse', favourite: false } });
+  await signIn(page);
+  await page.getByText('Map', { exact: true }).last().click();
+  await page.getByRole('button', { name: /^REAP Charge · Grand Anse,/ }).first().click();
+  await page.getByRole('button', { name: 'Add to favourites' }).click();
+  await expect(page.getByRole('button', { name: 'Remove from favourites' })).toBeVisible();
+  await expect.poll(async () => (await (await request.get(`${API}/v1/me/favourites`, { headers: { authorization: `Bearer ${token}` } })).json()).siteIds).toContain('reap-grand-anse');
+  await page.reload();
+  await page.getByText('Sign in', { exact: true }).click();
+  await page.getByText(/^Continue/).click();
+  await page.getByText('Map', { exact: true }).last().click();
+  await page.getByRole('switch', { name: '★ Favourites' }).click();
+  await expect(page.getByText(/^1 CHARGERS/)).toBeVisible();
+});
+
+test.describe('notifications', () => {
+  test.beforeEach(async ({ request }) => { await endOpenSessions(request, 'driver.demo@example.invalid'); });
+  test('a charging notification opens that session\'s receipt', async ({ page }) => {
+    await signIn(page);
+    await page.getByText('Charge', { exact: true }).last().click();
+    await page.getByText('Start charging', { exact: true }).click();
+    await expect(page.getByText('CHARGING', { exact: true })).toBeVisible({ timeout: 15_000 });
+    await page.waitForTimeout(1500);
+    await page.getByRole('button', { name: 'Stop charging' }).click();
+    await expect(page.getByText(/SESSION COMPLETE/)).toBeVisible({ timeout: 15_000 });
+    await page.getByText('Done', { exact: true }).click();
+    await page.getByRole('button', { name: /^Notifications/ }).click();
+    await page.getByRole('button', { name: /Charging complete.*Open receipt/ }).first().click();
+    await expect(page.getByText(/Sandbox receipt: chargers and payments are simulated/)).toBeVisible();
+  });
+});

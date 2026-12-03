@@ -4,7 +4,7 @@
 import { notify } from './driver';
 import type { Context, Hono } from 'hono';
 import { z } from 'zod';
-import { SupportCaseRequest } from '@tropos/shared';
+import { SupportCaseRequest, formatMoney, money, type CurrencyCode } from '@tropos/shared';
 import type { Deps, Env } from './common';
 import { actorOf, audit, body, iso, newId, num, requireAuth } from './common';
 import { ctxFor, hasPerm } from '../auth/principal';
@@ -127,14 +127,20 @@ export function registerSupport(app: Hono<Env>, deps: Deps) {
     if (req.decision === 'refund' && !sc.pay_id) throw new ApiError('unprocessable', 'case has no payment to refund');
     if (req.decision === 'refund' && !req.amountMinor && !sc.requested_amount_minor) throw new ApiError('bad_request', 'amountMinor required');
     let refund: { refundId: string } | null = null;
+    let currency = 'XCD';
     await deps.db.sys(async (q) => {
+      // Claim the decision first (Phase 5.5): two concurrent decisions — a double click, two operators, two API
+      // instances — both passed the check above and could each issue a refund. Only the claim winner proceeds.
+      const won = (await q.query(`UPDATE support_cases SET decision=$2, decision_reason=$3, state='resolved', payment_id=coalesce(payment_id,$4), updated_at=now() WHERE id=$1 AND decision IS NULL RETURNING id`,
+        [sc.id, req.decision, req.reason, sc.pay_id])).rows[0];
+      if (!won) throw new ApiError('conflict', 'already decided');
+      if (sc.pay_id) currency = String((await q.query<Row>('SELECT currency FROM payments WHERE id=$1', [sc.pay_id])).rows[0]?.currency ?? currency);
       if (req.decision === 'refund') refund = await decideRefund(q, actorOf(c), { paymentId: sc.pay_id as string, amountMinor: req.amountMinor ?? num(sc.requested_amount_minor), reason: req.reason });
-      await q.query(`UPDATE support_cases SET decision=$2, decision_reason=$3, state='resolved', payment_id=coalesce(payment_id,$4), updated_at=now() WHERE id=$1`, [sc.id, req.decision, req.reason, sc.pay_id]);
       await q.query(`INSERT INTO case_events (case_id,tenant_id,actor_user_id,kind,body) VALUES ($1,$2,$3,'decision',$4)`, [sc.id, sc.tenant_id, p.userId, `${req.decision}: ${req.reason}`]);
       await audit(q, c, { tenantId: sc.tenant_id as string, action: `dispute.${req.decision}`, category: req.decision === 'refund' ? 'money' : 'support', targetType: 'support_case', targetId: sc.id as string });
     });
       await notify(deps, { userId: sc.reporter_user_id as string, tenantId: sc.tenant_id as string, kind: 'support', title: req.decision === 'refund' ? 'Refund approved' : 'Your request was declined',
-      body: req.decision === 'refund' ? `EC$ ${((req.amountMinor ?? num(sc.requested_amount_minor)) / 100).toFixed(2)} is being refunded. ${req.reason}` : req.reason, refType: 'support_case', refId: sc.id as string });
+      body: req.decision === 'refund' ? `${formatMoney(money(req.amountMinor ?? num(sc.requested_amount_minor), currency as CurrencyCode))} is being refunded. ${req.reason}` : req.reason, refType: 'support_case', refId: sc.id as string });
     await processOutbox(deps);
     return c.json({ id: sc.id, decision: req.decision, state: 'resolved', refundId: refund ? (refund as { refundId: string }).refundId : null });
   });

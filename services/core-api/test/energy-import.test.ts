@@ -62,7 +62,7 @@ describe('import API → data appears in client reports (workflow 5)', () => {
     const exp = String((await h.req('GET', '/v1/energy/sites/esite_harbour_csv/intervals.csv?from=2026-11-10&to=2026-11-11', { as: U.harbour })).json);
     const rows = exp.split('\r\n').filter((l) => /^\d{4}/.test(l));
     expect(rows).toHaveLength(48);
-    expect(rows.find((l) => l.startsWith('2026-11-10T16:30'))).toMatch(/^2026-11-10T16:30:00.000Z,,2,0.5,1.75,,,,reported,good,csv_import$/); // missing stays empty
+    expect(rows.find((l) => l.startsWith('2026-11-10T16:30'))).toMatch(/^2026-11-10T16:30:00.000Z,,2,0.5,1.75,,,,reported,good,csv_import,$/); // missing stays empty; channel_provenance (0024) empty
     const rep = String((await h.req('GET', '/v1/energy/sites/esite_harbour_csv/report?from=2026-11-10&to=2026-11-11', { as: U.harbour })).json);
     expect(rep).toContain('Harbour Foods — CSV-onboarded roof');
     expect(rep).toContain('RECEIVED TELEMETRY'); // not synthetic

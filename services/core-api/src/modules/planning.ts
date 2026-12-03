@@ -4,11 +4,12 @@
 // Nothing here controls equipment: plans are advisory records a person acts on.
 // Utility-side data (system load, feeder headroom) is NOT available to Tropos and is returned as null.
 import type { Hono } from 'hono';
+import { localDate } from '@tropos/shared';
 import { z } from 'zod';
 import { avoidedTransportKg, emissionFactor, localHour as zoneHour, MIN_AGGREGATE_GROUP, permissionsFor, ROLES, type Role } from '@tropos/shared';
 import { suppressGroups, territoryScope } from '../services/aggregate';
 import type { Deps, Env } from './common';
-import { audit, body, iso, newId, num, queryParams, requireAuth } from './common';
+import { audit, body, iso, newId, num, queryParams, requireAuth, localStart, localEndOfToday, REPORT_ZONE } from './common';
 import { ctxFor, hasPerm, tenantsWith } from '../auth/principal';
 import { ApiError, notFound } from '../http/errors';
 import { loadFleet } from './fleet';
@@ -196,8 +197,8 @@ export function registerPlanning(app: Hono<Env>, deps: Deps) {
     const p = requireAuth(c);
     if (!hasPerm(p, 'reports.aggregate')) throw new ApiError('forbidden', 'reports.aggregate required');
     const q = queryParams(c, Period);
-    const to = q.to ? new Date(`${q.to}T00:00:00Z`) : new Date(Math.ceil(deps.now().getTime() / 86_400_000) * 86_400_000);
-    const from = q.from ? new Date(`${q.from}T00:00:00Z`) : new Date(Date.UTC(to.getUTCFullYear(), 0, 1));
+    const to = q.to ? localStart(q.to) : localEndOfToday(deps.now());
+    const from = q.from ? localStart(q.from) : localStart(`${localDate(new Date(to.getTime() - 1), REPORT_ZONE).slice(0, 4)}-01-01`);
     if (!(from < to)) throw new ApiError('bad_request', 'from must be before to');
     const r = await emissions(from, to, await territoryScope(deps, p, c.req.query('territory')));
     await deps.db.sys((qq) => audit(qq, c, { tenantId: p.memberships[0]?.tenantId ?? null, action: q.format === 'csv' ? 'report.emissions.exported' : 'report.emissions.viewed', category: 'data_access', detail: r.period }));
@@ -216,8 +217,8 @@ export function registerPlanning(app: Hono<Env>, deps: Deps) {
     const p = requireAuth(c);
     if (!hasPerm(p, 'reports.aggregate')) throw new ApiError('forbidden', 'reports.aggregate required');
     const q = queryParams(c, Period);
-    const to = q.to ? new Date(`${q.to}T00:00:00Z`) : new Date(Math.ceil(deps.now().getTime() / 86_400_000) * 86_400_000);
-    const from = q.from ? new Date(`${q.from}T00:00:00Z`) : new Date(to.getTime() - 30 * 86_400_000);
+    const to = q.to ? localStart(q.to) : localEndOfToday(deps.now());
+    const from = q.from ? localStart(q.from) : new Date(to.getTime() - 30 * 86_400_000);
     const terr = await territoryScope(deps, p, c.req.query('territory'));
     const rows = (await deps.db.sys((qq) => qq.query<Row>(`SELECT cs.started_at, cs.ended_at, (cs.meter_stop_wh - cs.meter_start_wh) wh FROM charging_sessions cs JOIN sites s ON s.id=cs.site_id
       WHERE cs.state='completed' AND cs.started_at IS NOT NULL AND cs.ended_at > cs.started_at AND cs.ended_at >= $1 AND cs.started_at < $2 AND s.territory = $3`, [from.toISOString(), to.toISOString(), terr.code]))).rows;

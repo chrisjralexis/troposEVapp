@@ -67,7 +67,7 @@ paths:
   /v1/sessions:
     get:
       summary: Sessions — scope=mine (driver) or scope=tenant (sessions.read)
-      parameters: [{ name: scope, in: query, schema: { type: string, enum: [mine, tenant] } }, { name: limit, in: query, schema: { type: integer, maximum: 200 } }]
+      parameters: [{ name: scope, in: query, schema: { type: string, enum: [mine, tenant] } }, { name: limit, in: query, schema: { type: integer, maximum: 500 } }, { name: before, in: query, description: 'Cursor: nextBefore from the previous page', schema: { type: string, format: date-time } }]
       responses: { '200': { description: ok }, '403': { description: forbidden } }
     post:
       summary: Start a charging session (remote start via charging adapter). Idempotent.
@@ -90,6 +90,11 @@ paths:
         '201': { description: 'Session created; state is authorising, or failed with failureReason (charger rejected / timed out)' }
         '409': { description: 'idempotency key reused with different body; active_session (details.sessionId: the driver already has a session in progress); tariff_changed (details.tariffVersionId)' }
         '422': { description: 'incompatible connector, site not live, or payment_declined' }
+  /v1/me/spending:
+    get:
+      summary: 'The caller''s charging spend for a LOCAL period (YYYY | YYYY-MM | YYYY-MM-DD in timeZone, default America/Grenada), from session and payment records. Grouped by currency (never combined); personal (wallet/card) separated from fleet-billed; captured, unpaid and refunded amounts; per vehicle'
+      parameters: [{ name: period, in: query, schema: { type: string } }, { name: timeZone, in: query, schema: { type: string } }]
+      responses: { '200': { description: ok }, '400': { description: invalid period or zone }, '401': { description: sign in required } }
   /v1/sessions/{id}:
     get: { summary: 'Session with live meter data (DataPoint), price and payment status when completed, and its context: siteName, chargerOcppId, connectorStandard, connectorPowerKw, vehicleLabel, territory, timeZone, tariff (the version priced for this session), paymentMethod, stopRequestedAt', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: ok }, '404': { description: not found } } }
   /v1/sessions/{id}/stop:
@@ -136,8 +141,8 @@ paths:
   /v1/energy/sites/{id}/control:
     post: { summary: Always 403 — equipment control is disabled platform-wide, parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '403': { description: disabled } } }
   /v1/work-orders:
-    get: { summary: Work orders (workorders.read; site grants honoured), responses: { '200': { description: ok } } }
-    post: { summary: Create a work order (workorders.write), responses: { '201': { description: created } } }
+    get: { summary: 'Work orders (workorders.read; site grants honoured). Filters: energySiteId, chargerId, assignedTo=me', responses: { '200': { description: ok } } }
+    post: { summary: 'Create a work order (workorders.write). alarmId must be an alarm of the same site or charger (else 404)', responses: { '201': { description: created }, '404': { description: asset or alarm not found } } }
   /v1/reports/national:
     get: { summary: Cross-tenant AGGREGATES only (reports.aggregate); small-cell suppression; no personal identifiers, responses: { '200': { description: ok } } }
   /v1/reports/operator:
@@ -317,6 +322,9 @@ paths:
     post: { summary: Register a device push token (Expo). Delivery is in-app only until a push provider is configured, responses: { '201': { description: registered } } }
   /v1/me/push-tokens/revoke:
     post: { summary: Stop push delivery to all of the caller's devices, responses: { '200': { description: revoked } } }
+  /v1/me/favourites:
+    get: { summary: The caller's favourite charging sites (private to them), responses: { '200': { description: ok } } }
+    post: { summary: 'Add or remove a favourite ({siteId, favourite}); only sites the caller can see; at most 100', responses: { '200': { description: updated list }, '404': { description: site not found or not visible } } }
   /v1/chargers/resolve:
     get: { summary: Resolve a scanned charger code (tropos:OCPPID:n, https://…/c/OCPPID/n or EVSE id) to site, charger and connector, with that site's tariff in force (tariff null = not priced, not startable), security: [{}], parameters: [{ name: code, in: query, required: true, schema: { type: string } }], responses: { '200': { description: resolved }, '400': { description: not a Tropos code }, '404': { description: unknown charger } } }
   /v1/sessions/{id}/receipt:

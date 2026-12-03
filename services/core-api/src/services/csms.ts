@@ -38,9 +38,10 @@ export function createCsmsIngest(deps: Deps, svc: ChargingService) {
 
   // Frames from one charger are applied strictly one at a time, in arrival order. Without this, two frames for
   // the same transaction (e.g. MeterValues racing StopTransaction, or a redelivery racing the original) could
-  // both read "no row yet" and collide on the unique indexes, or apply out of order. Scope: one API process.
-  // Running several API instances needs CSMS traffic routed to one instance or a database-level lock
-  // (release-blocking register R-01, docs/phase5.2-completion-report.md).
+  // both read "no row yet" and collide on the unique indexes, or apply out of order.
+  // Two layers: this in-process chain (cheap ordering within one instance) and, for several API instances,
+  // a per-station PostgreSQL advisory lock held for the whole frame's transaction (ingestOne). Phase 5.5
+  // resolves R-01 this way; tested with two instances in test/csms-multi-instance.test.ts.
   const chains = new Map<string, Promise<unknown>>();
   function ingest(source: string, body: CsmsWebhook): Promise<IngestResult> {
     const key = `${source}:${String(body.ocppConnectionName ?? '').slice(0, 64)}`;
@@ -53,62 +54,74 @@ export function createCsmsIngest(deps: Deps, svc: ChargingService) {
 
   async function ingestOne(source: string, body: CsmsWebhook): Promise<IngestResult> {
     const station = String(body.ocppConnectionName ?? '').slice(0, 64);
+    const { result, touched } = await deps.db.sys(async (q) => {
+      // Cross-instance serialisation per (source, station); released at commit or rollback.
+      await q.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`tropos.csms:${source}:${station}`]);
+      return ingestLocked(q, source, station, body);
+    });
+    for (const sid of touched) await settle(sid, source);
+    return result;
+  }
+
+  async function ingestLocked(tq: Queryable, source: string, station: string, body: CsmsWebhook): Promise<{ result: IngestResult; touched: string[] }> {
+    const run = <T>(fn: (q: Queryable) => Promise<T>) => fn(tq);
+    const done = (result: IngestResult, touched: string[] = []) => ({ result, touched });
     const raw = body.event === 'message' ? String(body.message ?? '') : JSON.stringify({ event: body.event, info: body.info ?? null });
-    const charger = (await deps.db.sys((q) => q.query<Row>('SELECT id, tenant_id, protocol FROM chargers WHERE ocpp_id=$1', [station]))).rows[0];
+    const charger = (await run((q) => q.query<Row>('SELECT id, tenant_id, protocol FROM chargers WHERE ocpp_id=$1', [station]))).rows[0];
     const base = { source, station, tenantId: charger?.tenant_id, chargerId: charger?.id, event: body.event, origin: body.origin, raw: raw.slice(0, 65_536) };
-    if (!charger) return { outcome: 'unknown_station', events: [], messageId: await deps.db.sys((q) => record(q, { ...base, outcome: 'unknown_station' })) };
+    if (!charger) return done({ outcome: 'unknown_station', events: [], messageId: await run((q) => record(q, { ...base, outcome: 'unknown_station' })) });
     const now = deps.now().toISOString();
     if (body.event !== 'message') {
-      const id = await deps.db.sys(async (q) => {
+      const id = await run(async (q) => {
         if (body.event === 'connected') await q.query('UPDATE chargers SET last_seen_at=$2 WHERE id=$1', [charger.id, now]);
         return record(q, { ...base, outcome: 'applied' });
       });
-      return { outcome: 'applied', events: [], messageId: id };
+      return done({ outcome: 'applied', events: [], messageId: id });
     }
     const f = parseFrame(raw);
-    if (!f) return { outcome: 'unparsed', events: [], messageId: await deps.db.sys((q) => record(q, { ...base, outcome: 'unparsed' })) };
+    if (!f) return done({ outcome: 'unparsed', events: [], messageId: await run((q) => record(q, { ...base, outcome: 'unparsed' })) });
     const version: OcppVersion = charger.protocol === 'ocpp2.0.1' ? '2.0.1' : '1.6';
     const meta = { ...base, kind: f.kind, msgId: f.id, action: f.kind === 'call' ? f.action : null };
 
-    // Redelivery?
-    const dup = (await deps.db.sys((q) => q.query('SELECT 1 FROM csms_messages WHERE source=$1 AND station_id=$2 AND origin IS NOT DISTINCT FROM $3 AND msg_id=$4 AND frame_kind=$5 AND outcome<>$6 LIMIT 1',
+    // Redelivery? (Reliable under the station lock: the original is committed before this frame is read.)
+    const dup = (await run((q) => q.query('SELECT 1 FROM csms_messages WHERE source=$1 AND station_id=$2 AND origin IS NOT DISTINCT FROM $3 AND msg_id=$4 AND frame_kind=$5 AND outcome<>$6 LIMIT 1',
       [source, station, body.origin ?? null, f.id, f.kind, 'duplicate']))).rows[0];
-    if (dup) return { outcome: 'duplicate', events: [], messageId: await deps.db.sys((q) => record(q, { ...meta, outcome: 'duplicate' })) };
+    if (dup) return done({ outcome: 'duplicate', events: [], messageId: await run((q) => record(q, { ...meta, outcome: 'duplicate' })) });
 
     const pendingAction = f.kind === 'result'
-      ? ((await deps.db.sys((q) => q.query<Row>(`SELECT action FROM csms_messages WHERE source=$1 AND station_id=$2 AND msg_id=$3 AND frame_kind='call' ORDER BY id DESC LIMIT 1`, [source, station, f.id]))).rows[0]?.action as string | undefined)
+      ? ((await run((q) => q.query<Row>(`SELECT action FROM csms_messages WHERE source=$1 AND station_id=$2 AND msg_id=$3 AND frame_kind='call' ORDER BY id DESC LIMIT 1`, [source, station, f.id]))).rows[0]?.action as string | undefined)
       : undefined;
     const events = normalise(version, f, pendingAction).map((e) => ('at' in e && !e.at ? { ...e, at: now } : e)) as ChargerEvent[];
     let outcome = events.length ? 'applied' : 'ignored';
     let detail: string | null = null;
     const touched: string[] = [];
+    // A failing event must not abort the frame's audit record: apply inside a savepoint.
+    await tq.query('SAVEPOINT tropos_events');
     try {
       for (const e of events) {
-        const r = await apply(source, station, charger, e, now);
+        const r = await apply(tq, source, station, charger, e, now);
         if (r === 'stale') outcome = 'stale';
         if (r && r.startsWith('ses_')) touched.push(r);
       }
-    } catch (err) { outcome = 'error'; detail = (err as Error).message.slice(0, 500); }
-    let id: number;
-    try { id = await deps.db.sys((q) => record(q, { ...meta, normalised: events, outcome, detail })); }
-    catch (e) {
-      // Concurrent redelivery won the unique index: this copy is the duplicate.
-      if (/duplicate key|unique/i.test((e as Error).message)) return { outcome: 'duplicate', events: [], messageId: await deps.db.sys((q) => record(q, { ...meta, outcome: 'duplicate' })) };
-      throw e;
+      await tq.query('RELEASE SAVEPOINT tropos_events');
+    } catch (err) {
+      await tq.query('ROLLBACK TO SAVEPOINT tropos_events');
+      outcome = 'error'; detail = (err as Error).message.slice(0, 500); touched.length = 0;
     }
-    for (const sid of touched) await settle(sid, source);
-    return { outcome, events: events.map((e) => e.type), messageId: id };
+    const id = await run((q) => record(q, { ...meta, normalised: events, outcome, detail }));
+    return done({ outcome, events: events.map((e) => e.type), messageId: id }, touched);
   }
 
   /** Apply one event. Returns 'stale', a touched session id, or null. */
-  async function apply(source: string, station: string, ch: Row, e: ChargerEvent, now: string): Promise<string | null> {
+  async function apply(tq: Queryable, source: string, station: string, ch: Row, e: ChargerEvent, now: string): Promise<string | null> {
+    const run = <T>(fn: (q: Queryable) => Promise<T>) => fn(tq);
     if (e.type === 'boot') {
-      await deps.db.sys((q) => q.query('UPDATE chargers SET vendor=coalesce($2,vendor), model=coalesce($3,model), firmware=coalesce($4,firmware), last_seen_at=$5 WHERE id=$1', [ch.id, e.vendor, e.model, e.firmware, now]));
+      await run((q) => q.query('UPDATE chargers SET vendor=coalesce($2,vendor), model=coalesce($3,model), firmware=coalesce($4,firmware), last_seen_at=$5 WHERE id=$1', [ch.id, e.vendor, e.model, e.firmware, now]));
       return null;
     }
-    if (e.type === 'heartbeat') { await deps.db.sys((q) => q.query('UPDATE chargers SET last_seen_at=$2 WHERE id=$1', [ch.id, now])); return null; }
+    if (e.type === 'heartbeat') { await run((q) => q.query('UPDATE chargers SET last_seen_at=$2 WHERE id=$1', [ch.id, now])); return null; }
     if (e.type === 'status') {
-      return deps.db.sys(async (q) => {
+      return run(async (q) => {
         await q.query('UPDATE chargers SET last_seen_at=$2 WHERE id=$1', [ch.id, now]);
         const c = (await q.query<Row>('SELECT status_observed_at FROM connectors WHERE charger_id=$1 AND connector_no=$2', [ch.id, e.connectorNo])).rows[0];
         if (!c) return null;
@@ -126,12 +139,12 @@ export function createCsmsIngest(deps: Deps, svc: ChargingService) {
       });
     }
     if (e.type === 'tx_id_assigned') {
-      await deps.db.sys((q) => q.query(`UPDATE csms_transactions SET csms_tx_id=$3, pending_call_id=NULL WHERE source=$1 AND station_id=$2 AND pending_call_id=$4`, [source, station, e.txId, e.callId]));
-      const t = (await deps.db.sys((q) => q.query<Row>('SELECT session_id FROM csms_transactions WHERE source=$1 AND station_id=$2 AND csms_tx_id=$3', [source, station, e.txId]))).rows[0];
+      await run((q) => q.query(`UPDATE csms_transactions SET csms_tx_id=$3, pending_call_id=NULL WHERE source=$1 AND station_id=$2 AND pending_call_id=$4`, [source, station, e.txId, e.callId]));
+      const t = (await run((q) => q.query<Row>('SELECT session_id FROM csms_transactions WHERE source=$1 AND station_id=$2 AND csms_tx_id=$3', [source, station, e.txId]))).rows[0];
       return (t?.session_id as string) ?? null;
     }
     if (e.type === 'tx_started') {
-      return deps.db.sys(async (q) => {
+      return run(async (q) => {
         const ses = e.idTag ? (await q.query<Row>('SELECT id FROM charging_sessions WHERE ocpp_id_tag=$1 AND charger_id=$2', [e.idTag, ch.id])).rows[0] : undefined;
         const existing = e.txId ? (await q.query<Row>('SELECT id FROM csms_transactions WHERE source=$1 AND station_id=$2 AND csms_tx_id=$3', [source, station, e.txId])).rows[0] : undefined;
         if (existing) {
@@ -150,17 +163,17 @@ export function createCsmsIngest(deps: Deps, svc: ChargingService) {
       });
     }
     // Meter and end events need the transaction.
-    const t = (await deps.db.sys((q) => q.query<Row>('SELECT * FROM csms_transactions WHERE source=$1 AND station_id=$2 AND csms_tx_id=$3', [source, station, e.txId]))).rows[0];
+    const t = (await run((q) => q.query<Row>('SELECT * FROM csms_transactions WHERE source=$1 AND station_id=$2 AND csms_tx_id=$3', [source, station, e.txId]))).rows[0];
     if (!t) {
       // Updated/Ended for a transaction Tropos never saw start (e.g. Tropos was unreachable): hold for review.
-      await deps.db.sys((q) => q.query(`INSERT INTO csms_transactions (id,source,station_id,tenant_id,charger_id,csms_tx_id,connector_no,meter_last_wh,meter_stop_wh,last_event_at,ended_at,state,offline_events,last_seq_no,reconciliation,reconciliation_note,created_at)
+      await run((q) => q.query(`INSERT INTO csms_transactions (id,source,station_id,tenant_id,charger_id,csms_tx_id,connector_no,meter_last_wh,meter_stop_wh,last_event_at,ended_at,state,offline_events,last_seq_no,reconciliation,reconciliation_note,created_at)
         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,'unmatched','start of transaction not received',$15)`,
         [newId('ctx'), source, station, ch.tenant_id, ch.id, e.txId, e.type === 'tx_meter' ? e.connectorNo : null, e.type === 'tx_meter' ? e.energyWh : null, e.type === 'tx_ended' ? e.meterStopWh : null, e.at, e.type === 'tx_ended' ? e.at : null, e.type === 'tx_ended' ? 'ended' : 'open', e.offline ? 1 : 0, e.seqNo, now]));
       return null;
     }
     if (e.seqNo != null && t.last_seq_no != null && e.seqNo <= num(t.last_seq_no)) return 'stale';
     if (e.type === 'tx_meter') {
-      return deps.db.sys(async (q) => {
+      return run(async (q) => {
         const forward = e.energyWh != null && (t.meter_last_wh == null || e.energyWh >= num(t.meter_last_wh));
         await q.query(`UPDATE csms_transactions SET meter_last_wh=CASE WHEN $2 THEN $3 ELSE meter_last_wh END, last_event_at=greatest(coalesce(last_event_at,$4),$4), offline_events=offline_events+$5, last_seq_no=coalesce($6,last_seq_no) WHERE id=$1`,
           [t.id, forward, e.energyWh, e.at, e.offline ? 1 : 0, e.seqNo]);
@@ -171,7 +184,7 @@ export function createCsmsIngest(deps: Deps, svc: ChargingService) {
       });
     }
     // tx_ended
-    return deps.db.sys(async (q) => {
+    return run(async (q) => {
       const stop = e.meterStopWh ?? (t.meter_last_wh == null ? null : num(t.meter_last_wh));
       await q.query(`UPDATE csms_transactions SET state='ended', meter_stop_wh=$2, ended_at=$3, stop_reason=$4, last_event_at=$3, offline_events=offline_events+$5, last_seq_no=coalesce($6,last_seq_no) WHERE id=$1`,
         [t.id, stop, e.at, e.reason, e.offline ? 1 : 0, e.seqNo]);

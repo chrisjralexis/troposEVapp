@@ -6,7 +6,7 @@ import type { Hono } from 'hono';
 import { z } from 'zod';
 import { freshness, STALE_AFTER_S, money, type CurrencyCode, type Money } from '@tropos/shared';
 import type { Deps, Env } from './common';
-import { audit, body, iso, num, queryParams, requireAuth } from './common';
+import { audit, body, iso, num, queryParams, requireAuth, localStart, localEndOfToday, localMonthStart } from './common';
 import { ctxFor, hasPerm, tenantsWith, type Principal } from '../auth/principal';
 import { ApiError, notFound } from '../http/errors';
 import { ACTIVE_STATES } from '../services/charging';
@@ -115,8 +115,8 @@ export function registerFleet(app: Hono<Env>, deps: Deps) {
     const p = requireAuth(c);
     if (!hasPerm(p, 'vehicles.read')) throw new ApiError('forbidden', 'vehicles.read required');
     const per = queryParams(c, Period);
-    const to = per.to ? new Date(`${per.to}T00:00:00Z`) : new Date(Math.floor(deps.now().getTime() / 86_400_000 + 1) * 86_400_000) // default: through the end of today (UTC);
-    const from = per.from ? new Date(`${per.from}T00:00:00Z`) : new Date(to.getTime() - 30 * 86_400_000);
+    const to = per.to ? localStart(per.to) : localEndOfToday(deps.now()) // default: through the end of today (local);
+    const from = per.from ? localStart(per.from) : new Date(to.getTime() - 30 * 86_400_000);
     const rows = (await deps.db.tx(ctxFor(p, 'vehicles.read'), (q) => q.query<Row>(
       `SELECT v.id, v.plate, v.model, v.km_per_kwh, d.name AS department, count(s.id) AS sessions, coalesce(sum(s.meter_stop_wh - s.meter_start_wh),0) AS wh, coalesce(sum(s.gross_minor),0) AS gross,
          min(s.currency) AS cur, count(DISTINCT s.currency) AS ncur, (SELECT t.currency FROM tenants t WHERE t.id=v.tenant_id) AS tcur
@@ -145,8 +145,8 @@ export function registerFleet(app: Hono<Env>, deps: Deps) {
     const p = requireAuth(c);
     if (!hasPerm(p, 'reports.tenant')) throw new ApiError('forbidden', 'reports.tenant required');
     const per = queryParams(c, Period);
-    const to = per.to ? new Date(`${per.to}T00:00:00Z`) : new Date(Math.floor(deps.now().getTime() / 86_400_000 + 1) * 86_400_000) // default: through the end of today (UTC);
-    const from = per.from ? new Date(`${per.from}T00:00:00Z`) : new Date(Date.UTC(to.getUTCFullYear(), Math.floor(to.getUTCMonth() / 3) * 3, 1));
+    const to = per.to ? localStart(per.to) : localEndOfToday(deps.now()) // default: through the end of today (local);
+    const from = per.from ? localStart(per.from) : localMonthStart(to, undefined, true);
     const rows = (await deps.db.tx(ctxFor(p, 'reports.tenant'), (q) => q.query<Row>(
       `SELECT d.*, (SELECT count(*) FROM vehicles v WHERE v.department_id=d.id) AS vehicles,
          coalesce((SELECT sum(s.gross_minor) FROM charging_sessions s JOIN vehicles v ON v.id=s.vehicle_id WHERE v.department_id=d.id AND s.state='completed' AND s.currency=d.currency AND s.ended_at >= $1 AND s.ended_at < $2),0) AS spend,

@@ -6,7 +6,7 @@ import { BackHandler, Platform } from 'react-native';
 import { backTarget, nextStack } from './navigation';
 import { IS_LIVE } from '../data/live';
 import { useLiveDriver, type LiveDriver, type LiveHistoryItem } from './useLiveDriver';
-import { initialsOf, lastChargedLine, liveRetention, liveServices, monthSummary, vehicleMonth } from './liveMapping';
+import { initialsOf, lastChargedLine, liveRetention, liveServices, monthView, vehicleView } from './liveMapping';
 import { amount, canStop, currencyLabel as curLabel, estimateMinor, isTerminal, paymentLine, PHASE_LABEL, phaseOf, settlementOf, SETTLEMENT_HEADLINE, taxLabel, type ChargingPhase } from './chargingFlow';
 import { useStationFilters } from './useStationFilters';
 import { useDemoCharging } from './useDemoCharging';
@@ -113,6 +113,8 @@ export interface Vehicle {
   linkLabel: string;
   /** Fleet assignment set in Tropos Operations (live mode). */
   assignment?: string;
+  /** Live: this month's personal spend for the vehicle, per currency (e.g. "EC$ 18.50 · Bds$ 12.00"). */
+  monthSpendLabel?: string;
   /** Live: Core vehicle id and whether the driver owns it or it is a fleet vehicle assigned to them. */
   id?: string;
   ownership?: 'personal' | 'fleet';
@@ -252,6 +254,14 @@ interface AppContextValue {
   monthLabel: string;
   monthKwhTotal: string;
   monthSessions: string;
+  /** Live: the month's spend comes from the server summary. Other currencies and fleet-billed sessions are
+   *  shown separately (never summed); null when there is nothing to say. */
+  monthCurrency: string;
+  monthOther: string | null;
+  monthFleetNote: string | null;
+  monthUnpaidNote: string | null;
+  /** Live: the spending summary could not be loaded (figures show "—"). */
+  monthUnavailable: boolean;
   /** Signed-in person (live: from Core; demo: the design persona). */
   profile: { name: string; firstName: string; initials: string; email: string };
   /** Home vehicle card. soc null = not reported (shown as "—", never a guess). */
@@ -441,6 +451,8 @@ interface AppContextValue {
   setMapMode: (m: MapMode) => void;
   setRoute: (r: RouteResult | null) => void;
   toggleFav: (id: string) => void;
+  /** Live: open what a notification is about (a session's receipt, or the session if still open). */
+  openNotification: (n: { refType: string | null; refId: string | null }) => void;
   setScenario: (s: Scenario) => void;
   formatMoney: (xcd: number) => string;
 }
@@ -706,13 +718,14 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       },
     ];
 
-    const liveMonth = monthSummary(live.history, new Date());
+    const liveMonth = monthView(live.spending, live.walletCurrency);
     // Live: the driver's own and assigned fleet vehicles from Tropos Core. Battery level is shown only
     // when the vehicle reports it; otherwise "—" (never a guess).
     // Live: never the design's sample cars, even when the account has none (Garage shows an empty state).
     const vehicles: Vehicle[] = IS_LIVE
       ? live.vehicles.map((v, i) => {
-          const mine = vehicleMonth(live.history, v.id, new Date());
+          const mine = vehicleView(live.spending, v.id);
+          const personal = mine.spend.filter((x) => x.paidBy === 'personal');
           const fr = freshness(v.soc.observedAt, 3600);
           const link: VehicleLink = !v.telematics.linked ? 'manual' : fr === 'live' ? 'live' : fr === 'stale' ? 'stale' : 'lost';
           const simulated = (v.telematics.provider ?? '').startsWith('sim.') || v.soc.quality === 'simulated';
@@ -721,7 +734,8 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
             id: v.id, ownership: v.ownership ?? 'personal',
             name: v.model, plate: v.plate, battery: `${v.batteryKwh} kWh`, connector: v.inlet,
             soc: v.soc.value == null || link === 'lost' ? null : Math.round(v.soc.value),
-            monthKwh: mine.kwh.toFixed(0), monthCostXcd: mine.grossMinor / 100, sessions: String(mine.sessions),
+            monthKwh: live.spending ? mine.kwh.toFixed(0) : '—', monthCostXcd: (personal[0]?.minor ?? 0) / 100, sessions: live.spending ? String(mine.sessions) : '—',
+            monthSpendLabel: live.spending ? (personal.length ? personal.map((x) => `${x.currency} ${(x.minor / 100).toFixed(2)}`).join(' · ') : mine.spend.length ? 'Fleet-billed' : '0.00') : '—',
             active: activeVehicle === i, link,
             linkLabel: link === 'manual' ? `${VEHICLE_LINK_LABEL.manual}${v.ownership === 'fleet' ? ' · FLEET' : ''}` : `${fresh}${simulated ? '' : ' · ' + (v.telematics.provider ?? 'vehicle').toUpperCase()}${v.ownership === 'fleet' ? ' · FLEET' : ''}`,
             assignment: v.assignment ? `Fleet vehicle · ${v.assignment.departureAt ? 'departs ' + hhmm(v.assignment.departureAt) : 'no departure set'}${v.assignment.requiredSocPct != null ? ' · needs ' + v.assignment.requiredSocPct + '%' : ''}` : undefined,
@@ -780,10 +794,15 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       idleFee: money(IS_LIVE ? priceSite?.idle ?? 0 : 0.5, currency),
       // Live: the territory's minimum wallet balance from the refusal (no card hold exists in the sandbox).
       hold: IS_LIVE ? (live.declined?.kind === 'insufficient_balance' && live.declined.minimumMinor != null ? amount(live.declined.minimumMinor) : '—') : money(150, currency),
-      monthSpend: money(IS_LIVE ? liveMonth.spendXcd : 263, currency),
+      monthSpend: IS_LIVE ? liveMonth.spend ?? '—' : money(263, currency),
       monthLabel: IS_LIVE ? liveMonth.label : 'SEPTEMBER',
       monthKwhTotal: IS_LIVE ? liveMonth.kwh : '142',
       monthSessions: IS_LIVE ? liveMonth.sessions : '6',
+      monthCurrency: IS_LIVE ? liveMonth.currency : 'EC$',
+      monthOther: IS_LIVE ? liveMonth.other : null,
+      monthFleetNote: IS_LIVE ? liveMonth.fleetNote : null,
+      monthUnpaidNote: IS_LIVE ? liveMonth.unpaidNote : null,
+      monthUnavailable: IS_LIVE && live.spendingError,
       profile: IS_LIVE && live.me
         ? { name: live.me.displayName, firstName: live.me.displayName.split(' ')[0] ?? live.me.displayName, initials: initialsOf(live.me.displayName), email: live.me.email }
         : IS_LIVE ? { name: '—', firstName: '', initials: '—', email: '—' } : { name: 'Anderson Charles', firstName: 'Anderson', initials: 'AC', email: 'a.charles@example.gd' },
@@ -912,6 +931,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       filteredSites: stations.filteredSites,
       selectedSite: stations.selectedSite,
       ...stations.state,
+      ...(IS_LIVE ? { favs: Object.fromEntries(live.favourites.map((id) => [id, true])) } : {}),
       nearestSite: stations.nearestSite,
 
       goBack,
@@ -1039,7 +1059,13 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       clearFilters: stations.actions.clearFilters,
       setMapMode: stations.actions.setMapMode,
       setRoute: stations.actions.setRoute,
-      toggleFav: stations.actions.toggleFav,
+      toggleFav: IS_LIVE ? (id: string) => { void live.toggleFavourite(id); } : stations.actions.toggleFav,
+      openNotification: (n: { refType: string | null; refId: string | null }) => {
+        if (n.refType !== 'session' || !n.refId) return;
+        if (live.session?.id === n.refId && !isTerminal(phaseOf(live.session))) { go('session'); return; }
+        const h = live.history.find((x) => x.sessionId === n.refId);
+        if (h) setReceipt({ ...h }); else go('history');
+      },
       setScenario,
       formatMoney,
     };

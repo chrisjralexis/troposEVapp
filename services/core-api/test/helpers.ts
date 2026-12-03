@@ -67,3 +67,27 @@ export const U = {
   shuttle: 'shuttle.driver@example.invalid',
   synth1: 'driver1@example.invalid',
 };
+
+/** A second, independent application instance (own pool, app and charging service) on the SAME PostgreSQL
+ *  database as `h`, as when the API runs on several hosts. PostgreSQL only (PGlite has one connection). */
+export async function secondInstance(h: Awaited<ReturnType<typeof harness>>) {
+  const pgUrl = process.env.TEST_DATABASE_URL;
+  if (!pgUrl) throw new Error('secondInstance needs TEST_DATABASE_URL');
+  const deps: Deps = await buildDeps({ TROPOS_ENV: 'test', AUTH_MODE: 'dev', SIMULATION: 'on', RATE_LIMIT_PER_MIN: '10000', RATE_LIMIT_PER_USER_PER_MIN: '100000', OBJECT_STORAGE_DIR: mkdtempSync(path.join(tmpdir(), 'tropos-objects-')), DATABASE_URL: pgUrl } as NodeJS.ProcessEnv, { now: () => h.deps.now() });
+  const svc = createChargingService(deps);
+  const app = createApp(deps, svc);
+  return {
+    deps, svc,
+    async req(method: string, p: string, opts: { as?: string; body?: unknown; headers?: Record<string, string> } = {}) {
+      const headers: Record<string, string> = { ...(opts.headers ?? {}) };
+      if (opts.as) headers.authorization = `Bearer ${await h.token(opts.as)}`;
+      if (opts.body !== undefined) headers['content-type'] = 'application/json';
+      const r = await app.request(p, { method, headers, body: opts.body === undefined ? undefined : JSON.stringify(opts.body) });
+      const text = await r.text();
+      let json: any = null;
+      try { json = text ? JSON.parse(text) : null; } catch { json = text; }
+      return { status: r.status, json };
+    },
+    close: () => deps.db.close(),
+  };
+}

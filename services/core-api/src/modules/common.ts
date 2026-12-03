@@ -11,6 +11,7 @@ import type { ObjectStore } from '../storage/objects';
 import type { ChargingAdapter } from '../integrations/charging/types';
 import type { PaymentProvider } from '../integrations/payments/types';
 import { ApiError } from '../http/errors';
+import { localDate, localPeriod } from '@tropos/shared';
 
 export interface Deps {
   cfg: Config;
@@ -94,22 +95,87 @@ export async function audit(q: Queryable, who: Context<Env> | Actor, e: { tenant
  * Idempotent mutation: the same (user, route, key) returns the stored response;
  * reusing a key with a different body is a 409.
  */
+/** A claimed key with no outcome after this long belongs to an attempt that never finished (process ended).
+ *  Its side effects are unknown, so it is NOT re-executed automatically; the client must check and use a new key. */
+export const IDEMPOTENCY_ABANDONED_MS = 10 * 60_000;
+
+/**
+ * Run a mutation at most once per (user, route, key), across concurrent requests and API instances.
+ * Claim → execute → record:
+ *  1. The key is claimed with an INSERT (primary key user_id, route, key). Only one request can claim it.
+ *  2. A concurrent duplicate sees the claim: same payload → 409 request_in_progress (retry shortly);
+ *     different payload → 409 key reused. A completed claim replays the stored response.
+ *  3. If the mutation throws, the claim is marked failed and the same key may be used again (the mutation's own
+ *     guards — database constraints, conditional updates — decide whether anything had already happened).
+ * This does not make an external provider call exactly-once; it prevents Tropos itself from repeating it.
+ */
 export async function idempotent<T>(deps: Deps, p: Principal, route: string, key: string, payload: unknown, fn: () => Promise<{ status: number; body: T }>): Promise<{ status: number; body: T; replayed: boolean }> {
   const hash = createHash('sha256').update(JSON.stringify(payload)).digest('hex');
   const ctx = { tenantIds: [] as string[], userId: p.userId };
-  const prior = await deps.db.tx(ctx, (q) => q.query<{ request_hash: string; response: T; status_code: number }>(
-    'SELECT request_hash, response, status_code FROM idempotency_keys WHERE user_id=$1 AND route=$2 AND key=$3', [p.userId, route, key]));
-  const row = prior.rows[0];
-  if (row) {
-    if (row.request_hash !== hash) throw new ApiError('conflict', 'idempotency key reused with a different request');
+  const claimed = (await deps.db.tx(ctx, (q) => q.query<{ key: string }>(
+    `INSERT INTO idempotency_keys (key,user_id,route,request_hash,state,updated_at) VALUES ($1,$2,$3,$4,'pending',now())
+     ON CONFLICT (user_id, route, key) DO UPDATE SET state='pending', request_hash=EXCLUDED.request_hash, response=NULL, status_code=NULL, updated_at=now()
+       WHERE idempotency_keys.state='failed'
+     RETURNING key`, [key, p.userId, route, hash]))).rows.length > 0;
+  if (!claimed) {
+    const row = (await deps.db.tx(ctx, (q) => q.query<{ request_hash: string; response: T; status_code: number; state: string; updated_at: string }>(
+      'SELECT request_hash, response, status_code, state, updated_at FROM idempotency_keys WHERE user_id=$1 AND route=$2 AND key=$3', [p.userId, route, key]))).rows[0];
+    if (!row) throw new ApiError('conflict', 'request in progress; retry shortly', { reason: 'request_in_progress' });
+    if (row.request_hash !== hash) throw new ApiError('conflict', 'idempotency key reused with a different request', { reason: 'key_reused' });
+    if (row.state === 'pending') {
+      const abandoned = deps.now().getTime() - new Date(row.updated_at).getTime() > IDEMPOTENCY_ABANDONED_MS;
+      throw new ApiError('conflict', abandoned ? 'an earlier attempt with this key did not finish; check the outcome, then use a new key' : 'request in progress; retry shortly',
+        { reason: abandoned ? 'previous_attempt_unknown' : 'request_in_progress' });
+    }
     return { status: row.status_code, body: row.response, replayed: true };
   }
-  const out = await fn();
+  let out: { status: number; body: T };
+  try {
+    out = await fn();
+  } catch (e) {
+    await deps.db.tx(ctx, (q) => q.query(`UPDATE idempotency_keys SET state='failed', updated_at=now() WHERE user_id=$1 AND route=$2 AND key=$3 AND state='pending'`, [p.userId, route, key])).catch(() => { /* original error wins */ });
+    throw e;
+  }
   await deps.db.tx(ctx, (q) => q.query(
-    'INSERT INTO idempotency_keys (key,user_id,route,request_hash,response,status_code) VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT DO NOTHING',
-    [key, p.userId, route, hash, JSON.stringify(out.body), out.status]));
+    `UPDATE idempotency_keys SET state='completed', response=$4, status_code=$5, updated_at=now() WHERE user_id=$1 AND route=$2 AND key=$3`,
+    [p.userId, route, key, JSON.stringify(out.body), out.status]));
   return { ...out, replayed: false };
 }
 
 export const num = (v: unknown): number => (v == null ? 0 : Number(v));
 export const iso = (v: unknown): string | null => (v == null ? null : new Date(v as string).toISOString());
+
+/**
+ * A report range in LOCAL calendar days: `from` and `to` (YYYY-MM-DD; `to` exclusive, as before) are local
+ * midnights in `timeZone`, converted to UTC instants for SQL. Without `to`, the range ends at the end of
+ * today (local); without `from`, it starts `defaultDays` local days earlier. Phase 5.5: replaces UTC midnights.
+ */
+export function localRange(q: { from?: string; to?: string }, timeZone: string, now: Date, defaultDays = 30): { from: Date; to: Date; days: number; timeZone: string; fromDate: string; toDate: string } {
+  if (!localPeriod('2000-01-01', timeZone)) throw new ApiError('bad_request', `invalid time zone ${timeZone}`);
+  const startOf = (d: string) => { const p = localPeriod(d, timeZone); if (!p) throw new ApiError('bad_request', `invalid date ${d} or time zone ${timeZone}`); return new Date(p.from); };
+  const today = localDate(now, timeZone);
+  const to = q.to ? startOf(q.to) : new Date(localPeriod(today, timeZone)!.to);
+  const toDate = q.to ?? localDate(new Date(to.getTime() + 6 * 3_600_000), timeZone);
+  const fromDate = q.from ?? localDate(new Date(to.getTime() - defaultDays * 86_400_000 + 6 * 3_600_000), timeZone);
+  const from = startOf(fromDate);
+  return { from, to, days: Math.round((to.getTime() - from.getTime()) / 86_400_000), timeZone, fromDate, toDate };
+}
+
+/** Default reporting zone (Grenada, the launch territory) where no site or territory zone applies. */
+export const REPORT_ZONE = 'America/Grenada';
+/** UTC instant of local midnight at the start of a YYYY-MM-DD date in a zone. */
+export function localStart(date: string, timeZone = REPORT_ZONE): Date {
+  const p = localPeriod(date, timeZone);
+  if (!p) throw new ApiError('bad_request', `invalid date ${date}`);
+  return new Date(p.from);
+}
+/** UTC instants of local midnight starting today / tomorrow. */
+export const localStartOfToday = (now: Date, timeZone = REPORT_ZONE) => localStart(localDate(now, timeZone), timeZone);
+export const localEndOfToday = (now: Date, timeZone = REPORT_ZONE) => new Date(localPeriod(localDate(now, timeZone), timeZone)!.to);
+/** Local first day of the month (or quarter) containing the instant just before `t`. */
+export function localMonthStart(t: Date, timeZone = REPORT_ZONE, quarter = false): Date {
+  const d = localDate(new Date(t.getTime() - 1), timeZone);
+  const m = Number(d.slice(5, 7));
+  const mm = quarter ? Math.floor((m - 1) / 3) * 3 + 1 : m;
+  return localStart(`${d.slice(0, 4)}-${String(mm).padStart(2, '0')}-01`, timeZone);
+}

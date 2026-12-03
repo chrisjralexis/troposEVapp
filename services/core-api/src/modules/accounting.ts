@@ -5,7 +5,7 @@
 import type { Hono } from 'hono';
 import { z } from 'zod';
 import type { Deps, Env } from './common';
-import { audit, iso, num, queryParams, requireAuth } from './common';
+import { audit, iso, num, queryParams, requireAuth, localStart } from './common';
 import { ctxFor, hasPerm } from '../auth/principal';
 import { ApiError } from '../http/errors';
 
@@ -82,7 +82,7 @@ export function registerAccounting(app: Hono<Env>, deps: Deps) {
     const p = requireAuth(c);
     const q = queryParams(c, Q);
     if (!hasPerm(p, 'payments.refund', q.tenantId)) throw new ApiError('forbidden', 'payments.refund required for this organisation');
-    const from = new Date(`${q.from}T00:00:00Z`), to = new Date(`${q.to}T00:00:00Z`);
+    const from = localStart(q.from), to = localStart(q.to);
     if (!(from < to) || to.getTime() - from.getTime() > 400 * 86_400_000) throw new ApiError('bad_request', 'invalid period (max 400 days)');
     const lines = await buildJournal(deps, ctxFor(p, 'payments.refund'), q.tenantId, from, to);
     const b = balance(lines);

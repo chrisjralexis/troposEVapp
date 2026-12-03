@@ -1,5 +1,7 @@
 # 17 · Feature-readiness matrix
 
+> **Superseded for current status (Phase 5.5, 3 Dec 2026).** This document is kept as the record of when it was written. For current status, read [62-developer-handover.md](62-developer-handover.md) and the feature-readiness matrix in [63-feature-readiness.md](63-feature-readiness.md).
+
 Classification: **1** implemented & tested · **2** implemented, untested · **3** functional simulation · **4** backend/integration required · **5** not implemented · **6** future development.
 "Before" is the state at the start of this work (Driver on `main`, Operations prototype branch, no Energy, no backend). "Tested" means automated tests in this repository pass (see [09-testing.md](09-testing.md)).
 
