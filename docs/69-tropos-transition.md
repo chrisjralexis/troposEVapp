@@ -64,6 +64,44 @@ It reuses Tropos Core: identity and MFA, audit, RLS, deployment and design token
 
 Evidence: `services/core-api/test/transition.test.ts` (14, PGlite and PostgreSQL 16), `packages/shared/test/transition.test.ts` (9), `tests/e2e/transition.spec.ts` (3, including axe).
 
+## 2a · Phase 6.1 changes (3 Dec 2026)
+
+The full detail is in docs/phase6.1-progress.md §1–4. In summary:
+
+**Database rules (migrations 0028–0029)**
+- Published, approved and superseded datasets cannot be changed by any role, including direct database access with the application's credentials.
+- Rows must belong to their dataset's jurisdiction.
+- Contributors see only their own agency's unpublished submissions.
+- Synthetic data is accepted only in demonstration jurisdictions.
+- The reviewer of a dataset cannot also approve it.
+- Each publication writes an immutable, hashed release manifest.
+
+**Coverage**
+- Each system must declare every technology: a value, a confirmed zero, or "not applicable".
+- Undeclared or unavailable inputs make an indicator unavailable.
+- With partial coverage, totals are shown as lower bounds and shares are not calculated.
+
+**Definitions**
+- The generation share now uses generation only. The former definition, which added imports, is retired and kept in the register.
+- The renewable share of supply is a separate indicator.
+- Electricity supplied replaces "demand".
+- Diesel CO₂ is separate from power-sector CO₂.
+- EV stock never adds national and island figures together.
+- No definition is approved. The diesel factor stays unverified.
+
+**Periods**
+- Periods are years or months, with one granularity per dataset.
+- An annual figure is derived from months only when all twelve are present: flows are summed; stocks are taken at December.
+
+**NDC targets**
+- A target's unit must match its linked indicator's unit.
+- Progress shows the baseline (observed or as declared in the NDC), the gap, coverage, and the provenance of both the target and the indicator.
+
+**Three statements kept separate**
+- Published through Tropos.
+- Approved by the institution's designated officer.
+- Official national statistic: always "no". Only the national statistics authority can designate one.
+
 ## 3 · Not built (identified as future)
 
 - Direct API ingestion from a utility or SCADA.

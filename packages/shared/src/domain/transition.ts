@@ -159,6 +159,8 @@ function declared(obs: Observation[], systemId: string, metric: string, techs: r
     if (r.value === 0) sc.confirmedZero.push(t);
     if (declOf(r) === 'partial') sc.partial.push(t);
   }
+  // A system that reported nothing at all is said so plainly, not as a list of every undeclared technology.
+  if (!rows.length) sc.missing = [`no ${metric} data reported`];
   sc.level = sc.missing.length || dup.length ? 'missing' : sc.partial.length ? 'partial' : 'complete';
   return { sc, rows: rows.filter((o) => declOf(o) !== 'not_applicable' && o.value != null), duplicates: dup };
 }

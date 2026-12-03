@@ -175,9 +175,14 @@ const Basis = ({ b }: { b?: { official: boolean; reasons: string[]; excludedSynt
     {b.official ? 'Official release.' : <>Not an official statistic: {b.reasons.join(' ')}</>}{b.excludedSyntheticDatasets ? ` ${b.excludedSyntheticDatasets} synthetic dataset(s) excluded.` : ''}</div>) : null);
 
 function Dashboard({ client, code }: { client: Client; code: string }) {
-  const [period, setPeriod] = useState<string>('');
+  // A link may name a period (#/dashboard/GD?period=2023); otherwise the latest published period.
+  const linked = new URLSearchParams(location.hash.split('?')[1] ?? '').get('period');
+  const [period, setPeriod] = useState<string>(linked && PERIOD_RE.test(linked) ? linked : '');
   const [choices, setChoices] = useState<{ value: string; label: string }[]>([]);
-  useEffect(() => { setPeriod(''); setChoices([]); }, [code]); // a period chosen for one country is not carried to another
+  const shownCode = useRef(code);
+  useEffect(() => { // a period chosen for one country is not carried to another
+    if (shownCode.current !== code) { shownCode.current = code; setPeriod(''); setChoices([]); }
+  }, [code]);
   const d = useLoad<any>(() => client.request('GET', `/v1/transition/jurisdictions/${code}/dashboard${period ? `?period=${period}` : ''}`), [code, period]);
   useEffect(() => { if (d.data?.periods) setChoices(periodChoices(d.data.periods)); }, [d.data]);
   // The selector stays usable while a period loads; figures for the previous selection are never shown meanwhile.

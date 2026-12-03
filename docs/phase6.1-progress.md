@@ -20,9 +20,9 @@
 | 2 | Indicator coverage and methodology register (§4–5) | The 10 mandatory scenarios are tests; a coverage structure for every indicator; supply share separate from generation share; draft/approved/retired versions | **Done** | `2bf31db` |
 | 3 | Periods, NDC, release manifest (§6–8) | Strict periods; stock vs flow; NDC validation and progress; reproducible manifest; concurrency tests | **Done** | `2bf31db` |
 | 4 | Transition UI hardening (§9) | No stale responses; authentication fails closed; coverage and version shown | **Done** | `2bf31db` |
-| 5 | Operations extraction (§10) | Session and charger view models extracted, with tests | **Done** (first extraction) | WS5–6 commit |
-| 6 | Energy, Core and Driver regressions (§11–12) | Targeted regressions run and recorded | **Done** | WS5–6 commit |
-| 7 | Experience Centre, screenshots, acceptance, report, PR (§13–16) | | | |
+| 5 | Operations extraction (§10) | Session and charger view models extracted, with tests | **Done** (first extraction) | `e02e06b` |
+| 6 | Energy, Core and Driver regressions (§11–12) | Targeted regressions run and recorded | **Done** | `e02e06b` |
+| 7 | Experience Centre, screenshots, acceptance, report, PR (§13–16) | Journeys updated; screenshots; acceptance run; report; draft PR #12 | **Done** | final commit |
 
 ## 1. Transition database integrity (§3): done
 
@@ -274,3 +274,15 @@ The synthetic-facilities check was a **confirmed defect**. With `REPORTS_INCLUDE
   - a "resolved by operator" decision endpoint.
 
   These are documented for Phase 6.2 together with the provider choice.
+
+## 7. Experience Centre, acceptance and handover: done
+
+- **Experience Centre:** the Transition journeys cover all five §13 demonstrations: incomplete 2023 data, submission to publication, supersession with a manifest, NDC comparability, and regional opt-in. The dashboard accepts `?period=` in links.
+- **Screenshots:** 10, in `docs/screenshots/phase6.1/`.
+- **Engine wording:** a system with no data at all is now reported as "no … data reported", rather than as a list of every undeclared technology.
+- **Acceptance:** see the completion report §8. All suites pass, including Playwright (85/85), PostgreSQL 16 (429/429), the upgrade drill, the backup drill, the profile and staging smokes, and the demo smoke.
+- **Docs updated:** 63, 64, 69 §2a, the README index, and `docs/phase6.1-completion-report.md`.
+
+## Next action
+
+Phase 6.2, item 1: extract Operations finance and reconciliation from `OpsApp.tsx` and `live.ts`, behind tests.

@@ -60,3 +60,28 @@ This register replaces the scattered risk notes in the phase reports.
 | R-32 | **Indicator definitions not yet agreed** with national or regional bodies (CCREEE) | M | M | REAP, institutions | Methodology register at status draft; versioned, so v1 releases are never rewritten |
 | R-33 | **Facility facts unconfirmed:** St Andrew coordinates, serials, meter, commissioning date | M | M | REAP | Onboarding checklist lists each item; the site stays planned until confirmed |
 | R-34 | **`OpsApp.tsx` size slows safe change** (supersedes R-18) | M | M | Eng | Continue the extractions behind tests (progress doc §6) |
+
+## Phase 6.1 update (3 Dec 2026)
+
+**Closed or mitigated:**
+
+| ID | Risk | Now | Evidence |
+|---|---|---|---|
+| R-35 | Transition published data alterable, rows insertable into published datasets, workflow bypassable through direct SQL with the app's credentials (reproduced) | **Closed** (migration 0028) | `transition-integrity` |
+| R-36 | Cross-jurisdiction rows and cross-agency submissions/visibility (reproduced) | **Closed** | `transition-integrity` §B |
+| R-37 | Incomplete national data presented as complete (solar without fossil gave 100 % renewable; missing imports, storage or an island ignored; double counting) | **Closed** | shared `transition` (10 scenarios) |
+| R-38 | Generation share included imports; diesel-only emissions labelled power sector | **Closed** (2.0 definitions; 1.0 retired) | shared `transition` |
+| R-39 | Transition sign-in fell back to demonstration accounts when the auth mode could not be read; stale responses overwrote newer selections | **Closed** | `state.test.ts`, e2e |
+| R-40 | Concurrent publication deadlocked on PostgreSQL | **Closed** (series locked first) | `transition-integrity` concurrency |
+| R-41 | Synthetic Energy facilities added to a real portfolio's totals | **Closed** | `report-integrity` §11 |
+| R-42 | Unconfirmed payment outcomes invisible to reconciliation | **Mitigated** (listed; matching with a real provider pending) | `ambiguous-outcomes` |
+| R-43 | Operations revenue today mixed currencies; refused commands shown as "timeout" | **Closed** | `view-models.test.ts` |
+| R-34 | `OpsApp.tsx` size | **Mitigated in part** (sessions and chargers extracted; finance/reconciliation next) | |
+
+**New or changed open risks:**
+
+| ID | Risk | L | I | Owner | Mitigation, next step |
+|---|---|---|---|---|---|
+| R-44 | **Coverage declarations add submission burden** (every technology per system declared) | M | M | REAP, institutions | Templates and guidance in the app; agree a declaration template with the utility before the pilot |
+| R-45 | **Upgraded databases lose indicators** until data is resubmitted with declarations (correct behaviour, but surprising) | L | M | Eng | Documented in the upgrade notes; reseed demo databases |
+| R-46 | **Owner path is still privileged**: the database owner can disable triggers. Mitigated by role separation, not eliminated | L | H | REAP (DBA access), Eng | Restrict owner credentials to migrations; audit owner sessions at the provider |
