@@ -150,3 +150,18 @@ test('monthly analytics: an incomplete month is a gap, not zero; a part year is 
   await page.getByLabel('Boundary').selectOption({ label: 'Carriacou' });
   await expect(page.getByText(/to 2026/).first()).toBeVisible();
 });
+
+test('data quality and per-country approvals: overdue data, gaps, synthetic approvals labelled; accessible', async ({ page }) => {
+  await as(page, 'transition.viewer@example.invalid', '#/quality/GD');
+  await expect(page.getByRole('heading', { name: /National data quality/ })).toBeVisible();
+  await expect(page.getByRole('row', { name: /^capacity 2023 / })).toContainText('OVERDUE');
+  await expect(page.getByText(/illustrative until agreed/)).toBeVisible();
+  const r = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
+  expect(r.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical').map((v) => v.id)).toEqual([]);
+  await page.goto(`${BASE}/#/methodology/GD`);
+  await expect(page.getByRole('heading', { name: 'Approvals in this jurisdiction' })).toBeVisible();
+  const row = page.getByRole('row').filter({ hasText: 're_generation_share@2.0' }).first();
+  await expect(row).toContainText('APPROVED');
+  await expect(row).toContainText('SYNTHETIC');
+  await expect(page.getByRole('row').filter({ hasText: 're_supply_share@1.0' }).first()).toContainText('NOT APPROVED');
+});

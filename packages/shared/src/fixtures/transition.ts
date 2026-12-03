@@ -44,7 +44,7 @@ export const TRANSITION_USERS = [
   { id: 'usr_tr_regional', email: 'transition.regional@example.invalid', displayName: 'Regional analyst (synthetic)', jurisdiction: null, agency: 'tag_regional', roles: [] },
 ] as const;
 
-const G = 'system_id,period,metric,technology,value,data_status,note,coverage';
+const G = 'system_id,period,metric,technology,value,data_status,note,coverage,lower,upper,uncertainty_pct,confidence,estimation_method,source_reliability,verification,missing_reason,coverage_pct';
 /** Technologies that do not exist in these (synthetic) systems are DECLARED not applicable, so that coverage is
  *  explicit: a missing declaration makes national indicators unavailable (Phase 6.1 coverage rules). */
 const NA_GEN = ['wind', 'geothermal', 'hydro', 'other_renewable', 'hfo', 'other_fossil'];
@@ -122,8 +122,13 @@ function monthlyGeneration(y: number, months: number, missing: { month: number; 
   for (let m = 0; m < months; m++) {
     const p = mm(y, m);
     const rows = Object.entries(per).filter(([k]) => !(missing && missing.month === m && missing.system === k)).map(([k, v]) => gen(k, p, v.d[m]!, v.su[m]!, v.sd[m]!, v.sci[m]!, v.l[m]!, v.b[m]!));
+    // 2026 months carry STATED measurement uncertainty (synthetic): metered diesel ±1 %, utility solar ±2 %, C&I ±5 %,
+    // distributed solar ±15 % (export metered, self-use modelled). Confirmed zeros are exact; N/A rows carry none.
+    const U: Record<string, string> = { 'generation_mwh,diesel': '1,high,,metered,self_checked', 'generation_mwh,solar_utility': '2,high,,metered,self_checked', 'generation_mwh,solar_ci': '5,medium,,billing,unverified',
+      'generation_mwh,solar_distributed': '15,low,metered export + modelled self-consumption,model,unverified', 'generation_mwh,battery': '2,high,,metered,self_checked', 'diesel_litres,diesel': '1,high,,billing,self_checked' };
+    const withU = (csv: string) => (y < 2026 ? csv : csv.split('\n').map((l) => { const f = l.split(','); const u = U[`${f[2]},${f[3]}`]; return u && f.length === 7 && f[4] !== '0' ? `${l},,,,${u.split(',')[0]},${u.split(',').slice(1).join(',')}` : l; }).join('\n'));
     out.push({ id: `tds_gd_gen_m_${p.replace('-', '_')}`, jurisdiction: 'GD', agency: 'tag_gd_utility', kind: 'generation', title: `Electricity generation ${p} (synthetic, monthly${missing && missing.month === m ? ', incomplete' : ''})`,
-      period: p, version: 1, state: 'published', submittedBy: 'usr_tr_contrib', csv: `${G}\n${rows.join('\n')}` });
+      period: p, version: 1, state: 'published', submittedBy: 'usr_tr_contrib', csv: withU(`${G}\n${rows.join('\n')}`) });
   }
   return out;
 }

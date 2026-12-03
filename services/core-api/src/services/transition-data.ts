@@ -13,7 +13,17 @@ export async function observations(q: Queryable, ids: string[]): Promise<Observa
   return (await q.query<Row>('SELECT * FROM transition_observations WHERE dataset_id = ANY($1) ORDER BY id', [ids])).rows
     .map((o) => ({ systemId: (o.system_id as string | null) ?? null, period: o.period_label as string, metric: o.metric as string, technology: o.technology as string,
       value: o.value == null ? null : num(o.value), dataStatus: o.data_status as DataStatus, coverage: (o.coverage as CoverageDecl) ?? 'complete',
-      ...(o.lower_bound !== undefined ? { lower: o.lower_bound == null ? null : num(o.lower_bound), upper: o.upper_bound == null ? null : num(o.upper_bound) } : {}) }));
+      lower: o.lower_bound == null ? null : num(o.lower_bound), upper: o.upper_bound == null ? null : num(o.upper_bound), uncertaintyPct: o.uncertainty_pct == null ? null : num(o.uncertainty_pct),
+      confidence: (o.confidence as Observation['confidence']) ?? null, estimationMethod: (o.estimation_method as string) ?? null, sourceReliability: (o.source_reliability as string) ?? null,
+      verification: (o.verification as string) ?? null, missingReason: (o.missing_reason as string) ?? null, coveragePct: o.coverage_pct == null ? null : num(o.coverage_pct) }));
+}
+
+/** Insert one validated observation (API and seed share this). */
+export async function insertObservation(q: Queryable, datasetId: string, jurisdiction: string, o: Observation) {
+  await q.query(`INSERT INTO transition_observations (dataset_id,jurisdiction,system_id,period_label,metric,technology,value,data_status,coverage,lower_bound,upper_bound,uncertainty_pct,confidence,estimation_method,source_reliability,verification,missing_reason,coverage_pct)
+    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)`,
+    [datasetId, jurisdiction, o.systemId, o.period, o.metric, o.technology, o.value, o.dataStatus, o.coverage ?? 'complete', o.lower ?? null, o.upper ?? null, o.uncertaintyPct ?? null,
+      o.confidence ?? null, o.estimationMethod ?? null, o.sourceReliability ?? null, o.verification ?? null, o.missingReason ?? null, o.coveragePct ?? null]);
 }
 
 /**
@@ -86,11 +96,21 @@ export async function writeManifest(q: Queryable, d: Row, publisher: string, now
   return { sha256: r.rows[0]!.manifest_sha256 as string };
 }
 
-/** Recorded per-jurisdiction approvals of methods and factors (Phase 6.2 §7); empty where none is recorded. */
+/** CONFIRMED per-jurisdiction decisions on methods and factors (Phase 6.2 §7). A proposal without confirmation is
+ *  not a decision and is never listed as an approval. */
 export async function methodApprovals(q: Queryable, code: string): Promise<Row[]> {
-  const exists = (await q.query<Row>(`SELECT to_regclass('public.transition_method_decisions') IS NOT NULL ok`)).rows[0]!.ok;
-  if (!exists) return [];
-  return (await q.query<Row>(`SELECT subject_kind, subject, version, decision, institution, reference, evidence_ref, decided_on, effective_from, effective_to, synthetic FROM transition_method_decisions WHERE jurisdiction=$1 ORDER BY id`, [code])).rows;
+  return (await q.query<Row>(`SELECT d.id, d.subject_kind, d.subject, d.version, d.decision, d.institution, d.reference, d.evidence_ref, d.decided_on::text decided_on, d.effective_from, d.effective_to,
+      d.applicability, d.limitations, d.supersedes_id, d.synthetic, c.confirmed_at FROM transition_method_decisions d JOIN transition_method_confirmations c ON c.decision_id=d.id WHERE d.jurisdiction=$1 ORDER BY d.id`, [code])).rows;
+}
+
+/** Status of one method or factor version in one jurisdiction for one period: the latest confirmed decision whose
+ *  effective range covers the period. Nothing recorded = not approved (never inherited from another country). */
+export function approvalFor(decisions: Row[], subject: string, version: string, period: string) {
+  const covers = (d: Row) => (d.effective_from as string) <= period.slice(0, (d.effective_from as string).length) && (!d.effective_to || period.slice(0, (d.effective_to as string).length) <= (d.effective_to as string));
+  const d = [...decisions].reverse().find((x) => x.subject === subject && x.version === version && covers(x));
+  return d && d.decision === 'approved'
+    ? { status: 'approved' as const, institution: d.institution as string, reference: d.reference as string, decidedOn: d.decided_on as string, synthetic: !!d.synthetic, decisionId: Number(d.id) }
+    : { status: (d ? 'withdrawn' : 'not_approved') as 'withdrawn' | 'not_approved', institution: (d?.institution as string) ?? null, reference: (d?.reference as string) ?? null, decidedOn: (d?.decided_on as string) ?? null, synthetic: d ? !!d.synthetic : null, decisionId: d ? Number(d.id) : null };
 }
 
 /**

@@ -1,7 +1,7 @@
 // Synthetic development seed. Idempotent: wipes and reloads fixture tenants.
 // Single source: @tropos/shared/fixtures (the same data the Driver app ships).
 import { CHARGING_SITES, ENERGY_SITES, FLEET_ASSIGNMENTS, NETWORK_TENANT, SITE_AGREEMENTS, TENANTS, TRANSITION_AGENCIES, TRANSITION_DATASETS, TRANSITION_MONTHLY_DATASETS, TRANSITION_JURISDICTIONS, TRANSITION_OPT_IN, TRANSITION_SYSTEMS, TRANSITION_USERS, USERS, VEHICLES } from '@tropos/shared/fixtures';
-import { writeManifest } from '../services/transition-data';
+import { insertObservation, writeManifest } from '../services/transition-data';
 import { priceSession, tariffFromDecimal, validateSubmission, METHOD_REGISTER_VERSION } from '@tropos/shared';
 import type { Db, Queryable } from './db';
 import { generateIntervals, SYNTHETIC_SCENARIOS } from '../integrations/energy/synthetic';
@@ -193,6 +193,15 @@ async function seedTransition(q: Queryable, now: Date) {
   await insertMany(q, 'transition_regional_members', ['user_id', 'agency_id'], TRANSITION_USERS.filter((u) => !u.jurisdiction).map((u) => [u.id, u.agency]));
   const reviewer = (j: string) => TRANSITION_USERS.find((u) => u.jurisdiction === j && (u.roles as readonly string[]).includes('reviewer'))!.id;
   const publisher = (j: string) => TRANSITION_USERS.find((u) => u.jurisdiction === j && (u.roles as readonly string[]).includes('publisher'))!.id;
+  // SYNTHETIC per-jurisdiction methodology approvals (Grenada only; Island A has none, so nothing carries over).
+  // Proposed by the regulator analyst, confirmed by the ministry director: two different people.
+  for (const [subject, version] of [['re_generation_share', '2.0'], ['re_capacity_share', '1.0']] as const) {
+    const id = (await q.query<{ id: number }>(`INSERT INTO transition_method_decisions (jurisdiction,subject_kind,subject,version,decision,institution,reference,evidence_ref,decided_on,effective_from,applicability,limitations,synthetic,proposed_by,created_at)
+      VALUES ('GD','method',$1,$2,'approved','Ministry responsible for energy (synthetic account)',$3,'synthetic demonstration — no real decision exists','2026-06-30','2023',
+      'National reporting of the electricity sector, all three electricity systems','Synthetic demonstration approval: not a decision of the Government of Grenada',true,'usr_tr_review',$4) RETURNING id`,
+      [subject, version, `SYNTHETIC-APPROVAL-${subject.toUpperCase()}`, at(300)])).rows[0]!.id;
+    await q.query(`INSERT INTO transition_method_confirmations (decision_id,jurisdiction,confirmed_by,confirmed_at) VALUES ($1,'GD','usr_tr_publish',$2)`, [id, at(299)]);
+  }
   for (const [i, d] of [...TRANSITION_DATASETS, ...TRANSITION_MONTHLY_DATASETS].entries()) {
     const systems = TRANSITION_SYSTEMS.filter((x) => x.jurisdiction === d.jurisdiction).map((x) => x.id);
     const v = validateSubmission(d.kind, d.csv, { systems, period: d.period, synthetic: true });
@@ -210,8 +219,7 @@ async function seedTransition(q: Queryable, now: Date) {
         JSON.stringify({ ok: true, rows: v.rowCount, issues: [] }), d.submittedBy, at(200 - i), METHOD_REGISTER_VERSION]);
     await record(0);
     const p = v.parsed;
-    if (p.kind === 'observations') for (const o of p.rows) await q.query(`INSERT INTO transition_observations (dataset_id,jurisdiction,system_id,period_label,metric,technology,value,data_status,coverage) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
-      [d.id, d.jurisdiction, o.systemId, o.period, o.metric, o.technology, o.value, o.dataStatus, o.coverage ?? 'complete']);
+    if (p.kind === 'observations') for (const o of p.rows) await insertObservation(q, d.id, d.jurisdiction, o);
     if (p.kind === 'projects') for (const o of p.rows) await q.query(`INSERT INTO transition_projects (dataset_id,jurisdiction,system_id,name,technology,segment,status,ac_mw,dc_mwp,storage_mw,storage_mwh,commissioned_year,data_status) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
       [d.id, d.jurisdiction, o.systemId, o.name, o.technology, o.segment, o.status, o.acMw, o.dcMwp, o.storageMw, o.storageMwh, o.commissionedYear, o.dataStatus]);
     if (p.kind === 'ndc') for (const o of p.rows) await q.query(`INSERT INTO transition_ndc_targets (dataset_id,jurisdiction,ndc_version,code,scope,description,conditionality,baseline_year,target_year,indicator,target_value,unit,responsible_agency,implementation_status,evidence_ref,baseline_value,target_direction) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,

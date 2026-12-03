@@ -115,6 +115,10 @@ export interface Observation {
   /** null = a jurisdiction-wide (national) figure, allowed only for ev_stock. */
   systemId: string | null; period: string; metric: string; technology: string; value: number | null; dataStatus: DataStatus;
   coverage?: CoverageDecl;
+  /** Stated measurement uncertainty (Phase 6.2): explicit bounds, or ± percent. */
+  lower?: number | null; upper?: number | null; uncertaintyPct?: number | null;
+  confidence?: 'high' | 'medium' | 'low' | null;
+  estimationMethod?: string | null; sourceReliability?: string | null; verification?: string | null; missingReason?: string | null; coveragePct?: number | null;
 }
 export interface SystemCoverage { systemId: string; level: 'complete' | 'partial' | 'missing'; missing: string[]; partial: string[]; notApplicable: string[]; confirmedZero: string[] }
 /** How completely the inputs of one indicator are covered. */
@@ -137,7 +141,25 @@ export interface IndicatorValue {
   /** For storage: energy in MWh beside power in MW. */
   secondary?: { value: number | null; unit: string };
   factor?: { id: string; value: number; unit: string; status: TransitionFactor['status'] };
+  uncertainty?: { lower: number | null; upper: number | null; quantified: boolean; method: string; note: string; confidence: 'high' | 'medium' | 'low' | null };
 }
+
+export type Bound = [number, number];
+export const UNCERTAINTY_METHOD = 'Worst-case interval arithmetic over the bounds stated by submitters (lower/upper, or ± stated %). Sums add bounds; shares take the extreme combinations (lowest numerator with highest other terms, and the reverse). No independence between errors is assumed, so intervals are conservative; a confirmed zero is exact; any contributing value without a stated uncertainty makes the interval "not quantified".';
+/** Stated bounds of one observation: explicit bounds, else ± stated %, else an exact confirmed zero; otherwise unknown. */
+export function boundOf(o: Observation): Bound | null {
+  if (o.value == null) return null;
+  if (o.lower != null && o.upper != null) return [o.lower, o.upper];
+  if (o.uncertaintyPct != null) return [o.value * (1 - o.uncertaintyPct / 100), o.value * (1 + o.uncertaintyPct / 100)];
+  if (o.value === 0) return [0, 0];
+  return null;
+}
+function sumB(rows: Observation[]): Bound | null {
+  let lo = 0, hi = 0;
+  for (const o of rows) { const b = boundOf(o); if (!b) return null; lo += b[0]; hi += b[1]; }
+  return [lo, hi];
+}
+const addB = (a: Bound | null, b: Bound | null): Bound | null => (a && b ? [a[0] + b[0], a[1] + b[1]] : null);
 
 function weakest(list: DataStatus[]): DataStatus | null {
   return WEAKEST.find((s) => list.includes(s)) ?? null;
@@ -288,6 +310,33 @@ export function computeIndicators(obs: Observation[], systems: string[], opts: {
     if (c.level === 'unavailable') out.push(unavailable('ev_stock', national.length && !everySystem ? 'only a national registry total exists; it cannot be split by system' : `no vehicle-registry data for ${describeMissing(c.systems)}`, c));
     else out.push({ ...base('ev_stock'), value: sum(evPer.flatMap((x) => x.rows)), status: 'calculated', inputStatus: st(evPer.flatMap((x) => x.rows)), numerator: null, denominator: null, reason: null, notes: ['Sum of island-level registry rows for the selected systems.'], coverage: c });
   }
+  // ── stated measurement uncertainty, propagated by worst-case interval arithmetic (Phase 6.2 §6) ──
+  const gR = genRows.filter((o) => (RENEWABLE_TECH as readonly string[]).includes(o.technology)), gF = genRows.filter((o) => (FOSSIL_TECH as readonly string[]).includes(o.technology));
+  const iRows = imp.flatMap((x) => x.rows), eRows = exp.flatMap((x) => x.rows);
+  const cR = capRows.filter((o) => (RENEWABLE_TECH as readonly string[]).includes(o.technology)), cF = capRows.filter((o) => (FOSSIL_TECH as readonly string[]).includes(o.technology));
+  const ratio = (num: Bound | null, other: Bound | null): Bound | null => (num && other && num[0] + other[1] > 0 && num[1] + other[0] > 0 ? [num[0] / (num[0] + other[1]) * 100, num[1] / (num[1] + other[0]) * 100] : null);
+  const evRows = national.length && (!opts.allSystems || opts.allSystems.every((s) => systems.includes(s))) ? national : evPer.flatMap((x) => x.rows);
+  const unc: Record<string, Bound | null> = {
+    re_generation_share: ratio(sumB(gR), sumB(gF)),
+    fossil_generation_share: ratio(sumB(gF), sumB(gR)),
+    re_supply_share: ratio(sumB(gR), addB(sumB(gF), sumB(iRows))),
+    electricity_supplied: (() => { const a = addB(addB(sumB(gR), sumB(gF)), sumB(iRows)), e = sumB(eRows); return a && e ? [a[0] - e[1], a[1] - e[0]] as Bound : null; })(),
+    re_capacity_share: ratio(sumB(cR), sumB(cF)),
+    storage_capacity: sumB(sMw.flatMap((x) => x.rows)),
+    diesel_generation_co2: (() => { const l = sumB(fuel.flatMap((f) => f.rows)); return l ? [l[0] * DIESEL_FACTOR.value / 1000, l[1] * DIESEL_FACTOR.value / 1000] as Bound : null; })(),
+    ev_stock: sumB(evRows),
+  };
+  unc.power_sector_co2 = unc.diesel_generation_co2 ?? null;
+  const confidences = (k: string) => (k.includes('capacity') ? capRows : k === 'storage_capacity' ? sMw.flatMap((x) => x.rows) : k === 'ev_stock' ? evRows : k.includes('co2') ? fuel.flatMap((f) => f.rows) : [...genRows, ...iRows, ...eRows]).filter((o) => o.value !== 0).map((o) => o.confidence ?? null); // a confirmed zero is exact: no confidence needed
+  for (const i of out) {
+    if (i.value == null) { i.uncertainty = { lower: null, upper: null, quantified: false, method: UNCERTAINTY_METHOD, note: 'No value, so no interval.', confidence: null }; continue; }
+    const b = unc[i.indicator] ?? null;
+    const cs = confidences(i.indicator);
+    const confidence = cs.length && cs.every((c) => c) ? (cs.includes('low') ? 'low' : cs.includes('medium') ? 'medium' : 'high') : null;
+    i.uncertainty = b ? { lower: r1(Math.min(b[0], i.value)), upper: r1(Math.max(b[1], i.value)), quantified: true, method: UNCERTAINTY_METHOD,
+        note: i.factor ? 'Measurement uncertainty of fuel use only: the emission factor\'s own uncertainty is not quantified (factor unverified).' : 'Interval from the bounds stated by the submitters.', confidence }
+      : { lower: null, upper: null, quantified: false, method: UNCERTAINTY_METHOD, note: 'Not quantified: at least one contributing value has no stated uncertainty. No interval is assumed.', confidence };
+  }
   return out;
 }
 
@@ -355,14 +404,16 @@ const METRICS_FOR: Record<Exclude<DatasetKind, 'projects' | 'ndc'>, string[]> = 
   ev: ['ev_stock'],
 };
 export const CSV_HEADERS: Record<DatasetKind, string[]> = {
-  generation: ['system_id', 'period', 'metric', 'technology', 'value', 'data_status', 'note', 'coverage'],
-  capacity: ['system_id', 'period', 'metric', 'technology', 'value', 'data_status', 'note', 'coverage'],
-  ev: ['system_id', 'period', 'metric', 'technology', 'value', 'data_status', 'note', 'coverage'],
+  generation: ['system_id', 'period', 'metric', 'technology', 'value', 'data_status', 'note', 'coverage', 'lower', 'upper', 'uncertainty_pct', 'confidence', 'estimation_method', 'source_reliability', 'verification', 'missing_reason', 'coverage_pct'],
+  capacity: ['system_id', 'period', 'metric', 'technology', 'value', 'data_status', 'note', 'coverage', 'lower', 'upper', 'uncertainty_pct', 'confidence', 'estimation_method', 'source_reliability', 'verification', 'missing_reason', 'coverage_pct'],
+  ev: ['system_id', 'period', 'metric', 'technology', 'value', 'data_status', 'note', 'coverage', 'lower', 'upper', 'uncertainty_pct', 'confidence', 'estimation_method', 'source_reliability', 'verification', 'missing_reason', 'coverage_pct'],
   projects: ['system_id', 'name', 'technology', 'segment', 'status', 'ac_mw', 'dc_mwp', 'storage_mw', 'storage_mwh', 'commissioned_year', 'data_status'],
   ndc: ['ndc_version', 'code', 'scope', 'description', 'conditionality', 'baseline_year', 'target_year', 'indicator', 'target_value', 'unit', 'responsible_agency', 'implementation_status', 'evidence_ref', 'baseline_value', 'target_direction'],
 };
 /** Trailing columns that older files may omit (backwards compatible with Phase 6 templates). */
-const OPTIONAL_TRAILING: Record<DatasetKind, number> = { generation: 1, capacity: 1, ev: 1, projects: 0, ndc: 2 };
+const OPTIONAL_TRAILING: Record<DatasetKind, number> = { generation: 10, capacity: 10, ev: 10, projects: 0, ndc: 2 };
+export const SOURCE_RELIABILITY = ['metered', 'billing', 'survey', 'model', 'expert_judgement', 'unknown'] as const;
+export const VERIFICATION = ['unverified', 'self_checked', 'third_party_verified'] as const;
 export const PERIOD_RE = /^\d{4}(-(0[1-9]|1[0-2]))?$/;
 export const granularityOf = (period: string): 'annual' | 'monthly' => (period.length === 4 ? 'annual' : 'monthly');
 const TECH = [...GENERATION_TECH, 'battery', 'all', 'ev_bev', 'ev_phev'];
@@ -428,7 +479,24 @@ export function validateSubmission(kind: DatasetKind, csv: string, ctx: { system
       if (metric === 'ev_stock' && typeof v === 'number' && !Number.isInteger(v)) issues.push({ line: r.line, message: 'a vehicle count is a whole number' });
       const key = `${sys}|${period}|${metric}|${tech}`;
       if (seen.has(key)) issues.push({ line: r.line, message: `duplicate row for ${sys || 'national'} ${period} ${metric} ${tech}` }); seen.add(key);
-      if (st && v !== 'bad') rows.push({ systemId: sys || null, period, metric, technology: tech, value: v, dataStatus: st, coverage: cov });
+      // Stated uncertainty and data-quality fields (all optional; never generated by Tropos).
+      const lo = numOrNull(r.get('lower')), hi = numOrNull(r.get('upper')), pct = numOrNull(r.get('uncertainty_pct')), cpct = numOrNull(r.get('coverage_pct'));
+      const conf = r.get('confidence'), rel = r.get('source_reliability'), ver = r.get('verification'), why = r.get('missing_reason');
+      if ([lo, hi, pct, cpct].includes('bad')) issues.push({ line: r.line, message: 'lower, upper, uncertainty_pct and coverage_pct must be non-negative numbers or empty' });
+      if ((lo === null) !== (hi === null)) issues.push({ line: r.line, message: 'give both lower and upper bounds, or neither' });
+      if (typeof lo === 'number' && typeof hi === 'number' && (typeof v !== 'number' || lo > v || v > hi)) issues.push({ line: r.line, message: 'bounds need a value with lower ≤ value ≤ upper' });
+      if (typeof pct === 'number' && (typeof v !== 'number' || pct > 100)) issues.push({ line: r.line, message: 'uncertainty_pct needs a value and must be at most 100' });
+      if (typeof pct === 'number' && typeof lo === 'number') issues.push({ line: r.line, message: 'give bounds or uncertainty_pct, not both' });
+      if (conf && !['high', 'medium', 'low'].includes(conf)) issues.push({ line: r.line, message: 'confidence must be high, medium or low' });
+      if (rel && !(SOURCE_RELIABILITY as readonly string[]).includes(rel)) issues.push({ line: r.line, message: `source_reliability must be one of ${SOURCE_RELIABILITY.join(', ')}` });
+      if (ver && !(VERIFICATION as readonly string[]).includes(ver)) issues.push({ line: r.line, message: `verification must be one of ${VERIFICATION.join(', ')}` });
+      if (why && (v !== null || cov === 'not_applicable')) issues.push({ line: r.line, message: 'missing_reason is for an unavailable value only' });
+      if (typeof cpct === 'number' && (cov !== 'partial' || cpct <= 0 || cpct >= 100)) issues.push({ line: r.line, message: 'coverage_pct is for a partial row only, between 0 and 100 (exclusive)' });
+      if (r.get('estimation_method').length > 300) issues.push({ line: r.line, message: 'estimation_method is at most 300 characters' });
+      if (st && v !== 'bad') rows.push({ systemId: sys || null, period, metric, technology: tech, value: v, dataStatus: st, coverage: cov,
+        lower: typeof lo === 'number' ? lo : null, upper: typeof hi === 'number' ? hi : null, uncertaintyPct: typeof pct === 'number' ? pct : null,
+        confidence: (conf || null) as Observation['confidence'], estimationMethod: r.get('estimation_method') || null, sourceReliability: rel || null, verification: ver || null,
+        missingReason: why || null, coveragePct: typeof cpct === 'number' ? cpct : null });
     }
     return { ok: issues.length === 0, issues, parsed: issues.length ? null : { kind: 'observations', rows }, rowCount: body.length };
   }

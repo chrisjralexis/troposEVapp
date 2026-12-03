@@ -28,8 +28,8 @@ export const ACCOUNTS = [
   { email: 'transition.regional@example.invalid', label: 'Regional analyst (synthetic)', note: 'CARICOM comparison only' },
 ];
 
-type Section = 'dashboard' | 'analytics' | 'register' | 'ndc' | 'submissions' | 'review' | 'methodology' | 'reports' | 'regional';
-const SECTIONS: [Section, string][] = [['dashboard', 'Country dashboard'], ['analytics', 'Monthly analytics'], ['register', 'Project register'], ['ndc', 'NDC tracker'], ['submissions', 'Data submissions'], ['review', 'Review queue'],
+type Section = 'dashboard' | 'analytics' | 'quality' | 'register' | 'ndc' | 'submissions' | 'review' | 'methodology' | 'reports' | 'regional';
+const SECTIONS: [Section, string][] = [['dashboard', 'Country dashboard'], ['analytics', 'Monthly analytics'], ['quality', 'Data quality'], ['register', 'Project register'], ['ndc', 'NDC tracker'], ['submissions', 'Data submissions'], ['review', 'Review queue'],
   ['methodology', 'Methodology'], ['reports', 'Reports'], ['regional', 'Regional comparison']];
 const parse = (): { section: Section; code: string | null } => {
   const m = /^#\/(\w+)(?:\/([A-Z]{2}))?/.exec(location.hash);
@@ -133,11 +133,12 @@ export function TransitionApp() {
         {toast ? <div role="status" className={`banner`} style={toast.tone === 'ok' ? { background: 'var(--ok-bg)', color: 'var(--ok-fg)' } : undefined}>{toast.msg}</div> : null}
         {section === 'dashboard' && code ? <Dashboard client={client} code={code} /> : null}
         {section === 'analytics' && code ? <Analytics client={client} code={code} /> : null}
+        {section === 'quality' && code ? <Quality client={client} code={code} /> : null}
         {section === 'register' && code ? <Register client={client} code={code} /> : null}
         {section === 'ndc' && code ? <Ndc client={client} code={code} /> : null}
         {section === 'submissions' && j ? <Submissions client={client} j={j} canSubmit={roles.has('contributor')} notify={notify} /> : null}
         {section === 'review' && code ? <Review client={client} code={code} roles={roles} notify={notify} /> : null}
-        {section === 'methodology' ? <Methodology methods={me.data.methods} factors={(me.data as any).factors} /> : null}
+        {section === 'methodology' ? <>{code ? <Approvals client={client} code={code} notify={notify} /> : null}<Methodology methods={me.data.methods} factors={(me.data as any).factors} /></> : null}
         {section === 'reports' && code ? <Reports client={client} code={code} bearer={bearer} /> : null}
         {section === 'regional' ? <Regional client={client} /> : null}
         <p className="sub" style={{ margin: 0 }}>{me.data.disclaimer}</p>
@@ -203,6 +204,9 @@ function Dashboard({ client, code }: { client: Client; code: string }) {
         <div className="v">{i.value == null ? '—' : `${i.status === 'partial' ? '≥ ' : ''}${i.value.toLocaleString('en-GB')}${i.unit === '%' ? ' %' : ` ${i.unit}`}`}{i.secondary?.value != null ? <span className="sub"> / {i.secondary.value} {i.secondary.unit}</span> : null}</div>
         <div className="row" style={{ gap: 6 }}><Status s={i.inputStatus} /><Coverage c={i.coverage?.level} /><MethodLink m={i.method} /></div>
         <div className="sub" style={{ marginTop: 6 }}>{i.reason ? `${i.status === 'partial' ? 'Partial' : 'Unavailable'}: ${i.reason}` : i.denominator != null ? `${n(i.numerator)} of ${n(i.denominator)}` : i.notes[0] ?? ''}</div>
+        {i.uncertainty?.quantified ? <div className="sub">Range {i.uncertainty.lower}–{i.uncertainty.upper}{i.unit === '%' ? ' %' : ` ${i.unit}`} (stated uncertainty{i.uncertainty.confidence ? `, ${i.uncertainty.confidence} confidence` : ''})</div>
+          : i.value != null ? <div className="sub">Uncertainty not quantified</div> : null}
+        {i.approval ? <div className="sub">{i.approval.status === 'approved' ? `Approved here: ${i.approval.institution} (${i.approval.reference})${i.approval.synthetic ? ' — SYNTHETIC' : ''}` : 'Definition not approved in this jurisdiction'}</div> : null}
         {i.factor ? <div className="sub">Factor {i.factor.id} ({i.factor.status})</div> : null}
       </div>
     );
@@ -297,6 +301,81 @@ function Analytics({ client, code }: { client: Client; code: string }) {
           )}
         </>
       )}
+    </>
+  );
+}
+
+function Approvals({ client, code, notify }: { client: Client; code: string; notify: (m: string, t?: 'ok' | 'warn') => void }) {
+  const d = useLoad<any>(() => client.request('GET', `/v1/transition/jurisdictions/${code}/methods`), [code]);
+  const [f, setF] = useState({ key: 're_supply_share@1.0', institution: '', reference: '', evidenceRef: '', decidedOn: '', effectiveFrom: '' });
+  if (!d.data) return <section className="card"><p className="sub" role="status">{d.error ?? 'Loading approvals…'}</p></section>;
+  const x = d.data;
+  const propose = async () => {
+    const sub = x.subjects.find((s: any) => `${s.subject}@${s.version}` === f.key);
+    try { const r: any = await client.request('POST', `/v1/transition/jurisdictions/${code}/method-decisions`, { subjectKind: sub.kind, subject: sub.subject, version: sub.version, decision: 'approved',
+      institution: f.institution, reference: f.reference, evidenceRef: f.evidenceRef || undefined, decidedOn: f.decidedOn, effectiveFrom: f.effectiveFrom });
+      notify(`Recorded as decision ${r.id}; it takes effect only when another publisher confirms it.`); d.reload(); } catch (e) { notify(errText(e), 'warn'); }
+  };
+  const confirm = async (id: number) => { try { await client.request('POST', `/v1/transition/method-decisions/${id}/confirm`); notify(`Decision ${id} confirmed.`); d.reload(); } catch (e) { notify(errText(e), 'warn'); } };
+  return (
+    <section className="card"><h2>Approvals in this jurisdiction</h2>
+      <p className="sub">{x.note}{x.demonstration ? ' This is a demonstration jurisdiction: every decision here is SYNTHETIC.' : ''}</p>
+      <table><thead><tr><th>Definition or factor</th><th>Global status</th><th>Here ({x.period})</th></tr></thead>
+        <tbody>{x.subjects.filter((s: any) => s.globalStatus !== 'retired').map((s: any) => <tr key={`${s.subject}@${s.version}`}><td className="mono">{s.subject}@{s.version}</td><td>{s.globalStatus}</td>
+          <td>{s.approval.status === 'approved' ? <><span className="pill ok">APPROVED</span> {s.approval.institution} · {s.approval.reference} · {s.approval.decidedOn}{s.approval.synthetic ? <> <span className="pill warn">SYNTHETIC</span></> : null}</> : <span className="pill">{s.approval.status.replace('_', ' ').toUpperCase()}</span>}</td></tr>)}</tbody></table>
+      <h3 style={{ fontSize: 14 }}>Decision record (append-only)</h3>
+      {x.decisions.length === 0 ? <p className="sub">No decisions recorded.</p> : (
+        <table><thead><tr><th>#</th><th>Subject</th><th>Decision</th><th>Institution · reference</th><th>Effective</th><th>State</th></tr></thead>
+          <tbody>{x.decisions.map((r: any) => <tr key={r.id}><td>{r.id}</td><td className="mono">{r.subject}@{r.version}</td><td>{r.decision}{r.synthetic ? ' (synthetic)' : ''}</td><td>{r.institution} · {r.reference}{r.evidenceRef ? <div className="sub">{r.evidenceRef}</div> : null}</td>
+            <td>{r.effectiveFrom}{r.effectiveTo ? ` to ${r.effectiveTo}` : ' onwards'}</td>
+            <td>{r.state === 'confirmed' ? 'confirmed' : x.canConfirm && !r.proposedByYou ? <button onClick={() => confirm(r.id)}>Confirm</button> : 'awaiting confirmation by another publisher'}</td></tr>)}</tbody></table>
+      )}
+      {x.canPropose ? (
+        <details style={{ marginTop: 10 }}><summary>Record an institution's approval</summary>
+          <p className="sub">Record only a decision the institution has actually taken, with its reference. It takes effect when a different publisher confirms it.</p>
+          <div className="row" style={{ alignItems: 'flex-end' }}>
+            <label>Definition<select value={f.key} onChange={(e) => setF({ ...f, key: e.target.value })}>{x.subjects.filter((s: any) => s.globalStatus !== 'retired').map((s: any) => <option key={`${s.subject}@${s.version}`}>{s.subject}@{s.version}</option>)}</select></label>
+            <label>Institution<input value={f.institution} onChange={(e) => setF({ ...f, institution: e.target.value })} /></label>
+            <label>Reference<input value={f.reference} onChange={(e) => setF({ ...f, reference: e.target.value })} /></label>
+            <label>Evidence<input value={f.evidenceRef} onChange={(e) => setF({ ...f, evidenceRef: e.target.value })} /></label>
+            <label>Decided on<input type="date" value={f.decidedOn} onChange={(e) => setF({ ...f, decidedOn: e.target.value })} /></label>
+            <label>Effective from<input value={f.effectiveFrom} onChange={(e) => setF({ ...f, effectiveFrom: e.target.value })} placeholder="YYYY" size={6} /></label>
+            <button onClick={propose} disabled={f.institution.length < 3 || f.reference.length < 2 || !f.decidedOn || !PERIOD_RE.test(f.effectiveFrom)}>Record</button>
+          </div>
+        </details>) : null}
+    </section>
+  );
+}
+
+function Quality({ client, code }: { client: Client; code: string }) {
+  const d = useLoad<any>(() => client.request('GET', `/v1/transition/jurisdictions/${code}/quality`), [code]);
+  if (!d.data) return <section className="card"><p className="sub" role="status">{d.error ?? 'Loading data quality…'}</p></section>;
+  const x = d.data, s = x.summary;
+  const overdue = x.datasets.filter((r: any) => r.overdue);
+  return (
+    <>
+      <section className="card"><h2>National data quality · as of {x.asOf}</h2><Basis b={x.dataBasis} />
+        <div className="grid" style={{ marginTop: 10 }}>
+          {[['Overdue datasets', s.overdue], ['Awaiting review', s.awaitingReview], ['Coverage gaps', s.coverageGaps], ['Revisions', s.revisions], ['Definitions approved here', `${s.methodsApproved} of ${s.methodsTotal}`]].map(([l, v]) => (
+            <div key={l as string} className="card tile"><div className="l">{l}</div><div className="v">{v}</div></div>))}
+        </div>
+        <p className="sub">{x.deadlinesNote}</p>
+      </section>
+      <section className="card"><h2>Expected datasets</h2>
+        <table><thead><tr><th>Dataset</th><th>Period</th><th>Due by</th><th>State</th></tr></thead>
+          <tbody>{[...overdue, ...x.datasets.filter((r: any) => !r.overdue && r.state !== 'published').slice(0, 10)].map((r: any) => <tr key={`${r.kind}${r.period}`}><td>{r.kind}</td><td>{r.period}</td><td>{r.dueBy}</td><td>{r.overdue ? <span className="pill warn">OVERDUE</span> : null} {r.state}</td></tr>)}</tbody></table>
+        <p className="sub">{x.datasets.filter((r: any) => r.state === 'published').length} expected dataset(s) are published.</p>
+      </section>
+      <section className="card"><h2>Coverage gaps and unavailable indicators</h2>
+        <table><thead><tr><th>Period</th><th>Indicator</th><th>Coverage</th><th>Why</th></tr></thead>
+          <tbody>{x.coverageGaps.map((g: any, i: number) => <tr key={i}><td>{g.period}</td><td className="mono">{g.indicator}</td><td><Coverage c={g.level} /></td><td className="sub">{g.reason}</td></tr>)}</tbody></table>
+        {x.unavailableIndicators.period ? <p className="sub">Latest complete year {x.unavailableIndicators.period}: {x.unavailableIndicators.indicators.length ? x.unavailableIndicators.indicators.map((i: any) => i.indicator).join(', ') + ' unavailable' : 'every indicator available'}.</p> : null}
+      </section>
+      <section className="card"><h2>Awaiting review, revisions and stated uncertainty</h2>
+        <p className="sub">{x.awaitingReview.length ? `${x.awaitingReview.length} dataset(s) awaiting review: ${x.awaitingReview.map((r: any) => r.title).join('; ')}` : 'Nothing awaiting review that your role can see.'}</p>
+        <p className="sub">{x.revisions.length} revision(s): {x.revisions.map((r: any) => `${r.kind} ${r.period} v${r.version} (${r.state})`).join(', ') || 'none'}.</p>
+        <p className="sub">Latest month {x.uncertainty.period ?? '—'}: {x.uncertainty.withStatedUncertainty} of {x.uncertainty.values} values have stated uncertainty; {x.uncertainty.withConfidence} state a confidence; {x.uncertainty.verified} are third-party verified.</p>
+      </section>
     </>
   );
 }

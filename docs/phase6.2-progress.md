@@ -14,8 +14,8 @@
 | # | Workstream (brief §) | Completion criteria | Status | Checkpoint |
 |---|---|---|---|---|
 | 1 | Release-manifest integrity (§3) | Findings reproduced as the app role; every new release has exactly one database-verified manifest; legacy handled explicitly | **Done** | `99dab17` |
-| 2 | Monthly analytics (§4) | Series API and charts; complete / YTD / partial distinguished; gaps never zero; stocks never summed | **Done** | WS2 commit |
-| 3 | Methodology governance and uncertainty, data-quality dashboard (§6–7) | Per-jurisdiction approvals, append-only, separation of duties; uncertainty fields with documented propagation | | |
+| 2 | Monthly analytics (§4) | Series API and charts; complete / YTD / partial distinguished; gaps never zero; stocks never summed | **Done** | `b15ab1c` |
+| 3 | Methodology governance and uncertainty, data-quality dashboard (§6–7) | Per-jurisdiction approvals, append-only, separation of duties; uncertainty fields with documented propagation | **Done** | WS3 commit |
 | 4 | Submission templates and wizard (§8) | Per-jurisdiction templates; preview; workshop package | | |
 | 5 | NDC and project intelligence (§5, §9) | Milestones, actions, policies; project stages and pipeline | | |
 | 6 | Operations finance and reconciliation (§11) | Typed view models; reconciliation case workflow with an immutable history | | |
@@ -103,3 +103,59 @@ The seed now writes real manifests for its published fixtures.
 **Evidence:**
 - `transition` grew to 20 tests (4 new: gaps, monthly sum equals annual, levels never summed, year-to-date and dashboard default, year-on-year and by-system, plus negatives). They pass on PGlite and PostgreSQL.
 - The Transition e2e spec has 9 tests (new: analytics, with axe).
+
+## 3. Methodology governance, uncertainty and data quality (§6–7): done
+
+**Governance** (migration 0031). Global definitions stay in the code register. **Approval is a per-jurisdiction fact**, recorded in two tables:
+- `transition_method_decisions`: method or factor, version, approved or withdrawn, institution, reference, evidence, decision date, effective period, applicability, limitations, supersession, and a `synthetic` flag.
+- `transition_method_confirmations`.
+
+Both tables are append-only for every role. The rules:
+- A decision is **proposed** by a reviewer or publisher and takes effect only when **confirmed by a different publisher** of the same jurisdiction. This is enforced in the API and in the database as the app role.
+- Decisions in a demonstration jurisdiction must be synthetic, and only there.
+- Retired definitions cannot be newly approved.
+- Grenada's synthetic approvals (`re_generation_share@2.0`, `re_capacity_share@1.0`, labelled `SYNTHETIC-APPROVAL-…`) do **not** apply to Island A.
+
+Where approvals show:
+- dashboard tiles show "Approved here: …" or "Definition not approved in this jurisdiction";
+- release manifests record the *confirmed* approvals in force;
+- the old "no definition approved" wording now says that approval is recorded per jurisdiction.
+
+**API:**
+- `GET /jurisdictions/:code/methods`
+- `POST /jurisdictions/:code/method-decisions`
+- `POST /method-decisions/:id/confirm`
+
+**Uncertainty.**
+- Observations take optional, submitter-stated fields:
+  - `lower`/`upper` or `uncertainty_pct` (one or the other);
+  - `confidence`, `estimation_method`, `source_reliability`, `verification`;
+  - `missing_reason` (unavailable values only);
+  - `coverage_pct` (partial rows only).
+- The CSV, the validator and database CHECK constraints all enforce these rules.
+- **Propagation:** worst-case interval arithmetic.
+  - Sums add bounds.
+  - Shares take the extreme combinations.
+  - **No independence is assumed**, so the intervals are conservative.
+  - A confirmed zero is exact.
+  - If any contributing value has no stated uncertainty, the result is **"not quantified"** and no interval is invented.
+  - Emissions intervals cover fuel measurement only; the factor's own uncertainty is stated as not quantified.
+- Confidence is the weakest one stated.
+- The 2026 synthetic months carry stated uncertainty (metered diesel ±1 %, distributed solar ±15 %, …).
+- **Hash stability:** 0030's row hash covers whole rows. 0031 replaces it so that the new columns are excluded **when null**. **Drill:** a database seeded at `b15ab1c` had 36 releases; after 0031, all 36 still verified (0 row-hash mismatches, 0 manifest-hash mismatches).
+
+**Data quality:** `GET /jurisdictions/:code/quality` and the "Data quality" screen. It shows:
+- expected datasets against **illustrative** deadlines (annual data by 31 March; the register and NDC by 30 June; monthly data 45 days after the month), with overdue ones flagged;
+- datasets awaiting review, visible only to roles that may see drafts (viewers see "not published");
+- coverage gaps by period;
+- approval status of definitions and factors;
+- revisions;
+- unavailable indicators for the latest complete year;
+- the share of values with stated uncertainty.
+
+**Evidence:**
+- `transition-governance` (6 tests, including direct SQL as the app role);
+- shared `transition` (29 tests, 4 new for uncertainty);
+- 50 Transition tests on PostgreSQL 16;
+- an e2e test for data quality and approvals (with axe).
+- `privileged-paths.json` is updated for the 2 new audit writes.

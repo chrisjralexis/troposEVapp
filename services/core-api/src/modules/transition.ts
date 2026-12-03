@@ -10,7 +10,7 @@ import { z } from 'zod';
 import { computeIndicators, CURRENT_METHODS, DATASET_KINDS, deriveAnnual, monthRange, GENERATION_TECH, granularityOf, METHOD_REGISTER_VERSION, ndcProgress, PERIOD_RE, RENEWABLE_TECH, methodFor,
   TRANSITION_FACTORS, TRANSITION_METHODS, validateSubmission, type CoverageDecl, type DataStatus, type IndicatorValue, type Observation } from '@tropos/shared';
 import { createHash } from 'node:crypto';
-import { observations, OBS_KINDS, periodInputs, periodsOf, rangeInputs, reproduce, writeManifest, yearInputs } from '../services/transition-data';
+import { approvalFor, insertObservation, methodApprovals, observations, OBS_KINDS, periodInputs, periodsOf, rangeInputs, reproduce, writeManifest, yearInputs } from '../services/transition-data';
 import type { Deps, Env } from './common';
 import { audit, body, iso, newId, num, requireAuth } from './common';
 import { ApiError, notFound } from '../http/errors';
@@ -51,7 +51,7 @@ export function registerTransition(app: Hono<Env>, deps: Deps) {
     const synthetic = datasets.some((d) => d.synthetic);
     const reasons = [
       ...(synthetic ? ['Contains SYNTHETIC demonstration data: not supplied by any government, utility or regulator.'] : []),
-      ...(CURRENT_METHODS.some((m) => m.status !== 'approved') ? ['The methodology register is a draft: no indicator definition has been approved by a national authority.'] : []),
+      'Methodology approval is recorded per jurisdiction by its own institutions (see Methodology); Tropos does not approve definitions.',
       ...(TRANSITION_FACTORS.some((f) => f.status !== 'verified') ? ['Emission factors are unverified.'] : []),
       'Publication through Tropos does not make a statistic official; only the national statistics authority can designate official statistics.',
     ];
@@ -120,13 +120,13 @@ export function registerTransition(app: Hono<Env>, deps: Deps) {
           coverage: { generation: g?.coverage.level ?? 'unavailable', capacity: k?.coverage.level ?? 'unavailable' } });
       }
       const status = DATASET_KINDS.map((k) => { const d = pub.used.filter((x) => x.kind === k).at(-1); return { kind: k, latestPublishedPeriod: (d?.period_label as string) ?? null, version: d ? num(d.version) : null, synthetic: d ? !!d.synthetic : null }; });
-      return { systems, period, sel, indicators, trend, status, pub, mix, inputs, avail };
+      return { systems, period, sel, indicators, trend, status, pub, mix, inputs, avail, approvals: await methodApprovals(q, code) };
     });
     await deps.db.sys((q) => audit(q, c, { tenantId: null, action: 'transition.dashboard.viewed', category: 'data_access', targetType: 'jurisdiction', targetId: code, detail: { period: r.period } }));
     return c.json({
       jurisdiction: code, period: r.period, systems: r.systems.map((s) => ({ id: s.id, name: s.name, boundaryNote: s.boundary_note, selected: r.sel.includes(s.id as string) })),
       periods: r.avail, granularity: r.period ? granularityOf(r.period) : null,
-      indicators: r.indicators, generationMix: r.mix, trend: r.trend, reportingStatus: r.status, periodNotes: r.inputs.notes,
+      indicators: r.indicators.map((i) => { const [k, v] = i.method.split('@'); return { ...i, approval: r.period ? approvalFor(r.approvals, k!, v!, r.period) : null }; }), generationMix: r.mix, trend: r.trend, reportingStatus: r.status, periodNotes: r.inputs.notes,
       datasetsUsed: r.inputs.datasets.map(dsRef), dataBasis: basis(r.inputs.datasets.length ? r.inputs.datasets : r.pub.used, r.pub.excludedSynthetic), disclaimer: DISCLAIMER,
     });
   });
@@ -203,6 +203,130 @@ export function registerTransition(app: Hono<Env>, deps: Deps) {
       rules: ['Missing months are gaps, never zero or interpolated.', 'Capacity, storage and vehicles are end-of-period levels and are never summed across months.', 'A year-to-date figure covers January to the stated month and is not a full year.',
         'Annual figures come from the annual dataset, or from twelve monthly datasets only when every month is present.'],
       dataBasis: basis(r.pub.used, r.pub.excludedSynthetic), disclaimer: DISCLAIMER,
+    });
+  });
+
+  // ── methodology and factor governance, per jurisdiction (Phase 6.2 §7) ──
+  app.get('/v1/transition/jurisdictions/:code/methods', async (c) => {
+    const p = requireAuth(c);
+    const code = CODE.parse(c.req.param('code'));
+    const roles = await rolesIn(p, code);
+    const period = c.req.query('period') ? PERIOD.parse(c.req.query('period')) : String(deps.now().getUTCFullYear());
+    const r = await tx(p, async (q) => ({
+      confirmed: await methodApprovals(q, code),
+      all: (await q.query<Row>(`SELECT d.*, d.decided_on::text decided_on, c.confirmed_at, (d.proposed_by=$2) mine FROM transition_method_decisions d LEFT JOIN transition_method_confirmations c ON c.decision_id=d.id WHERE d.jurisdiction=$1 ORDER BY d.id DESC`, [code, p.userId])).rows,
+      demo: !!(await q.query<Row>('SELECT demonstration FROM transition_jurisdictions WHERE code=$1', [code])).rows[0]?.demonstration,
+    }));
+    const subjects = [...TRANSITION_METHODS.map((m) => ({ kind: 'method', subject: m.indicator, version: m.version, name: m.name, globalStatus: m.status })),
+      ...TRANSITION_FACTORS.map((f) => ({ kind: 'factor', subject: f.id, version: '1', name: `${f.fuel}: ${f.value} ${f.unit}`, globalStatus: f.status }))];
+    return c.json({
+      jurisdiction: code, period, demonstration: r.demo,
+      note: 'Definitions are global; approval is recorded per jurisdiction by its own institutions and never carries over to another country. Tropos records decisions; it does not make them and is not a statistics authority.',
+      subjects: subjects.map((x) => ({ ...x, approval: approvalFor(r.confirmed, x.subject, x.version, period) })),
+      decisions: r.all.map((d) => ({ id: Number(d.id), subjectKind: d.subject_kind, subject: d.subject, version: d.version, decision: d.decision, institution: d.institution, reference: d.reference, evidenceRef: d.evidence_ref,
+        decidedOn: d.decided_on, effectiveFrom: d.effective_from, effectiveTo: d.effective_to, applicability: d.applicability, limitations: d.limitations, supersedesId: d.supersedes_id == null ? null : Number(d.supersedes_id),
+        synthetic: !!d.synthetic, state: d.confirmed_at ? 'confirmed' : 'awaiting_confirmation', proposedByYou: !!d.mine, confirmedAt: iso(d.confirmed_at) })),
+      canPropose: roles.has('reviewer') || roles.has('publisher'), canConfirm: roles.has('publisher'),
+    });
+  });
+  const Decision = z.object({ subjectKind: z.enum(['method', 'factor']), subject: z.string().regex(/^[a-z0-9_]+$/), version: z.string().max(20), decision: z.enum(['approved', 'withdrawn']),
+    institution: z.string().min(3).max(200), reference: z.string().min(2).max(200), evidenceRef: z.string().max(300).optional(), decidedOn: z.iso.date(), effectiveFrom: PERIOD, effectiveTo: PERIOD.optional(),
+    applicability: z.string().max(1000).optional(), limitations: z.string().max(1000).optional(), supersedesId: z.number().int().positive().optional() });
+  app.post('/v1/transition/jurisdictions/:code/method-decisions', async (c) => {
+    const p = requireAuth(c);
+    const code = CODE.parse(c.req.param('code'));
+    const req = await body(c, Decision);
+    const roles = await rolesIn(p, code);
+    if (!roles.has('reviewer') && !roles.has('publisher')) throw new ApiError('forbidden', 'a reviewer or publisher records a methodology decision');
+    const known = req.subjectKind === 'method' ? TRANSITION_METHODS.some((m) => m.indicator === req.subject && m.version === req.version) : TRANSITION_FACTORS.some((f) => f.id === req.subject && req.version === '1');
+    if (!known) throw new ApiError('bad_request', `${req.subject}@${req.version} is not in the global register`);
+    if (req.decision === 'approved' && req.subjectKind === 'method' && methodFor(req.subject, req.version)?.status === 'retired') throw new ApiError('conflict', 'a retired definition cannot be newly approved');
+    if (req.decidedOn > deps.now().toISOString().slice(0, 10)) throw new ApiError('bad_request', 'a decision date cannot be in the future');
+    const out = await tx(p, async (q) => {
+      const demo = !!(await q.query<Row>('SELECT demonstration FROM transition_jurisdictions WHERE code=$1', [code])).rows[0]?.demonstration;
+      return (await q.query<Row>(`INSERT INTO transition_method_decisions (jurisdiction,subject_kind,subject,version,decision,institution,reference,evidence_ref,decided_on,effective_from,effective_to,applicability,limitations,supersedes_id,synthetic,proposed_by,created_at)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) RETURNING id`, [code, req.subjectKind, req.subject, req.version, req.decision, req.institution, req.reference, req.evidenceRef ?? null, req.decidedOn,
+        req.effectiveFrom, req.effectiveTo ?? null, req.applicability ?? null, req.limitations ?? null, req.supersedesId ?? null, demo, p.userId, deps.now().toISOString()])).rows[0]!.id;
+    }).catch(dbRule);
+    await deps.db.sys((q) => audit(q, c, { tenantId: null, action: 'transition.method_decision.proposed', category: 'config', targetType: 'jurisdiction', targetId: code, detail: { id: Number(out), subject: req.subject, version: req.version, decision: req.decision } }));
+    return c.json({ id: Number(out), state: 'awaiting_confirmation' }, 201);
+  });
+  app.post('/v1/transition/method-decisions/:id/confirm', async (c) => {
+    const p = requireAuth(c);
+    const id = z.coerce.number().int().positive().parse(c.req.param('id'));
+    const out = await tx(p, async (q) => {
+      const d = (await q.query<Row>('SELECT jurisdiction, proposed_by FROM transition_method_decisions WHERE id=$1', [id])).rows[0];
+      if (!d) throw notFound('decision');
+      const roles = await rolesIn(p, d.jurisdiction as string, q);
+      if (!roles.has('publisher')) throw new ApiError('forbidden', 'a publisher confirms a methodology decision');
+      if (d.proposed_by === p.userId) throw new ApiError('forbidden', 'separation of duties: a decision is confirmed by someone other than its proposer');
+      if ((await q.query<Row>('SELECT 1 FROM transition_method_confirmations WHERE decision_id=$1', [id])).rows.length) throw new ApiError('conflict', 'already confirmed');
+      await q.query('INSERT INTO transition_method_confirmations (decision_id, jurisdiction, confirmed_by, confirmed_at) VALUES ($1,$2,$3,$4)', [id, d.jurisdiction, p.userId, deps.now().toISOString()]);
+      return d.jurisdiction as string;
+    }).catch(dbRule);
+    await deps.db.sys((q) => audit(q, c, { tenantId: null, action: 'transition.method_decision.confirmed', category: 'config', targetType: 'jurisdiction', targetId: out, detail: { id } }));
+    return c.json({ id, state: 'confirmed' });
+  });
+
+  // ── national data-quality dashboard (Phase 6.2 §6) ──
+  // Reporting deadlines are ILLUSTRATIVE until agreed with the institutions: annual generation, capacity and vehicle
+  // data by 31 March of the following year; the project register and NDC tracker by 30 June; monthly generation 45
+  // days after the month ends.
+  const DUE = { annual: (y: string, k: string) => (k === 'projects' || k === 'ndc' ? `${Number(y) + 1}-06-30` : `${Number(y) + 1}-03-31`),
+    monthly: (m: string) => new Date(Date.UTC(Number(m.slice(0, 4)), Number(m.slice(5)), 1) + 44 * 86_400_000).toISOString().slice(0, 10) };
+  app.get('/v1/transition/jurisdictions/:code/quality', async (c) => {
+    const p = requireAuth(c);
+    const code = CODE.parse(c.req.param('code'));
+    const roles = await rolesIn(p, code);
+    const today = deps.now().toISOString().slice(0, 10);
+    const r = await tx(p, async (q) => {
+      const visible = (await q.query<Row>('SELECT * FROM transition_datasets WHERE jurisdiction=$1 ORDER BY period_label, kind, version', [code])).rows;
+      const pub = await published(q, code);
+      const systems = (await q.query<Row>('SELECT id FROM transition_systems WHERE jurisdiction=$1', [code])).rows.map((x) => x.id as string);
+      const avail = periodsOf(pub.used);
+      const years = avail.annual.length ? Array.from({ length: Number(avail.annual.at(-1)) - Number(avail.annual[0]) + 1 }, (_, i) => String(Number(avail.annual[0]) + i)) : [];
+      const expected: { kind: string; period: string; dueBy: string }[] = [];
+      for (const y of years) for (const k of DATASET_KINDS) if (DUE.annual(y, k) <= today || pub.used.some((d) => d.kind === k && (d.period_label as string).startsWith(y))) expected.push({ kind: k, period: y, dueBy: DUE.annual(y, k) });
+      if (avail.monthly.length) for (const m of monthRange(avail.monthly[0]!, today.slice(0, 7))) expected.push({ kind: 'generation', period: m, dueBy: DUE.monthly(m) });
+      const datasets = expected.map((e) => {
+        const isYear = e.period.length === 4;
+        const pubd = pub.used.find((d) => d.kind === e.kind && d.period_label === e.period) ?? (isYear && e.kind !== 'projects' && e.kind !== 'ndc' && pub.used.filter((d) => d.kind === e.kind && (d.period_label as string).startsWith(`${e.period}-`)).length === 12 ? { id: 'monthly' } : null);
+        const pending = visible.find((d) => d.kind === e.kind && d.period_label === e.period && ['submitted', 'validated', 'reviewed', 'approved'].includes(d.state as string));
+        const state = pubd ? 'published' : pending ? `in review (${pending.state})` : roles.size === 1 && roles.has('viewer') ? 'not published' : 'not submitted';
+        return { ...e, state, overdue: !pubd && e.dueBy < today };
+      });
+      const coverage = [];
+      for (const per of [...years, ...avail.monthly.slice(-12)]) {
+        const inp = per.length === 4 ? await yearInputs(q, pub.used, per, systems) : await periodInputs(q, pub.used, per);
+        if (!inp.datasets.length) continue;
+        const ind = computeIndicators(inp.obs, systems, { allSystems: systems });
+        for (const i of ind) if (i.coverage.level !== 'complete' && ['re_generation_share', 're_capacity_share', 'storage_capacity', 'ev_stock'].includes(i.indicator))
+          coverage.push({ period: (inp as { basis?: string }).basis === 'year_to_date' ? `${per} (year to date)` : per, indicator: i.indicator, level: i.coverage.level, reason: i.reason });
+      }
+      const latest = years.filter((y) => DUE.annual(y, 'generation') <= today).at(-1) ?? null;
+      const latestInd = latest ? computeIndicators((await yearInputs(q, pub.used, latest, systems)).obs, systems, { allSystems: systems }) : [];
+      const obsLatest = avail.monthly.length ? await observations(q, pub.used.filter((d) => d.period_label === avail.monthly.at(-1)).map((d) => d.id as string)) : [];
+      const valued = obsLatest.filter((o) => o.value != null);
+      return {
+        datasets, awaitingReview: visible.filter((d) => ['submitted', 'validated', 'reviewed', 'approved'].includes(d.state as string)).map(dsDto),
+        coverage, approvals: await methodApprovals(q, code), latest, latestInd,
+        revisions: visible.filter((d) => num(d.version) > 1 || d.state === 'superseded').map((d) => ({ id: d.id, kind: d.kind, period: d.period_label, version: num(d.version), state: d.state, supersedesId: d.supersedes_id ?? null, createdAt: iso(d.created_at) })),
+        uncertainty: { period: avail.monthly.at(-1) ?? null, values: valued.length, withStatedUncertainty: valued.filter((o) => (o.lower != null && o.upper != null) || o.uncertaintyPct != null || o.value === 0).length,
+          withConfidence: valued.filter((o) => o.confidence).length, verified: valued.filter((o) => o.verification === 'third_party_verified').length },
+        pub,
+      };
+    });
+    const year = String(deps.now().getUTCFullYear());
+    return c.json({
+      jurisdiction: code, asOf: today, deadlinesNote: 'Deadlines are illustrative until agreed with the institutions.',
+      summary: { overdue: r.datasets.filter((d) => d.overdue).length, awaitingReview: r.awaitingReview.length, coverageGaps: r.coverage.length, revisions: r.revisions.length,
+        methodsApproved: CURRENT_METHODS.filter((m) => approvalFor(r.approvals, m.indicator, m.version, year).status === 'approved').length, methodsTotal: CURRENT_METHODS.length },
+      datasets: r.datasets, awaitingReview: r.awaitingReview, coverageGaps: r.coverage,
+      methods: CURRENT_METHODS.map((m) => ({ indicator: m.indicator, version: m.version, approval: approvalFor(r.approvals, m.indicator, m.version, year) })),
+      factors: TRANSITION_FACTORS.map((f) => ({ id: f.id, globalStatus: f.status, approval: approvalFor(r.approvals, f.id, '1', year) })),
+      revisions: r.revisions,
+      unavailableIndicators: { period: r.latest, indicators: r.latestInd.filter((i) => i.status !== 'calculated').map((i) => ({ indicator: i.indicator, status: i.status, reason: i.reason })) },
+      uncertainty: r.uncertainty, dataBasis: basis(r.pub.used, r.pub.excludedSynthetic),
     });
   });
 
@@ -318,8 +442,7 @@ export function registerTransition(app: Hono<Env>, deps: Deps) {
           JSON.stringify({ ok: true, rows: v.rowCount, issues: [] }), p.userId, now]);
       await record(null, 'submitted', 'contributor', null);
       const P = v.parsed;
-      if (P.kind === 'observations') for (const o of P.rows) await q.query(`INSERT INTO transition_observations (dataset_id,jurisdiction,system_id,period_label,metric,technology,value,data_status,coverage) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
-        [id, req.jurisdiction, o.systemId, o.period, o.metric, o.technology, o.value, o.dataStatus, o.coverage ?? 'complete']);
+      if (P.kind === 'observations') for (const o of P.rows) await insertObservation(q, id, req.jurisdiction, o);
       if (P.kind === 'projects') for (const o of P.rows) await q.query(`INSERT INTO transition_projects (dataset_id,jurisdiction,system_id,name,technology,segment,status,ac_mw,dc_mwp,storage_mw,storage_mwh,commissioned_year,data_status) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
         [id, req.jurisdiction, o.systemId, o.name, o.technology, o.segment, o.status, o.acMw, o.dcMwp, o.storageMw, o.storageMwh, o.commissionedYear, o.dataStatus]);
       if (P.kind === 'ndc') for (const o of P.rows) await q.query(`INSERT INTO transition_ndc_targets (dataset_id,jurisdiction,ndc_version,code,scope,description,conditionality,baseline_year,target_year,indicator,target_value,unit,responsible_agency,implementation_status,evidence_ref,baseline_value,target_direction) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
