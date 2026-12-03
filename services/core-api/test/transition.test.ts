@@ -20,7 +20,9 @@ describe('country dashboard and indicators', () => {
     expect(ind(r, 're_generation_share')).toMatchObject({ value: 8.4, numerator: 19210, denominator: 228760, inputStatus: 'estimated', status: 'calculated' });
     expect(ind(r, 're_capacity_share').value).not.toBe(ind(r, 're_generation_share').value);
     expect(r.json.dataBasis).toMatchObject({ synthetic: true, official: false });
-    expect(r.json.trend.map((t: any) => t.period)).toEqual(['2024', '2025']);
+    expect(r.json.trend.map((t: any) => t.period)).toEqual(['2023', '2024', '2025']);
+    // 2023 is published but incomplete (Petite Martinique missing): unavailable, never an understated share.
+    expect(r.json.trend[0]).toMatchObject({ reGenerationShare: null, coverage: { generation: 'unavailable' } });
   });
 
   it('a system selection that omits nothing gives the national figure; one system alone is that system only', async () => {
@@ -35,7 +37,14 @@ describe('country dashboard and indicators', () => {
     expect(reg.totals.pipeline.acMw).toBe(26.2);
     const ndc = (await h.req('GET', '/v1/transition/jurisdictions/GD/ndc', { as: T.viewer })).json;
     expect(ndc.targets.find((t: any) => t.code === 'X-1').progress).toMatchObject({ assessed: false });
-    expect(ndc.targets.find((t: any) => t.code === 'E-1').progress).toMatchObject({ assessed: true, value: 8.4 });
+    const e1 = ndc.targets.find((t: any) => t.code === 'E-1');
+    expect(e1.progress).toMatchObject({ assessed: true, value: 8.4, period: '2025', method: 're_generation_share@2.0', methodStatus: 'draft', coverage: 'complete',
+      baseline: { value: 2, source: 'declared_in_ndc' }, gap: 41.6, progressPct: 13.3 });
+    expect(e1.progress.indicatorProvenance.map((d: any) => d.id)).toContain('tds_gd_gen_2025');
+    // The institution's declared status is kept apart from the calculated indicator, with both provenances.
+    expect(e1.declaredStatus).toMatchObject({ implementationStatus: 'in_progress' });
+    expect(e1.targetProvenance).toMatchObject({ datasetId: 'tds_gd_ndc_2025', synthetic: true });
+    expect(ndc.targets.find((t: any) => t.code === 'T-1').progress).toMatchObject({ assessed: true, value: 266, unit: 'vehicles' });
   });
 });
 
@@ -103,6 +112,25 @@ describe('submission → review → approval → publication', () => {
     const r = await h.req('GET', '/v1/transition/jurisdictions/GD/dashboard?period=2025', { as: T.viewer });
     expect(ind(r, 're_generation_share').numerator).toBe(19410); // revised distributed solar
     await expect(h.deps.db.sys((q) => q.query(`UPDATE transition_observations SET value=1 WHERE dataset_id='tds_gd_gen_2025_v2'`))).rejects.toThrow(/immutable/);
+    // A reproducible release manifest was written with the publication, and verifies against its hash.
+    const rel = await h.req('GET', '/v1/transition/releases/tds_gd_gen_2025_v2', { as: T.viewer });
+    expect(rel.status).toBe(200);
+    expect(rel.json.verified).toBe(true);
+    expect(rel.json.manifest).toMatchObject({ schema: 'tropos.transition.release/1', period: '2025', dataset: { id: 'tds_gd_gen_2025_v2', version: 2, supersedes: 'tds_gd_gen_2025' },
+      publication: { publishedThroughTropos: true, officialStatistics: false } });
+    expect(rel.json.manifest.methods.find((m: any) => m.indicator === 're_generation_share')).toMatchObject({ version: '2.0', status: 'draft' });
+    expect(rel.json.manifest.factors[0]).toMatchObject({ id: 'diesel_ipcc2006_v1', status: 'unverified' });
+    expect(rel.json.manifest.outputs.find((x: any) => x.indicator === 're_generation_share')).toMatchObject({ value: ind(r, 're_generation_share').value, coverage: 'complete' });
+    expect(rel.json.manifest.inputs.map((x: any) => x.id)).toEqual(expect.arrayContaining(['tds_gd_gen_2025_v2', 'tds_gd_cap_2025', 'tds_gd_ev_2025']));
+    expect(rel.json.manifest.dataset.rowsSha256).toMatch(/^[0-9a-f]{64}$/);
+    // Cross-jurisdiction and commercial users cannot read it; the manifest itself cannot be changed.
+    expect((await h.req('GET', '/v1/transition/releases/tds_gd_gen_2025_v2', { as: T.xa })).status).toBe(404);
+    expect((await h.req('GET', '/v1/transition/releases/tds_gd_gen_2025_v2', { as: U.operator })).status).toBe(404);
+    await expect(h.deps.db.sys((q) => q.query(`UPDATE transition_releases SET manifest_sha256=repeat('0',64)`))).rejects.toThrow(/immutable/);
+    await expect(h.deps.db.sys((q) => q.query(`DELETE FROM transition_releases`))).rejects.toThrow(/immutable/);
+    // The report card names the release behind each dataset.
+    const rep = await h.req('GET', '/v1/transition/jurisdictions/GD/report?period=2025', { as: T.viewer });
+    expect(rep.json.datasets.find((d: any) => d.id === 'tds_gd_gen_2025_v2').release.manifestSha256).toBe(rel.json.sha256);
     await expect(h.deps.db.sys((q) => q.query(`UPDATE transition_datasets SET state='validated' WHERE id='tds_gd_gen_2025_v2'`))).rejects.toThrow(/immutable/);
   });
 
@@ -113,6 +141,27 @@ describe('submission → review → approval → publication', () => {
     const r = await h.req('POST', `/v1/transition/submissions/${s.json.id}/decision`, { as: T.xa, body: { action: 'review' } });
     expect(r.status).toBe(403);
     expect(r.json.error.message).toMatch(/separation of duties/);
+  });
+});
+
+describe('reporting periods', () => {
+  const M = 'system_id,period,metric,technology,value,data_status,note,coverage';
+  it('a monthly dataset is accepted; annual rows cannot be mixed into it; an incomplete year stays unavailable', async () => {
+    const body = (period: string, rowPeriod: string) => ({ jurisdiction: 'GD', agencyId: 'tag_gd_utility', kind: 'generation', period, title: `Generation ${period} (test)`, sourceStatement: 'Utility monthly returns (test)', synthetic: true,
+      csv: `${M}\nGD-MAIN,${rowPeriod},generation_mwh,diesel,16000,reported,,` });
+    expect((await h.req('POST', '/v1/transition/submissions', { as: T.contrib, body: body('2027-01', '2027') })).status).toBe(422);
+    expect((await h.req('POST', '/v1/transition/submissions', { as: T.contrib, body: body('2027-13', '2027-13') })).status).toBe(400);
+    const s = await h.req('POST', '/v1/transition/submissions', { as: T.contrib, body: body('2027-01', '2027-01') });
+    expect(s.status).toBe(201);
+    for (const a of [[T.review, 'review'], [T.publish, 'approve'], [T.publish, 'publish']]) await h.req('POST', `/v1/transition/submissions/${s.json.id}/decision`, { as: a[0], body: { action: a[1] } });
+    const d = await h.req('GET', '/v1/transition/jurisdictions/GD/dashboard?period=2027', { as: T.viewer });
+    expect(d.status).toBe(200);
+    expect(ind(d, 're_generation_share').value).toBeNull();
+    expect(d.json.periodNotes.join(' ')).toMatch(/1\/12 months/);
+    expect(d.json.periods.monthly).toContain('2027-01');
+    const m = await h.req('GET', '/v1/transition/jurisdictions/GD/dashboard?period=2027-01', { as: T.viewer });
+    expect(m.json.granularity).toBe('monthly');
+    expect(ind(m, 're_generation_share').reason).toMatch(/not declared/);
   });
 });
 
@@ -143,7 +192,12 @@ describe('reports and exports', () => {
   it('annual report card cites datasets, approvals and methods; CSV is formula-safe and states it is not official', async () => {
     const r = await h.req('GET', '/v1/transition/jurisdictions/GD/report?period=2025', { as: T.viewer });
     expect(r.json.datasets.every((d: any) => d.approvals.some((a: any) => a.step === 'published'))).toBe(true);
-    expect(r.json.methodologyRegister.find((m: any) => m.indicator === 're_generation_share').denominator).toMatch(/imports/);
+    // Generation share (2.0) excludes imports; the supply share counts them; the 1.0 definition is kept as retired.
+    const reg = r.json.methodologyRegister;
+    expect(reg.find((m: any) => m.indicator === 're_generation_share' && m.version === '2.0').denominator).toMatch(/Imports are not generation and are excluded/);
+    expect(reg.find((m: any) => m.indicator === 're_supply_share').denominator).toMatch(/plus imports/);
+    expect(reg.find((m: any) => m.indicator === 're_generation_share' && m.version === '1.0').status).toBe('retired');
+    expect(r.json.dataBasis.publication).toEqual({ publishedThroughTropos: true, approvedByInstitution: expect.stringMatching(/not a formal government endorsement/), officialStatistics: false });
     expect(r.json.disclaimer).toMatch(/does not by itself satisfy any UNFCCC/);
     const csv = await h.req('GET', '/v1/transition/jurisdictions/GD/report?period=2025&format=csv', { as: T.viewer });
     expect(csv.headers.get('content-type')).toMatch(/text\/csv/);

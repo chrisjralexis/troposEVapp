@@ -19,6 +19,15 @@ const CHECKS = [
     sql: `SELECT session_id AS key, count(*)::int AS n FROM ledger_entries WHERE kind = 'charge' AND session_id IS NOT NULL GROUP BY 1 HAVING count(*) > 1` },
   { migration: '0021_transaction_integrity.sql', table: 'ledger_entries', name: 'one top-up credit per payment',
     sql: `SELECT payment_id AS key, count(*)::int AS n FROM ledger_entries WHERE kind = 'topup' AND payment_id IS NOT NULL GROUP BY 1 HAVING count(*) > 1` },
+  // 0028 refuses to run on Transition data that breaks its jurisdiction and provenance rules.
+  { migration: '0028_transition_integrity.sql', table: 'transition_observations', name: 'Transition rows in their dataset\'s jurisdiction',
+    sql: `SELECT o.dataset_id AS key, count(*)::int AS n FROM transition_observations o JOIN transition_datasets d ON d.id=o.dataset_id WHERE o.jurisdiction <> d.jurisdiction GROUP BY 1` },
+  { migration: '0028_transition_integrity.sql', table: 'transition_datasets', name: 'no jurisdiction mixes synthetic and real datasets',
+    sql: `SELECT jurisdiction AS key, count(*)::int AS n FROM transition_datasets GROUP BY 1 HAVING bool_or(synthetic) AND bool_or(NOT synthetic)` },
+  { migration: '0028_transition_integrity.sql', table: 'transition_observations', name: 'no simulated rows in a real Transition dataset',
+    sql: `SELECT o.dataset_id AS key, count(*)::int AS n FROM transition_observations o JOIN transition_datasets d ON d.id=o.dataset_id WHERE NOT d.synthetic AND o.data_status='simulated' GROUP BY 1` },
+  { migration: '0029_transition_mrv.sql', table: 'transition_observations', name: 'one Transition row per dataset, system, period, metric and technology',
+    sql: `SELECT dataset_id || ' ' || coalesce(system_id,'') || ' ' || metric || ' ' || technology AS key, count(*)::int AS n FROM transition_observations GROUP BY dataset_id, system_id, period_label, metric, technology HAVING count(*) > 1` },
 ];
 
 const c = new pg.Client({ connectionString: url });

@@ -1,9 +1,10 @@
 // Tropos Transition — Energy Transition & Climate Intelligence (Phase 6 WS8 MVP).
 // Every figure comes from /v1/transition and is computed from PUBLISHED data with its numerator, denominator,
 // method and input status. Unavailable values show "—" with the reason. Synthetic data is labelled on every page.
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { beginSignIn, completeSignIn, createBffSessionHolder, createTroposClient, TroposApiError, type KeyValueStore, type OidcSettings } from '@tropos/api-client';
 import { MixChart, TrendChart } from './charts';
+import { authUnreachable, COVERAGE_TEXT, createLatest, PERIOD_RE, periodChoices, resolveAuth, type AuthState, type CoverageLevel } from './state';
 
 const API = (import.meta.env.VITE_TROPOS_API_URL as string | undefined) ?? '/api';
 const kv: KeyValueStore = {
@@ -39,37 +40,45 @@ const n = (v: number | null | undefined, unit = '') => (v == null ? '—' : `${v
 
 type Me = { jurisdictions: { code: string; name: string; agency: string; agencyId: string; roles: string[]; regionalOptIn: boolean }[]; regional: boolean; methods: any[]; synthetic: boolean; disclaimer: string };
 
+/** Load data for the current selection. When the selection changes, the previous data is cleared at once (never
+ *  shown under the new country, period or account), and a late answer for an earlier selection is discarded. */
 function useLoad<T>(fn: (() => Promise<T>) | null, deps: unknown[]) {
   const [state, setState] = useState<{ data?: T; error?: string; loading: boolean }>({ loading: !!fn });
-  const run = useCallback(() => {
-    if (!fn) return;
-    setState((s) => ({ ...s, loading: true }));
-    fn().then((data) => setState({ data, loading: false })).catch((e) => setState({ loading: false, error: errText(e) }));
+  const latest = useRef(createLatest());
+  const run = useCallback((keep = false) => {
+    const ticket = latest.current.next();
+    if (!fn) { setState({ loading: false }); return; }
+    setState((s) => (keep ? { ...s, loading: true } : { loading: true }));
+    fn().then((data) => { if (latest.current.isCurrent(ticket)) setState({ data, loading: false }); })
+      .catch((e) => { if (latest.current.isCurrent(ticket)) setState({ loading: false, error: errText(e) }); });
   }, deps); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(run, [run]);
-  return { ...state, reload: run };
+  useEffect(() => { run(); return () => latest.current.cancel(); }, [run]);
+  return { ...state, reload: () => run(true) };
 }
 
 export function TransitionApp() {
   const [token, setToken] = useState<string | null>(store.get());
-  const [auth, setAuth] = useState<{ mode: 'dev' | 'oidc' | null; oidc: OidcSettings | null; error: string }>({ mode: null, oidc: null, error: '' });
+  const [auth, setAuth] = useState<AuthState & { checking: boolean }>({ mode: null, oidc: null, error: '', retryable: false, checking: true });
+  const [authTry, setAuthTry] = useState(0);
   const [route, setRoute] = useState(parse());
   const [toast, setToast] = useState<{ msg: string; tone: 'ok' | 'warn' } | null>(null);
   useEffect(() => { const f = () => setRoute(parse()); addEventListener('hashchange', f); return () => removeEventListener('hashchange', f); }, []);
   useEffect(() => {
     (async () => {
-      try {
-        const meta: any = await createTroposClient({ baseUrl: API }).meta();
-        const oidc = meta.authMode === 'oidc' && meta.auth?.clientId ? { issuer: meta.auth.issuer, clientId: meta.auth.clientId, audience: meta.auth.audience, redirectUri: `${location.origin}/` } : null;
-        let error = meta.authMode === 'oidc' && !oidc ? 'Sign-in is not configured (OIDC_CLIENT_ID missing on the API).' : '';
-        if (oidc && new URLSearchParams(location.search).has('code')) {
-          try { await holder.start(await completeSignIn(oidc, location.href, kv)); setToken(await holder.accessToken()); } catch (e) { error = e instanceof Error ? e.message : 'Sign-in failed'; }
+      // Fail closed: if the sign-in mode cannot be determined, offer no sign-in at all (never the demo accounts).
+      let a: AuthState;
+      try { a = resolveAuth(await createTroposClient({ baseUrl: API, timeoutMs: 10_000 }).meta(), location.origin); } catch { a = authUnreachable(); }
+      if (a.mode !== 'dev') { store.set(null); setToken(null); } // a stored development token is never used outside development mode
+      if (a.mode === 'oidc' && a.oidc) {
+        const oidc: OidcSettings = a.oidc;
+        if (new URLSearchParams(location.search).has('code')) {
+          try { await holder.start(await completeSignIn(oidc, location.href, kv)); setToken(await holder.accessToken()); } catch (e) { a = { ...a, error: e instanceof Error ? e.message : 'Sign-in failed' }; }
           history.replaceState(null, '', '/');
-        } else if (oidc) setToken(await holder.accessToken());
-        setAuth({ mode: meta.authMode, oidc, error });
-      } catch { setAuth({ mode: 'dev', oidc: null, error: '' }); }
+        } else setToken(await holder.accessToken());
+      }
+      setAuth({ ...a, checking: false });
     })();
-  }, []);
+  }, [authTry]);
   const client = useMemo(() => auth.mode === 'oidc'
     ? createTroposClient({ baseUrl: API, getToken: () => holder.accessToken(), onUnauthorized: async () => { const ok = await holder.refresh(); if (!ok) setToken(null); return ok; }, timeoutMs: 20_000 })
     : createTroposClient({ baseUrl: API, getToken: () => token, timeoutMs: 20_000 }), [token, auth.mode]);
@@ -80,15 +89,17 @@ export function TransitionApp() {
   useEffect(() => { // Experience Centre deep link (development sign-in only): /?as=<synthetic account>
     if (auth.mode !== 'dev') return;
     const as = new URLSearchParams(location.search).get('as');
-    if (as && ACCOUNTS.some((a) => a.email === as)) { history.replaceState(null, '', '/' + location.hash); void signIn(as); }
+    // Drop the previous account first: nothing of it may be shown while the new sign-in completes.
+    if (as && ACCOUNTS.some((a) => a.email === as)) { history.replaceState(null, '', '/' + location.hash); store.set(null); setToken(null); void signIn(as); }
   }, [auth.mode]); // eslint-disable-line react-hooks/exhaustive-deps
   const bearer = async () => (auth.mode === 'oidc' ? await holder.accessToken() : token);
   const signOut = async () => { if (auth.mode === 'oidc') await holder.clear(); store.set(null); setToken(null); location.hash = ''; };
 
-  const me = useLoad<Me>(token ? () => client.request('GET', '/v1/transition/me') : null, [token, client]);
+  const me = useLoad<Me>(token && auth.mode ? () => client.request('GET', '/v1/transition/me') : null, [token, client, auth.mode]);
   const notify = (msg: string, tone: 'ok' | 'warn' = 'ok') => { setToast({ msg, tone }); setTimeout(() => setToast((t) => (t?.msg === msg ? null : t)), 6000); };
 
-  if (!token) return <SignIn auth={auth} onSignIn={signIn} />;
+  if (auth.checking) return <main className="tt-main"><p className="sub" role="status">Checking sign-in…</p></main>;
+  if (!token || !auth.mode) return <SignIn auth={auth} onSignIn={signIn} onRetry={() => { setAuth((x) => ({ ...x, checking: true })); setAuthTry((n) => n + 1); }} />;
   if (me.error) return <main className="tt-main"><div className="card"><h2>No Tropos Transition access</h2><p className="sub">{me.error}</p><button onClick={signOut}>Sign out</button></div></main>;
   if (!me.data) return <main className="tt-main"><p className="sub" role="status">Loading…</p></main>;
   const js = me.data.jurisdictions;
@@ -124,7 +135,7 @@ export function TransitionApp() {
         {section === 'ndc' && code ? <Ndc client={client} code={code} /> : null}
         {section === 'submissions' && j ? <Submissions client={client} j={j} canSubmit={roles.has('contributor')} notify={notify} /> : null}
         {section === 'review' && code ? <Review client={client} code={code} roles={roles} notify={notify} /> : null}
-        {section === 'methodology' ? <Methodology methods={me.data.methods} /> : null}
+        {section === 'methodology' ? <Methodology methods={me.data.methods} factors={(me.data as any).factors} /> : null}
         {section === 'reports' && code ? <Reports client={client} code={code} bearer={bearer} /> : null}
         {section === 'regional' ? <Regional client={client} /> : null}
         <p className="sub" style={{ margin: 0 }}>{me.data.disclaimer}</p>
@@ -133,14 +144,15 @@ export function TransitionApp() {
   );
 }
 
-function SignIn({ auth, onSignIn }: { auth: { mode: 'dev' | 'oidc' | null; error: string }; onSignIn: (email: string) => void }) {
+function SignIn({ auth, onSignIn, onRetry }: { auth: AuthState; onSignIn: (email: string) => void; onRetry: () => void }) {
   return (
     <main className="tt-main" style={{ maxWidth: 720 }}>
       <div className="card">
         <div className="tt-brand"><b>Tropos Transition</b><span>Energy Transition &amp; Climate Intelligence</span></div>
         <p className="sub">For governments, utilities, regulators and regional institutions. Data is isolated by country and released only through review and approval.</p>
         {auth.error ? <p className="banner" role="alert">{auth.error}</p> : null}
-        {auth.mode === 'oidc' ? <button className="primary" onClick={() => onSignIn('')}>Sign in</button> : (
+        {auth.mode === null ? (auth.retryable ? <button onClick={onRetry}>Try again</button> : null)
+          : auth.mode === 'oidc' ? <button className="primary" onClick={() => onSignIn('')}>Sign in</button> : (
           <>
             <h2 style={{ marginTop: 12 }}>Demonstration accounts (synthetic)</h2>
             <div style={{ display: 'grid', gap: 8 }}>{ACCOUNTS.map((a) => (
@@ -155,14 +167,25 @@ function SignIn({ auth, onSignIn }: { auth: { mode: 'dev' | 'oidc' | null; error
 
 type Client = ReturnType<typeof createTroposClient>;
 const Status = ({ s }: { s: string | null }) => <span className={`pill ${s === 'simulated' || s === 'projected' ? 'warn' : s === 'verified' || s === 'measured' ? 'ok' : ''}`}>{(s ?? 'unavailable').toUpperCase()}</span>;
-const Basis = ({ b }: { b?: { official: boolean; reasons: string[]; excludedSyntheticDatasets?: number } }) => (b ? (
-  <div className="sub" role="note">{b.official ? 'Official release.' : <>Not an official statistic: {b.reasons.join(' ')}</>}{b.excludedSyntheticDatasets ? ` ${b.excludedSyntheticDatasets} synthetic dataset(s) excluded.` : ''}</div>) : null);
+const Coverage = ({ c }: { c?: CoverageLevel }) => (c ? <span className={`pill ${c === 'complete' ? 'ok' : 'warn'}`} title={COVERAGE_TEXT[c]}>{c === 'complete' ? 'COMPLETE' : c === 'partial' ? 'PARTIAL' : 'INCOMPLETE'}</span> : null);
+const MethodLink = ({ m }: { m: string }) => <a className="mono" href={`#/methodology?m=${encodeURIComponent(m)}`} title="Open the definition in the methodology register">{m}</a>;
+const Basis = ({ b }: { b?: { official: boolean; reasons: string[]; excludedSyntheticDatasets?: number; publication?: { publishedThroughTropos: boolean; approvedByInstitution: string | null; officialStatistics: boolean } } }) => (b ? (
+  <div className="sub" role="note">
+    {b.publication ? <div><b>Published through Tropos:</b> {b.publication.publishedThroughTropos ? 'yes' : 'no'} · <b>Approved by the institution:</b> {b.publication.approvedByInstitution ?? 'no'} · <b>Official national statistic:</b> {b.publication.officialStatistics ? 'yes' : 'no'}</div> : null}
+    {b.official ? 'Official release.' : <>Not an official statistic: {b.reasons.join(' ')}</>}{b.excludedSyntheticDatasets ? ` ${b.excludedSyntheticDatasets} synthetic dataset(s) excluded.` : ''}</div>) : null);
 
 function Dashboard({ client, code }: { client: Client; code: string }) {
   const [period, setPeriod] = useState<string>('');
+  const [choices, setChoices] = useState<{ value: string; label: string }[]>([]);
+  useEffect(() => { setPeriod(''); setChoices([]); }, [code]); // a period chosen for one country is not carried to another
   const d = useLoad<any>(() => client.request('GET', `/v1/transition/jurisdictions/${code}/dashboard${period ? `?period=${period}` : ''}`), [code, period]);
-  if (d.error) return <div className="card"><p className="sub">{d.error}</p></div>;
-  if (!d.data) return <p className="sub" role="status">Loading…</p>;
+  useEffect(() => { if (d.data?.periods) setChoices(periodChoices(d.data.periods)); }, [d.data]);
+  // The selector stays usable while a period loads; figures for the previous selection are never shown meanwhile.
+  const selector = (
+    <label>Period<select value={period || d.data?.period || ''} onChange={(e) => setPeriod(e.target.value)} disabled={!choices.length}>
+      {choices.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}</select></label>);
+  if (d.error) return <div className="card"><div className="row" style={{ justifyContent: 'flex-end' }}>{selector}</div><p className="sub" role="alert">{d.error}</p></div>;
+  if (!d.data) return <div className="card"><div className="row" style={{ justifyContent: 'space-between' }}><p className="sub" role="status">Loading {code}{period ? ` · ${period}` : ''}…</p>{selector}</div></div>;
   const x = d.data;
   const tile = (k: string, label: string) => {
     const i = x.indicators.find((v: any) => v.indicator === k);
@@ -170,25 +193,27 @@ function Dashboard({ client, code }: { client: Client; code: string }) {
     return (
       <div key={k} className="card tile">
         <div className="l">{label}</div>
-        <div className="v">{i.value == null ? '—' : `${i.value.toLocaleString('en-GB')}${i.unit === '%' ? ' %' : ` ${i.unit}`}`}{i.secondary?.value != null ? <span className="sub"> / {i.secondary.value} {i.secondary.unit}</span> : null}</div>
-        <div className="row" style={{ gap: 6 }}><Status s={i.inputStatus} /><span className="mono">{i.method}</span></div>
-        <div className="sub" style={{ marginTop: 6 }}>{i.reason ? `Unavailable: ${i.reason}` : i.denominator != null ? `${n(i.numerator)} of ${n(i.denominator)}` : i.notes[0] ?? ''}</div>
+        <div className="v">{i.value == null ? '—' : `${i.status === 'partial' ? '≥ ' : ''}${i.value.toLocaleString('en-GB')}${i.unit === '%' ? ' %' : ` ${i.unit}`}`}{i.secondary?.value != null ? <span className="sub"> / {i.secondary.value} {i.secondary.unit}</span> : null}</div>
+        <div className="row" style={{ gap: 6 }}><Status s={i.inputStatus} /><Coverage c={i.coverage?.level} /><MethodLink m={i.method} /></div>
+        <div className="sub" style={{ marginTop: 6 }}>{i.reason ? `${i.status === 'partial' ? 'Partial' : 'Unavailable'}: ${i.reason}` : i.denominator != null ? `${n(i.numerator)} of ${n(i.denominator)}` : i.notes[0] ?? ''}</div>
+        {i.factor ? <div className="sub">Factor {i.factor.id} ({i.factor.status})</div> : null}
       </div>
     );
   };
-  const years = x.trend.map((t: any) => t.period);
   return (
     <>
       <section className="card">
         <div className="row" style={{ justifyContent: 'space-between' }}>
-          <div><h2>National energy dashboard · {x.period ?? 'no published period'}</h2><div className="sub">Systems: {x.systems.map((s: any) => s.name).join(', ')}. Published data only.</div></div>
-          <label>Year<select value={x.period ?? ''} onChange={(e) => setPeriod(e.target.value)}>{years.map((y: string) => <option key={y}>{y}</option>)}</select></label>
+          <div><h2>National energy dashboard · {x.period ?? 'no published period'}{x.granularity === 'monthly' ? ' (month)' : ''}</h2><div className="sub">Systems: {x.systems.map((s: any) => s.name).join(', ')}. Published data only.</div></div>
+          {selector}
         </div>
         <Basis b={x.dataBasis} />
+        {x.periodNotes?.length ? <ul className="sub">{x.periodNotes.map((t: string) => <li key={t}>{t}</li>)}</ul> : null}
+        {x.datasetsUsed?.length ? <div className="sub">Datasets used: {x.datasetsUsed.map((u: any) => `${u.kind} ${u.period} v${u.version}`).join(' · ')} · register {x.dataBasis?.methodRegister}</div> : null}
       </section>
       <div className="grid">
-        {tile('re_generation_share', 'Renewable generation share')}{tile('re_capacity_share', 'Renewable capacity share')}{tile('fossil_generation_share', 'Fossil-fuel dependency')}
-        {tile('electricity_demand', 'Electricity supply')}{tile('storage_capacity', 'Battery storage')}{tile('power_sector_co2', 'Power-sector CO₂ (estimate)')}{tile('ev_stock', 'Electric vehicles')}
+        {tile('re_generation_share', 'Renewable generation share')}{tile('re_supply_share', 'Renewable share of supply')}{tile('re_capacity_share', 'Renewable capacity share')}{tile('fossil_generation_share', 'Fossil-fuel share of generation')}
+        {tile('electricity_supplied', 'Electricity supplied')}{tile('storage_capacity', 'Battery storage')}{tile('diesel_generation_co2', 'CO₂ from diesel generation (estimate)')}{tile('power_sector_co2', 'Power-sector CO₂ (estimate)')}{tile('ev_stock', 'Electric vehicles')}
       </div>
       {x.period ? <MixChart mix={x.generationMix} period={x.period} /> : null}
       <TrendChart trend={x.trend} />
@@ -225,22 +250,24 @@ function Ndc({ client, code }: { client: Client; code: string }) {
     <section className="card">
       <h2>NDC tracker</h2><Basis b={d.data.dataBasis} />
       <p className="sub">Energy-sector indicators are shown against energy targets only. Economy-wide progress requires the national greenhouse-gas inventory and is never inferred here.</p>
-      <table><thead><tr><th>Code</th><th>Target</th><th>Scope</th><th>Conditionality</th><th>Baseline → target</th><th>Current value</th><th>Implementation (reported)</th></tr></thead>
+      <table><thead><tr><th>Code</th><th>Target</th><th>Scope</th><th>Baseline → target</th><th>Latest comparable value (calculated)</th><th>Gap · progress</th><th>Implementation (declared by the institution)</th></tr></thead>
         <tbody>{d.data.targets.map((t: any) => (
-          <tr key={t.code}><td className="mono">{t.code}</td><td>{t.description}<div className="sub">{t.ndcVersion} · {t.responsibleAgency ?? '—'}</div></td><td>{t.scope.replace(/_/g, ' ')}</td><td>{t.conditionality}</td>
-            <td>{t.baselineYear ?? '—'} → {t.targetYear}{t.target ? `: ${t.target.value} ${t.target.unit}` : ''}</td>
-            <td>{t.progress.assessed ? <><b>{n(t.progress.value)} {t.progress.unit}</b> <span className="sub">({t.progress.period})</span> <Status s={t.progress.inputStatus} /></> : <span className="sub">{t.progress.reason ?? t.progress.note}</span>}</td>
-            <td>{t.implementationStatus.replace(/_/g, ' ')}</td></tr>))}</tbody></table>
+          <tr key={t.code}><td className="mono">{t.code}</td><td>{t.description}<div className="sub">{t.ndcVersion} · {t.conditionality} · {t.responsibleAgency ?? '—'}{t.evidenceRef ? ` · evidence: ${t.evidenceRef}` : ''}</div></td><td>{t.scope.replace(/_/g, ' ')}</td>
+            <td>{t.baselineYear ?? '—'}{t.baselineValue != null ? ` (${t.baselineValue}${t.target?.unit === '%' ? ' %' : ''})` : ''} → {t.targetYear}{t.target ? `: ${t.target.value} ${t.target.unit}` : ''}{t.direction ? <div className="sub">{t.direction}</div> : null}</td>
+            <td>{t.progress.assessed ? <><b>{n(t.progress.value)} {t.progress.unit}</b> <span className="sub">({t.progress.period})</span> <Status s={t.progress.inputStatus} /> <Coverage c={t.progress.coverage} /><div><MethodLink m={t.progress.method} /></div>
+              {t.progress.laterUnavailable ? <div className="sub">{t.progress.laterUnavailable.period}: unavailable ({t.progress.laterUnavailable.reason})</div> : null}</> : <span className="sub">{t.progress.reason ?? t.progress.note}</span>}</td>
+            <td>{t.progress.gap != null ? <>{n(t.progress.gap)} {t.progress.unit} to go{t.progress.progressPct != null ? <div className="sub">{n(t.progress.progressPct)} % of the way from the {t.progress.baseline?.source === 'observed' ? 'observed' : 'declared'} baseline</div> : null}</> : '—'}</td>
+            <td>{t.implementationStatus.replace(/_/g, ' ')}<div className="sub">declared, not calculated</div></td></tr>))}</tbody></table>
     </section>
   );
 }
 
 const TEMPLATES: Record<string, string> = {
-  generation: 'system_id,period,metric,technology,value,data_status,note\nGD-MAIN,2026,generation_mwh,diesel,,unavailable,\n',
-  capacity: 'system_id,period,metric,technology,value,data_status,note\nGD-MAIN,2026,capacity_mw_ac,solar_utility,,unavailable,\n',
-  ev: 'system_id,period,metric,technology,value,data_status,note\nGD-MAIN,2026,ev_stock,ev_bev,,unavailable,\n',
+  generation: 'system_id,period,metric,technology,value,data_status,note,coverage\nGD-MAIN,2026,generation_mwh,diesel,,unavailable,,\nGD-MAIN,2026,generation_mwh,wind,,reported,,not_applicable\nGD-MAIN,2026,imports_mwh,all,,reported,,not_applicable\n',
+  capacity: 'system_id,period,metric,technology,value,data_status,note,coverage\nGD-MAIN,2026,capacity_mw_ac,solar_utility,,unavailable,,\n',
+  ev: 'system_id,period,metric,technology,value,data_status,note,coverage\nGD-MAIN,2026,ev_stock,ev_bev,,unavailable,,\n',
   projects: 'system_id,name,technology,segment,status,ac_mw,dc_mwp,storage_mw,storage_mwh,commissioned_year,data_status\n',
-  ndc: 'ndc_version,code,scope,description,conditionality,baseline_year,target_year,indicator,target_value,unit,responsible_agency,implementation_status,evidence_ref\n',
+  ndc: 'ndc_version,code,scope,description,conditionality,baseline_year,target_year,indicator,target_value,unit,responsible_agency,implementation_status,evidence_ref,baseline_value,target_direction\n',
 };
 
 function Submissions({ client, j, canSubmit, notify }: { client: Client; j: { code: string; agencyId: string; agency: string }; canSubmit: boolean; notify: (m: string, t?: 'ok' | 'warn') => void }) {
@@ -259,40 +286,41 @@ function Submissions({ client, j, canSubmit, notify }: { client: Client; j: { co
       {canSubmit ? (
         <section className="card" aria-labelledby="sub-h">
           <h2 id="sub-h">New submission · {j.agency}</h2>
-          <p className="sub">Upload a CSV. It is validated before anything is stored. Leave a value empty only with data_status <span className="mono">unavailable</span>: missing data is never zero. A correction is a new version.</p>
+          <p className="sub">Upload a CSV. It is validated before anything is stored. Leave a value empty only with data_status <span className="mono">unavailable</span>: missing data is never zero. Declare every technology for every system: a value, <span className="mono">0</span> (confirmed zero), or coverage <span className="mono">not_applicable</span>. Monthly data goes in a monthly dataset (period YYYY-MM). A correction is a new version.</p>
           <div className="row" style={{ alignItems: 'flex-end' }}>
             <label>Dataset<select value={f.kind} onChange={(e) => setF({ ...f, kind: e.target.value, csv: TEMPLATES[e.target.value]! })}>{Object.keys(TEMPLATES).map((k) => <option key={k}>{k}</option>)}</select></label>
-            <label>Year<input value={f.period} onChange={(e) => setF({ ...f, period: e.target.value })} size={6} /></label>
+            <label>Period (YYYY or YYYY-MM)<input value={f.period} onChange={(e) => setF({ ...f, period: e.target.value })} size={8} aria-invalid={!PERIOD_RE.test(f.period)} /></label>
             <label style={{ flex: 1, minWidth: 220 }}>Title<input value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} /></label>
           </div>
           <label style={{ marginTop: 10 }}>Source of the data (who produced it, how)<input value={f.sourceStatement} onChange={(e) => setF({ ...f, sourceStatement: e.target.value })} /></label>
           <label style={{ marginTop: 10 }}>CSV<textarea className="mono" rows={8} value={f.csv} onChange={(e) => setF({ ...f, csv: e.target.value })} /></label>
           <label style={{ marginTop: 10, display: 'flex', gap: 8, alignItems: 'center' }}><input type="checkbox" checked={f.synthetic} onChange={(e) => setF({ ...f, synthetic: e.target.checked })} /> This is synthetic test data</label>
-          <div className="row" style={{ marginTop: 10 }}><button className="primary" disabled={busy || f.title.length < 5 || f.sourceStatement.length < 10} onClick={submit}>{busy ? 'Validating…' : 'Validate and submit'}</button></div>
+          <div className="row" style={{ marginTop: 10 }}><button className="primary" disabled={busy || f.title.length < 5 || f.sourceStatement.length < 10 || !PERIOD_RE.test(f.period)} onClick={submit}>{busy ? 'Validating…' : 'Validate and submit'}</button></div>
           {issues ? <div role="alert" style={{ marginTop: 10 }}><b>Not stored: {issues.length} issue(s)</b><ul className="sub">{issues.slice(0, 30).map((i, k) => <li key={k}>Line {i.line}: {i.message}</li>)}</ul></div> : null}
         </section>
       ) : null}
-      <DatasetTable client={client} rows={list.data?.data ?? []} title="Datasets" />
+      <DatasetTable client={client} rows={list.data?.data ?? []} title="Datasets" loading={list.loading} error={list.error} />
     </>
   );
 }
 
-function DatasetTable({ client, rows, title, actions }: { client: Client; rows: any[]; title: string; actions?: (d: any) => React.ReactNode }) {
+function DatasetTable({ client, rows, title, actions, loading, error }: { client: Client; rows: any[]; title: string; actions?: (d: any) => React.ReactNode; loading?: boolean; error?: string }) {
   const [open, setOpen] = useState<string | null>(null);
   const detail = useLoad<any>(open ? () => client.request('GET', `/v1/transition/submissions/${open}`) : null, [open]);
   return (
     <section className="card"><h2>{title}</h2>
-      {rows.length === 0 ? <p className="sub">Nothing here.</p> : (
+      {error ? <p className="sub" role="alert">{error}</p> : loading && rows.length === 0 ? <p className="sub" role="status">Loading…</p> : rows.length === 0 ? <p className="sub">Nothing here.</p> : (
         <table><thead><tr><th>Dataset</th><th>Kind</th><th>Year</th><th>Version</th><th>State</th><th>Data</th><th /></tr></thead>
           <tbody>{rows.map((d) => (
             <tr key={d.id}><td>{d.title}<div className="sub">{d.source}</div></td><td>{d.kind}</td><td>{d.period}</td><td>{d.version}</td><td><span className={`pill ${d.state === 'published' ? 'ok' : ''}`}>{d.state}</span></td>
               <td>{d.synthetic ? <span className="pill warn">SYNTHETIC</span> : 'submitted'}</td>
               <td className="row" style={{ border: 0 }}><button onClick={() => setOpen(open === d.id ? null : d.id)} aria-expanded={open === d.id}>{open === d.id ? 'Hide' : 'History'}</button>{actions?.(d)}</td></tr>))}</tbody></table>
       )}
+      {open && !detail.data ? <p className="sub" role="status">{detail.error ?? 'Loading history…'}</p> : null}
       {open && detail.data ? (
         <div style={{ marginTop: 12 }}><b>Decision history</b>
           <ol className="sub">{detail.data.history.map((h: any, i: number) => <li key={i}>{h.to} · {h.role}{h.actorIsYou ? ' (you)' : ''} · {new Date(h.at).toLocaleString('en-GB')}{h.note ? ` — ${h.note}` : ''}</li>)}</ol>
-          <div className="sub">{detail.data.rows.length} row(s) · methodology {detail.data.methodologyVersion}</div>
+          <div className="sub">{detail.data.rows.length} row(s) · version {detail.data.version} · methodology register {detail.data.methodologyVersion}{detail.data.supersedesId ? ` · supersedes ${detail.data.supersedesId}` : ''}</div>
         </div>
       ) : null}
     </section>
@@ -306,12 +334,16 @@ function Review({ client, code, roles, notify }: { client: Client; code: string;
     const note = action === 'return' ? prompt('Reason for returning this dataset to the contributor') ?? '' : undefined;
     if (action === 'return' && !note) return;
     if (action === 'publish' && !confirm(`Publish "${d.title}"? Published data cannot be changed; a later correction supersedes it.`)) return;
-    try { await client.request('POST', `/v1/transition/submissions/${d.id}/decision`, { action, note }); notify(`${d.title}: ${action} recorded.`); list.reload(); } catch (e) { notify(errText(e), 'warn'); }
+    try {
+      const r: any = await client.request('POST', `/v1/transition/submissions/${d.id}/decision`, { action, note });
+      notify(`${d.title}: ${action === 'publish' ? `published (state ${r.state}); release manifest ${String(r.manifestSha256 ?? '').slice(0, 12)}… recorded` : `${action} recorded (state ${r.state})`}.`);
+    } catch (e) { notify(errText(e), 'warn'); }
+    list.reload(); // refresh either way: another officer may have acted first
   };
   return (
     <>
-      <p className="sub" style={{ margin: 0 }}>Separation of duties: you cannot decide on a dataset you submitted. Reviewers review or return; publishers approve, publish or return.</p>
-      <DatasetTable client={client} rows={queue} title="Review queue" actions={(d) => (
+      <p className="sub" style={{ margin: 0 }}>Separation of duties: you cannot decide on a dataset you submitted, and the reviewer of a dataset cannot also approve it. Reviewers review or return; publishers approve, publish or return. Publishing writes an immutable release manifest.</p>
+      <DatasetTable client={client} rows={queue} title="Review queue" loading={list.loading} error={list.error} actions={(d) => (
         <>
           {roles.has('reviewer') && d.state === 'validated' ? <button onClick={() => act(d, 'review')}>Mark reviewed</button> : null}
           {roles.has('publisher') && d.state === 'reviewed' ? <button onClick={() => act(d, 'approve')}>Approve</button> : null}
@@ -323,19 +355,32 @@ function Review({ client, code, roles, notify }: { client: Client; code: string;
   );
 }
 
-function Methodology({ methods }: { methods: any[] }) {
+function Methodology({ methods, factors }: { methods: any[]; factors?: any[] }) {
+  const focus = new URLSearchParams(location.hash.split('?')[1] ?? '').get('m');
+  useEffect(() => { if (focus) document.getElementById(`m-${focus}`)?.scrollIntoView({ block: 'center' }); }, [focus]);
   return (
     <section className="card"><h2>Indicator and methodology register</h2>
-      <p className="sub">Every published figure cites one of these methods and its version. Status "draft" until the responsible national authority approves it.</p>
-      <table><thead><tr><th>Indicator</th><th>Numerator</th><th>Denominator</th><th>Boundary and exclusions</th><th>Status</th></tr></thead>
-        <tbody>{methods.map((m) => <tr key={m.indicator}><td><b>{m.name}</b><div className="mono">{m.indicator}@{m.version} · {m.unit}</div></td><td>{m.numerator}</td><td>{m.denominator ?? '—'}</td><td>{m.boundary}<ul className="sub">{m.exclusions.map((x: string) => <li key={x}>{x}</li>)}</ul></td><td><span className="pill warn">{m.status}</span></td></tr>)}</tbody></table>
+      <p className="sub">Every figure cites one of these definitions and its version. No definition is approved by a national authority: "draft" means proposed by Tropos; "retired" versions stay listed so that releases issued with them remain reproducible.</p>
+      <table><thead><tr><th>Indicator</th><th>Numerator</th><th>Denominator</th><th>Boundary, coverage and exclusions</th><th>Status</th></tr></thead>
+        <tbody>{methods.map((m) => { const id = `${m.indicator}@${m.version}`; return (
+          <tr key={id} id={`m-${id}`} aria-current={focus === id ? 'true' : undefined} style={focus === id ? { outline: '2px solid var(--accent, #00b894)' } : undefined}>
+            <td><b>{m.name}</b><div className="mono">{id} · {m.unit}{m.quantity ? ` · ${m.quantity.replace(/_/g, ' ')}` : ''}</div>{m.supersededBy ? <div className="sub">Replaced by {m.supersededBy}</div> : null}</td>
+            <td>{m.numerator}</td><td>{m.denominator ?? '—'}</td>
+            <td>{m.boundary}{m.coverage ? <div className="sub"><b>Coverage:</b> {m.coverage}</div> : null}<ul className="sub">{m.exclusions.map((x: string) => <li key={x}>{x}</li>)}</ul>{m.factor ? <div className="sub">Factor: {m.factor}</div> : null}</td>
+            <td><span className="pill warn">{m.status}</span></td></tr>); })}</tbody></table>
+      {factors?.length ? (<>
+        <h3 style={{ fontSize: 14 }}>Emission factors</h3>
+        <table><thead><tr><th>Factor</th><th className="num">Value</th><th>Source and applicability</th><th>Status</th></tr></thead>
+          <tbody>{factors.map((f) => <tr key={f.id}><td className="mono">{f.id}</td><td className="num">{f.value} {f.unit}</td><td>{f.source}<div className="sub">{f.applicability}</div></td><td><span className="pill warn">{f.status}</span></td></tr>)}</tbody></table>
+      </>) : null}
     </section>
   );
 }
 
 function Reports({ client, code, bearer }: { client: Client; code: string; bearer: () => Promise<string | null> }) {
   const [period, setPeriod] = useState('2025');
-  const r = useLoad<any>(() => client.request('GET', `/v1/transition/jurisdictions/${code}/report?period=${period}`), [code, period]);
+  const valid = PERIOD_RE.test(period);
+  const r = useLoad<any>(valid ? () => client.request('GET', `/v1/transition/jurisdictions/${code}/report?period=${period}`) : null, [code, period]);
   const download = async () => {
     const res = await fetch(`${API}/v1/transition/jurisdictions/${code}/report?period=${period}&format=csv`, { headers: { authorization: `Bearer ${(await bearer()) ?? ''}` } });
     if (!res.ok) return;
@@ -343,14 +388,15 @@ function Reports({ client, code, bearer }: { client: Client; code: string; beare
   };
   return (
     <section className="card"><h2>Annual energy report card</h2>
-      <div className="row" style={{ alignItems: 'flex-end' }}><label>Year<input value={period} onChange={(e) => setPeriod(e.target.value)} size={6} /></label><button onClick={download}>Download CSV</button></div>
-      {r.data ? (
+      <div className="row" style={{ alignItems: 'flex-end' }}><label>Period (YYYY or YYYY-MM)<input value={period} onChange={(e) => setPeriod(e.target.value)} size={8} aria-invalid={!valid} /></label><button onClick={download} disabled={!valid}>Download CSV</button></div>
+      {!valid ? <p className="sub" role="alert">Enter a year (2025) or a month (2025-06).</p> : r.data ? (
         <>
           <Basis b={r.data.dataBasis} />
-          <table style={{ marginTop: 10 }}><thead><tr><th>Indicator</th><th className="num">Value</th><th>Input</th><th>Method</th></tr></thead>
-            <tbody>{r.data.indicators.map((i: any) => <tr key={i.indicator}><td>{i.name}{i.reason ? <div className="sub">Unavailable: {i.reason}</div> : null}</td><td className="num">{i.value == null ? '—' : `${i.value.toLocaleString('en-GB')} ${i.unit}`}</td><td><Status s={i.inputStatus} /></td><td className="mono">{i.method}</td></tr>)}</tbody></table>
+          {r.data.periodNotes?.length ? <ul className="sub">{r.data.periodNotes.map((t: string) => <li key={t}>{t}</li>)}</ul> : null}
+          <table style={{ marginTop: 10 }}><thead><tr><th>Indicator</th><th className="num">Value</th><th>Input</th><th>Coverage</th><th>Method</th></tr></thead>
+            <tbody>{r.data.indicators.map((i: any) => <tr key={i.indicator}><td>{i.name}{i.reason ? <div className="sub">{i.status === 'partial' ? 'Partial' : 'Unavailable'}: {i.reason}</div> : null}</td><td className="num">{i.value == null ? '—' : `${i.value.toLocaleString('en-GB')} ${i.unit}`}</td><td><Status s={i.inputStatus} /></td><td><Coverage c={i.coverage?.level} /></td><td><MethodLink m={i.method} /></td></tr>)}</tbody></table>
           <h3 style={{ fontSize: 14 }}>Datasets and approvals (evidence package)</h3>
-          <ul className="sub">{r.data.datasets.map((d: any) => <li key={d.id}>{d.title} · v{d.version} · {d.source} · {d.approvals.map((a: any) => `${a.step} by ${a.role}`).join(', ')}</li>)}</ul>
+          <ul className="sub">{r.data.datasets.map((d: any) => <li key={d.id}>{d.title} · v{d.version} · {d.source} · {d.approvals.map((a: any) => `${a.step} by ${a.role}`).join(', ')}{d.release ? <> · release manifest <span className="mono">{d.release.manifestSha256.slice(0, 12)}…</span></> : ' · no release manifest (published before manifests were recorded)'}</li>)}</ul>
         </>
       ) : <p className="sub">{r.error ?? 'Loading…'}</p>}
     </section>
@@ -359,15 +405,17 @@ function Reports({ client, code, bearer }: { client: Client; code: string; beare
 
 function Regional({ client }: { client: Client }) {
   const [period, setPeriod] = useState('2025');
-  const r = useLoad<any>(() => client.request('GET', `/v1/transition/regional?period=${period}`), [period]);
-  const v = (x: any) => (x.value == null ? <span className="sub">— {x.reason ?? ''}</span> : <>{x.value.toLocaleString('en-GB')} {x.unit} <Status s={x.inputStatus} /></>);
+  const valid = PERIOD_RE.test(period);
+  const r = useLoad<any>(valid ? () => client.request('GET', `/v1/transition/regional?period=${period}`) : null, [period]);
+  const v = (x: any) => (x.value == null ? <span className="sub">— {x.reason ?? ''}</span> : <>{x.value.toLocaleString('en-GB')} {x.unit} <Status s={x.inputStatus} /> <Coverage c={x.coverage} /></>);
   return (
     <section className="card"><h2>CARICOM regional comparison</h2>
-      <div className="row" style={{ alignItems: 'flex-end' }}><label>Year<input value={period} onChange={(e) => setPeriod(e.target.value)} size={6} /></label></div>
-      {r.data ? (
+      <div className="row" style={{ alignItems: 'flex-end' }}><label>Period (YYYY or YYYY-MM)<input value={period} onChange={(e) => setPeriod(e.target.value)} size={8} aria-invalid={!valid} /></label></div>
+      {!valid ? <p className="sub" role="alert">Enter a year (2025) or a month (2025-06).</p> : r.data ? (
         <>
           <p className="sub">{r.data.note}</p><Basis b={r.data.dataBasis} />
-          <table style={{ marginTop: 10 }}><thead><tr><th>Jurisdiction</th><th>Renewable generation share</th><th>Renewable capacity share</th><th>Fossil-fuel dependency</th><th>Electric vehicles</th></tr></thead>
+          {!r.data.harmonised ? <p className="sub" role="note">Not harmonised: datasets were submitted under different methodology registers ({r.data.methodologyVersions.join(', ')}).</p> : null}
+          <table style={{ marginTop: 10 }}><thead><tr><th>Jurisdiction</th><th>Renewable generation share</th><th>Renewable capacity share</th><th>Fossil-fuel share of generation</th><th>Electric vehicles</th></tr></thead>
             <tbody>{r.data.jurisdictions.map((j: any) => j.included
               ? <tr key={j.jurisdiction}><td>{j.name}{j.synthetic ? <> <span className="pill warn">SYNTHETIC</span></> : null}</td><td>{v(j.reGenerationShare)}</td><td>{v(j.reCapacityShare)}</td><td>{v(j.fossilGenerationShare)}</td><td>{v(j.evStock)}</td></tr>
               : <tr key={j.jurisdiction}><td>{j.name}</td><td colSpan={4} className="sub">{j.reason}</td></tr>)}</tbody></table>

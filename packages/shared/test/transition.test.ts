@@ -1,79 +1,246 @@
 import { describe, expect, it } from 'vitest';
-import { computeIndicators, validateSubmission, type Observation } from '../src/domain/transition';
+import { computeIndicators, deriveAnnual, methodFor, ndcProgress, TRANSITION_METHODS, validateSubmission, type Observation } from '../src/domain/transition';
 
-const o = (systemId: string, metric: string, technology: string, value: number | null, dataStatus: Observation['dataStatus'] = 'reported'): Observation => ({ systemId, period: '2025', metric, technology, value, dataStatus });
+type Opt = Partial<Pick<Observation, 'dataStatus' | 'coverage' | 'period'>>;
+const o = (systemId: string | null, metric: string, technology: string, value: number | null, x: Opt = {}): Observation =>
+  ({ systemId, period: '2025', metric, technology, value, dataStatus: value == null && x.coverage !== 'not_applicable' ? 'unavailable' : 'reported', ...x });
+const NA = (s: string, metric: string, techs: string[]) => techs.map((t) => o(s, metric, t, null, { coverage: 'not_applicable', dataStatus: 'reported' }));
+const OTHER = ['wind', 'geothermal', 'hydro', 'other_renewable', 'hfo', 'other_fossil'];
+/** A fully declared system: diesel + three solar segments; other technologies declared not applicable; isolated. */
+const sys = (s: string, g: { diesel: number; su: number; sd: number; sci: number }, extra: Observation[] = []) => [
+  o(s, 'generation_mwh', 'diesel', g.diesel), o(s, 'generation_mwh', 'solar_utility', g.su), o(s, 'generation_mwh', 'solar_distributed', g.sd), o(s, 'generation_mwh', 'solar_ci', g.sci),
+  ...NA(s, 'generation_mwh', OTHER), ...NA(s, 'imports_mwh', ['all']), ...NA(s, 'exports_mwh', ['all']), o(s, 'diesel_litres', 'diesel', g.diesel * 250),
+  o(s, 'capacity_mw_ac', 'diesel', 50), o(s, 'capacity_mw_ac', 'solar_utility', 10), o(s, 'capacity_mw_ac', 'solar_distributed', 15), o(s, 'capacity_mw_ac', 'solar_ci', 0), ...NA(s, 'capacity_mw_ac', OTHER),
+  o(s, 'storage_mw', 'battery', 2), o(s, 'storage_mwh', 'battery', 4), ...extra];
+const without = (rows: Observation[], f: (x: Observation) => boolean) => rows.filter((x) => !f(x));
 const ind = (list: ReturnType<typeof computeIndicators>, k: string) => list.find((x) => x.indicator === k)!;
+const MAIN = sys('GD-MAIN', { diesel: 900, su: 60, sd: 30, sci: 10 });
+const CAR = sys('GD-CARRIACOU', { diesel: 90, su: 5, sd: 4, sci: 1 });
 
-describe('Transition indicators', () => {
-  const main = [o('GD-MAIN', 'generation_mwh', 'diesel', 900), o('GD-MAIN', 'generation_mwh', 'solar_utility', 60), o('GD-MAIN', 'generation_mwh', 'solar_distributed', 40),
-    o('GD-MAIN', 'generation_mwh', 'battery', 30), o('GD-MAIN', 'capacity_mw_ac', 'diesel', 50), o('GD-MAIN', 'capacity_mw_ac', 'solar_utility', 10), o('GD-MAIN', 'capacity_mw_ac', 'solar_distributed', 15)];
-
-  it('generation share uses an explicit numerator and denominator; battery discharge is excluded', () => {
-    const r = computeIndicators(main, ['GD-MAIN']);
-    expect(ind(r, 're_generation_share')).toMatchObject({ value: 10, numerator: 100, denominator: 1000, status: 'calculated', inputStatus: 'reported' });
-    expect(ind(r, 're_generation_share').notes.join(' ')).toMatch(/Battery discharge reported and excluded/);
+describe('Transition indicators: definitions', () => {
+  it('generation share = renewable / generation; battery discharge excluded; supply share adds imports', () => {
+    const r = computeIndicators([...MAIN, o('GD-MAIN', 'generation_mwh', 'battery', 30)], ['GD-MAIN']);
+    expect(ind(r, 're_generation_share')).toMatchObject({ value: 10, numerator: 100, denominator: 1000, status: 'calculated', method: 're_generation_share@2.0' });
+    expect(ind(r, 're_generation_share').coverage.level).toBe('complete');
     expect(ind(r, 'fossil_generation_share').value).toBe(90);
+    const withImports = [...without(MAIN, (x) => x.metric === 'imports_mwh'), o('GD-MAIN', 'imports_mwh', 'all', 250)];
+    const s = computeIndicators(withImports, ['GD-MAIN']);
+    expect(ind(s, 're_generation_share').value).toBe(10);                       // imports never in the generation share
+    expect(ind(s, 're_supply_share')).toMatchObject({ value: 8, numerator: 100, denominator: 1250 });
+    expect(ind(s, 'electricity_supplied').value).toBe(1250);
   });
 
-  it('capacity share is a different indicator from generation share', () => {
-    const r = computeIndicators(main, ['GD-MAIN']);
+  it('capacity share is a separate indicator; confirmed zero and not applicable are distinguished', () => {
+    const r = computeIndicators(MAIN, ['GD-MAIN']);
     expect(ind(r, 're_capacity_share')).toMatchObject({ value: 33.3, numerator: 25, denominator: 75 });
-    expect(ind(r, 're_capacity_share').value).not.toBe(ind(r, 're_generation_share').value);
+    const cov = ind(r, 're_capacity_share').coverage.systems[0]!;
+    expect(cov.confirmedZero).toEqual(['solar_ci']);
+    expect(cov.notApplicable).toEqual(OTHER);
   });
 
-  it('a missing system or value makes the national figure unavailable — never zero, never partial', () => {
-    const r = computeIndicators(main, ['GD-MAIN', 'GD-CARRIACOU']);
+  it('register: every current indicator has numerator, unit, boundary, technologies and coverage; retired versions kept; none approved', () => {
+    for (const m of TRANSITION_METHODS) {
+      expect(m.numerator && m.unit && m.boundary && m.coverage, `${m.indicator}@${m.version}`).toBeTruthy();
+      expect(m.status).not.toBe('approved');
+      expect(m.approvedBy).toBeNull();
+    }
+    expect(methodFor('re_generation_share')!.version).toBe('2.0');
+    expect(methodFor('re_generation_share', '1.0')!.status).toBe('retired');
+    expect(methodFor('power_sector_co2', '1.0')!.supersededBy).toMatch(/diesel_generation_co2/);
+  });
+});
+
+describe('Transition indicators: the ten mandatory coverage scenarios', () => {
+  it('1. solar present but fossil generation missing → unavailable, never 100 % renewable', () => {
+    const r = computeIndicators(without(MAIN, (x) => x.metric === 'generation_mwh' && x.technology === 'diesel'), ['GD-MAIN']);
+    expect(ind(r, 're_generation_share')).toMatchObject({ value: null, status: 'unavailable' });
+    expect(ind(r, 're_generation_share').reason).toMatch(/diesel \(not declared\)/);
+    expect(ind(r, 're_generation_share').coverage.level).toBe('unavailable');
+  });
+
+  it('2. diesel present but distributed PV coverage unknown or partial → no share', () => {
+    const unknown = computeIndicators(without(MAIN, (x) => x.technology === 'solar_distributed' && x.metric === 'generation_mwh'), ['GD-MAIN']);
+    expect(ind(unknown, 're_generation_share')).toMatchObject({ value: null, status: 'unavailable' });
+    expect(ind(unknown, 're_generation_share').reason).toMatch(/solar_distributed \(not declared\)/);
+    const partial = computeIndicators(MAIN.map((x) => (x.technology === 'solar_distributed' && x.metric === 'generation_mwh' ? { ...x, coverage: 'partial' as const } : x)), ['GD-MAIN']);
+    expect(ind(partial, 're_generation_share')).toMatchObject({ value: null, status: 'partial' });
+    expect(ind(partial, 're_generation_share').reason).toMatch(/partial coverage.*solar_distributed/);
+    expect(ind(partial, 're_generation_share').coverage.level).toBe('partial');
+  });
+
+  it('3. one island grid missing → the national figure is unavailable; that grid alone still computes', () => {
+    const r = computeIndicators(MAIN, ['GD-MAIN', 'GD-CARRIACOU']);
     expect(ind(r, 're_generation_share')).toMatchObject({ value: null, status: 'unavailable' });
     expect(ind(r, 're_generation_share').reason).toMatch(/GD-CARRIACOU/);
-    const withNull = computeIndicators([...main, o('GD-MAIN', 'generation_mwh', 'wind', null, 'unavailable')], ['GD-MAIN']);
-    expect(ind(withNull, 're_generation_share').value).toBeNull();
+    expect(ind(computeIndicators([...MAIN, ...CAR], ['GD-MAIN', 'GD-CARRIACOU']), 're_generation_share').value).toBe(10);
   });
 
-  it('an "all technologies" total is never combined with per-technology rows; alone it cannot give a renewable share', () => {
-    const both = computeIndicators([...main, o('GD-MAIN', 'generation_mwh', 'all', 1000)], ['GD-MAIN']);
-    expect(ind(both, 're_generation_share').value).toBe(10);
-    const onlyAll = computeIndicators([o('GD-MAIN', 'generation_mwh', 'all', 1000)], ['GD-MAIN']);
-    expect(ind(onlyAll, 're_generation_share')).toMatchObject({ value: null, status: 'unavailable' });
+  it('4. imports unavailable are not a confirmed zero', () => {
+    const rows = [...without(MAIN, (x) => x.metric === 'imports_mwh'), o('GD-MAIN', 'imports_mwh', 'all', null)];
+    const r = computeIndicators(rows, ['GD-MAIN']);
+    expect(ind(r, 're_supply_share')).toMatchObject({ value: null, status: 'unavailable' });
+    expect(ind(r, 're_supply_share').reason).toMatch(/never treated as zero/);
+    expect(ind(r, 'electricity_supplied').value).toBeNull();
+    expect(ind(r, 're_generation_share').value).toBe(10);                       // generation share does not need imports
+    const zero = computeIndicators([...without(MAIN, (x) => x.metric === 'imports_mwh'), o('GD-MAIN', 'imports_mwh', 'all', 0)], ['GD-MAIN']);
+    expect(ind(zero, 're_supply_share').value).toBe(10);
   });
 
-  it('any simulated input labels the result simulated; storage power and energy are separate', () => {
-    const r = computeIndicators([...main.map((x) => ({ ...x, dataStatus: 'simulated' as const })), o('GD-MAIN', 'storage_mw', 'battery', 5), o('GD-MAIN', 'storage_mwh', 'battery', 20)], ['GD-MAIN']);
-    expect(ind(r, 're_generation_share').inputStatus).toBe('simulated');
-    expect(ind(r, 'storage_capacity')).toMatchObject({ value: 5, unit: 'MW', secondary: { value: 20, unit: 'MWh' } });
+  it('5. an aggregate total beside technology rows is a check, never added; disagreement is flagged', () => {
+    const agree = computeIndicators([...MAIN, o('GD-MAIN', 'generation_mwh', 'all', 1000)], ['GD-MAIN']);
+    expect(ind(agree, 're_generation_share')).toMatchObject({ value: 10, denominator: 1000 });
+    const short = computeIndicators([...MAIN, o('GD-MAIN', 'generation_mwh', 'all', 1200)], ['GD-MAIN']);
+    expect(ind(short, 're_generation_share').status).toBe('partial');
+    const over = computeIndicators([...MAIN, o('GD-MAIN', 'generation_mwh', 'all', 800)], ['GD-MAIN']);
+    expect(ind(over, 're_generation_share')).toMatchObject({ value: null, status: 'unavailable' });
+    expect(ind(over, 're_generation_share').reason).toMatch(/exceeds its reported total/);
+  });
+
+  it('6. duplicate reporting (utility and developer both report the same plant) is never summed', () => {
+    const r = computeIndicators([...MAIN, o('GD-MAIN', 'generation_mwh', 'solar_utility', 60)], ['GD-MAIN']);
+    expect(ind(r, 're_generation_share')).toMatchObject({ value: null, status: 'unavailable' });
+    expect(ind(r, 're_generation_share').reason).toMatch(/duplicate reporting for GD-MAIN: solar_utility/);
+  });
+
+  it('7. battery discharge is never primary generation', () => {
+    const r = computeIndicators([...MAIN, o('GD-MAIN', 'generation_mwh', 'battery', 400)], ['GD-MAIN']);
+    expect(ind(r, 're_generation_share')).toMatchObject({ value: 10, denominator: 1000 });
+    expect(ind(r, 're_generation_share').notes.join(' ')).toMatch(/Battery discharge reported and excluded/);
+  });
+
+  it('8. storage missing for one selected system → total storage unavailable (not the other system alone)', () => {
+    const rows = [...MAIN, ...without(CAR, (x) => x.metric === 'storage_mw' || x.metric === 'storage_mwh')];
+    const r = computeIndicators(rows, ['GD-MAIN', 'GD-CARRIACOU']);
+    expect(ind(r, 'storage_capacity')).toMatchObject({ value: null, status: 'unavailable' });
+    expect(ind(r, 'storage_capacity').reason).toMatch(/GD-CARRIACOU/);
+    const declaredNone = [...rows, ...NA('GD-CARRIACOU', 'storage_mw', ['battery']), ...NA('GD-CARRIACOU', 'storage_mwh', ['battery'])];
+    expect(ind(computeIndicators(declaredNone, ['GD-MAIN', 'GD-CARRIACOU']), 'storage_capacity')).toMatchObject({ value: 2, secondary: { value: 4 } });
+  });
+
+  it('9. diesel-only emissions are never presented as complete power-sector emissions', () => {
+    const r = computeIndicators(MAIN, ['GD-MAIN']);
+    expect(ind(r, 'diesel_generation_co2')).toMatchObject({ value: 603, status: 'calculated', factor: { id: 'diesel_ipcc2006_v1', status: 'unverified' } });
+    expect(ind(r, 'power_sector_co2')).toMatchObject({ value: 603, status: 'calculated' }); // other fossil declared N/A
+    const hfo = MAIN.map((x) => (x.technology === 'hfo' && x.metric === 'generation_mwh' ? o('GD-MAIN', 'generation_mwh', 'hfo', 200) : x));
+    const r2 = computeIndicators(hfo, ['GD-MAIN']);
+    expect(ind(r2, 'diesel_generation_co2').value).toBe(603);
+    expect(ind(r2, 'power_sector_co2')).toMatchObject({ value: null, status: 'unavailable' });
+    expect(ind(r2, 'power_sector_co2').reason).toMatch(/hfo generation reported without fuel data.*not the power sector/);
+    const undeclared = computeIndicators(without(MAIN, (x) => x.technology === 'hfo'), ['GD-MAIN']);
+    expect(ind(undeclared, 'power_sector_co2').value).toBeNull();
+  });
+
+  it('10. a national EV total and island rows are never added together', () => {
+    const ev = [o(null, 'ev_stock', 'ev_bev', 300), o(null, 'ev_stock', 'ev_phev', 50), o('GD-MAIN', 'ev_stock', 'ev_bev', 280), o('GD-CARRIACOU', 'ev_stock', 'ev_bev', 20)];
+    const all = ['GD-MAIN', 'GD-CARRIACOU'];
+    const nat = ind(computeIndicators(ev, all, { allSystems: all }), 'ev_stock');
+    expect(nat.value).toBe(350);
+    expect(nat.notes.join(' ')).toMatch(/not added to the national registry total/);
+    expect(ind(computeIndicators(ev, ['GD-CARRIACOU'], { allSystems: all }), 'ev_stock').value).toBe(20);
+    const nationalOnly = ev.filter((x) => x.systemId == null);
+    expect(ind(computeIndicators(nationalOnly, ['GD-CARRIACOU'], { allSystems: all }), 'ev_stock')).toMatchObject({ value: null, status: 'unavailable' });
+    expect(ind(computeIndicators([...ev, o(null, 'ev_stock', 'ev_bev', 300)], all, { allSystems: all }), 'ev_stock').reason).toMatch(/duplicate/);
+  });
+
+  it('verified and estimated inputs are reported in the coverage structure', () => {
+    const v = computeIndicators(MAIN.map((x) => ({ ...x, dataStatus: x.value == null ? x.dataStatus : 'verified' as const })), ['GD-MAIN']);
+    expect(ind(v, 're_generation_share').coverage).toMatchObject({ verified: true, estimated: false });
+    const e = computeIndicators(MAIN.map((x) => (x.technology === 'solar_distributed' ? { ...x, dataStatus: 'estimated' as const } : x)), ['GD-MAIN']);
+    expect(ind(e, 're_generation_share')).toMatchObject({ inputStatus: 'estimated', coverage: { verified: false, estimated: true } });
+  });
+});
+
+describe('periods: monthly foundation, stock vs flow', () => {
+  const months = (m: number) => `2025-${String(m).padStart(2, '0')}`;
+  const monthly = (n: number) => Array.from({ length: n }, (_, i) => i + 1).flatMap((m) => [
+    o('GD-MAIN', 'generation_mwh', 'diesel', 75, { period: months(m) }), o('GD-MAIN', 'capacity_mw_ac', 'diesel', 40 + m, { period: months(m) }), o('GD-MAIN', 'ev_stock', 'ev_bev', 100 + m, { period: months(m) })]);
+
+  it('flows sum over twelve months; stocks take December and are never summed', () => {
+    const d = deriveAnnual(monthly(12), '2025');
+    expect(d.rows.find((x) => x.metric === 'generation_mwh')).toMatchObject({ value: 900, period: '2025' });
+    expect(d.rows.find((x) => x.metric === 'capacity_mw_ac')!.value).toBe(52);
+    expect(d.rows.find((x) => x.metric === 'ev_stock')!.value).toBe(112);
+  });
+
+  it('eleven months give no annual flow and no December stock', () => {
+    const d = deriveAnnual(monthly(11), '2025');
+    expect(d.rows.find((x) => x.metric === 'generation_mwh')).toMatchObject({ value: null, dataStatus: 'unavailable' });
+    expect(d.rows.find((x) => x.metric === 'capacity_mw_ac')!.value).toBeNull();
+    expect(d.notes[0]).toMatch(/11\/12 months/);
+  });
+
+  it('validation: strict periods, one granularity per dataset', () => {
+    const H = 'system_id,period,metric,technology,value,data_status,note';
+    expect(validateSubmission('generation', `${H}\nGD-MAIN,2025-13,generation_mwh,diesel,1,reported,`, { systems: ['GD-MAIN'], period: '2025-13' }).issues[0]!.message).toMatch(/month from 01 to 12/);
+    const mixed = validateSubmission('generation', `${H}\nGD-MAIN,2025-01,generation_mwh,diesel,1,reported,`, { systems: ['GD-MAIN'], period: '2025' });
+    expect(mixed.issues[0]!.message).toMatch(/must equal the dataset period 2025 \(annual dataset\)/);
+    expect(validateSubmission('generation', `${H}\nGD-MAIN,2025-01,generation_mwh,diesel,1,reported,`, { systems: ['GD-MAIN'], period: '2025-01' }).ok).toBe(true);
   });
 });
 
 describe('submission validation', () => {
   const ctx = { systems: ['GD-MAIN', 'GD-CARRIACOU'], period: '2025' };
-  const H = 'system_id,period,metric,technology,value,data_status,note';
-  it('accepts a clean generation file', () => {
-    const v = validateSubmission('generation', `${H}\nGD-MAIN,2025,generation_mwh,diesel,900,reported,\nGD-MAIN,2025,generation_mwh,solar_utility,60,measured,`, ctx);
-    expect(v).toMatchObject({ ok: true, rowCount: 2 });
+  const H = 'system_id,period,metric,technology,value,data_status,note,coverage';
+  it('accepts a clean generation file, with not-applicable declarations and the Phase 6 seven-column header', () => {
+    expect(validateSubmission('generation', `${H}\nGD-MAIN,2025,generation_mwh,diesel,900,reported,,\nGD-MAIN,2025,generation_mwh,wind,,reported,,not_applicable\nGD-MAIN,2025,imports_mwh,all,,reported,,not_applicable`, ctx)).toMatchObject({ ok: true, rowCount: 3 });
+    expect(validateSubmission('generation', `system_id,period,metric,technology,value,data_status,note\nGD-MAIN,2025,generation_mwh,diesel,900,reported,`, ctx).ok).toBe(true);
   });
-  it('rejects unknown systems, wrong periods, zero-filled gaps, duplicates and battery as generation capacity', () => {
-    const v = validateSubmission('capacity', `system_id,period,metric,technology,value,data_status,note
-GD-XX,2025,capacity_mw_ac,diesel,50,reported,
-GD-MAIN,2024,capacity_mw_ac,diesel,50,reported,
-GD-MAIN,2025,capacity_mw_ac,wind,,reported,
-GD-MAIN,2025,capacity_mw_ac,solar_utility,10,reported,
-GD-MAIN,2025,capacity_mw_ac,solar_utility,10,reported,
-GD-MAIN,2025,capacity_mw_ac,battery,5,reported,`, ctx);
+  it('rejects unknown systems, wrong periods, zero-filled gaps, duplicates, battery as generation capacity and valued N/A rows', () => {
+    const v = validateSubmission('capacity', `${H}
+GD-XX,2025,capacity_mw_ac,diesel,50,reported,,
+GD-MAIN,2024,capacity_mw_ac,diesel,50,reported,,
+GD-MAIN,2025,capacity_mw_ac,wind,,reported,,
+GD-MAIN,2025,capacity_mw_ac,solar_utility,10,reported,,
+GD-MAIN,2025,capacity_mw_ac,solar_utility,10,reported,,
+GD-MAIN,2025,capacity_mw_ac,battery,5,reported,,
+GD-MAIN,2025,capacity_mw_ac,hydro,0,reported,,not_applicable`, ctx);
     expect(v.ok).toBe(false);
     const msgs = v.issues.map((i) => `${i.line}:${i.message}`).join('\n');
     expect(msgs).toMatch(/2:unknown electricity system GD-XX/);
-    expect(msgs).toMatch(/3:period 2024 is outside/);
+    expect(msgs).toMatch(/3:period 2024 must equal the dataset period/);
     expect(msgs).toMatch(/4:an empty value must have data_status unavailable/);
     expect(msgs).toMatch(/6:duplicate row/);
     expect(msgs).toMatch(/7:battery capacity is reported as storage/);
+    expect(msgs).toMatch(/8:a "not applicable" declaration has an empty value/);
+  });
+  it('a national row is allowed only for the vehicle registry', () => {
+    expect(validateSubmission('ev', `${H}\n,2025,ev_stock,ev_bev,300,reported,,`, ctx).ok).toBe(true);
+    expect(validateSubmission('generation', `${H}\n,2025,generation_mwh,diesel,1,reported,,`, ctx).issues[0]!.message).toMatch(/only ev_stock may be national/);
+    expect(validateSubmission('ev', `${H}\nGD-MAIN,2025,ev_stock,ev_bev,3.5,reported,,`, ctx).issues[0]!.message).toMatch(/whole number/);
+  });
+  it('a dataset marked real cannot contain simulated rows', () => {
+    const v = validateSubmission('ev', `${H}\nGD-MAIN,2025,ev_stock,ev_bev,3,simulated,,`, { ...ctx, synthetic: false });
+    expect(v.issues[0]!.message).toMatch(/not marked synthetic cannot contain simulated/);
+    expect(validateSubmission('ev', `${H}\nGD-MAIN,2025,ev_stock,ev_bev,3,simulated,,`, { ...ctx, synthetic: true }).ok).toBe(true);
   });
   it('keeps the pipeline apart: commissioned_year only for operational projects; batteries need power and energy', () => {
     const P = 'system_id,name,technology,segment,status,ac_mw,dc_mwp,storage_mw,storage_mwh,commissioned_year,data_status';
     const v = validateSubmission('projects', `${P}\nGD-MAIN,Planned PV,solar_utility,utility_scale,planned,5,6,,,2024,reported\nGD-MAIN,BESS,battery,utility_scale,operational,,,3,,2023,reported`, ctx);
-    expect(v.issues.map((i) => i.message).join(' ')).toMatch(/pipeline is kept separate.*needs both storage_mw and storage_mwh|needs both storage_mw and storage_mwh/);
+    expect(v.issues.map((i) => i.message).join(' ')).toMatch(/needs both storage_mw and storage_mwh/);
   });
-  it('an economy-wide NDC target cannot be linked to an energy indicator', () => {
-    const N = 'ndc_version,code,scope,description,conditionality,baseline_year,target_year,indicator,target_value,unit,responsible_agency,implementation_status,evidence_ref';
-    const v = validateSubmission('ndc', `${N}\nNDC (synthetic),T1,economy_wide,Economy-wide reduction,conditional,2010,2030,re_generation_share,40,%,Ministry,in_progress,`, ctx);
-    expect(v.issues[0]!.message).toMatch(/economy-wide target cannot be linked/);
+});
+
+describe('NDC targets', () => {
+  const N = 'ndc_version,code,scope,description,conditionality,baseline_year,target_year,indicator,target_value,unit,responsible_agency,implementation_status,evidence_ref,baseline_value,target_direction';
+  const ctx = { systems: ['GD-MAIN'], period: '2025' };
+  const check = (row: string) => validateSubmission('ndc', `${N}\n${row}`, ctx).issues.map((i) => i.message).join(' | ');
+  it('accepts a comparable target', () => {
+    expect(check('NDC 2.0,E-1,electricity,RE share,conditional,2010,2030,re_generation_share,50,%,Ministry,in_progress,ref,2,increase')).toBe('');
+  });
+  it('rejects incompatible units, invalid percentages, fractional years, duplicates and economy-wide links', () => {
+    expect(check('NDC 2.0,E-1,electricity,RE share,conditional,2010,2030,re_generation_share,50,MW,Ministry,in_progress,,,increase')).toMatch(/not comparable with re_generation_share, measured in %/);
+    expect(check('NDC 2.0,E-1,electricity,RE share,conditional,2010,2030,re_generation_share,150,%,Ministry,in_progress,,,increase')).toMatch(/cannot exceed 100/);
+    expect(check('NDC 2.0,E-1,electricity,RE share,conditional,2010.5,2030,re_generation_share,50,%,Ministry,in_progress,,,increase')).toMatch(/whole year/);
+    expect(check('NDC 2.0,E-1,electricity,RE share,conditional,2010,2030,re_generation_share,50,%,Ministry,in_progress,,,')).toMatch(/needs target_direction/);
+    expect(check('NDC 2.0,T-1,electricity,EVs,conditional,2020,2030,ev_stock,2000,vehicles,Transport,in_progress,,,increase')).toMatch(/transport target/);
+    expect(check('NDC (synthetic),T1,economy_wide,Economy-wide reduction,conditional,2010,2030,re_generation_share,40,%,Ministry,in_progress,,,decrease')).toMatch(/economy-wide target cannot be linked/);
+    const dup = validateSubmission('ndc', `${N}\nNDC 2.0,E-1,electricity,a,conditional,,2030,,,,,unknown,,,\nNDC 2.0,E-1,electricity,b,conditional,,2030,,,,,unknown,,,`, ctx);
+    expect(dup.issues[0]!.message).toMatch(/duplicate target code E-1/);
+  });
+  it('progress uses the observed baseline when available, otherwise the declared one, and never claims achievement', () => {
+    const t = { baselineYear: 2010, baselineValue: 2, targetValue: 50, targetDirection: 'increase' };
+    expect(ndcProgress(t, { value: 8.4, period: '2025' }, null)).toMatchObject({ baseline: { value: 2, source: 'declared_in_ndc' }, gap: 41.6, progressPct: 13.3 });
+    expect(ndcProgress(t, { value: 8.4, period: '2025' }, { value: 4, period: '2010' })).toMatchObject({ baseline: { value: 4, source: 'observed' }, progressPct: 9.6 });
+    expect(ndcProgress(t, null, null)).toMatchObject({ gap: null, progressPct: null });
   });
 });
