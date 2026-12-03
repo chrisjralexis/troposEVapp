@@ -348,8 +348,12 @@ paths:
     post: { summary: Register a read-only vendor connection (disabled; secretRef names a secret, e.g. env://NAME, never the key). Refused for planned facilities, responses: { '201': { description: created }, '409': { description: source already connected }, '422': { description: planned facility } } }
   /v1/energy/connections/{id}/enable:
     post: { summary: Enable or disable polling for a connection (audited, reason required), parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: updated } } }
+  /v1/energy/connections/{id}/backfill:
+    post: { summary: 'Start a historical backfill from a local date (read-only; walks forward one vendor window per poll within the daily quota; audited, reason required; max 3 years)', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: cursor moved; estimate returned }, '400': { description: invalid or out-of-range date }, '403': { description: energy.write required }, '404': { description: unknown or not permitted } } }
   /v1/energy/connections/{id}/poll:
     post: { summary: Poll a connection now (read-only; refused when ENERGY_CONNECTORS=off), parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: result }, '409': { description: polling switched off } } }
+  /v1/energy/sites/{id}/onboarding:
+    get: { summary: 'Owner onboarding checklist derived from existing records (owner account, location, capacity, equipment serials, warranty, documents, commissioning, data source, first data, freshness, tariffs, maintenance). Read-only, RLS-scoped', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: checklist }, '404': { description: unknown or not permitted } } }
   /v1/energy/sites/{id}/ev-balance:
     get: { summary: EV charging energy at the linked charging site vs site generation and demand. EV energy measured; solar share calculated; grid import unavailable without a utility feed. Advisory only, parameters: [{ name: id, in: path, required: true, schema: { type: string } }, { name: from, in: query, schema: { type: string, format: date } }, { name: to, in: query, schema: { type: string, format: date } }], responses: { '200': { description: ok }, '404': { description: unknown or not permitted } } }
   /v1/platform/overview:

@@ -13,8 +13,8 @@
 | 1 | Release consolidation | Ancestry and CI verified; migration preflight script tested on real data; rollback compatibility documented; dependency advisories triaged; RC checklist (docs/66) | **Done** |
 | 2 | Infrastructure and deployment readiness | Provider decision matrix; staging and `energy_production` env templates; safe verification scripts for real-account services; fail-safe config tests; deploy and rollback workflow | **Done** (in code; nothing provisioned) |
 | 3 | Data-integrity findings | Each finding reproduced by a failing test before the fix; institutional reports exclude synthetic data; no hard-coded provenance; no silent factor fallback; missing never zero; ambiguous money and charger outcomes never auto-retried | **Done** |
-| 4 | Energy pilot | Owner onboarding workflow end to end; warranty records; revision history; monthly client report; acknowledgement and dispute; 4-week pilot programme document | Pending |
-| 5 | REAP St Andrew facility and Huawei | Facility recorded as planned (not commissioned), separate from synthetic assets; connector review (quota, backfill, rotation, failure monitoring); 14-day ±2 % validation plan; SmartLogger alternative | Pending |
+| 4 | Energy pilot | Owner onboarding workflow end to end; warranty records; revision history; monthly client report; acknowledgement and dispute; 4-week pilot programme document | **Done** |
+| 5 | REAP St Andrew facility and Huawei | Facility recorded as planned (not commissioned), separate from synthetic assets; connector review (quota, backfill, rotation, failure monitoring); 14-day ±2 % validation plan; SmartLogger alternative | **Done** (in code; nothing connected) |
 | 6 | Operations architecture | First extractions from `OpsApp.tsx` behind tests; CitrineOS hardware-in-the-loop suite prepared (not run) | Pending |
 | 7 | Driver preparation | Native readiness review; TestFlight and Android internal-testing procedure | Pending |
 | 8 | Tropos Transition MVP | `transition_mrv` capability (off by default); `/v1/transition` API (country dashboard, register, NDC targets, CSV submissions, review → publish workflow, approved reports); jurisdiction isolation with negative tests; `apps/transition` | Pending |
@@ -65,6 +65,44 @@
 - the provider restore drill;
 - running `verify` against a real environment.
 
+## 4–5 · Energy pilot; REAP St Andrew facility and Huawei: done (nothing connected)
+
+**Audit first.** These existed before Phase 6 and were re-verified by their suites, so they were not rebuilt:
+- organisation registration;
+- sites and equipment;
+- CSV import with corrections and audit;
+- alarms → work orders;
+- inspections;
+- warranty claims;
+- maintenance plans;
+- monthly reports with acknowledgement and dispute;
+- Huawei session, quota, rate limits, discovery, suspect values, credential rotation and failure alerts.
+
+**Gaps found and filled:**
+
+| Gap | Change | Evidence |
+|---|---|---|
+| No guided onboarding for an owner | `GET /v1/energy/sites/:id/onboarding`: 12 steps derived from records, from owner account through maintenance plan. Placeholder serials never count. Planned sites mark data steps "not yet". Energy app **Onboarding card** on the site overview | `energy-pilot.test` (3, with cross-tenant negative); Energy e2e |
+| Synthetic and real records indistinguishable | Migration **0026**: `record_kind` (client / project / synthetic), `ac_kw`, `location_precision`. API-created sites are always `client`. The site subtitle shows "synthetic demo asset" or "REAP project record" | `energy-pilot.test` |
+| The REAP facility fixture was wrong (St. David, 260 kWp, inverters "to be selected", invented commissioning date 2027-06-30) | Corrected to the brief: St. Andrew, 223.2 kWp DC / 200 kW AC, 4 × SUN2000-50KTL-M3, SmartLogger3000A, meter TBC. Placeholder serials, approximate location, **no commissioning date (planned)**, no connection | `energy-pilot.test`; `energy.test` assertion corrected (it pinned the invented date); Energy e2e updated |
+| **Outages longer than one vendor window left permanent gaps; no historical backfill** | The poll window walks forward from the cursor (one window per poll, within quota). An empty past window advances; an unparseable one does not. `POST /v1/energy/connections/:id/backfill` (energy.write, ≤ 3 years, audited). `dataThrough` shown on connections | `energy-pilot.test` (3: contiguous 70-day walk, empty-window advance with no zeros, permissions) |
+| Site creation could not record AC capacity or survey status | `acKw`, `locationPrecision` on create; update accepts `acKw`, surveyed `lat`/`lng` (sets surveyed) and `commissionedOn` | `energy-pilot.test` |
+
+**Documents:**
+- `docs/68-energy-pilot-programme.md`: 4-week plan, 8 acceptance criteria, baseline measurements, 4 user-testing scripts, support procedure;
+- `docs/56` Phase 6 update.
+
+The 14-day ±2 % parallel validation and the SmartLogger gateway alternative were already specified in docs/56. They remain **not performed and not built**: Huawei's official specification, credentials and the Modbus definitions are needed first.
+
+**Privileged paths:**
+- `integrations.ts` 6 → 8 (backfill zone read and cursor move, after `siteAllowed`);
+- new `energy-onboarding.ts` 1 (owner count only).
+
+**Results:**
+- `npm run check`: Core 393 + 2;
+- Energy e2e 16/16;
+- 9 Energy-related suites on PostgreSQL: 63/63.
+
 ## 3 · Data-integrity findings: done
 
 Every finding was reproduced by a failing test before the fix: 12 in `test/report-integrity.test.ts` and 3 in `test/ambiguous-outcomes.test.ts`.
@@ -109,4 +147,8 @@ Every finding was reproduced by a failing test before the fix: 12 in `test/repor
 - Gate: `git add -A && npm run check`.
 - Core on PostgreSQL: `cd services/core-api && TEST_DATABASE_URL=postgres://tropos_owner:devpass@127.0.0.1:55432/tropos_test npx vitest run --no-file-parallelism`.
 - Browser tests: `npm run e2e:prepare && npx playwright test --trace off`.
-- **Next action:** workstreams 4 and 5 (Energy pilot; REAP St Andrew facility and Huawei). Audit the existing onboarding, revision, warranty, inspection, report and acknowledgement features against the brief, fill the gaps behind tests, record the facility as planned, and write the 4-week pilot programme. Then workstream 8 (Tropos Transition).
+- **Next action:** workstream 8 (Tropos Transition MVP):
+  1. migration 0027 (jurisdictions, agencies, Transition memberships, indicators, methodologies, datasets, submissions with revisions, review decisions, publications);
+  2. `transition_mrv` capability, off in every commercial profile;
+  3. `/v1/transition` API with jurisdiction isolation and negative tests (cross-country, unauthorised publication, unreleased leakage);
+  4. `apps/transition`.

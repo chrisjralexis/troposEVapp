@@ -85,6 +85,8 @@ export interface EnergySiteSummaryDto {
   chargingSiteId: string | null;
   /** 'planned' until commissioned (commissionedOn on or before the period end); planned sites have no telemetry. commissionedOn may be a target date. */
   lifecycle: 'operating' | 'planned'; commissionedOn: string | null;
+  /** synthetic = fictional demo asset; project = real REAP project record; client = real client asset (Phase 6). */
+  recordKind: 'client' | 'project' | 'synthetic'; acKw: number | null; locationPrecision: 'surveyed' | 'approximate';
   period: { from: string; to: string };
   /** null = no data for that channel in the period (never 0). Each channel is independent. */
   generationKwh: number | null; consumptionKwh: number | null; gridImportKwh: number | null; gridExportKwh: number | null;

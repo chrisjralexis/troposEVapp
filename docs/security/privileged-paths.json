@@ -66,8 +66,8 @@
       "pattern": "users/memberships/invitations (identity tables revoked from app role) after canAdminister()/users.manage checks"
     },
     "src/modules/integrations.ts": {
-      "count": 6,
-      "pattern": "connection lookup \u2192 siteAllowed(energy.read/write) before use"
+      "count": 8,
+      "pattern": "connection lookup \u2192 siteAllowed(energy.read/write) before use; backfill reads the site's time zone and moves the cursor only after siteAllowed(energy.write) (Phase 6)"
     },
     "src/modules/maintenance.ts": {
       "count": 12,
@@ -152,6 +152,10 @@
     "src/services/aggregate.ts": {
       "count": 2,
       "pattern": "territoryScope(): the caller's own tenants' territories and the territory row (no customer data); aggregate reports only"
+    },
+    "src/modules/energy-onboarding.ts": {
+      "count": 1,
+      "pattern": "count of owner memberships of the organisation that owns a site the caller was just allowed to read (siteAllowed energy.read); returns a number only (Phase 6)"
     }
   }
 }

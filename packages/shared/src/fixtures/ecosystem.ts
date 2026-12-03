@@ -125,7 +125,14 @@ export interface EnergySiteFixture {
   lat: number;
   lng: number;
   dcKwp: number;
-  commissionedOn: string;
+  /** AC (inverter-limited) capacity, when known. */
+  acKw?: number;
+  /** null = not commissioned (planned). */
+  commissionedOn: string | null;
+  /** 'synthetic' (default): fictional demo asset. 'project': a real REAP project record (real configuration, no telemetry). */
+  recordKind?: 'synthetic' | 'project';
+  /** 'approximate' when the coordinates are not surveyed (e.g. parish level). */
+  locationPrecision?: 'surveyed' | 'approximate';
   /** Reference specific yield kWh/kWp/day for expected-generation model (estimated). */
   refYieldPerDay: number;
   /** Charging site id when the facility also hosts EV charging (cross-product link). */
@@ -177,12 +184,20 @@ export const ENERGY_SITES: readonly EnergySiteFixture[] = [
       { id: 'edev_res_bess', kind: 'battery', manufacturer: 'Deye', model: 'SE-G5.1 Pro ×2', capacityKwh: 10.2, ratedKw: 5, adapter: 'deye.cloud', serial: 'SIM-DY-B102' },
     ],
   },
+  // REAP's first solar facility, as described to the project (docs/56 §1; REAP to confirm each item). A real PROJECT
+  // record, not a synthetic asset: planned, not commissioned, no telemetry and no connection until commissioning and
+  // a verified integration. Coordinates are approximate (St. Andrew parish) until surveyed. Serials are placeholders.
   {
-    id: 'esite_reap_200kwac', tenantId: 'ten_reap', portfolio: 'REAP own assets', name: 'REAP 200 kWac solar facility (planned · synthetic)',
-    segment: 'utility', parish: 'St. David', lat: 12.0385, lng: -61.6905, dcKwp: 260, commissionedOn: '2027-06-30', refYieldPerDay: 4.5, lifecycle: 'planned',
+    id: 'esite_reap_200kwac', tenantId: 'ten_reap', portfolio: 'REAP own assets', name: 'REAP St Andrew 200 kWac solar facility (planned)',
+    segment: 'utility', parish: 'St. Andrew', lat: 12.135, lng: -61.655, locationPrecision: 'approximate', dcKwp: 223.2, acKw: 200, commissionedOn: null, refYieldPerDay: 4.5,
+    lifecycle: 'planned', recordKind: 'project',
     devices: [
-      { id: 'edev_200_inv', kind: 'inverter', manufacturer: 'To be selected', model: '200 kWac string inverters (design stage)', ratedKw: 200, adapter: 'none', serial: 'PLAN-200-INV' },
-      { id: 'edev_200_meter', kind: 'meter', manufacturer: 'To be selected', model: 'Utility revenue meter (design stage)', adapter: 'none', serial: 'PLAN-200-MTR' },
+      { id: 'edev_200_inv1', kind: 'inverter', manufacturer: 'Huawei', model: 'SUN2000-50KTL-M3', ratedKw: 50, adapter: 'none', serial: 'PLANNED-INV-1' },
+      { id: 'edev_200_inv2', kind: 'inverter', manufacturer: 'Huawei', model: 'SUN2000-50KTL-M3', ratedKw: 50, adapter: 'none', serial: 'PLANNED-INV-2' },
+      { id: 'edev_200_inv3', kind: 'inverter', manufacturer: 'Huawei', model: 'SUN2000-50KTL-M3', ratedKw: 50, adapter: 'none', serial: 'PLANNED-INV-3' },
+      { id: 'edev_200_inv4', kind: 'inverter', manufacturer: 'Huawei', model: 'SUN2000-50KTL-M3', ratedKw: 50, adapter: 'none', serial: 'PLANNED-INV-4' },
+      { id: 'edev_200_logger', kind: 'gateway', manufacturer: 'Huawei', model: 'SmartLogger3000A (variant to confirm)', adapter: 'none', serial: 'PLANNED-SLOG-1' },
+      { id: 'edev_200_meter', kind: 'meter', manufacturer: 'To be confirmed', model: 'Revenue / export meter (not stated)', adapter: 'none', serial: 'PLANNED-MTR-1' },
     ],
   },
 ];

@@ -89,6 +89,7 @@ export async function summarise(q: Queryable, sites: Row[], from: Date, to: Date
       // Planned until commissioned on or before the end of the reporting period.
       lifecycle: s.commissioned_on && (s.commissioned_on instanceof Date ? s.commissioned_on.getTime() : Date.parse(String(s.commissioned_on))) <= to.getTime() ? 'operating' : 'planned',
       chargingSiteId: (s.charging_site_id as string) ?? null,
+      recordKind: (s.record_kind as 'client' | 'project' | 'synthetic') ?? 'client', acKw: s.ac_kw == null ? null : num(s.ac_kw), locationPrecision: (s.location_precision as 'surveyed' | 'approximate') ?? 'surveyed',
       period: { from: from.toISOString(), to: to.toISOString() },
       generationKwh: orNull(a?.gen), consumptionKwh: orNull(a?.cons), gridImportKwh: orNull(a?.imp), gridExportKwh: orNull(a?.exp),
       provenance: prov as Record<keyof typeof prov, 'measured'>,

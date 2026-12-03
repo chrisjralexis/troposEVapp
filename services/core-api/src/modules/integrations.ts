@@ -4,7 +4,7 @@ import type { Hono } from 'hono';
 import { integration, INTEGRATION_REGISTER, LEVEL_LABEL, VERIFICATION_LEVELS } from '@tropos/shared';
 import { z } from 'zod';
 import type { Deps, Env } from './common';
-import { audit, body, iso, newId, num, requireAuth } from './common';
+import { audit, body, iso, localStart, newId, num, REPORT_ZONE, requireAuth } from './common';
 import { siteAllowed } from '../auth/principal';
 import { ApiError, notFound } from '../http/errors';
 import { CONNECTORS, connector } from '../integrations/energy/connectors';
@@ -18,6 +18,8 @@ const view = (r: Row, write: boolean) => ({
   pollState: r.poll_state, status: r.status, pollIntervalS: num(r.poll_interval_s), lastSuccessAt: iso(r.last_success_at), lastAttemptAt: iso(r.last_attempt_at),
   nextAttemptAt: iso(r.next_attempt_at), consecutiveFailures: num(r.consecutive_failures), lastError: r.last_error ?? null,
   requestsToday: num(r.requests_count), dailyQuota: connector(r.adapter as string)?.dailyQuota ?? null,
+  /** How far the vendor data has been fetched; a connection behind the present walks forward one window per poll. */
+  dataThrough: iso(r.cursor_at),
   // The secret's NAME is shown to people who can manage the connection; its value never leaves the runtime.
   secretRef: write ? r.secret_ref ?? null : r.secret_ref ? 'configured' : null,
 });
@@ -94,6 +96,31 @@ export function registerIntegrations(app: Hono<Env>, deps: Deps) {
       await audit(q, c, { tenantId: r.tenant_id as string, action: req.enabled ? 'integration.connection.enabled' : 'integration.connection.disabled', category: 'config', targetType: 'integration', targetId: r.id as string, detail: { reason: req.reason } });
     });
     return c.json(view((await conn(r.id as string))!, true));
+  });
+
+  // Historical backfill (Phase 6 WS5): move the fetch cursor back to a local date. The runner then walks forward one
+  // vendor window per poll, inside the daily quota, until it reaches the present. Read-only; existing values are
+  // upserted by precedence and missing intervals never overwrite held data.
+  const Backfill = z.object({ from: z.iso.date(), reason: z.string().min(3).max(300) });
+  app.post('/v1/energy/connections/:id/backfill', async (c) => {
+    const p = requireAuth(c);
+    const req = await body(c, Backfill);
+    const r = await conn(c.req.param('id'));
+    if (!r || !siteAllowed(p, 'energy.read', r.tenant_id as string, r.energy_site_id as string)) throw notFound('connection');
+    if (!siteAllowed(p, 'energy.write', r.tenant_id as string, r.energy_site_id as string)) throw new ApiError('forbidden', 'energy.write required');
+    const zone = String((await deps.db.sys((q) => q.query<Row>('SELECT timezone FROM energy_sites WHERE id=$1', [r.energy_site_id]))).rows[0]?.timezone ?? REPORT_ZONE);
+    const start = localStart(req.from, zone);
+    const now = deps.now();
+    if (start >= now) throw new ApiError('bad_request', 'from must be in the past');
+    if (now.getTime() - start.getTime() > 3 * 366 * 86_400_000) throw new ApiError('bad_request', 'backfill is limited to 3 years (vendor retention varies; import older history by CSV)');
+    await deps.db.sys(async (q) => {
+      await q.query(`UPDATE integration_connections SET cursor_at=$2, next_attempt_at=$3 WHERE id=$1`, [r.id, start.toISOString(), now.toISOString()]);
+      await audit(q, c, { tenantId: r.tenant_id as string, action: 'integration.connection.backfill', category: 'energy', targetType: 'integration', targetId: r.id as string, detail: { from: req.from, timeZone: zone, reason: req.reason } });
+    });
+    const days = Math.ceil((now.getTime() - start.getTime()) / 86_400_000);
+    const k = connector(r.adapter as string);
+    const windows = k ? Math.ceil(days / k.maxWindowDays) : null;
+    return c.json({ ...view((await conn(r.id as string))!, true), backfill: { from: req.from, timeZone: zone, days, windows, estimatedDays: k && windows ? Math.ceil(windows / Math.max(1, k.dailyQuota - 1)) : null } });
   });
 
   app.post('/v1/energy/connections/:id/poll', async (c) => {

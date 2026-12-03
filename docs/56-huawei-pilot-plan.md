@@ -92,3 +92,40 @@ Estimate once the Modbus definitions and on-site approval are available: **40–
 **Outcome.** With a pass and REAP's written approval, the register entry moves to *Real equipment verified* and then *Approved for production*. Huawei data may then be shown live. On a fail, the cause is recorded, fixed and the run repeated.
 
 Estimate: **16–32 h** of engineering (docs/45), plus about **4 h** of REAP staff time for the daily comparisons over two weeks.
+
+## Phase 6 update (3 Dec 2026): what Tropos now holds and can do
+
+- **The facility is a project record** (`record_kind = 'project'`, migration 0026), separate from synthetic demonstration assets:
+  - REAP St Andrew 200 kWac solar facility (planned): 223.2 kWp DC, 200 kW AC;
+  - 4 × Huawei SUN2000-50KTL-M3 and 1 × SmartLogger3000A (variant to confirm), plus a revenue meter not yet stated;
+  - serial numbers are placeholders;
+  - location is approximate (parish level) until surveyed;
+  - **no commissioning date**, so it is **planned**;
+  - no connection; no telemetry.
+
+  The previous fixture (St. David, 260 kWp, "to be selected") was a stand-in and has been corrected to the configuration in §1.
+- **Onboarding checklist** (`GET /v1/energy/sites/esite_reap_200kwac/onboarding`) shows what remains before data can flow:
+  - surveyed location;
+  - as-built serials;
+  - inverter warranty dates;
+  - documents;
+  - commissioning date.
+
+  Placeholder serials never count as registered.
+- **Historical backfill and outage recovery** (`POST /v1/energy/connections/:id/backfill`):
+  - Once a verified connection exists, history is fetched from a chosen date, one vendor window per poll, inside the daily quota (Huawei: one plant-day per request, 24 requests a day).
+  - Before Phase 6, an outage longer than one window left a permanent gap. Now a connection that is behind walks forward until it reaches the present.
+  - An empty past window advances the cursor; its intervals stay missing.
+  - An unparseable window does not advance; its raw payload is kept.
+- **Failed-ingestion monitoring:** unchanged and still in place:
+  - backoff;
+  - alert at 3 consecutive failures;
+  - authentication failure disables polling and alerts;
+  - `_NEXT` credential rotation with a promotion alert.
+- **Still required before enabling** (§3 above):
+  - Huawei's official northbound specification for the account;
+  - read-only credentials;
+  - the 14-day ±2 % parallel validation (§4);
+  - the integration register raised to *approved for production*.
+
+  The connector remains `pending_official_spec` and cannot be enabled without `ALLOW_UNVERIFIED_CONNECTORS=on`, which production refuses.

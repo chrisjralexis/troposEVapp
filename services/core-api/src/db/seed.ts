@@ -47,8 +47,8 @@ export async function seed(db: Db, opts: SeedOptions = {}) {
     await insertMany(q, 'portfolios', ['id', 'tenant_id', 'name'],
       portfolios.map((s, i) => [`pf_${i + 1}`, s.tenantId, s.portfolio]));
     const pfId = (s: (typeof ENERGY_SITES)[number]) => `pf_${portfolios.findIndex((p) => p.tenantId === s.tenantId && p.portfolio === s.portfolio) + 1}`;
-    await insertMany(q, 'energy_sites', ['id', 'tenant_id', 'portfolio_id', 'name', 'segment', 'parish', 'lat', 'lng', 'dc_kwp', 'commissioned_on', 'ref_yield_kwh_per_kwp_day'],
-      ENERGY_SITES.map((s) => [s.id, s.tenantId, pfId(s), s.name, s.segment, s.parish, s.lat, s.lng, s.dcKwp, s.commissionedOn, s.refYieldPerDay]));
+    await insertMany(q, 'energy_sites', ['id', 'tenant_id', 'portfolio_id', 'name', 'segment', 'parish', 'lat', 'lng', 'dc_kwp', 'commissioned_on', 'ref_yield_kwh_per_kwp_day', 'record_kind', 'ac_kw', 'location_precision'],
+      ENERGY_SITES.map((s) => [s.id, s.tenantId, pfId(s), s.name, s.segment, s.parish, s.lat, s.lng, s.dcKwp, s.commissionedOn, s.refYieldPerDay, s.recordKind ?? 'synthetic', s.acKw ?? null, s.locationPrecision ?? 'surveyed']));
     await insertMany(q, 'energy_devices', ['id', 'tenant_id', 'energy_site_id', 'kind', 'manufacturer', 'model', 'serial', 'rated_kw', 'capacity_kwh', 'dc_kwp', 'adapter', 'warranty_until', 'status'],
       ENERGY_SITES.flatMap((s) => s.devices.map((d) => [d.id, s.tenantId, s.id, d.kind, d.manufacturer, d.model, d.serial, d.ratedKw ?? null, d.capacityKwh ?? null, d.dcKwp ?? null, d.adapter, d.warrantyUntil ?? null, s.lifecycle === 'planned' ? 'maintenance' : 'in_service'])));
     const adapters = ENERGY_SITES.flatMap((s) => [...new Set(s.devices.map((d) => d.adapter).filter((a) => a !== 'none'))].map((a) => [s, a] as const));
