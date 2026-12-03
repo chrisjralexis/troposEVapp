@@ -116,7 +116,7 @@ describe('submission → review → approval → publication', () => {
     const rel = await h.req('GET', '/v1/transition/releases/tds_gd_gen_2025_v2', { as: T.viewer });
     expect(rel.status).toBe(200);
     expect(rel.json.verified).toBe(true);
-    expect(rel.json.manifest).toMatchObject({ schema: 'tropos.transition.release/1', period: '2025', dataset: { id: 'tds_gd_gen_2025_v2', version: 2, supersedes: 'tds_gd_gen_2025' },
+    expect(rel.json.manifest).toMatchObject({ schema: 'tropos.transition.release/2', period: '2025', dataset: { id: 'tds_gd_gen_2025_v2', version: 2, supersedes: 'tds_gd_gen_2025' },
       publication: { publishedThroughTropos: true, officialStatistics: false } });
     expect(rel.json.manifest.methods.find((m: any) => m.indicator === 're_generation_share')).toMatchObject({ version: '2.0', status: 'draft' });
     expect(rel.json.manifest.factors[0]).toMatchObject({ id: 'diesel_ipcc2006_v1', status: 'unverified' });

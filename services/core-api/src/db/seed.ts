@@ -1,6 +1,7 @@
 // Synthetic development seed. Idempotent: wipes and reloads fixture tenants.
 // Single source: @tropos/shared/fixtures (the same data the Driver app ships).
 import { CHARGING_SITES, ENERGY_SITES, FLEET_ASSIGNMENTS, NETWORK_TENANT, SITE_AGREEMENTS, TENANTS, TRANSITION_AGENCIES, TRANSITION_DATASETS, TRANSITION_JURISDICTIONS, TRANSITION_OPT_IN, TRANSITION_SYSTEMS, TRANSITION_USERS, USERS, VEHICLES } from '@tropos/shared/fixtures';
+import { writeManifest } from '../services/transition-data';
 import { priceSession, tariffFromDecimal, validateSubmission, METHOD_REGISTER_VERSION } from '@tropos/shared';
 import type { Db, Queryable } from './db';
 import { generateIntervals, SYNTHETIC_SCENARIOS } from '../integrations/energy/synthetic';
@@ -218,6 +219,11 @@ async function seedTransition(q: Queryable, now: Date) {
     for (let k = 1; k < steps.length; k++) {
       await q.query('UPDATE transition_datasets SET state=$2 WHERE id=$1', [d.id, steps[k]![1]]);
       await record(k);
+    }
+    // A published release always has its manifest (migration 0030), written in the publishing transaction.
+    if (d.state === 'published') {
+      const row = (await q.query<Record<string, unknown>>('SELECT * FROM transition_datasets WHERE id=$1', [d.id])).rows[0]!;
+      await writeManifest(q, row, publisher(d.jurisdiction), at(200 - i - 0.5));
     }
   }
 }

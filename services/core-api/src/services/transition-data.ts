@@ -1,0 +1,116 @@
+// Tropos Transition data access shared by the API and the seed (Phase 6.2): observations, period inputs (no
+// double counting between granularities), and release manifests with database-verified hashes.
+import { computeIndicators, CURRENT_METHODS, deriveAnnual, granularityOf, METHOD_REGISTER_VERSION, TRANSITION_FACTORS, type CoverageDecl, type DataStatus, type Observation } from '@tropos/shared';
+import type { Queryable } from '../db/db';
+
+type Row = Record<string, unknown>;
+export const OBS_KINDS = ['generation', 'capacity', 'ev'];
+const num = (v: unknown) => (v == null ? 0 : Number(v));
+const iso = (v: unknown) => (v == null ? null : new Date(v as string).toISOString());
+
+export async function observations(q: Queryable, ids: string[]): Promise<Observation[]> {
+  if (!ids.length) return [];
+  return (await q.query<Row>('SELECT * FROM transition_observations WHERE dataset_id = ANY($1) ORDER BY id', [ids])).rows
+    .map((o) => ({ systemId: (o.system_id as string | null) ?? null, period: o.period_label as string, metric: o.metric as string, technology: o.technology as string,
+      value: o.value == null ? null : num(o.value), dataStatus: o.data_status as DataStatus, coverage: (o.coverage as CoverageDecl) ?? 'complete',
+      ...(o.lower_bound !== undefined ? { lower: o.lower_bound == null ? null : num(o.lower_bound), upper: o.upper_bound == null ? null : num(o.upper_bound) } : {}) }));
+}
+
+/**
+ * Inputs for ONE period, with no double counting between granularities. A monthly period uses monthly datasets.
+ * An annual period uses, per kind, the annual dataset if published; otherwise it derives the year from twelve
+ * monthly datasets (flows summed, stocks at December). Annual and monthly data are never added together.
+ */
+export async function periodInputs(q: Queryable, used: Row[], period: string) {
+  const notes: string[] = []; const obs: Observation[] = []; const datasets: Row[] = [];
+  for (const kind of OBS_KINDS) {
+    const exact = used.filter((d) => d.kind === kind && d.period_label === period);
+    if (exact.length) {
+      datasets.push(...exact); obs.push(...await observations(q, exact.map((d) => d.id as string)));
+      if (granularityOf(period) === 'annual' && used.some((d) => d.kind === kind && (d.period_label as string).startsWith(`${period}-`))) notes.push(`${kind}: the annual dataset is used; monthly datasets for ${period} are not added to it.`);
+      continue;
+    }
+    if (granularityOf(period) === 'annual') {
+      const months = used.filter((d) => d.kind === kind && (d.period_label as string).startsWith(`${period}-`));
+      if (months.length) { datasets.push(...months); const der = deriveAnnual(await observations(q, months.map((d) => d.id as string)), period); obs.push(...der.rows); notes.push(`${kind}: ${der.notes.join(' ')}`); }
+    }
+  }
+  return { obs, notes, datasets };
+}
+export const periodsOf = (used: Row[]) => {
+  const labels = used.filter((d) => OBS_KINDS.includes(d.kind as string)).map((d) => d.period_label as string);
+  return { annual: [...new Set(labels.map((l) => l.slice(0, 4)))].sort(), monthly: [...new Set(labels.filter((l) => l.length === 7))].sort() };
+};
+
+const rowsHash = async (q: Queryable, id: string) => (await q.query<Row>('SELECT transition_rows_sha256($1) h', [id])).rows[0]!.h as string;
+
+/**
+ * Release manifest (schema tropos.transition.release/2), written in the publication transaction. The database
+ * checks it (migration 0030): dataset, period, every input's row hash, and computes the stored SHA-256 itself.
+ * Contents: the dataset; every contributing published dataset with its row hash, evidence and decisions; the
+ * electricity-system boundaries; method and factor versions with their per-jurisdiction approvals; the indicators
+ * as calculated, with coverage and uncertainty; and three separate publication statements.
+ */
+export async function writeManifest(q: Queryable, d: Row, publisher: string, nowIso: string) {
+  const code = d.jurisdiction as string, period = d.period_label as string;
+  const pub = (await q.query<Row>(`SELECT * FROM transition_datasets WHERE jurisdiction=$1 AND state='published' ORDER BY kind, period_label`, [code])).rows;
+  const systems = (await q.query<Row>('SELECT id, name, boundary_note FROM transition_systems WHERE jurisdiction=$1 ORDER BY id', [code])).rows;
+  const forPeriod = OBS_KINDS.includes(d.kind as string) ? await periodInputs(q, pub, period) : null;
+  const contributing = forPeriod ? forPeriod.datasets : [];
+  if (!contributing.some((x) => x.id === d.id)) contributing.push(d);
+  const decisions = async (id: unknown) => (await q.query<Row>('SELECT from_state, to_state, actor_role, at FROM transition_reviews WHERE dataset_id=$1 ORDER BY id', [id])).rows
+    .map((h) => ({ from: h.from_state, to: h.to_state, role: h.actor_role, at: iso(h.at) }));
+  const inputs = [];
+  for (const x of contributing) inputs.push({ id: x.id, kind: x.kind, period: x.period_label, version: num(x.version), register: x.methodology_version, synthetic: !!x.synthetic,
+    sourceStatement: x.source_statement, evidenceRef: x.evidence_ref ?? null, rowsSha256: await rowsHash(q, x.id as string), decisions: await decisions(x.id) });
+  const sysIds = systems.map((s) => s.id as string);
+  const outputs = forPeriod ? computeIndicators(forPeriod.obs, sysIds, { allSystems: sysIds }).map((i) => ({ indicator: i.indicator, method: i.method, value: i.value, unit: i.unit, status: i.status,
+    coverage: i.coverage.level, coverageDetail: i.coverage, inputStatus: i.inputStatus, reason: i.reason, factor: i.factor ?? null, uncertainty: (i as { uncertainty?: unknown }).uncertainty ?? null })) : [];
+  const approvals = await methodApprovals(q, code);
+  const manifest = {
+    schema: 'tropos.transition.release/2', jurisdiction: code, period, granularity: granularityOf(period),
+    dataset: { id: d.id, kind: d.kind, title: d.title, version: num(d.version), agencyId: d.agency_id, synthetic: !!d.synthetic, sourceStatement: d.source_statement, evidenceRef: d.evidence_ref ?? null,
+      submittedRegister: d.methodology_version, validation: d.validation, supersedes: d.supersedes_id ?? null, rowsSha256: await rowsHash(q, d.id as string) },
+    inputs, periodNotes: forPeriod?.notes ?? [],
+    boundaries: systems.map((s) => ({ systemId: s.id, name: s.name, note: s.boundary_note })),
+    methodRegister: METHOD_REGISTER_VERSION,
+    methods: CURRENT_METHODS.map((m) => ({ indicator: m.indicator, version: m.version, status: m.status })),
+    factors: TRANSITION_FACTORS.map((f) => ({ id: f.id, value: f.value, unit: f.unit, status: f.status, source: f.source })),
+    methodApprovals: approvals,
+    outputs, decisions: await decisions(d.id),
+    publication: { publishedThroughTropos: true, approvedByInstitution: 'approved by the publishing agency\'s designated officer in the Tropos workflow; not a formal government endorsement', officialStatistics: false },
+    publishedAt: nowIso,
+  };
+  const r = await q.query<Row>('INSERT INTO transition_releases (dataset_id, jurisdiction, period_label, manifest, manifest_sha256, published_by, published_at) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING manifest_sha256',
+    [d.id, code, period, JSON.stringify(manifest), '0'.repeat(64), publisher, nowIso]);
+  return { sha256: r.rows[0]!.manifest_sha256 as string };
+}
+
+/** Recorded per-jurisdiction approvals of methods and factors (Phase 6.2 §7); empty where none is recorded. */
+export async function methodApprovals(q: Queryable, code: string): Promise<Row[]> {
+  const exists = (await q.query<Row>(`SELECT to_regclass('public.transition_method_decisions') IS NOT NULL ok`)).rows[0]!.ok;
+  if (!exists) return [];
+  return (await q.query<Row>(`SELECT subject_kind, subject, version, decision, institution, reference, evidence_ref, decided_on, effective_from, effective_to, synthetic FROM transition_method_decisions WHERE jurisdiction=$1 ORDER BY id`, [code])).rows;
+}
+
+/**
+ * Reproduce a release: verify every recorded input's row hash against the database, then recompute the outputs
+ * from exactly those inputs. Recomputation is meaningful only when the methods in force now are the versions the
+ * release recorded; otherwise the stored outputs remain authoritative and newer methods are NEVER substituted.
+ */
+export async function reproduce(q: Queryable, manifest: any) {
+  const ids: string[] = (manifest.inputs ?? []).map((i: any) => i.id);
+  const changed: string[] = [];
+  for (const i of manifest.inputs ?? []) if ((await rowsHash(q, i.id)) !== i.rowsSha256) changed.push(i.id);
+  if (changed.length) return { status: 'inputs_changed' as const, detail: `row hash mismatch for ${changed.join(', ')}` };
+  const now = new Map(CURRENT_METHODS.map((m) => [m.indicator, m.version]));
+  const methodsChanged = (manifest.methods ?? []).filter((m: any) => now.get(m.indicator) !== m.version).map((m: any) => `${m.indicator}@${m.version}`);
+  if (!manifest.outputs?.length) return { status: 'no_indicators' as const, detail: 'this release has no calculated indicators (register or NDC data)' };
+  if (methodsChanged.length) return { status: 'methods_changed' as const, detail: `issued with ${methodsChanged.join(', ')}; the stored outputs are authoritative and are not recalculated with newer methods` };
+  const datasets = ids.length ? (await q.query<Row>('SELECT * FROM transition_datasets WHERE id = ANY($1)', [ids])).rows : [];
+  const inp = await periodInputs(q, datasets, manifest.period);
+  const sys = (manifest.boundaries ?? []).map((b: any) => b.systemId);
+  const again = computeIndicators(inp.obs, sys, { allSystems: sys });
+  const diffs = (manifest.outputs as any[]).filter((o) => { const x = again.find((a) => a.indicator === o.indicator); return !x || x.value !== o.value || x.status !== o.status; }).map((o) => o.indicator);
+  return diffs.length ? { status: 'differs' as const, detail: `recalculated values differ for ${diffs.join(', ')}` } : { status: 'reproduced' as const, detail: 'all outputs recalculated identically from the recorded inputs' };
+}
