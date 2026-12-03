@@ -1,5 +1,7 @@
 # 17 · Security pack and release gates
 
+> **Superseded for current status (Phase 5.5, 3 Dec 2026).** This document is kept as the record of when it was written. For current status, read [62-developer-handover.md](62-developer-handover.md) and the feature-readiness matrix in [63-feature-readiness.md](63-feature-readiness.md).
+
 This pack contains the threat model, security checklist, DPIA framework, incident response, backup
 and recovery, and the readiness assessment against gates A–E. Status is as of 30 Nov 2026 on
 `feature/tropos-ecosystem-beta-readiness`. For implemented controls and the regulatory position, see

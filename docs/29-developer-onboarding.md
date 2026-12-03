@@ -1,5 +1,7 @@
 # 29 · Developer onboarding guide
 
+> **Superseded for current status (Phase 5.5, 3 Dec 2026).** This document is kept as the record of when it was written. For current status, read [62-developer-handover.md](62-developer-handover.md) and the feature-readiness matrix in [63-feature-readiness.md](63-feature-readiness.md).
+
 For a competent TypeScript developer new to Tropos. Allow half a day to work through it.
 
 ## 1 · What Tropos is

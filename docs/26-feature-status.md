@@ -1,5 +1,7 @@
 # 26 · Feature-status matrix (Phase 3, 30 Nov 2026)
 
+> **Superseded for current status (Phase 5.5, 3 Dec 2026).** This document is kept as the record of when it was written. For current status, read [62-developer-handover.md](62-developer-handover.md) and the feature-readiness matrix in [63-feature-readiness.md](63-feature-readiness.md).
+
 Categories:
 **IT** implemented and tested (automated tests in CI) ·
 **IU** implemented but not independently verified (built and tested by us; needs external check, real device or real account) ·

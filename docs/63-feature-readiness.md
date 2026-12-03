@@ -1,0 +1,109 @@
+# 63 · Feature-readiness matrix (Phase 5.5, 3 Dec 2026)
+
+This page is current. It supersedes [10-readiness-matrix.md](10-readiness-matrix.md) and [26-feature-status.md](26-feature-status.md) for status. Every claim names its evidence. A row without evidence would be a claim, so there are none.
+
+## Categories
+
+| Code | Meaning | Evidence required |
+|---|---|---|
+| **IT** | Implemented and tested | Automated test in `npm run check` or CI, named below |
+| **IU** | Implemented, not independently verified | Built and tested by the developers, but needs an external party, a real device or a real account to confirm |
+| **SIM** | Simulated | Runs end to end against a labelled simulator; no real system involved |
+| **EXT** | Awaiting external integration | Needs a provider, vendor or device that is not connected |
+| **OWN** | Awaiting owner (REAP) decision or approval | Commercial, legal, financial or provisioning decision |
+| **OUT** | Outstanding | Not built |
+
+A feature can have two codes, for example "IT / SIM": the business logic is tested, and the external side is simulated.
+
+Test paths:
+- Core: `services/core-api/test/<name>.test.ts`;
+- Driver: `apps/driver/test/`;
+- browser: `tests/e2e/<name>.spec.ts`;
+- shared: `packages/shared/test/`.
+
+## Core platform
+
+| Function | Status | Evidence |
+|---|---|---|
+| Tenant isolation (API + PostgreSQL RLS on 53 tables) | IT | `isolation-matrix`, `security`, `security-audit` (8 cases; 0022 verified to fail without the fix). PostgreSQL job in CI. Backup drill counts the RLS tables |
+| Idempotent mutations across instances (claim first) | IT | `concurrency`: 6 concurrent top-ups on two instances → 1 credit; key reuse → 409; failed attempt retryable |
+| One active session per driver and per connector | IT | `concurrency`, `financial-integrity`; unique indexes (0021) |
+| CSMS ingestion serialised per charger across instances (R-01) | IT | `csms-multi-instance` (PostgreSQL only; shown to fail without the advisory lock) |
+| Financial backstops (one payment, one debit, one top-up credit) | IT | `financial-integrity`, `concurrency`; indexes in 0021 |
+| OIDC, sessions, refresh rotation and reuse detection, MFA for privileged roles | IT / EXT | `oidc`, `hardening`, `staging-smoke.mjs` (mock IdP). No real IdP connected |
+| Environment profiles and production start-up guards | IT | `config`, `capabilities`, `profile-smoke.mjs` (passed 3 Dec 2026) |
+| Rate limits (shared PostgreSQL store), redacting logs, jobs with retry and dead-letter | IT | `ops-infra`, `security-review` (SR-01, SR-06) |
+| Upload quarantine and ClamAV scanning | IT / IU | `scanner` (fake-clamd protocol test). Real clamd never run in CI |
+| Object storage (local, S3-compatible) | IT / IU | `object-store` (SigV4 against a mock). No real bucket used |
+| Backup, restore and verify (database and files) | IT | `backup-drill.mjs` in CI and on 3 Dec 2026 (§8 of the progress doc) |
+| Upgrade from Phase 5.4 schema with data | IT (manual run) | Progress doc §8 |
+| Privacy: export, erasure, retention, consent | IT / OWN | `privacy`. Notice text and retention periods need counsel |
+| Local reporting periods (site or territory time zone) | IT | `local-periods`, `spending`, shared `periods` tests (DST, invalid zones, cache isolation) |
+| Load (one local process) | IT (manual run) | 338 req/s, 0 errors. Not a capacity claim |
+| Docker image and container smoke | IT (CI only) | CI job "Docker image build + container smoke test". No Docker daemon in the development sandbox |
+
+## Tropos Driver
+
+| Function | Status | Evidence |
+|---|---|---|
+| Discovery, compatible-charger filter, station prices in station currency | IT | `driver-discovery`, `driver` e2e; `data` unit tests |
+| Start → charging → stop, double-tap safety, reconnect after restart or offline | IT / SIM | `driver-charging` e2e, `charging-flow`, `live-driver`; simulator chargers |
+| Payment and receipt consistency (receipt = payment = wallet debit) | IT / SIM | `cross-platform` (2), `payments`; simulated provider |
+| Monthly spend: per currency, local month, personal vs fleet, unpaid and refunds | IT | `spending` (74 sessions, two currencies, month boundary), `live-driver` (`monthView`) |
+| History beyond 50 sessions (cursor paging) | IT | `spending` (pages through every session) |
+| Favourites saved per user (server) | IT | `driver-services` (including another user's favourites invisible), `driver-ui` e2e |
+| Notifications open their receipt | IT | `driver-ui` e2e |
+| Vehicles: personal (private to owner), fleet-assigned | IT | `driver-vehicles`, `security-audit`, `cross-platform` (6) |
+| Map tiles and routing | IU / EXT | `mapProviders`; no licensed basemap |
+| Device location (`expo-location`) | OUT | Not added. Distances are from a labelled reference point |
+| Push notifications | EXT | In-app only; no push credentials |
+| Native builds on real phones (iOS, Android), accessibility on devices | OUT / OWN | `verify-native-config.mjs` checks configuration only. Needs REAP's Apple and Google accounts |
+| Idle fees | OUT | Not billed in the beta; shown as such |
+
+## Tropos Operations
+
+| Function | Status | Evidence |
+|---|---|---|
+| Role-based console for 12 roles; addressable screens | IT | `operations` e2e (screens, roles, Experience Centre links) |
+| Sessions, tariffs (versioned, reaching Driver), charger faults, simulated reset | IT / SIM | `charging`, `workflows`, `interop`, `operations` e2e |
+| Disputes and refunds (decided once, driver notified in payment currency) | IT | `concurrency` (dispute decision), `payments`, `regional-money` |
+| Fleet vehicles and assignments → Driver | IT | `cross-platform` (6), `driver-vehicles` |
+| Organisations, users, deactivation (effective on next request) | IT | `platform-orgs`, `onboarding`, `cross-platform` (7) |
+| Government and ecosystem reporting with small-count suppression | IT / OWN | `reports-privacy`; host-level suppression decision open (SEC-12) |
+| Accounting and reconciliation exports | IT / OWN | `accounting`; tax-invoice format needs REAP's accountant |
+| SaaS subscriptions and entitlements (report mode) | IT / OWN | `saas`; no prices or billing (owner decision) |
+| View-model split of `OpsApp.tsx` | OUT | Debt (below) |
+
+## Tropos Energy
+
+| Function | Status | Evidence |
+|---|---|---|
+| Portfolio and site performance in the site's time zone | IT | `energy`, `local-periods`, `energy` e2e |
+| Provenance per channel; missing data never shown as zero | IT | `energy-integrity` (mixed-source test), `energy` e2e |
+| CSV import (validated before writing) and export with provenance | IT | `energy-import` |
+| Alarms → work order → technician → closure with findings → client confirmation | IT | `cross-platform` (3–5), `energy-ops`, `acknowledgement` |
+| Inspections, documents, maintenance schedules | IT | `energy-services`, `phase2-energy` |
+| Huawei FusionSolar and other vendor connectors | IU / EXT | `huawei`, `vendors` (recorded and fake responses). The ±2 % pilot validation was not performed |
+| Savings and emissions estimates | IT / OWN | Calculated and labelled as estimates. The emission factor needs owner verification |
+
+## Integrations
+
+| System | Status | Evidence |
+|---|---|---|
+| CSMS (CitrineOS, OCPP 1.6J and 2.0.1) | SIM / EXT | `csms`, `integrations`, `ocpp-sim.mjs`; production refuses unverified CSMS |
+| Payment provider | SIM / EXT / OWN | `payments`; provider choice is an owner decision |
+| Vehicle telematics | SIM / EXT | `telematics` |
+| IdP, secret manager, alerting, error reporting | EXT / OWN | Interfaces tested with mocks |
+| Independent penetration test | OWN / EXT | Not done |
+
+## Debt
+
+| Item | Impact | Proposed handling |
+|---|---|---|
+| `OpsApp.tsx` and Driver `AppState.tsx` are large single modules | Slower change, harder review | View-model split with component tests first (Phase 6 B) |
+| Per-channel provenance lookups cost about 6 % throughput | Energy aggregations | Materialise into hourly rollups if pilot volume needs it |
+| Fleet departure times use Grenada time | Wrong local time for another territory | Per-fleet zone (Phase 6 C) |
+| Device location, push and licensed maps absent | Driver UX | Phase 6 C, with permission rationale |
+| Demo mode shows design samples | Labelled "DEMO DATA"; intentional | Keep |
+| Replit path unverified since Phase 3 | Developer convenience only | Verify or remove from docs |
+| No real clamd, bucket, IdP or CSMS in CI | Integration risk | Staging environment (Phase 6 A) |

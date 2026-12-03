@@ -15,8 +15,8 @@
 | 6 | P2 UX polish: Driver favourites, notification navigation, history paging (**done in 3**); Operations and Energy targeted fixes | **Done** |
 | 7 | Experience Centre and demonstrations | **Done** |
 | 8 | Acceptance run: all suites, Docker, backup and restore, load baseline | **Done** (Docker via CI) |
-| 9 | Developer handover index, readiness matrix, merge sequence, risk register | Next |
-| 10 | Phase 6 roadmap; completion report; PR | Pending |
+| 9 | Developer handover index, readiness matrix, merge sequence, risk register | **Done** |
+| 10 | Phase 6 roadmap; completion report; PR | Next (roadmap done) |
 
 ## 1 · Charging and transaction integrity (P0)
 
@@ -243,6 +243,7 @@ All runs used this branch, local PostgreSQL 16 (port 55432) and synthetic data. 
 | Staging profile | `STAGING_SMOKE_DATABASE_URL=… node scripts/staging-smoke.mjs` | Pass. Config guards, migrations, admin bootstrap → invitation → OIDC sign-in with MFA (mock IdP), synthetic data absent, dev routes hidden |
 | Demo | `npm run demo:smoke` | Pass. 4 apps up; all Experience Centre links resolve (39 Operations roles, 7 personas) |
 | Native configuration | `node scripts/verify-native-config.mjs` | Pass. 4 Android permissions (camera, internet, notifications, vibrate), 0 prebuild warnings; generation only, no APK/IPA built |
+| Clean install | Fresh `git clone` of `bcfad8a`, `npm ci`, `npm run check` | Pass in 3 min 20 s (all suites as above; `npm audit --omit=dev --audit-level=high` passes: 3 moderate, 0 high or critical) |
 
 ### Load test against the previous baseline
 
@@ -281,7 +282,6 @@ Any rows found need a finance or support decision (which record stands) before t
 ### Not executed here (and why)
 
 - **Docker image build and container smoke:** the Docker daemon is not available in this sandbox (`/var/run/docker.sock` absent). The CI job "Docker image build + container smoke test" is the evidence; see the PR checks.
-- **Clean install:** a fresh clone with `npm ci` is reported in the next update of this section.
 - **Staging on real hosting, an independent penetration test, device builds (EAS), and load tests on target infrastructure** need owner-provisioned services and are outside this sandbox.
 
 ## How to resume

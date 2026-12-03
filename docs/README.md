@@ -1,5 +1,7 @@
 # Tropos developer onboarding package
 
+> **Start with [62-developer-handover.md](62-developer-handover.md)**, the authoritative index (Phase 5.5). The table below lists every document in the order it was written.
+
 Read in order. Each document states what is **implemented**, **simulated**,
 **proposed** or **awaiting authorisation**.
 
@@ -63,6 +65,8 @@ Read in order. Each document states what is **implemented**, **simulated**,
 | **Phase 5.2** | **Integrity and reliability: completion report** · progress checkpoint | [phase5.2-completion-report.md](phase5.2-completion-report.md), [phase5.2-progress.md](phase5.2-progress.md) |
 | **Phase 5.3** | **Enterprise experience: completion report** · progress checkpoint | [phase5.3-completion-report.md](phase5.3-completion-report.md), [phase5.3-progress.md](phase5.3-progress.md) |
 | **Phase 5.4** | **Driver experience: completion report** · progress checkpoint | [phase5.4-completion-report.md](phase5.4-completion-report.md), [phase5.4-progress.md](phase5.4-progress.md) |
+| **Phase 5.5** | **Ecosystem integrity and acceptance: completion report** · progress checkpoint | [phase5.5-completion-report.md](phase5.5-completion-report.md), [phase5.5-progress.md](phase5.5-progress.md) |
+| Phase 5.5 | Developer handover index · feature readiness (with evidence) · risk register · Phase 6 roadmap · demo guide · merge sequence | [62](62-developer-handover.md), [63](63-feature-readiness.md), [64](64-risk-register.md), [65](65-phase6-roadmap.md), [demo-guide.md](demo-guide.md), [18](18-merge-sequence.md) |
 
 Operations-specific prototype documentation from the original handoff remains in
 [`apps/operations/docs/`](../apps/operations/docs/).
