@@ -8,6 +8,7 @@ if (b.status !== 0) { console.error('Operations build failed'); process.exit(1);
 const procs = [
   ['api', 'npm', ['run', 'dev', '-w', '@tropos/core-api']],
   ['energy', 'npm', ['run', 'dev', '-w', '@tropos/energy']],
+  ['transition', 'npm', ['run', 'dev', '-w', '@tropos/transition']],
   ['ops', 'npm', ['run', 'start', '-w', 'tropos-operations']],
 ];
 const kids = procs.map(([name, cmd, args]) => {
@@ -19,4 +20,4 @@ const kids = procs.map(([name, cmd, args]) => {
 });
 const stop = () => { for (const k of kids) k.kill('SIGTERM'); process.exit(0); };
 process.on('SIGINT', stop); process.on('SIGTERM', stop);
-console.log('Core API :4000 · Energy :5174 · Operations :3000 — open /start.html (use npm run demo to include the Driver web app)');
+console.log('Core API :4000 · Energy :5174 · Transition :5176 · Operations :3000 — open /start.html (use npm run demo to include the Driver web app)');

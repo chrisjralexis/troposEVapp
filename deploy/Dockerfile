@@ -11,7 +11,7 @@ COPY database ./database
 COPY tools ./tools
 COPY scripts ./scripts
 RUN npm ci --ignore-scripts \
- && npm run build -w tropos-operations -w @tropos/energy -w @tropos/core-api \
+ && npm run build -w tropos-operations -w @tropos/energy -w @tropos/transition -w @tropos/core-api \
  && npm prune --omit=dev --ignore-scripts
 
 FROM node:22-bookworm-slim
@@ -28,8 +28,11 @@ COPY --from=build /app/apps/operations/package.json /app/apps/operations/server.
 COPY --from=build /app/apps/operations/dist ./apps/operations/dist
 COPY --from=build /app/apps/energy/package.json /app/apps/energy/server.mjs ./apps/energy/
 COPY --from=build /app/apps/energy/dist ./apps/energy/dist
+# Tropos Transition web app: served only where the transition_mrv capability is approved (off by default).
+COPY --from=build /app/apps/transition/package.json /app/apps/transition/server.mjs ./apps/transition/
+COPY --from=build /app/apps/transition/dist ./apps/transition/dist
 RUN useradd --system --uid 10001 tropos && mkdir -p /data/objects && chown -R tropos /data
 USER tropos
-EXPOSE 4000 3000 5174
+EXPOSE 4000 3000 5174 5176
 HEALTHCHECK --interval=30s --timeout=5s --retries=3 CMD node -e "fetch('http://127.0.0.1:'+(process.env.PORT||4000)+'/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
 CMD ["node", "services/core-api/dist/server.mjs"]

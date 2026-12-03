@@ -7,7 +7,7 @@
 // contributor, reviewer and publisher roles; published data is immutable (migration 0027 trigger).
 import type { Hono } from 'hono';
 import { z } from 'zod';
-import { computeIndicators, DATASET_KINDS, methodFor, TRANSITION_METHODS, validateSubmission, type DataStatus, type Observation } from '@tropos/shared';
+import { computeIndicators, DATASET_KINDS, GENERATION_TECH, RENEWABLE_TECH, methodFor, TRANSITION_METHODS, validateSubmission, type DataStatus, type Observation } from '@tropos/shared';
 import type { Deps, Env } from './common';
 import { audit, body, iso, newId, num, requireAuth } from './common';
 import { ApiError, notFound } from '../http/errors';
@@ -84,16 +84,22 @@ export function registerTransition(app: Hono<Env>, deps: Deps) {
       const sel = want.length ? want.filter((s) => systems.some((x) => x.id === s)) : systems.map((x) => x.id as string);
       if (want.length && sel.length !== want.length) throw new ApiError('bad_request', 'unknown electricity system for this jurisdiction');
       const obsFor = async (per: string) => observations(q, pub.used.filter((d) => d.period_label === per && ['generation', 'capacity', 'ev'].includes(d.kind as string)).map((d) => d.id as string));
-      const indicators = period ? computeIndicators(await obsFor(period), sel as string[]) : [];
+      const periodObs = period ? await obsFor(period) : [];
+      const indicators = period ? computeIndicators(periodObs, sel as string[]) : [];
+      // Generation by technology over the selected systems (battery excluded; a missing input makes that technology null).
+      const mix = (GENERATION_TECH as readonly string[]).map((t) => {
+        const rows = periodObs.filter((o) => o.metric === 'generation_mwh' && o.technology === t && (sel as string[]).includes(o.systemId));
+        return { technology: t, renewable: (RENEWABLE_TECH as readonly string[]).includes(t), mwh: rows.length && rows.every((o) => o.value != null) ? Math.round(rows.reduce((a, o) => a + o.value!, 0)) : null, reported: rows.length > 0 };
+      }).filter((m) => m.reported);
       const trend = [];
       for (const per of periods) { const ind = computeIndicators(await obsFor(per), sel as string[]); trend.push({ period: per, reGenerationShare: ind.find((x) => x.indicator === 're_generation_share')!.value, reCapacityShare: ind.find((x) => x.indicator === 're_capacity_share')!.value }); }
       const status = DATASET_KINDS.map((k) => { const d = pub.used.filter((x) => x.kind === k).at(-1); return { kind: k, latestPublishedPeriod: (d?.period_label as string) ?? null, version: d ? num(d.version) : null, synthetic: d ? !!d.synthetic : null }; });
-      return { systems, period, sel, indicators, trend, status, pub };
+      return { systems, period, sel, indicators, trend, status, pub, mix };
     });
     await deps.db.sys((q) => audit(q, c, { tenantId: null, action: 'transition.dashboard.viewed', category: 'data_access', targetType: 'jurisdiction', targetId: code, detail: { period: r.period } }));
     return c.json({
       jurisdiction: code, period: r.period, systems: r.systems.map((s) => ({ id: s.id, name: s.name, boundaryNote: s.boundary_note, selected: r.sel.includes(s.id as string) })),
-      indicators: r.indicators, trend: r.trend, reportingStatus: r.status, dataBasis: basis(r.pub.used, r.pub.excludedSynthetic), disclaimer: DISCLAIMER,
+      indicators: r.indicators, generationMix: r.mix, trend: r.trend, reportingStatus: r.status, dataBasis: basis(r.pub.used, r.pub.excludedSynthetic), disclaimer: DISCLAIMER,
     });
   });
 

@@ -1,11 +1,11 @@
 // Each app runs on its own port. Locally: the port itself. On a Replit preview, ports map to the external
-  // ports declared in .replit (5174→3001, 4000→3002, 8081→3003).
+  // ports declared in .replit (5174→3001, 4000→3002, 8081→3003). Transition (5176) is not mapped on Replit.
   const replit = /replit\.(dev|app)|repl\.co/.test(location.hostname);
-  const ports = replit ? { energy: 3001, api: 3002, driver: 3003 } : { energy: 5174, api: 4000, driver: 8081 };
+  const ports = replit ? { energy: 3001, api: 3002, driver: 3003, transition: 5176 } : { energy: 5174, api: 4000, driver: 8081, transition: 5176 };
   const base = (app) => `${location.protocol}//${location.hostname}:${ports[app]}`;
   for (const a of document.querySelectorAll('a[data-app]')) {
     const app = a.dataset.app;
-    a.href = (app === 'energy' || app === 'driver') && a.dataset.as ? `${base(app)}/?as=${encodeURIComponent(a.dataset.as)}${a.dataset.hash ?? ''}` : app === 'api' ? `/api${a.dataset.path}` : base(app) + '/';
+    a.href = (app === 'energy' || app === 'driver' || app === 'transition') && a.dataset.as ? `${base(app)}/?as=${encodeURIComponent(a.dataset.as)}${a.dataset.hash ?? ''}` : app === 'api' ? `/api${a.dataset.path}` : base(app) + '/';
   }
   const mark = (el, ok, text) => { el.className = `pill ${ok ? 'up' : 'down'}`; el.innerHTML = `<i></i>${text}`; };
   fetch('/api/healthz').then((r) => mark(document.getElementById('api'), r.ok, r.ok ? 'CORE API ONLINE' : 'CORE API UNAVAILABLE'))
