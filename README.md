@@ -1,61 +1,63 @@
 # Tropos — Caribbean energy & mobility platform (REAP Ltd.)
 
-Monorepo for the Tropos ecosystem: **Driver** (EV charging app), **Operations**
-(charging network, fleet, enterprise, government), **Energy** (renewable asset
-monitoring) and **Tropos Core** (the shared backend).
+Monorepo for the Tropos ecosystem. Five products share a backend, an identity model and a data standard:
 
-> **Status: development sandbox.** All data is synthetic. Chargers, payments,
-> vehicle telematics and inverter feeds are *simulated*. Nothing here is
-> connected to real equipment or money. See the
-> [feature-readiness matrix](docs/10-readiness-matrix.md).
+| Product | What it is |
+|---|---|
+| **Driver** | EV charging app |
+| **Operations** | Charging network, fleet, organisations, ministry and platform administration |
+| **Energy** | Solar and storage asset management |
+| **Transition** | Energy-transition MRV for governments and regional institutions |
+| **Tropos Core** | The shared backend |
 
-| Path | What | Run |
+> **Status: development sandbox.** All data is synthetic. Chargers, payments, vehicle telematics and inverter feeds are **simulated**. Nothing here is connected to real equipment or money, and no environment is deployed. Current readiness, with evidence: [docs/63](docs/63-feature-readiness.md).
+
+**New here? Start with the [developer handbook](docs/handbook/README.md)** and its [first-day checklist](docs/handbook/12-onboarding.md).
+
+| Path | What | Run (port) |
 |---|---|---|
-| `apps/driver` | Tropos Driver — Expo SDK 57 / React Native 0.86 (iOS, Android, web) | `npm run dev:driver` |
-| `apps/operations` | Tropos Operations — API-backed console for operators, fleets, organisations, ministry, site owners and platform admins | `npm run dev:operations` |
-| `apps/energy` | Tropos Energy — solar and storage asset management (Vite/React) | `npm run dev:energy` |
-| `services/core-api` | Tropos Core API — Node 22, Hono, PostgreSQL/PGlite | `npm run dev:api` |
-| `packages/shared` | Domain model, validation, units, RBAC, methodologies, fixtures | — |
-| `packages/api-client` | Typed client used by every app | — |
+| `services/core-api` | Tropos Core API — Node 22, Hono, PostgreSQL/PGlite | `npm run dev:api` (4000) |
+| `apps/driver` | Tropos Driver — Expo SDK 57 / React Native 0.86 (iOS, Android, web) | `npm run dev:driver` (8081, web) |
+| `apps/operations` | Tropos Operations — operators, fleets, organisations, ministry, site owners, platform admins | `npm run dev:operations` (5175 dev; 3000 production server) |
+| `apps/energy` | Tropos Energy — solar and storage asset management | `npm run dev:energy` (5174) |
+| `apps/transition` | Tropos Transition — energy-transition MRV for governments | `npm run dev:transition` (5176) |
+| `packages/shared` | Domain model and rules: units, money, RBAC, capabilities, energy KPIs, Transition indicators, fixtures | — |
+| `packages/api-client` | Typed client and sign-in helpers used by every app | — |
 | `packages/design-tokens` | Brand tokens shared by mobile and web | — |
-| `database/migrations` | PostgreSQL schema with row-level security | `npm run db:migrate` |
-| `docs/` | Developer onboarding package | start at [docs/README.md](docs/README.md) |
+| `database/migrations` | PostgreSQL schema with row-level security (0001–0034) | `npm run db:migrate` |
+| `docs/` | [Handbook](docs/handbook/README.md), ADRs, OpenAPI, runbooks, historical phase reports | [docs/README.md](docs/README.md) |
 
 ## Quick start
 
 ```sh
 nvm use 22            # Node 22+
 npm install
-npm run demo          # everything: open http://localhost:3000/start.html (Tropos Experience Centre)
-npm run dev           # Core API :4000 · Energy :5174 · Operations :3000 (no Driver)
-npm run dev:driver    # Driver in the browser (demo data); see docs/08-setup.md for devices
+npm run demo          # everything; open http://localhost:3000/start.html (Tropos Experience Centre); Ctrl+C stops it
+npm run dev           # Core API :4000 · Energy :5174 · Transition :5176 · Operations :3000 (no Driver)
 ```
 
-No database needed for development: the API runs on embedded **PGlite** (real
-Postgres compiled to WASM) and seeds synthetic data on start. Set
-`DATABASE_URL` to use PostgreSQL.
-
-Sandbox sign-in uses synthetic accounts such as `operator@example.invalid`,
-`energy.manager@example.invalid`, `ministry@example.invalid` (full list in
-[docs/04-api.md](docs/04-api.md#sandbox-accounts)).
+- **No database needed for development.** The API runs on embedded **PGlite** (PostgreSQL compiled to WASM) and seeds synthetic data on start. Set `DATABASE_URL` to use PostgreSQL.
+- **Sign-in in the sandbox** uses synthetic accounts such as `operator@example.invalid`, `energy.manager@example.invalid` and `transition.viewer@example.invalid`. Full list: [handbook §4.4](docs/handbook/04-local-setup.md#44--synthetic-demonstration-accounts).
+- **More detail** (running each app separately, configuration, PostgreSQL, Replit and port conflicts): [docs/handbook/04-local-setup.md](docs/handbook/04-local-setup.md).
 
 ## Quality gates
 
 ```sh
-npm run check         # secret scan + typecheck (6 workspaces) + unit/API tests
-npm run e2e:prepare   # build Driver web (demo + live)
-npm run test:e2e      # Playwright: Driver, Energy, Operations, accessibility
+npm run check         # secret scan, vendored-asset and documentation checks, typecheck (all workspaces), unit and API tests
+npm run e2e:prepare   # build the web apps and the Driver web exports
+npm run test:e2e      # Playwright: Driver, Energy, Operations, Transition, accessibility
+npm run docs:generate # regenerate docs/57 and the handbook's reference pages after schema, API or client changes
 ```
 
-CI (`.github/workflows/ci.yml`) runs all of the above, plus the API suite on
-PostgreSQL 16 as a non-superuser so row-level security is genuinely enforced.
+CI (`.github/workflows/ci.yml`) runs all of the above, plus:
+- the API suite on PostgreSQL 16 as a non-superuser, so row-level security is genuinely enforced;
+- backup and restore drills;
+- a container smoke test.
 
 ## Ground rules
 
-1. `main` is protected; work on feature branches with reviewed PRs.
-2. Never commit secrets, `.env`, real customer/driver/energy data, or the
-   confidential business case.
+1. `main` is protected; work on feature branches with reviewed PRs. The latest tested branch and the consolidation plan for the stacked PRs are in [docs/66 §6](docs/66-release-candidate.md).
+2. Never commit secrets, `.env`, real customer, driver or energy data, or the confidential business case.
 3. Never display a reading without its source and freshness; unknown is "—".
-4. No real charger, inverter, battery, vehicle or payment connection without a
-   written, authorised integration-test plan (see [docs/06-integrations.md](docs/06-integrations.md)).
+4. No real charger, inverter, battery, vehicle or payment connection without a written, authorised integration-test plan ([docs/06](docs/06-integrations.md)).
 5. Equipment control (`energy.control`) is disabled platform-wide by design.

@@ -1,3 +1,5 @@
+> **Historical (Phase 1).** Kept as a record of decisions and evidence at the time; some statements are out of date. Current reference: [Overview](handbook/01-overview.md) in the [developer handbook](handbook/README.md).
+
 # 1–3 · Executive overview, products and inventory
 
 ## Executive overview

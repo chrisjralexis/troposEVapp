@@ -1,3 +1,5 @@
+> **Historical (Phase 1).** Kept as a record of decisions and evidence at the time; some statements are out of date. Current reference: [the generated API reference](handbook/reference/api.md) in the [developer handbook](handbook/README.md).
+
 # 7 · API documentation
 
 - Machine-readable spec: [api/openapi.yaml](api/openapi.yaml) (OpenAPI 3.1). `services/core-api/test/contract.test.ts` fails if the spec and the implemented routes differ.

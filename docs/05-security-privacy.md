@@ -1,3 +1,5 @@
+> **Historical (Phase 1).** Kept as a record of decisions and evidence at the time; some statements are out of date. Current reference: [Security model](handbook/06-security.md) in the [developer handbook](handbook/README.md).
+
 # 8 · Security, privacy and data governance
 
 ## Implemented and tested

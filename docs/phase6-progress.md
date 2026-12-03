@@ -1,3 +1,5 @@
+> **Historical phase record.** Describes the state at the end of that phase. Current reference: the [developer handbook](handbook/README.md).
+
 # Phase 6 · Progress checkpoint
 
 - **Branch:** `feature/tropos-phase6-pilot-transition`, from RC-1 `15e89c5` (Phase 5.5 head, draft PR #10).

@@ -1,3 +1,5 @@
+> **Historical phase record.** Describes the state at the end of that phase. Current reference: the [developer handbook](handbook/README.md).
+
 # Tropos by REAP · Phase 5.5 completion report: ecosystem integrity, final polish, internal acceptance and developer handover
 
 - **Date:** 3 December 2026

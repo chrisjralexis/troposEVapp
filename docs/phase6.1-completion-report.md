@@ -1,3 +1,5 @@
+> **Historical phase record.** Describes the state at the end of that phase. Current reference: the [developer handbook](handbook/README.md).
+
 # Phase 6.1 completion report: institutional data integrity, pilot hardening and architecture consolidation
 
 3 December 2026 · branch `feature/tropos-phase6.1-integrity` · draft PR #12, stacked on #11. Nothing is merged; `main` is untouched.

@@ -1,3 +1,5 @@
+> **Historical phase record.** Describes the state at the end of that phase. Current reference: the [developer handbook](handbook/README.md).
+
 # Tropos by REAP · Phase 5.4 completion report: Driver experience, mobile reliability and consumer refinement
 
 - **Branch:** `feature/tropos-phase5.4-driver-experience`

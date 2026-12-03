@@ -1,3 +1,5 @@
+> **Historical (Phases 4–5).** Kept as a record of decisions and evidence at the time; some statements are out of date. Current reference: [the risk register (docs/64)](64-risk-register.md) in the [developer handbook](handbook/README.md).
+
 # 41 · Phase 4 engineering audit (internal)
 
 **What this is:** an internal code and architecture review by the development team on branch

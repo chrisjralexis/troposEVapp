@@ -1,0 +1,151 @@
+# 4 · Local setup, configuration and running the ecosystem
+
+## 4.1 · Prerequisites
+
+- Node.js **22** (`nvm use 22`) and npm 10 or later.
+- Nothing else is needed for development: the API uses embedded **PGlite** and seeds synthetic data on start.
+- **Optional:**
+  - PostgreSQL 16, to run the API and tests as CI does (§4.7);
+  - Docker, for the container smoke test;
+  - Expo Go or a simulator, for the Driver on a device ([docs/70](../70-driver-native-testing.md)).
+
+```sh
+git clone <repository> && cd <repository>
+git checkout feature/tropos-phase6.3-handover   # the latest tested branch; main is out of date (docs/66 §6)
+npm install
+cp .env.example .env                              # optional: defaults work for local development
+```
+
+## 4.2 · Run the whole ecosystem (recommended)
+
+```sh
+npm run demo
+```
+
+The command:
+- builds what is needed;
+- exports the Driver for the web on the first run (about a minute);
+- starts every app, prints the URLs, and checks each one is healthy.
+
+**Stop it with Ctrl+C.** It stops only the processes it started.
+
+**If a port is busy**, the demo lists it and exits without killing anything (`lsof -i :<port>` shows the owner).
+
+| App | URL | Notes |
+|---|---|---|
+| **Experience Centre** | http://localhost:3000/start.html | Guided journeys through every product; links sign you in as the right synthetic account |
+| Tropos Operations | http://localhost:3000 | production server (`apps/operations/server.mjs`); `?mode=demo` shows the labelled design samples |
+| Tropos Energy | http://localhost:5174 | |
+| Tropos Transition | http://localhost:5176 | |
+| Tropos Driver (web) | http://localhost:8081 | the web export of the mobile app; best at phone width |
+| Tropos Core API | http://localhost:4000 | `/healthz`, `/readyz`, `/v1/meta` |
+
+Smoke-test the demo without leaving it running: `npm run demo:smoke`. It checks that every Experience Centre link resolves.
+
+**`npm run dev`** (`scripts/dev-all.mjs`) is the lighter alternative: Core API, Energy, Transition and Operations, without the Driver.
+
+## 4.3 · Run one application at a time
+
+Start Core first, then the app you need, in separate terminals.
+
+| Command | Starts | Port |
+|---|---|---|
+| `npm run dev:api` | Core API with reload (`tsx watch`) on PGlite, auto-seeded | 4000 |
+| `npm run dev:operations` | Operations, Vite dev server | 5175 (dev) — `npm run start -w tropos-operations` serves the production build on 3000 |
+| `npm run dev:energy` | Energy, Vite dev server | 5174 |
+| `npm run dev:transition` | Transition, Vite dev server | 5176 |
+| `npm run dev:driver` | Driver for the web (`expo start --web`) | 8081 |
+
+- The Vite dev servers proxy `/api` to `TROPOS_API_PROXY` (default `http://localhost:4000`).
+- The Driver uses bundled demo data unless `EXPO_PUBLIC_TROPOS_API_URL` is set: `EXPO_PUBLIC_TROPOS_API_URL=http://localhost:4000 npm run dev:driver`.
+- Driver on a phone or simulator: `npm run start -w tropos-driver`; see [docs/70](../70-driver-native-testing.md) and the versioned Expo documentation.
+
+## 4.4 · Synthetic demonstration accounts
+
+In demo and development, sign in by choosing an account; there are no passwords. Every address is on `example.invalid`, and none is a real person.
+
+| Account | Role | Product |
+|---|---|---|
+| `driver.demo@example.invalid` | driver | Driver |
+| `fleet.driver@example.invalid`, `shuttle.driver@example.invalid` | driver (fleet vehicle assigned) | Driver, Operations (fleet driver) |
+| `operator@example.invalid` | charge_operator (REAP) | Operations: operator |
+| `finance.controller@example.invalid` | charge_operator (REAP), the second person for reconciliation | Operations |
+| `operator.green@example.invalid` | charge_operator (another operator; for isolation tests) | Operations |
+| `fleet.manager@example.invalid` | fleet_manager | Operations: fleet |
+| `org.admin@example.invalid` | org_admin (government fleet) | Operations: organisation |
+| `ministry@example.invalid` | gov_analyst | Operations: ministry |
+| `host@example.invalid` | site_owner | Operations: site owner |
+| `admin@example.invalid`, `admin2@example.invalid` | platform_admin (two, for four-eyes approvals) | Operations: platform |
+| `energy.manager@example.invalid` | energy_manager | Energy |
+| `facilities@example.invalid` | energy_owner (client) | Energy |
+| `technician@example.invalid` | om_technician | Energy |
+| `transition.contributor@example.invalid` (utility), `transition.regulator-data@…`, `transition.stats-data@…`, `transition.ministry-data@…` | contributor per agency (Grenada, synthetic) | Transition |
+| `transition.reviewer@example.invalid` | reviewer (Grenada) | Transition |
+| `transition.publisher@example.invalid` | publisher (Grenada) | Transition |
+| `transition.viewer@example.invalid` | viewer (Grenada) | Transition |
+| `transition.islanda@example.invalid`, `transition.islandb@example.invalid` | officers of the fictional Islands A and B | Transition |
+| `transition.regional@example.invalid` | regional analyst | Transition: regional view |
+
+**Source of truth:**
+- commercial accounts: `packages/shared/src/fixtures/ecosystem.ts`;
+- Transition accounts: `packages/shared/src/fixtures/transition.ts`.
+
+## 4.5 · Configuration
+
+Every setting is in `.env.example`, with comments. The full generated list with types and defaults is in [docs/57 §4](../57-reference.md).
+
+| Setting | Development default | Notes |
+|---|---|---|
+| `TROPOS_ENV` | development | `test` in the test harness; `staging` and `production` refuse demo shortcuts |
+| `DATABASE_URL` | empty = PGlite in memory | Set `PGLITE_DIR` to keep the PGlite data between restarts |
+| `AUTH_MODE` | dev | `oidc` with `OIDC_*` outside demo |
+| `DEPLOYMENT_PROFILE`, `CAP_*` | sandbox | Capability matrix in [docs/57 §2](../57-reference.md). `CAP_TRANSITION_MRV=live` turns Transition on outside the demo profiles |
+| `AUTO_SEED` | on | Synthetic seed; refused in production |
+| `REPORTS_INCLUDE_SYNTHETIC` | on in demo, off elsewhere | Refused in production |
+| `OBJECT_STORAGE` | local (`.data/objects`) | `s3` for any S3-compatible private bucket |
+| `TROPOS_API_URL` | http://127.0.0.1:4000 | Used by the web servers (`server.mjs`) to reach Core |
+
+**Never put a secret in `.env.example`, a `EXPO_PUBLIC_*` variable or the repository.** `npm run check:secrets` scans for them.
+
+## 4.6 · Database: migrate and seed
+
+| Command | Does |
+|---|---|
+| `npm run db:migrate` | Applies `database/migrations/*.sql` in order. Each is recorded with a checksum, and start-up refuses an edited applied migration |
+| `npm run db:seed` | Loads the synthetic fixtures (demo and development only) |
+| `npm run db:preflight -- postgres://…` | Read-only checks before migrating an existing database (exit 1 = stop) |
+
+The API applies migrations at start-up; with `AUTO_SEED=on` it also seeds. **Never edit a migration that has been applied or pushed; add a new one.**
+
+## 4.7 · PostgreSQL locally, as CI runs it
+
+Row-level security is enforced only for a non-superuser, so create a non-superuser owner:
+
+```sh
+psql -U postgres -c "CREATE USER tropos_owner PASSWORD 'devpass' CREATEROLE;"
+psql -U postgres -c "CREATE DATABASE tropos_test OWNER tropos_owner;"
+TEST_DATABASE_URL=postgres://tropos_owner:devpass@localhost:5432/tropos_test npm test -w @tropos/core-api
+```
+
+Migration 0005 creates the non-login role `tropos_app`. The API connects with the owner login and switches to `tropos_app` inside every request transaction, so RLS applies.
+
+## 4.8 · Replit
+
+`.replit` runs `npm install && npm run demo` and exposes these ports:
+
+| Local port | External port | App |
+|---|---|---|
+| 3000 | 80 | Operations and the Experience Centre |
+| 5174 | 3001 | Energy |
+| 4000 | 3002 | Core API |
+| 8081 | 3003 | Driver (web) |
+| 5176 | 3004 | Transition |
+
+Open the webview on port 3000, at `/start.html`. **Use a private preview only: synthetic data, not for public deployment.**
+
+## 4.9 · Common problems
+
+See [10 · Troubleshooting](10-troubleshooting.md). The most common are:
+- a busy port (§4.2);
+- a Driver web export that is out of date (`npm run demo -- --rebuild`);
+- PGlite data from an older branch (delete `PGLITE_DIR`).

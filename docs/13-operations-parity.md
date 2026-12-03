@@ -1,3 +1,5 @@
+> **Historical (Phase 2).** Kept as a record of decisions and evidence at the time; some statements are out of date. Current reference: [the Operations guide](handbook/products/operations.md) in the [developer handbook](handbook/README.md).
+
 # 13 · Tropos Operations: design parity, API wiring and UAT
 
 Status as of 30 Nov 2026, branch `feature/tropos-ecosystem-beta-readiness`.

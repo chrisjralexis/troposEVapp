@@ -1,3 +1,5 @@
+> **Historical phase record.** Describes the state at the end of that phase. Current reference: the [developer handbook](handbook/README.md).
+
 # Phase 6.2 progress: advanced energy intelligence, institutional reporting and financial operations
 
 - **Branch:** `feature/tropos-phase6.2-intelligence`, created from `feature/tropos-phase6.1-integrity` at `1366353`. That commit's CI passed all four jobs (429 PostgreSQL API tests, 85 browser tests).

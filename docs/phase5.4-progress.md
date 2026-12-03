@@ -1,3 +1,5 @@
+> **Historical phase record.** Describes the state at the end of that phase. Current reference: the [developer handbook](handbook/README.md).
+
 # Phase 5.4 · Progress checkpoint
 
 - **Branch:** `feature/tropos-phase5.4-driver-experience`, from Phase 5.3 `8e847c2` (CI green)

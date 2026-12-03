@@ -1,3 +1,5 @@
+> **Historical (Phase 1).** Kept as a record of decisions and evidence at the time; some statements are out of date. Current reference: [Development and testing](handbook/05-development.md) in the [developer handbook](handbook/README.md).
+
 # 16 · Testing procedures and results
 
 ## How to run

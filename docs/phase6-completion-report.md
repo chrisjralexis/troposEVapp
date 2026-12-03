@@ -1,3 +1,5 @@
+> **Historical phase record.** Describes the state at the end of that phase. Current reference: the [developer handbook](handbook/README.md).
+
 # Tropos by REAP · Phase 6 session report: pilot deployment, production integration and Tropos Transition
 
 - **Date:** 3 December 2026

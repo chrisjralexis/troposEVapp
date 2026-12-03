@@ -5,7 +5,7 @@
 
 **Units** are in column-name suffixes: `_minor` = integer minor currency units (cents) with a separate `currency`; `_kwh`, `_kw`, `_kwp`, `_mw`, `_mwh`, `_mwp`; `_pct` = percent 0–100; `_bps` = basis points; `_s` = seconds; `_m2` = per square metre. Timestamps are `timestamptz`, stored in UTC.
 
-**Row-level security (RLS):** the application connects as `tropos_app` and every request runs with its tenant list or jurisdiction membership set (services/core-api/src/db/db.ts). "RLS" below lists each table's policies; tables without RLS hold no customer data or are reachable only through reviewed privileged paths (docs/security/privileged-paths.json).
+**Row-level security (RLS):** every request transaction switches to the non-owner role `tropos_app` (`SET LOCAL ROLE`) with the caller's tenant list and user id set (services/core-api/src/db/db.ts); the owner role is used for migrations and the reviewed `db.sys()` paths. "RLS" below lists each table's policies; tables without RLS hold no customer data or are reachable only through reviewed privileged paths (docs/security/privileged-paths.json).
 
 **Tables:** 88. **Migrations:** 34.
 

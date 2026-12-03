@@ -1,3 +1,5 @@
+> **Historical (Phase 4).** Kept as a record of decisions and evidence at the time; some statements are out of date. Current reference: [the pilot and beta programme (docs/60)](60-beta-programme.md) in the [developer handbook](handbook/README.md).
+
 # 51 · Closed-beta package (Phase 4)
 
 > **Status (Phase 5 reconciliation):** this document gives instructions for tests that are still to be run.

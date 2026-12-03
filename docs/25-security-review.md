@@ -1,3 +1,5 @@
+> **Historical (Phase 3).** Kept as a record of decisions and evidence at the time; some statements are out of date. Current reference: [Security model and the risk register](handbook/06-security.md) in the [developer handbook](handbook/README.md).
+
 # 25 · Structured security review (Phase 3)
 
 **Scope:** Core API, Operations, Energy, Driver, database, CI, deployment templates at branch

@@ -1,3 +1,5 @@
+> **Historical (Phase 1).** Kept as a record of decisions and evidence at the time; some statements are out of date. Current reference: [Database and the generated data dictionary](handbook/07-database.md) in the [developer handbook](handbook/README.md).
+
 # 6 · Shared data model and database schema
 
 Migrations: [`database/migrations`](../database/migrations). Applied by `npm run db:migrate` (tracked in `schema_migrations`). Conventions are in [standards/DATA-STANDARDS.md](standards/DATA-STANDARDS.md).

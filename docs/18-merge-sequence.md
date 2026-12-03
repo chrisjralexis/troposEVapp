@@ -1,3 +1,5 @@
+> **Historical (Phase 2).** Kept as a record of decisions and evidence at the time; some statements are out of date. Current reference: [the consolidation plan (docs/66 §6)](66-release-candidate.md) in the [developer handbook](handbook/README.md).
+
 # 18 · Branches and merge sequence (updated Phase 5.5, 3 Dec 2026)
 
 **Nothing has been merged.** No branch is merged without REAP's explicit approval, and `main` has never been pushed to.

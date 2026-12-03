@@ -1,3 +1,5 @@
+> **Historical phase record.** Describes the state at the end of that phase. Current reference: the [developer handbook](handbook/README.md).
+
 # Tropos by REAP · Phase 5.3 completion report: enterprise application experience and product refinement
 
 - **Branch:** `feature/tropos-phase5.3-enterprise-experience`

@@ -1,3 +1,5 @@
+> **Historical (Phases 1–5).** Kept as a record of decisions and evidence at the time; some statements are out of date. Current reference: [Technical debt and outstanding development](handbook/11-technical-debt.md) in the [developer handbook](handbook/README.md).
+
 # 18–21 · Known limitations, technical debt, backlog and acceptance criteria
 
 > **Superseded for current status (Phase 5.5, 3 Dec 2026).** This document is kept as the record of when it was written. For current status, read [62-developer-handover.md](62-developer-handover.md) and the feature-readiness matrix in [63-feature-readiness.md](63-feature-readiness.md).

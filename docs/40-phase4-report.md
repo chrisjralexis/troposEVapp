@@ -1,3 +1,5 @@
+> **Historical (Phase 4).** Kept as a record of decisions and evidence at the time; some statements are out of date. Current reference: [the developer handbook](handbook/README.md) in the [developer handbook](handbook/README.md).
+
 # 40 · Phase 4 report: production engineering, deployment readiness and commercial integration
 
 **For:** Christopher Alexis, REAP

@@ -27,7 +27,7 @@
 |---|---|---|---|
 | 1 | Targeted safety fixes from the independent evaluation (§8) | **Done** | WS1 commit |
 | 2 | Source-code documentation of critical modules (§2), generated schema and API references | **Done** | WS2 commit |
-| 3 | Developer handbook, diagrams, product guides, generated schema and API references, doc checks (§3–7, §10) | | |
+| 3 | Developer handbook, diagrams, product guides, client → API map, documentation quality control (§3–7, §9–10) | **Done** | WS3 commit |
 | 4 | README, setup, demo verification, quality gates, report, PR (§9, §11–12) | | |
 
 ## 1. Targeted safety fixes (§8): done
@@ -88,3 +88,26 @@ The other service files already had good headers and inline comments, so nothing
 - New npm scripts: `npm run docs:generate` and `npm run docs:check`.
 
 **Defect found and fixed: `docs/api/openapi.yaml` was not valid YAML.** 129 unquoted summaries inside flow mappings broke parsing, so standard OpenAPI tools could not load the contract. The contract test only matched lines with regexes and missed it. The summaries are now quoted, and the contract test parses the file and requires a summary and responses for every operation. `yaml` is now a declared dev dependency (it was used only transitively).
+
+## 3. Handbook, diagrams, product guides and documentation control (§3–7, §9–10): done
+
+**`docs/handbook/`** is now the single authoritative entry point:
+- **Pages 01–13:** overview, architecture, diagrams, local setup, development, security, database, integrations, deployment, troubleshooting, technical debt, onboarding, and launch prerequisites with the REAP decisions D-1 to D-10.
+- **Five product guides,** each with a screen → code → API table.
+- **Diagrams:** 11 Mermaid diagrams, each labelled implemented, simulated, planned or external. All 11 were rendered with `mermaid@11.4.1` in Chromium; two syntax errors were found and fixed.
+- **New generated reference:** `reference/client-api-map.md` (`scripts/gen-client-map.ts`) lists, for every client file, the endpoints it calls, including calls made through the typed client's 50 methods.
+
+**Documentation quality control:**
+- `docs/README.md` now separates current, generated and historical documents.
+- 26 superseded numbered documents and all earlier phase reports carry a *Historical* banner naming their current replacement. No content was deleted.
+- Single sources of truth are named in the handbook index.
+
+**Corrections found while verifying against the code:**
+- The README omitted Transition and pointed at the superseded readiness matrix.
+- `.env.example` lacked `CAP_TRANSITION_MRV` and `REPORTS_INCLUDE_SYNTHETIC`, and its `CORS_ORIGINS` omitted :5176.
+- `.replit` did not expose Transition (5176).
+- Two documentation claims were wrong:
+  - the app does not *connect* as `tropos_app`; each request transaction switches to it (`SET LOCAL ROLE`);
+  - the capability gate returns 503, not 404/403.
+
+**CI gap fixed.** The CI checks job ran individual steps instead of `npm run check`, so the generated-reference drift checks (including the existing one for `docs/57`) never ran in CI. A step now runs `npm run docs:check`.

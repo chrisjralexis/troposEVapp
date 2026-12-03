@@ -1,3 +1,5 @@
+> **Historical (Phase 2).** Kept as a record of decisions and evidence at the time; some statements are out of date. Current reference: [the Driver guide](handbook/products/driver.md) in the [developer handbook](handbook/README.md).
+
 # 15 · Tropos Driver: API completion and state structure
 
 Status as of 30 Nov 2026, branch `feature/tropos-ecosystem-beta-readiness`.
