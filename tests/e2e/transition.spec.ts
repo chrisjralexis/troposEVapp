@@ -93,12 +93,13 @@ test('an incomplete national dataset gives unavailable indicators with the reaso
 
 test('NDC targets are compared with a comparable indicator; the declared status is kept apart', async ({ page }) => {
   await as(page, 'transition.viewer@example.invalid', '#/ndc/GD');
-  const e1 = page.getByRole('row').filter({ hasText: 'E-1' });
+  // The first E-1 row is the targets table (the trajectory table below also lists E-1).
+  const e1 = page.getByRole('row').filter({ hasText: 'E-1' }).first();
   await expect(e1).toContainText('8.4 %');
   await expect(e1).toContainText('41.6 % to go');
   await expect(e1).toContainText('declared baseline');
   await expect(e1).toContainText('declared, not calculated');
-  await expect(page.getByRole('row').filter({ hasText: 'X-1' })).toContainText('greenhouse-gas inventory');
+  await expect(page.getByRole('row').filter({ hasText: 'X-1' }).first()).toContainText('greenhouse-gas inventory');
 });
 
 test('a corrected dataset supersedes the earlier release, which stays readable; a manifest is recorded', async ({ page }) => {
@@ -178,4 +179,18 @@ test('guided submission: template for the country\'s systems, a check that store
   await expect(page.getByRole('alert')).toContainText('State every row');
   const r = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
   expect(r.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical').map((v) => v.id)).toEqual([]);
+});
+
+test('project register: stages apart, pipeline scenario labelled as a projection; NDC workspace shows milestones and policies', async ({ page }) => {
+  await as(page, 'transition.viewer@example.invalid', '#/register/GD');
+  await expect(page.getByRole('row', { name: /^approved 1 10/ })).toBeVisible();
+  const sc = page.getByRole('note', { name: 'Pipeline scenario' });
+  await expect(sc).toContainText('SCENARIO — not installed capacity');
+  await expect(sc).toContainText('PROJECTION');
+  const r = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
+  expect(r.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical').map((v) => v.id)).toEqual([]);
+  await page.goto(`${BASE}/#/ndc/GD`);
+  await expect(page.getByRole('heading', { name: 'Trajectories, interim milestones and projections' })).toBeVisible();
+  await expect(page.getByRole('row').filter({ hasText: 'Planned pipeline (synthetic)' })).toContainText('2027: 20 %');
+  await expect(page.getByRole('row').filter({ hasText: 'National energy policy (synthetic)' }).first()).toContainText('superseded');
 });

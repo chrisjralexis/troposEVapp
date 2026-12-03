@@ -392,8 +392,19 @@ function Register({ client, code }: { client: Client; code: string }) {
         <div className="card tile"><div className="l">Pipeline (planned, under construction)</div><div className="v">{n(t.pipeline.acMw, 'MW AC')}</div><div className="sub">{n(t.pipeline.dcMwp, 'MWp DC')} · storage {n(t.pipeline.storageMw, 'MW')} / {n(t.pipeline.storageMwh, 'MWh')}</div></div>
       </div>
       <p className="sub">{t.note}</p>
+      <h3 style={{ fontSize: 14 }}>By stage</h3>
+      <table><thead><tr><th>Stage</th><th className="num">Projects</th><th className="num">MW AC</th><th className="num">MWp DC</th><th className="num">Storage MW / MWh</th></tr></thead>
+        <tbody>{d.data.stages.map((x: any) => <tr key={x.stage}><td>{x.stage.replace(/_/g, ' ')}</td><td className="num">{x.projects}</td><td className="num">{n(x.acMw)}</td><td className="num">{n(x.dcMwp)}</td><td className="num">{x.storageMw == null ? '—' : `${x.storageMw} / ${n(x.storageMwh)}`}</td></tr>)}</tbody></table>
+      {d.data.pipelineScenario?.baseline ? (
+        <div className="card" style={{ margin: '12px 0', borderStyle: 'dashed' }} role="note" aria-label="Pipeline scenario">
+          <b>{d.data.pipelineScenario.label}</b>
+          <div className="sub">Baseline {d.data.pipelineScenario.baseline.period}: renewable capacity share {d.data.pipelineScenario.baseline.share} % ({n(d.data.pipelineScenario.baseline.reMw)} of {n(d.data.pipelineScenario.baseline.totalMw)} MW AC, operational).{d.data.pipelineScenario.target ? ` Target ${d.data.pipelineScenario.target.code}: ${d.data.pipelineScenario.target.value} ${d.data.pipelineScenario.target.unit} by ${d.data.pipelineScenario.target.year}.` : ''}</div>
+          <table><thead><tr><th>Year</th><th className="num">Renewable MW added (cumulative, if built as planned)</th><th className="num">Projected renewable capacity share</th></tr></thead>
+            <tbody>{d.data.pipelineScenario.steps.map((x: any) => <tr key={x.year}><td>{x.year}</td><td className="num">{x.addedReMw}</td><td className="num">{x.projectedReCapacityShare} % <span className="pill warn">PROJECTION</span></td></tr>)}</tbody></table>
+          <ul className="sub">{d.data.pipelineScenario.assumptions.map((a: string) => <li key={a}>{a}</li>)}</ul>
+        </div>) : null}
       <table><thead><tr><th>Project</th><th>System</th><th>Technology</th><th>Segment</th><th>Status</th><th className="num">MW AC</th><th className="num">MWp DC</th><th className="num">Storage MW / MWh</th><th>Year</th><th>Data</th></tr></thead>
-        <tbody>{d.data.projects.map((p: any, i: number) => <tr key={i}><td>{p.name}</td><td>{p.systemId}</td><td>{p.technology}</td><td>{p.segment.replace(/_/g, ' ')}</td><td>{p.status.replace(/_/g, ' ')}</td><td className="num">{n(p.acMw)}</td><td className="num">{n(p.dcMwp)}</td><td className="num">{p.storageMw == null ? '—' : `${p.storageMw} / ${n(p.storageMwh)}`}</td><td>{p.commissionedYear ?? '—'}</td><td><Status s={p.dataStatus} /></td></tr>)}</tbody></table>
+        <tbody>{d.data.projects.map((p: any, i: number) => <tr key={i}><td>{p.name}</td><td>{p.systemId}</td><td>{p.technology}</td><td>{p.segment.replace(/_/g, ' ')}</td><td>{p.status.replace(/_/g, ' ')}{p.plannedCommissioning ? <div className="sub">planned {p.plannedCommissioning}</div> : null}{p.responsibleOrg ? <div className="sub">{p.responsibleOrg}</div> : null}{p.milestones?.length ? <div className="sub">{p.milestones.map((m: any) => `${m.name} ${m.period} (${m.status})`).join('; ')}</div> : null}</td><td className="num">{n(p.acMw)}</td><td className="num">{n(p.dcMwp)}</td><td className="num">{p.storageMw == null ? '—' : `${p.storageMw} / ${n(p.storageMwh)}`}</td><td>{p.commissionedYear ?? '—'}</td><td><Status s={p.dataStatus} /></td></tr>)}</tbody></table>
     </section>
   );
 }
@@ -412,14 +423,33 @@ function Ndc({ client, code }: { client: Client; code: string }) {
             <td>{t.progress.assessed ? <><b>{n(t.progress.value)} {t.progress.unit}</b> <span className="sub">({t.progress.period})</span> <Status s={t.progress.inputStatus} /> <Coverage c={t.progress.coverage} /><div><MethodLink m={t.progress.method} /></div>
               {t.progress.laterUnavailable ? <div className="sub">{t.progress.laterUnavailable.period}: unavailable ({t.progress.laterUnavailable.reason})</div> : null}</> : <span className="sub">{t.progress.reason ?? t.progress.note}</span>}</td>
             <td>{t.progress.gap != null ? <>{n(t.progress.gap)} {t.progress.unit} to go{t.progress.progressPct != null ? <div className="sub">{n(t.progress.progressPct)} % of the way from the {t.progress.baseline?.source === 'observed' ? 'observed' : 'declared'} baseline</div> : null}</> : '—'}</td>
-            <td>{t.implementationStatus.replace(/_/g, ' ')}<div className="sub">declared, not calculated</div></td></tr>))}</tbody></table>
+            <td>{t.implementationStatus.replace(/_/g, ' ')}<div className="sub">declared, not calculated</div>
+              {t.actions?.length ? <div className="sub">Actions: {t.actions.map((a: any) => `${a.title} (${a.status.replace(/_/g, ' ')}, declared)`).join('; ')}</div> : null}</td></tr>))}</tbody></table>
+      <h3 style={{ fontSize: 14 }}>Trajectories, interim milestones and projections</h3>
+      <table><thead><tr><th>Target</th><th>Observed (complete years)</th><th>Year to date (not comparable)</th><th>Interim milestones (declared)</th><th>Projections (scenarios, not observations)</th><th>Contributions</th></tr></thead>
+        <tbody>{d.data.targets.filter((t: any) => t.group === 'energy_and_transport').map((t: any) => { const tr = t.progress?.trajectory ?? [];
+          return <tr key={t.code}><td className="mono">{t.code}</td>
+            <td>{tr.filter((x: any) => x.kind === 'observed_complete_year').map((x: any) => `${x.period}: ${x.value == null ? '—' : x.value}`).join(' · ') || '—'}</td>
+            <td>{tr.filter((x: any) => x.kind === 'observed_year_to_date').map((x: any) => `${x.period}: ${x.value == null ? '—' : x.value}`).join(' · ') || '—'}</td>
+            <td>{(t.milestones ?? []).map((m: any) => `${m.period}: ${m.value} ${m.unit}`).join(' · ') || '—'}</td>
+            <td>{(t.projections ?? []).map((m: any) => `${m.period}: ${m.value} ${m.unit} (${m.scenario})`).join(' · ') || '—'}</td>
+            <td>{(t.contributions ?? []).map((m: any) => `${m.title}: ${m.value ?? '—'} ${m.unit ?? ''} (${m.status})`).join(' · ') || '—'}</td></tr>; })}</tbody></table>
+      <p className="sub">Economy-wide and other-sector commitments are listed above but tracked separately: they need the national greenhouse-gas inventory.</p>
+      {d.data.policy ? (<>
+        <h3 style={{ fontSize: 14 }}>Policies, deadlines and actions {d.data.policy.dataset.synthetic ? <span className="pill warn">SYNTHETIC</span> : null}</h3>
+        <table><thead><tr><th>Type</th><th>Title</th><th>Version or date</th><th>Status (declared)</th><th>Responsible</th></tr></thead>
+          <tbody>{[...d.data.policy.policies, ...d.data.policy.deadlines, ...d.data.policy.actions].map((x: any) => <tr key={`${x.type}${x.ref}`}><td>{x.type}</td><td>{x.title}</td><td>{x.policyVersion ? `v${x.policyVersion}` : ''} {x.date ?? ''}</td>
+            <td>{x.status.replace(/_/g, ' ')}{x.overdue ? <> <span className="pill warn">OVERDUE</span></> : null}</td><td>{x.responsible ?? '—'}</td></tr>)}</tbody></table>
+        <p className="sub">{d.data.policy.distinctions.observations}; projections are {d.data.policy.distinctions.projections}; {d.data.policy.distinctions.declaredStatus}.</p>
+      </>) : null}
     </section>
   );
 }
 
 
 const SCOPES: [string, string, string][] = [['generation', 'generation', 'Generation by technology + diesel fuel'], ['imports_exports', 'generation', 'Imports and exports (generation dataset)'],
-  ['capacity', 'capacity', 'Installed capacity and storage'], ['ev', 'ev', 'Electric vehicle registrations'], ['projects', 'projects', 'Renewable project register'], ['ndc', 'ndc', 'NDC targets']];
+  ['capacity', 'capacity', 'Installed capacity and storage'], ['ev', 'ev', 'Electric vehicle registrations'], ['projects', 'projects', 'Renewable project register'], ['ndc', 'ndc', 'NDC targets'],
+  ['policy', 'policy', 'Policy workspace: milestones, actions, deadlines, policies, projections']];
 
 /** Guided submission (Phase 6.2 §8): choose → template → file → check (nothing stored) → submit. */
 function Submissions({ client, j, canSubmit, notify }: { client: Client; j: { code: string; agencyId: string; agency: string }; canSubmit: boolean; notify: (m: string, t?: 'ok' | 'warn') => void }) {

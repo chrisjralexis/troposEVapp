@@ -8,7 +8,7 @@
 import type { Hono } from 'hono';
 import { z } from 'zod';
 import { computeIndicators, CURRENT_METHODS, DATASET_KINDS, deriveAnnual, monthRange, GENERATION_TECH, granularityOf, METHOD_REGISTER_VERSION, ndcProgress, PERIOD_RE, RENEWABLE_TECH, methodFor,
-  TRANSITION_FACTORS, TRANSITION_METHODS, validateSubmission, CSV_HEADERS, type CoverageDecl, type DataStatus, type IndicatorValue, type Observation } from '@tropos/shared';
+  TRANSITION_FACTORS, TRANSITION_METHODS, validateSubmission, CSV_HEADERS, INSTALLED_STAGES, PIPELINE_STAGES, PROJECT_STAGES, type CoverageDecl, type DataStatus, type IndicatorValue, type Observation } from '@tropos/shared';
 import { createHash } from 'node:crypto';
 import { approvalFor, insertObservation, methodApprovals, observations, OBS_KINDS, periodInputs, periodsOf, rangeInputs, reproduce, writeManifest, yearInputs } from '../services/transition-data';
 import type { Deps, Env } from './common';
@@ -47,6 +47,11 @@ export function registerTransition(app: Hono<Env>, deps: Deps) {
     const used = includeSynthetic() ? all : all.filter((d) => !d.synthetic);
     return { used, excludedSynthetic: all.length - used.length };
   }
+  /** Targets of the latest published NDC tracker (for checking policy milestones and projections against them). */
+  const ndcTargets = async (q: Queryable, code: string) => {
+    const nd = (await q.query<Row>(`SELECT id FROM transition_datasets WHERE jurisdiction=$1 AND kind='ndc' AND state='published' ORDER BY period_label DESC, version DESC LIMIT 1`, [code])).rows[0];
+    return nd ? (await q.query<Row>('SELECT code, unit FROM transition_ndc_targets WHERE dataset_id=$1', [nd.id])).rows.map((t) => ({ code: t.code as string, unit: (t.unit as string) ?? null })) : [];
+  };
   const basis = (datasets: Row[], excluded: number) => {
     const synthetic = datasets.some((d) => d.synthetic);
     const reasons = [
@@ -336,22 +341,44 @@ export function registerTransition(app: Hono<Env>, deps: Deps) {
     const code = CODE.parse(c.req.param('code'));
     await rolesIn(p, code);
     const r = await tx(p, async (q) => {
-      const pub = await published(q, code, { kind: 'projects' });
-      const latest = pub.used.at(-1);
+      const pub = await published(q, code);
+      const latest = pub.used.filter((d) => d.kind === 'projects').at(-1);
       const rows = latest ? (await q.query<Row>('SELECT * FROM transition_projects WHERE dataset_id=$1 ORDER BY status, technology, name', [latest.id])).rows : [];
-      return { latest, rows, pub };
+      // Baseline for the pipeline scenario: the latest complete year's operational capacity (published, coverage-checked).
+      const systems = (await q.query<Row>('SELECT id FROM transition_systems WHERE jurisdiction=$1', [code])).rows.map((x) => x.id as string);
+      let baseline: { period: string; reMw: number; totalMw: number; share: number } | null = null;
+      for (const y of [...periodsOf(pub.used).annual].reverse()) {
+        const yi = await yearInputs(q, pub.used, y, systems);
+        if (yi.basis === 'year_to_date' || yi.basis === 'none') continue;
+        const k = computeIndicators(yi.obs, systems, { allSystems: systems }).find((i) => i.indicator === 're_capacity_share')!;
+        if (k.status === 'calculated') { baseline = { period: y, reMw: k.numerator!, totalMw: k.denominator!, share: k.value! }; break; }
+      }
+      const capTarget = (await q.query<Row>(`SELECT t.code, t.target_value, t.target_year, t.unit FROM transition_ndc_targets t JOIN transition_datasets d ON d.id=t.dataset_id WHERE d.jurisdiction=$1 AND d.state='published' AND t.indicator='re_capacity_share' ORDER BY d.period_label DESC LIMIT 1`, [code])).rows[0] ?? null;
+      return { latest, rows, pub, baseline, capTarget };
     });
     const sum = (f: (x: Row) => boolean, k: string) => { const v = r.rows.filter(f).map((x) => x[k]).filter((x) => x != null).map(num); return v.length ? Math.round(v.reduce((a, b) => a + b, 0) * 100) / 100 : null; };
-    const op = (x: Row) => x.status === 'operational', pipe = (x: Row) => x.status === 'planned' || x.status === 'under_construction';
+    const installed = (x: Row) => (INSTALLED_STAGES as readonly string[]).includes(x.status as string), pipe = (x: Row) => (PIPELINE_STAGES as readonly string[]).includes(x.status as string);
+    const totalsFor = (f: (x: Row) => boolean) => ({ acMw: sum((x) => f(x) && x.technology !== 'battery', 'ac_mw'), dcMwp: sum((x) => f(x) && x.technology !== 'battery', 'dc_mwp'), storageMw: sum((x) => f(x) && x.technology === 'battery', 'storage_mw'), storageMwh: sum((x) => f(x) && x.technology === 'battery', 'storage_mwh') });
+    // Scenario, never presented as capacity: approved-or-later renewable projects added in their planned year, with
+    // fossil capacity held constant. Proposed and feasibility-stage projects are not counted.
+    const firm = r.rows.filter((x) => ['approved', 'procurement', 'under_construction'].includes(x.status as string) && x.technology !== 'battery' && (RENEWABLE_TECH as readonly string[]).includes(x.technology as string) && x.ac_mw != null && x.planned_commissioning);
+    const years = [...new Set(firm.map((x) => String(x.planned_commissioning).slice(0, 4)))].sort();
+    let add = 0;
+    const scenario = r.baseline ? years.map((y) => { add += firm.filter((x) => String(x.planned_commissioning).startsWith(y)).reduce((a, x) => a + num(x.ac_mw), 0);
+      return { year: y, addedReMw: Math.round(add * 100) / 100, projectedReCapacityShare: Math.round(((r.baseline!.reMw + add) / (r.baseline!.totalMw + add)) * 1000) / 10 }; }) : [];
     return c.json({
       jurisdiction: code, dataset: r.latest ? { id: r.latest.id, period: r.latest.period_label, version: num(r.latest.version) } : null,
+      stages: PROJECT_STAGES.filter((st) => st !== 'planned' || r.rows.some((x) => x.status === 'planned')).map((st) => ({ stage: st, projects: r.rows.filter((x) => x.status === st).length, ...totalsFor((x) => x.status === st) })),
       totals: {
-        commissioned: { acMw: sum((x) => op(x) && x.technology !== 'battery', 'ac_mw'), dcMwp: sum((x) => op(x) && x.technology !== 'battery', 'dc_mwp'), storageMw: sum((x) => op(x) && x.technology === 'battery', 'storage_mw'), storageMwh: sum((x) => op(x) && x.technology === 'battery', 'storage_mwh') },
-        pipeline: { acMw: sum((x) => pipe(x) && x.technology !== 'battery', 'ac_mw'), dcMwp: sum((x) => pipe(x) && x.technology !== 'battery', 'dc_mwp'), storageMw: sum((x) => pipe(x) && x.technology === 'battery', 'storage_mw'), storageMwh: sum((x) => pipe(x) && x.technology === 'battery', 'storage_mwh') },
-        note: 'Commissioned (operational) capacity and pipeline (planned, under construction) are never added together. AC, DC, storage power and storage energy are separate.',
+        commissioned: totalsFor(installed), pipeline: totalsFor(pipe), decommissioned: totalsFor((x) => x.status === 'decommissioned'),
+        note: 'Installed (commissioned, operational) and pipeline (proposed to under construction) capacity are never added together. AC, DC, storage power and storage energy are separate.',
       },
-      projects: r.rows.map((x) => ({ name: x.name, systemId: x.system_id, technology: x.technology, segment: x.segment, status: x.status, acMw: x.ac_mw == null ? null : num(x.ac_mw), dcMwp: x.dc_mwp == null ? null : num(x.dc_mwp),
-        storageMw: x.storage_mw == null ? null : num(x.storage_mw), storageMwh: x.storage_mwh == null ? null : num(x.storage_mwh), commissionedYear: x.commissioned_year ?? null, dataStatus: x.data_status })),
+      pipelineScenario: { label: 'SCENARIO — not installed capacity', baseline: r.baseline, steps: scenario,
+        assumptions: ['Only approved, procurement and under-construction renewable projects with a planned commissioning date are counted, in that year.', 'Proposed and feasibility-stage projects are excluded.', 'Fossil capacity is held at the baseline level; retirements are not modelled.', 'Battery storage is not generation capacity and is excluded.'],
+        target: r.capTarget ? { code: r.capTarget.code, value: r.capTarget.target_value == null ? null : num(r.capTarget.target_value), year: r.capTarget.target_year, unit: r.capTarget.unit } : null },
+      projects: r.rows.map((x) => ({ name: x.name, systemId: x.system_id, technology: x.technology, segment: x.segment, status: x.status, stageGroup: installed(x) ? 'installed' : pipe(x) ? 'pipeline' : x.status, acMw: x.ac_mw == null ? null : num(x.ac_mw), dcMwp: x.dc_mwp == null ? null : num(x.dc_mwp),
+        storageMw: x.storage_mw == null ? null : num(x.storage_mw), storageMwh: x.storage_mwh == null ? null : num(x.storage_mwh), commissionedYear: x.commissioned_year ?? null, dataStatus: x.data_status,
+        responsibleOrg: x.responsible_org ?? null, plannedCommissioning: x.planned_commissioning ?? null, milestones: x.milestones == null ? [] : (typeof x.milestones === 'string' ? JSON.parse(x.milestones as string) : x.milestones) })),
       dataBasis: basis(r.latest ? [r.latest] : [], r.pub.excludedSynthetic),
     });
   });
@@ -367,11 +394,23 @@ export function registerTransition(app: Hono<Env>, deps: Deps) {
       const targets = ndc ? (await q.query<Row>('SELECT * FROM transition_ndc_targets WHERE dataset_id=$1 ORDER BY code', [ndc.id])).rows : [];
       const systems = (await q.query<Row>('SELECT id FROM transition_systems WHERE jurisdiction=$1', [code])).rows.map((x) => x.id as string);
       // National indicators for every annual period with published data (stock/flow rules and coverage apply).
+      // Complete years only are comparable with an annual target; a year to date is shown in the trajectory, labelled.
       const byYear = new Map<string, { ind: IndicatorValue[]; datasets: Row[] }>();
-      for (const y of periodsOf(pub.used).annual) { const inp = await periodInputs(q, pub.used, y); byYear.set(y, { ind: computeIndicators(inp.obs, systems, { allSystems: systems }), datasets: inp.datasets }); }
-      return { ndc, targets, byYear, pub };
+      const ytd = new Map<string, { ind: IndicatorValue[]; through: string | null }>();
+      for (const y of periodsOf(pub.used).annual) {
+        const inp = await yearInputs(q, pub.used, y, systems);
+        const ind = computeIndicators(inp.obs, systems, { allSystems: systems });
+        if (inp.basis === 'year_to_date') ytd.set(y, { ind, through: inp.through }); else if (inp.basis !== 'none') byYear.set(y, { ind, datasets: inp.datasets });
+      }
+      const pol = pub.used.filter((d) => d.kind === 'policy').at(-1);
+      const items = pol ? (await q.query<Row>('SELECT * FROM transition_policy_items WHERE dataset_id=$1 ORDER BY record_type, ref', [pol.id])).rows : [];
+      return { ndc, targets, byYear, ytd, pub, pol, items };
     });
     const years = [...r.byYear.keys()].sort();
+    const item = (x: Row) => ({ type: x.record_type, ref: x.ref, targetCode: x.target_code ?? null, title: x.title, date: x.item_date == null ? null : String(x.item_date instanceof Date ? (x.item_date as Date).toISOString().slice(0, 10) : x.item_date).slice(0, 10),
+      period: x.period_label ?? null, value: x.value == null ? null : num(x.value), unit: x.unit ?? null, status: x.status, responsible: x.responsible ?? null, evidenceRef: x.evidence_ref ?? null,
+      conditionality: x.conditionality ?? null, policyVersion: x.policy_version ?? null, scenario: x.scenario ?? null, note: x.note ?? null });
+    const today = deps.now().toISOString().slice(0, 10);
     return c.json({
       jurisdiction: code, dataset: r.ndc ? { id: r.ndc.id, period: r.ndc.period_label, version: num(r.ndc.version), evidenceRef: r.ndc.evidence_ref ?? null, source: r.ndc.source_statement } : null,
       targets: r.targets.map((t) => {
@@ -381,6 +420,9 @@ export function registerTransition(app: Hono<Env>, deps: Deps) {
           declaredStatus: { implementationStatus: t.implementation_status, declaredBy: t.responsible_agency ?? 'the responsible institution', note: 'Implementation status as declared by the institution, not calculated.' },
           implementationStatus: t.implementation_status,
           targetProvenance: r.ndc ? { datasetId: r.ndc.id, version: num(r.ndc.version), evidenceRef: t.evidence_ref ?? r.ndc.evidence_ref ?? null, synthetic: !!r.ndc.synthetic } : null };
+        const linked = r.items.filter((x) => x.target_code === t.code).map(item);
+        Object.assign(target, { group: ['economy_wide', 'other_sector'].includes(t.scope as string) ? 'economy_wide_and_other' : 'energy_and_transport',
+          milestones: linked.filter((x) => x.type === 'milestone'), projections: linked.filter((x) => x.type === 'projection'), actions: linked.filter((x) => x.type === 'action'), contributions: linked.filter((x) => x.type === 'contribution') });
         if (t.scope === 'economy_wide') return { ...target, progress: { assessed: false, note: 'Economy-wide progress needs the national greenhouse-gas inventory; Tropos does not infer it from energy indicators.' } };
         if (!t.indicator) return { ...target, progress: { assessed: false, note: 'No indicator is linked to this target.' } };
         const m = methodFor(t.indicator as string);
@@ -399,9 +441,19 @@ export function registerTransition(app: Hono<Env>, deps: Deps) {
           laterUnavailable: latestYear && newest && years.at(-1) !== latestYear ? { period: years.at(-1), reason: newest.reason } : null,
           baseline: prog.baseline, gap: prog.gap, progressPct: prog.progressPct,
           indicatorProvenance: latestYear ? r.byYear.get(latestYear)!.datasets.map(dsRef) : [],
+          // Observed trajectory: complete years (comparable) and any year to date (labelled, not comparable).
+          trajectory: [...years.map((y) => { const i = r.byYear.get(y)!.ind.find((x) => x.indicator === t.indicator); return { period: y, kind: 'observed_complete_year', value: i?.status === 'calculated' ? i.value : null, coverage: i?.coverage.level ?? 'unavailable' }; }),
+            ...[...r.ytd.entries()].map(([y, v]) => { const i = v.ind.find((x) => x.indicator === t.indicator); return { period: `${y} (to ${v.through?.slice(5) ?? '—'})`, kind: 'observed_year_to_date', value: i?.status === 'calculated' ? i.value : null, coverage: i?.coverage.level ?? 'unavailable' }; })],
           note: 'Calculated indicator against the target. Tropos never declares a target achieved; the responsible institution does.' } };
       }),
-      dataBasis: basis(r.ndc ? [r.ndc] : [], r.pub.excludedSynthetic),
+      policy: r.pol ? {
+        dataset: { id: r.pol.id, period: r.pol.period_label, version: num(r.pol.version), synthetic: !!r.pol.synthetic },
+        policies: r.items.filter((x) => x.record_type === 'policy').map(item),
+        deadlines: r.items.filter((x) => x.record_type === 'deadline').map((x) => ({ ...item(x), overdue: x.status === 'upcoming' && item(x).date! < today })),
+        actions: r.items.filter((x) => x.record_type === 'action').map(item),
+        distinctions: { observations: 'calculated from published data', projections: 'scenarios declared by the institution, never observations', declaredStatus: 'implementation status as declared by the institution, not calculated' },
+      } : null,
+      dataBasis: basis([...(r.ndc ? [r.ndc] : []), ...(r.pol ? [r.pol] : [])], r.pub.excludedSynthetic),
       disclaimer: DISCLAIMER,
     });
   });
@@ -426,7 +478,7 @@ export function registerTransition(app: Hono<Env>, deps: Deps) {
         ? 'this is a demonstration jurisdiction: it holds only synthetic data, so the submission must be marked synthetic'
         : 'synthetic data cannot be submitted to a real jurisdiction (demonstration jurisdictions only)');
       const systems = (await q.query<Row>('SELECT id FROM transition_systems WHERE jurisdiction=$1', [req.jurisdiction])).rows.map((x) => x.id as string);
-      const v = validateSubmission(req.kind, req.csv, { systems, period: req.period, synthetic: req.synthetic });
+      const v = validateSubmission(req.kind, req.csv, { systems, period: req.period, synthetic: req.synthetic, targets: req.kind === 'policy' ? await ndcTargets(q, req.jurisdiction) : undefined });
       if (!v.ok || !v.parsed) return { invalid: v };
       const series = `${req.jurisdiction}|${req.kind}|${req.period}`;
       const prev = (await q.query<Row>('SELECT max(version) v FROM transition_datasets WHERE series_key=$1', [series])).rows[0];
@@ -443,8 +495,11 @@ export function registerTransition(app: Hono<Env>, deps: Deps) {
       await record(null, 'submitted', 'contributor', null);
       const P = v.parsed;
       if (P.kind === 'observations') for (const o of P.rows) await insertObservation(q, id, req.jurisdiction, o);
-      if (P.kind === 'projects') for (const o of P.rows) await q.query(`INSERT INTO transition_projects (dataset_id,jurisdiction,system_id,name,technology,segment,status,ac_mw,dc_mwp,storage_mw,storage_mwh,commissioned_year,data_status) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
-        [id, req.jurisdiction, o.systemId, o.name, o.technology, o.segment, o.status, o.acMw, o.dcMwp, o.storageMw, o.storageMwh, o.commissionedYear, o.dataStatus]);
+      if (P.kind === 'projects') for (const o of P.rows) await q.query(`INSERT INTO transition_projects (dataset_id,jurisdiction,system_id,name,technology,segment,status,ac_mw,dc_mwp,storage_mw,storage_mwh,commissioned_year,data_status,responsible_org,planned_commissioning,milestones) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
+        [id, req.jurisdiction, o.systemId, o.name, o.technology, o.segment, o.status, o.acMw, o.dcMwp, o.storageMw, o.storageMwh, o.commissionedYear, o.dataStatus, o.responsibleOrg, o.plannedCommissioning, o.milestones ? JSON.stringify(o.milestones) : null]);
+      if (P.kind === 'policy') for (const o of P.rows) await q.query(`INSERT INTO transition_policy_items (dataset_id,jurisdiction,record_type,ref,target_code,title,item_date,period_label,value,unit,status,responsible,evidence_ref,conditionality,policy_version,scenario,note) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
+      [id, req.jurisdiction, o.recordType, o.ref, o.targetCode, o.title, o.date, o.period, o.value, o.unit, o.status, o.responsible, o.evidenceRef, o.conditionality, o.policyVersion, o.scenario, o.note]);
+
       if (P.kind === 'ndc') for (const o of P.rows) await q.query(`INSERT INTO transition_ndc_targets (dataset_id,jurisdiction,ndc_version,code,scope,description,conditionality,baseline_year,target_year,indicator,target_value,unit,responsible_agency,implementation_status,evidence_ref,baseline_value,target_direction) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
         [id, req.jurisdiction, o.ndcVersion, o.code, o.scope, o.description, o.conditionality, o.baselineYear, o.targetYear, o.indicator, o.targetValue, o.unit, o.responsibleAgency, o.implementationStatus, o.evidenceRef, o.baselineValue, o.targetDirection]);
       await q.query(`UPDATE transition_datasets SET state='validated' WHERE id=$1`, [id]);
@@ -461,7 +516,7 @@ export function registerTransition(app: Hono<Env>, deps: Deps) {
   // the submitter must state each one (a value, 0, unavailable with a reason, or not_applicable). Nothing is
   // pre-declared not applicable; where the last published release declared a technology not applicable, the note
   // column says so as a hint only.
-  const TEMPLATE_SCOPES = ['generation', 'imports_exports', 'capacity', 'ev', 'projects', 'ndc'] as const;
+  const TEMPLATE_SCOPES = ['generation', 'imports_exports', 'capacity', 'ev', 'projects', 'ndc', 'policy'] as const;
   app.get('/v1/transition/jurisdictions/:code/templates/:scope', async (c) => {
     const p = requireAuth(c);
     const code = CODE.parse(c.req.param('code'));
@@ -507,8 +562,9 @@ export function registerTransition(app: Hono<Env>, deps: Deps) {
       prev: (await q.query<Row>('SELECT max(version) v FROM transition_datasets WHERE series_key=$1', [`${req.jurisdiction}|${req.kind}|${req.period}`])).rows[0],
       publishedPrev: (await q.query<Row>(`SELECT id, version FROM transition_datasets WHERE series_key=$1 AND state='published'`, [`${req.jurisdiction}|${req.kind}|${req.period}`])).rows[0] ?? null,
       demo: !!(await q.query<Row>('SELECT demonstration FROM transition_jurisdictions WHERE code=$1', [req.jurisdiction])).rows[0]?.demonstration,
+      targets: req.kind === 'policy' ? await ndcTargets(q, req.jurisdiction) : undefined,
     }));
-    const v = validateSubmission(req.kind, req.csv, { systems: r.systems, period: req.period, synthetic: req.synthetic });
+    const v = validateSubmission(req.kind, req.csv, { systems: r.systems, period: req.period, synthetic: req.synthetic, targets: r.targets });
     const guidance = (m: string) => /duplicate row/.test(m) ? 'Keep one row per system, period, metric and technology. If a utility and a developer both report the same plant, agree which source is authoritative and submit only that row.'
       : /missing is never zero|data_status must be one of/.test(m) ? 'State every row. If the quantity is unknown, set data_status to unavailable (optionally with missing_reason). If it is truly zero, enter 0. If the technology does not exist in the system, set coverage to not_applicable.'
       : /not applicable/.test(m) ? 'A not_applicable declaration has no value. Use 0 for a confirmed zero.'
@@ -540,7 +596,7 @@ export function registerTransition(app: Hono<Env>, deps: Deps) {
     const r = await tx(p, async (q) => {
       const d = (await q.query<Row>('SELECT * FROM transition_datasets WHERE id=$1', [c.req.param('id')])).rows[0];
       if (!d) return null;
-      const table = d.kind === 'projects' ? 'transition_projects' : d.kind === 'ndc' ? 'transition_ndc_targets' : 'transition_observations';
+      const table = d.kind === 'projects' ? 'transition_projects' : d.kind === 'ndc' ? 'transition_ndc_targets' : d.kind === 'policy' ? 'transition_policy_items' : 'transition_observations';
       return { d, rows: (await q.query<Row>(`SELECT * FROM ${table} WHERE dataset_id=$1 ORDER BY id LIMIT 5000`, [d.id])).rows, history: (await q.query<Row>('SELECT * FROM transition_reviews WHERE dataset_id=$1 ORDER BY at, id', [d.id])).rows };
     });
     if (!r) throw notFound('submission');

@@ -220,8 +220,11 @@ async function seedTransition(q: Queryable, now: Date) {
     await record(0);
     const p = v.parsed;
     if (p.kind === 'observations') for (const o of p.rows) await insertObservation(q, d.id, d.jurisdiction, o);
-    if (p.kind === 'projects') for (const o of p.rows) await q.query(`INSERT INTO transition_projects (dataset_id,jurisdiction,system_id,name,technology,segment,status,ac_mw,dc_mwp,storage_mw,storage_mwh,commissioned_year,data_status) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
-      [d.id, d.jurisdiction, o.systemId, o.name, o.technology, o.segment, o.status, o.acMw, o.dcMwp, o.storageMw, o.storageMwh, o.commissionedYear, o.dataStatus]);
+    if (p.kind === 'projects') for (const o of p.rows) await q.query(`INSERT INTO transition_projects (dataset_id,jurisdiction,system_id,name,technology,segment,status,ac_mw,dc_mwp,storage_mw,storage_mwh,commissioned_year,data_status,responsible_org,planned_commissioning,milestones) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
+        [d.id, d.jurisdiction, o.systemId, o.name, o.technology, o.segment, o.status, o.acMw, o.dcMwp, o.storageMw, o.storageMwh, o.commissionedYear, o.dataStatus, o.responsibleOrg, o.plannedCommissioning, o.milestones ? JSON.stringify(o.milestones) : null]);
+      if (p.kind === 'policy') for (const o of p.rows) await q.query(`INSERT INTO transition_policy_items (dataset_id,jurisdiction,record_type,ref,target_code,title,item_date,period_label,value,unit,status,responsible,evidence_ref,conditionality,policy_version,scenario,note) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
+      [d.id, d.jurisdiction, o.recordType, o.ref, o.targetCode, o.title, o.date, o.period, o.value, o.unit, o.status, o.responsible, o.evidenceRef, o.conditionality, o.policyVersion, o.scenario, o.note]);
+
     if (p.kind === 'ndc') for (const o of p.rows) await q.query(`INSERT INTO transition_ndc_targets (dataset_id,jurisdiction,ndc_version,code,scope,description,conditionality,baseline_year,target_year,indicator,target_value,unit,responsible_agency,implementation_status,evidence_ref,baseline_value,target_direction) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
       [d.id, d.jurisdiction, o.ndcVersion, o.code, o.scope, o.description, o.conditionality, o.baselineYear, o.targetYear, o.indicator, o.targetValue, o.unit, o.responsibleAgency, o.implementationStatus, o.evidenceRef, o.baselineValue, o.targetDirection]);
     for (let k = 1; k < steps.length; k++) {

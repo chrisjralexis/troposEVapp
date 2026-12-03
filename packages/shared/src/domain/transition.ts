@@ -11,7 +11,18 @@ const WEAKEST: DataStatus[] = ['simulated', 'projected', 'estimated', 'reported'
 export const RENEWABLE_TECH = ['solar_utility', 'solar_distributed', 'solar_ci', 'wind', 'geothermal', 'hydro', 'other_renewable'] as const;
 export const FOSSIL_TECH = ['diesel', 'hfo', 'other_fossil'] as const;
 export const GENERATION_TECH = [...RENEWABLE_TECH, ...FOSSIL_TECH] as const;
-export const DATASET_KINDS = ['generation', 'capacity', 'projects', 'ndc', 'ev'] as const;
+export const DATASET_KINDS = ['generation', 'capacity', 'projects', 'ndc', 'ev', 'policy'] as const;
+/** Project stages (Phase 6.2 §9). 'planned' is kept for records submitted before the stages were refined. */
+export const PIPELINE_STAGES = ['proposed', 'feasibility', 'approved', 'procurement', 'under_construction', 'planned'] as const;
+export const INSTALLED_STAGES = ['commissioned', 'operational'] as const;
+export const PROJECT_STAGES = ['proposed', 'feasibility', 'approved', 'procurement', 'under_construction', 'commissioned', 'operational', 'decommissioned', 'planned'] as const;
+/** Policy-workspace record types and the statuses each may DECLARE (declared, not calculated). */
+export const POLICY_STATUS: Record<string, readonly string[]> = {
+  milestone: ['declared'], action: ['planned', 'in_progress', 'implemented', 'discontinued'], deadline: ['upcoming', 'submitted', 'missed'],
+  policy: ['draft', 'adopted', 'superseded', 'withdrawn'], projection: ['scenario'], contribution: ['planned', 'in_progress', 'delivered'],
+};
+export interface PolicyItem { recordType: string; ref: string; targetCode: string | null; title: string; date: string | null; period: string | null; value: number | null; unit: string | null; status: string;
+  responsible: string | null; evidenceRef: string | null; conditionality: string | null; policyVersion: string | null; scenario: string | null; note: string | null }
 export type DatasetKind = (typeof DATASET_KINDS)[number];
 
 export const COVERAGES = ['complete', 'partial', 'not_applicable'] as const;
@@ -394,11 +405,13 @@ export function monthRange(from: string, to: string): string[] {
 export interface ValidationIssue { line: number; message: string }
 export type ParsedRows =
   | { kind: 'observations'; rows: Observation[] }
-  | { kind: 'projects'; rows: { systemId: string; name: string; technology: string; segment: string; status: string; acMw: number | null; dcMwp: number | null; storageMw: number | null; storageMwh: number | null; commissionedYear: number | null; dataStatus: DataStatus }[] }
+  | { kind: 'projects'; rows: { systemId: string; name: string; technology: string; segment: string; status: string; acMw: number | null; dcMwp: number | null; storageMw: number | null; storageMwh: number | null; commissionedYear: number | null; dataStatus: DataStatus;
+    responsibleOrg: string | null; plannedCommissioning: string | null; milestones: { name: string; period: string; status: string }[] | null }[] }
+  | { kind: 'policy'; rows: PolicyItem[] }
   | { kind: 'ndc'; rows: { ndcVersion: string; code: string; scope: string; description: string; conditionality: string; baselineYear: number | null; targetYear: number; indicator: string | null; targetValue: number | null; unit: string | null; responsibleAgency: string | null; implementationStatus: string; evidenceRef: string | null;
     baselineValue: number | null; targetDirection: 'increase' | 'decrease' | 'maintain' | null }[] };
 
-const METRICS_FOR: Record<Exclude<DatasetKind, 'projects' | 'ndc'>, string[]> = {
+const METRICS_FOR: Record<Exclude<DatasetKind, 'projects' | 'ndc' | 'policy'>, string[]> = {
   generation: ['generation_mwh', 'imports_mwh', 'exports_mwh', 'demand_mwh', 'diesel_litres'],
   capacity: ['capacity_mw_ac', 'capacity_mwp_dc', 'storage_mw', 'storage_mwh'],
   ev: ['ev_stock'],
@@ -407,11 +420,12 @@ export const CSV_HEADERS: Record<DatasetKind, string[]> = {
   generation: ['system_id', 'period', 'metric', 'technology', 'value', 'data_status', 'note', 'coverage', 'lower', 'upper', 'uncertainty_pct', 'confidence', 'estimation_method', 'source_reliability', 'verification', 'missing_reason', 'coverage_pct'],
   capacity: ['system_id', 'period', 'metric', 'technology', 'value', 'data_status', 'note', 'coverage', 'lower', 'upper', 'uncertainty_pct', 'confidence', 'estimation_method', 'source_reliability', 'verification', 'missing_reason', 'coverage_pct'],
   ev: ['system_id', 'period', 'metric', 'technology', 'value', 'data_status', 'note', 'coverage', 'lower', 'upper', 'uncertainty_pct', 'confidence', 'estimation_method', 'source_reliability', 'verification', 'missing_reason', 'coverage_pct'],
-  projects: ['system_id', 'name', 'technology', 'segment', 'status', 'ac_mw', 'dc_mwp', 'storage_mw', 'storage_mwh', 'commissioned_year', 'data_status'],
+  projects: ['system_id', 'name', 'technology', 'segment', 'status', 'ac_mw', 'dc_mwp', 'storage_mw', 'storage_mwh', 'commissioned_year', 'data_status', 'responsible_org', 'planned_commissioning', 'milestones'],
+  policy: ['record_type', 'ref', 'target_code', 'title', 'date', 'period', 'value', 'unit', 'status', 'responsible', 'evidence_ref', 'conditionality', 'policy_version', 'scenario', 'note'],
   ndc: ['ndc_version', 'code', 'scope', 'description', 'conditionality', 'baseline_year', 'target_year', 'indicator', 'target_value', 'unit', 'responsible_agency', 'implementation_status', 'evidence_ref', 'baseline_value', 'target_direction'],
 };
 /** Trailing columns that older files may omit (backwards compatible with Phase 6 templates). */
-const OPTIONAL_TRAILING: Record<DatasetKind, number> = { generation: 10, capacity: 10, ev: 10, projects: 0, ndc: 2 };
+const OPTIONAL_TRAILING: Record<DatasetKind, number> = { generation: 10, capacity: 10, ev: 10, projects: 3, ndc: 2, policy: 0 };
 export const SOURCE_RELIABILITY = ['metered', 'billing', 'survey', 'model', 'expert_judgement', 'unknown'] as const;
 export const VERIFICATION = ['unverified', 'self_checked', 'third_party_verified'] as const;
 export const PERIOD_RE = /^\d{4}(-(0[1-9]|1[0-2]))?$/;
@@ -431,7 +445,7 @@ function splitCsv(text: string): string[][] {
 const numOrNull = (s: string | undefined): number | null | 'bad' => { const t = (s ?? '').trim(); if (t === '') return null; const n = Number(t); return Number.isFinite(n) && n >= 0 ? n : 'bad'; };
 
 /** Parse and validate a submission. `period` is the dataset's period label (YYYY or YYYY-MM); rows must fall in it. */
-export function validateSubmission(kind: DatasetKind, csv: string, ctx: { systems: string[]; period: string; synthetic?: boolean }): { ok: boolean; issues: ValidationIssue[]; parsed: ParsedRows | null; rowCount: number } {
+export function validateSubmission(kind: DatasetKind, csv: string, ctx: { systems: string[]; period: string; synthetic?: boolean; targets?: { code: string; unit: string | null }[] }): { ok: boolean; issues: ValidationIssue[]; parsed: ParsedRows | null; rowCount: number } {
   const lines = splitCsv(csv);
   const issues: ValidationIssue[] = [];
   if (lines.length < 2) return { ok: false, issues: [{ line: 1, message: 'the file needs a header row and at least one data row' }], parsed: null, rowCount: 0 };
@@ -507,18 +521,57 @@ export function validateSubmission(kind: DatasetKind, csv: string, ctx: { system
       if (!ctx.systems.includes(sys)) issues.push({ line: r.line, message: `unknown electricity system ${sys || '(empty)'}` });
       if (!r.get('name')) issues.push({ line: r.line, message: 'name is required' });
       if (!['residential_distributed', 'commercial_industrial', 'utility_scale'].includes(seg)) issues.push({ line: r.line, message: 'segment must be residential_distributed, commercial_industrial or utility_scale' });
-      if (!['planned', 'under_construction', 'operational', 'decommissioned'].includes(stt)) issues.push({ line: r.line, message: 'status must be planned, under_construction, operational or decommissioned' });
+      if (!(PROJECT_STAGES as readonly string[]).includes(stt) || stt === 'planned') issues.push({ line: r.line, message: `status must be one of ${PROJECT_STAGES.filter((x) => x !== 'planned').join(', ')}` });
       if (![...GENERATION_TECH, 'battery'].includes(tech)) issues.push({ line: r.line, message: `unknown technology ${tech || '(empty)'}` });
       const n = { ac: numOrNull(r.get('ac_mw')), dc: numOrNull(r.get('dc_mwp')), sMw: numOrNull(r.get('storage_mw')), sMwh: numOrNull(r.get('storage_mwh')), yr: numOrNull(r.get('commissioned_year')) };
       if (Object.values(n).includes('bad')) issues.push({ line: r.line, message: 'capacities and year must be non-negative numbers or empty' });
       if (tech === 'battery' && (n.sMw == null || n.sMwh == null)) issues.push({ line: r.line, message: 'a battery project needs both storage_mw and storage_mwh' });
       if (tech !== 'battery' && n.ac == null) issues.push({ line: r.line, message: 'a generation project needs ac_mw (AC capacity)' });
-      if (stt === 'operational' && n.yr == null) issues.push({ line: r.line, message: 'an operational project needs commissioned_year' });
-      if (stt !== 'operational' && stt !== 'decommissioned' && n.yr != null) issues.push({ line: r.line, message: 'commissioned_year is only for operational or decommissioned projects (pipeline is kept separate)' });
+      const installed = ['commissioned', 'operational', 'decommissioned'].includes(stt);
+      if ((stt === 'operational' || stt === 'commissioned') && n.yr == null) issues.push({ line: r.line, message: 'a commissioned or operational project needs commissioned_year' });
+      if (!installed && n.yr != null) issues.push({ line: r.line, message: 'commissioned_year is only for commissioned, operational or decommissioned projects (pipeline is kept separate)' });
+      const pc = r.get('planned_commissioning');
+      if (pc && (!PERIOD_RE.test(pc) || installed)) issues.push({ line: r.line, message: 'planned_commissioning (YYYY or YYYY-MM) is for pipeline projects only' });
+      const ms = r.get('milestones') ? r.get('milestones').split(';').map((x) => x.trim()).filter(Boolean).map((x) => { const [name, period, status] = x.split('@').map((y) => y.trim()); return { name: name ?? '', period: period ?? '', status: status ?? '' }; }) : null;
+      if (ms && ms.some((m) => !m.name || !PERIOD_RE.test(m.period) || !['completed', 'scheduled', 'delayed'].includes(m.status))) issues.push({ line: r.line, message: 'milestones are "name@YYYY-MM@completed|scheduled|delayed" separated by ";"' });
       const st = status(r.line, r.get('data_status'));
-      if (st && !Object.values(n).includes('bad')) rows.push({ systemId: sys, name: r.get('name'), technology: tech, segment: seg, status: stt, acMw: n.ac as number | null, dcMwp: n.dc as number | null, storageMw: n.sMw as number | null, storageMwh: n.sMwh as number | null, commissionedYear: n.yr as number | null, dataStatus: st });
+      if (st && !Object.values(n).includes('bad')) rows.push({ systemId: sys, name: r.get('name'), technology: tech, segment: seg, status: stt, acMw: n.ac as number | null, dcMwp: n.dc as number | null, storageMw: n.sMw as number | null, storageMwh: n.sMwh as number | null, commissionedYear: n.yr as number | null, dataStatus: st,
+        responsibleOrg: r.get('responsible_org') || null, plannedCommissioning: pc || null, milestones: ms });
     }
     return { ok: issues.length === 0, issues, parsed: issues.length ? null : { kind: 'projects', rows }, rowCount: body.length };
+  }
+  if (kind === 'policy') {
+    const rows: PolicyItem[] = []; const refs = new Set<string>();
+    for (const r of body) {
+      const t = r.get('record_type'), ref = r.get('ref'), code = r.get('target_code'), per = r.get('period'), date = r.get('date'), val = numOrNull(r.get('value')), unit = r.get('unit'), stt = r.get('status');
+      if (!POLICY_STATUS[t]) { issues.push({ line: r.line, message: `record_type must be one of ${Object.keys(POLICY_STATUS).join(', ')}` }); continue; }
+      if (!ref) issues.push({ line: r.line, message: 'ref is required' });
+      if (refs.has(`${t}|${ref}`)) issues.push({ line: r.line, message: `duplicate ${t} ref ${ref}` }); refs.add(`${t}|${ref}`);
+      if (r.get('title').length < 3) issues.push({ line: r.line, message: 'title is required' });
+      if (!POLICY_STATUS[t]!.includes(stt)) issues.push({ line: r.line, message: `a ${t} status must be ${POLICY_STATUS[t]!.join(', ')} (declared by the institution, not calculated)` });
+      if (val === 'bad') issues.push({ line: r.line, message: 'value must be a non-negative number or empty' });
+      if (per && !PERIOD_RE.test(per)) issues.push({ line: r.line, message: 'period must be YYYY or YYYY-MM' });
+      if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) issues.push({ line: r.line, message: 'date must be YYYY-MM-DD' });
+      if (['milestone', 'projection', 'contribution'].includes(t) && !code) issues.push({ line: r.line, message: `a ${t} names the NDC target_code it relates to` });
+      if (['milestone', 'projection'].includes(t) && (!per || val === null)) issues.push({ line: r.line, message: `a ${t} needs a period and a value` });
+      if (t === 'projection' && !r.get('scenario')) issues.push({ line: r.line, message: 'a projection names its scenario (projections are never observations)' });
+      if (t === 'deadline' && !date) issues.push({ line: r.line, message: 'a deadline needs a date' });
+      if (t === 'policy' && !r.get('policy_version')) issues.push({ line: r.line, message: 'a policy needs policy_version' });
+      const cond = r.get('conditionality');
+      if (cond && !['conditional', 'unconditional'].includes(cond)) issues.push({ line: r.line, message: 'conditionality must be conditional or unconditional' });
+      // Milestones and projections are compared with their target: the unit must be the target's (checked against the
+      // published NDC when given). Contributions and actions carry their own units (e.g. MW of a project).
+      if (code && ctx.targets && ['milestone', 'projection'].includes(t)) {
+        const tg = ctx.targets.find((x) => x.code === code);
+        if (!tg) issues.push({ line: r.line, message: `target_code ${code} is not in the published NDC tracker` });
+        else if (val !== null && unit !== (tg.unit ?? '')) issues.push({ line: r.line, message: `unit "${unit || '(empty)'}" is not comparable with target ${code} (${tg.unit ?? 'no unit'})` });
+        else if (tg.unit === '%' && typeof val === 'number' && val > 100) issues.push({ line: r.line, message: 'a percentage cannot exceed 100' });
+      }
+      if (code && ctx.targets && !['milestone', 'projection'].includes(t) && !ctx.targets.some((x) => x.code === code)) issues.push({ line: r.line, message: `target_code ${code} is not in the published NDC tracker` });
+      rows.push({ recordType: t, ref, targetCode: code || null, title: r.get('title'), date: date || null, period: per || null, value: typeof val === 'number' ? val : null, unit: unit || null, status: stt,
+        responsible: r.get('responsible') || null, evidenceRef: r.get('evidence_ref') || null, conditionality: cond || null, policyVersion: r.get('policy_version') || null, scenario: r.get('scenario') || null, note: r.get('note') || null });
+    }
+    return { ok: issues.length === 0, issues, parsed: issues.length ? null : { kind: 'policy', rows }, rowCount: body.length };
   }
   const rows: Extract<ParsedRows, { kind: 'ndc' }>['rows'] = [];
   const indicators = CURRENT_METHODS.map((m) => m.indicator);

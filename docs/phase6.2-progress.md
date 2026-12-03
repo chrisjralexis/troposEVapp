@@ -16,8 +16,8 @@
 | 1 | Release-manifest integrity (§3) | Findings reproduced as the app role; every new release has exactly one database-verified manifest; legacy handled explicitly | **Done** | `99dab17` |
 | 2 | Monthly analytics (§4) | Series API and charts; complete / YTD / partial distinguished; gaps never zero; stocks never summed | **Done** | `b15ab1c` |
 | 3 | Methodology governance and uncertainty, data-quality dashboard (§6–7) | Per-jurisdiction approvals, append-only, separation of duties; uncertainty fields with documented propagation | **Done** | `6b84e22` |
-| 4 | Submission templates and wizard (§8) | Per-jurisdiction templates; preview; workshop package | **Done** | WS4 commit |
-| 5 | NDC and project intelligence (§5, §9) | Milestones, actions, policies; project stages and pipeline | | |
+| 4 | Submission templates and wizard (§8) | Per-jurisdiction templates; preview; workshop package | **Done** | `0760e4d` |
+| 5 | NDC and project intelligence (§5, §9) | Milestones, actions, policies; project stages and pipeline | **Done** | WS5 commit |
 | 6 | Operations finance and reconciliation (§11) | Typed view models; reconciliation case workflow with an immutable history | | |
 | 7 | Reports, Energy and Driver regressions, release docs, advisories (§10, §12–15) | | | |
 
@@ -182,3 +182,35 @@ Where approvals show:
 - `transition-governance` (+2 tests: template shape, nothing pre-declared, template → preview round trip, duplicate guidance, nothing stored, roles);
 - a wizard e2e test (template download, check, guidance, axe);
 - the Transition spec passes 11/11.
+
+## 5. NDC, policy and project intelligence (§5, §9): done
+
+**Migration 0032:**
+- **New dataset kind `policy`.** Its rows go in `transition_policy_items` and are one of six types: milestone, action, deadline, policy (versioned), projection (scenario), contribution. They follow the same workflow, immutability, RLS, row guard and manifest hashing as every other dataset.
+- **Project stages:** proposed → feasibility → approved → procurement → under construction → commissioned → operational → decommissioned. `planned` is kept for older records.
+- **New project fields:** `responsible_org`, `planned_commissioning`, `milestones`.
+- **Row hashes stay stable:** new project columns are excluded from the hash when null.
+
+**Validation:**
+- Milestones and projections must use their target's unit (checked against the published NDC tracker); percentages are capped at 100.
+- A projection must name its scenario.
+- Each record type declares only its own statuses (*declared, not calculated*).
+- Contributions keep their own unit (for example MW).
+- Commissioning years are allowed only for installed projects; planned dates only for pipeline projects.
+
+**Project register:**
+- Stage summary.
+- Installed, pipeline and decommissioned totals, never added together.
+- A **pipeline scenario**, labelled "SCENARIO — not installed capacity". It starts from the latest complete year's operational capacity and adds approved, procurement and under-construction renewable projects in their planned year, with fossil capacity held constant. It is shown against the capacity target (E-2).
+- Each project's milestones.
+
+**NDC workspace.** Targets are grouped as energy and transport versus economy-wide and other. Per target it shows:
+- the observed trajectory: complete years, plus year to date labelled and **not comparable**;
+- interim milestones and projections;
+- actions and contributions.
+
+The latest *comparable* value comes from complete years only. Policies (versioned), deadlines (with overdue flag) and actions are listed separately, with a statement distinguishing observations, projections and declared status.
+
+**Fixtures:** a synthetic policy dataset and refined project stages, all labelled "illustrative example — synthetic".
+
+**Evidence:** `transition-governance` (+3 tests); the register/NDC e2e test (with axe); the Transition spec passes 12/12.

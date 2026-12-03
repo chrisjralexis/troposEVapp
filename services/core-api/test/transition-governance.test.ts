@@ -142,3 +142,48 @@ describe('Phase 6.2 §8: templates and preview', () => {
     expect((await h.req('POST', '/v1/transition/submissions/preview', { as: E.v, body: { jurisdiction: 'GD', kind: 'generation', period: '2026-11', synthetic: true, csv: tpl } })).status).toBe(403);
   });
 });
+
+describe('Phase 6.2 §5 and §9: project pipeline and policy workspace', () => {
+  it('project stages are kept apart; the pipeline scenario is labelled and counts only approved-or-later projects', async () => {
+    const r = (await h.req('GET', '/v1/transition/jurisdictions/GD/register', { as: E.v })).json;
+    const st = (k: string) => r.stages.find((x: any) => x.stage === k);
+    expect(st('approved')).toMatchObject({ projects: 1, acMw: 10 });
+    expect(st('feasibility').acMw).toBe(15);
+    expect(st('procurement')).toMatchObject({ storageMw: 4, storageMwh: 8 });
+    expect(r.totals.commissioned.acMw).toBe(14.2);
+    expect(r.pipelineScenario.label).toMatch(/SCENARIO — not installed capacity/);
+    expect(r.pipelineScenario.baseline).toMatchObject({ period: '2025' });
+    // 2027: +1.2 MW (Carriacou hybrid); 2028: +10 MW (solar park). Feasibility and proposed projects are not counted.
+    expect(r.pipelineScenario.steps.map((x: any) => [x.year, x.addedReMw])).toEqual([['2027', 1.2], ['2028', 11.2]]);
+    expect(r.pipelineScenario.steps[1].projectedReCapacityShare).toBeGreaterThan(r.pipelineScenario.baseline.share);
+    expect(r.pipelineScenario.target).toMatchObject({ code: 'E-2', value: 60 });
+    expect(r.projects.find((p: any) => p.name.startsWith('Synthetic solar park')).milestones).toHaveLength(3);
+  });
+
+  it('the NDC workspace separates observations, projections and declared status; economy-wide targets stay apart', async () => {
+    const n = (await h.req('GET', '/v1/transition/jurisdictions/GD/ndc', { as: E.v })).json;
+    const e1 = n.targets.find((t: any) => t.code === 'E-1');
+    expect(e1.group).toBe('energy_and_transport');
+    expect(e1.milestones[0]).toMatchObject({ period: '2027', value: 20, unit: '%' });
+    expect(e1.projections[0]).toMatchObject({ scenario: 'Planned pipeline (synthetic)', value: 38 });
+    expect(e1.progress.period).toBe('2025');                                         // complete years only are comparable
+    expect(e1.progress.trajectory.map((x: any) => x.kind)).toContain('observed_year_to_date');
+    expect(e1.progress.trajectory.find((x: any) => x.kind === 'observed_year_to_date').period).toMatch(/^2026 \(to 09\)$/);
+    expect(n.targets.find((t: any) => t.code === 'X-1').group).toBe('economy_wide_and_other');
+    expect(n.policy.policies.map((x: any) => `${x.policyVersion}:${x.status}`)).toEqual(['1.0:superseded', '2.0:draft']);
+    expect(n.policy.deadlines[0]).toMatchObject({ status: 'upcoming', overdue: false });
+    expect(n.policy.distinctions.projections).toMatch(/never observations/);
+  });
+
+  it('policy submissions: milestone units must match the target; projections need a scenario; contributions keep their own unit', async () => {
+    const H = 'record_type,ref,target_code,title,date,period,value,unit,status,responsible,evidence_ref,conditionality,policy_version,scenario,note';
+    const pv = (rows: string) => h.req('POST', '/v1/transition/submissions/preview', { as: 'transition.ministry-data@example.invalid', body: { jurisdiction: 'GD', kind: 'policy', period: '2026', synthetic: true, csv: `${H}\n${rows}` } });
+    const bad = await pv('milestone,M1,E-1,Interim,,2027,600,MW,declared,,,,,,\nprojection,P1,E-1,Scenario,,2030,40,%,scenario,,,,,,\nmilestone,M2,Z-9,Unknown target,,2027,10,%,declared,,,,,,');
+    const msgs = bad.json.issues.map((i: any) => i.message).join(' | ');
+    expect(msgs).toMatch(/unit "MW" is not comparable with target E-1/);
+    expect(msgs).toMatch(/projection names its scenario/);
+    expect(msgs).toMatch(/Z-9 is not in the published NDC tracker/);
+    const ok = await pv('contribution,C9,E-2,Rooftop programme,,,3,MW,planned,,,,,,\nmilestone,M3,E-2,Interim,,2029,45,%,declared,,,,,,');
+    expect(ok.json.ok).toBe(true);
+  });
+});

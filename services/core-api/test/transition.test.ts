@@ -34,7 +34,7 @@ describe('country dashboard and indicators', () => {
   it('register keeps commissioned and pipeline capacity apart; NDC progress never infers economy-wide achievement', async () => {
     const reg = (await h.req('GET', '/v1/transition/jurisdictions/GD/register', { as: T.viewer })).json;
     expect(reg.totals.commissioned).toMatchObject({ acMw: 14.2, storageMw: 2, storageMwh: 4 });
-    expect(reg.totals.pipeline.acMw).toBe(26.2);
+    expect(reg.totals.pipeline.acMw).toBe(30.2); // 10 approved + 15 feasibility + 4 proposed + 1.2 under construction (Phase 6.2 stages)
     const ndc = (await h.req('GET', '/v1/transition/jurisdictions/GD/ndc', { as: T.viewer })).json;
     expect(ndc.targets.find((t: any) => t.code === 'X-1').progress).toMatchObject({ assessed: false });
     const e1 = ndc.targets.find((t: any) => t.code === 'E-1');
