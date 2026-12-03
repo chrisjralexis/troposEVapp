@@ -7,7 +7,9 @@
 // contributor, reviewer and publisher roles; published data is immutable (migration 0027 trigger).
 import type { Hono } from 'hono';
 import { z } from 'zod';
-import { computeIndicators, DATASET_KINDS, GENERATION_TECH, RENEWABLE_TECH, methodFor, TRANSITION_METHODS, validateSubmission, type DataStatus, type Observation } from '@tropos/shared';
+import { computeIndicators, CURRENT_METHODS, DATASET_KINDS, deriveAnnual, GENERATION_TECH, granularityOf, METHOD_REGISTER_VERSION, ndcProgress, PERIOD_RE, RENEWABLE_TECH, methodFor,
+  TRANSITION_FACTORS, TRANSITION_METHODS, validateSubmission, type CoverageDecl, type DataStatus, type IndicatorValue, type Observation } from '@tropos/shared';
+import { createHash } from 'node:crypto';
 import type { Deps, Env } from './common';
 import { audit, body, iso, newId, num, requireAuth } from './common';
 import { ApiError, notFound } from '../http/errors';
@@ -17,7 +19,8 @@ import type { Queryable } from '../db/db';
 type Row = Record<string, unknown>;
 type Role = 'viewer' | 'contributor' | 'reviewer' | 'publisher';
 const CODE = z.string().regex(/^[A-Z]{2}$/);
-const PERIOD = z.string().regex(/^\d{4}$/);
+const PERIOD = z.string().regex(PERIOD_RE, 'period must be YYYY or YYYY-MM with a month from 01 to 12');
+const OBS_KINDS = ['generation', 'capacity', 'ev'];
 const DISCLAIMER = 'Tropos Transition presents data submitted and approved through this platform. It does not by itself satisfy any UNFCCC reporting obligation, '
   + 'and energy-sector indicators are not economy-wide emissions progress.';
 
@@ -45,14 +48,52 @@ export function registerTransition(app: Hono<Env>, deps: Deps) {
     return { used, excludedSynthetic: all.length - used.length };
   }
   const observations = async (q: Queryable, ids: string[]): Promise<Observation[]> => (ids.length ? (await q.query<Row>('SELECT * FROM transition_observations WHERE dataset_id = ANY($1)', [ids])).rows : [])
-    .map((o) => ({ systemId: o.system_id as string, period: o.period_label as string, metric: o.metric as string, technology: o.technology as string, value: o.value == null ? null : num(o.value), dataStatus: o.data_status as DataStatus }));
+    .map((o) => ({ systemId: (o.system_id as string | null) ?? null, period: o.period_label as string, metric: o.metric as string, technology: o.technology as string, value: o.value == null ? null : num(o.value),
+      dataStatus: o.data_status as DataStatus, coverage: (o.coverage as CoverageDecl) ?? 'complete' }));
+
+  /**
+   * Inputs for ONE period, with no double counting between granularities. A monthly period uses monthly datasets.
+   * An annual period uses, per kind, the annual dataset if published; otherwise it derives the year from twelve
+   * monthly datasets (flows summed, stocks at December). Annual and monthly data are never added together.
+   */
+  async function periodInputs(q: Queryable, used: Row[], period: string) {
+    const notes: string[] = []; const obs: Observation[] = []; const datasets: Row[] = [];
+    for (const kind of OBS_KINDS) {
+      const exact = used.filter((d) => d.kind === kind && d.period_label === period);
+      if (exact.length) { datasets.push(...exact); obs.push(...await observations(q, exact.map((d) => d.id as string)));
+        if (granularityOf(period) === 'annual' && used.some((d) => d.kind === kind && (d.period_label as string).startsWith(`${period}-`))) notes.push(`${kind}: the annual dataset is used; monthly datasets for ${period} are not added to it.`);
+        continue; }
+      if (granularityOf(period) === 'annual') {
+        const months = used.filter((d) => d.kind === kind && (d.period_label as string).startsWith(`${period}-`));
+        if (months.length) { datasets.push(...months); const der = deriveAnnual(await observations(q, months.map((d) => d.id as string)), period); obs.push(...der.rows); notes.push(`${kind}: ${der.notes.join(' ')}`); }
+      }
+    }
+    return { obs, notes, datasets };
+  }
+  const periodsOf = (used: Row[]) => {
+    const labels = used.filter((d) => OBS_KINDS.includes(d.kind as string)).map((d) => d.period_label as string);
+    return { annual: [...new Set(labels.map((l) => l.slice(0, 4)))].sort(), monthly: [...new Set(labels.filter((l) => l.length === 7))].sort() };
+  };
   const basis = (datasets: Row[], excluded: number) => {
     const synthetic = datasets.some((d) => d.synthetic);
     const reasons = [
       ...(synthetic ? ['Contains SYNTHETIC demonstration data: not supplied by any government, utility or regulator.'] : []),
-      ...(TRANSITION_METHODS.some((m) => m.status !== 'approved') ? ['The methodology register is a draft awaiting approval by the responsible national authority.'] : []),
+      ...(CURRENT_METHODS.some((m) => m.status !== 'approved') ? ['The methodology register is a draft: no indicator definition has been approved by a national authority.'] : []),
+      ...(TRANSITION_FACTORS.some((f) => f.status !== 'verified') ? ['Emission factors are unverified.'] : []),
+      'Publication through Tropos does not make a statistic official; only the national statistics authority can designate official statistics.',
     ];
-    return { synthetic, excludedSyntheticDatasets: excluded, official: reasons.length === 0, reasons };
+    return {
+      synthetic, excludedSyntheticDatasets: excluded,
+      // Three separate statements, never conflated.
+      publication: {
+        publishedThroughTropos: datasets.length > 0 && datasets.every((d) => d.state === 'published' || d.state === 'superseded'),
+        approvedByInstitution: datasets.length > 0 && datasets.every((d) => d.state === 'published' || d.state === 'superseded') ? 'approved by the publishing agency\'s designated officer in the Tropos workflow; not a formal government endorsement' : null,
+        officialStatistics: false,
+      },
+      methodRegister: METHOD_REGISTER_VERSION,
+      datasetRegisters: [...new Set(datasets.map((d) => d.methodology_version as string))],
+      official: false, reasons,
+    };
   };
 
   // ── who am I in Transition ──
@@ -66,7 +107,7 @@ export function registerTransition(app: Hono<Env>, deps: Deps) {
     if (!r.members.length && !r.regional) throw new ApiError('forbidden', 'no Tropos Transition access for this account');
     const byJ = new Map<string, { code: string; name: string; agency: string; agencyId: string; roles: string[]; regionalOptIn: boolean }>();
     for (const m of r.members) { const k = m.jurisdiction as string; const e = byJ.get(k) ?? { code: k, name: m.jname as string, agency: m.agency as string, agencyId: m.agency_id as string, roles: [], regionalOptIn: !!m.regional_opt_in }; e.roles.push(m.role as string); byJ.set(k, e); }
-    return c.json({ jurisdictions: [...byJ.values()], regional: !!r.regional, methods: TRANSITION_METHODS, synthetic: includeSynthetic(), disclaimer: DISCLAIMER });
+    return c.json({ jurisdictions: [...byJ.values()], regional: !!r.regional, methods: TRANSITION_METHODS, factors: TRANSITION_FACTORS, methodRegister: METHOD_REGISTER_VERSION, synthetic: includeSynthetic(), disclaimer: DISCLAIMER });
   });
 
   // ── country dashboard (published data only, for every role) ──
@@ -78,28 +119,36 @@ export function registerTransition(app: Hono<Env>, deps: Deps) {
     const r = await tx(p, async (q) => {
       const systems = (await q.query<Row>('SELECT id, name, boundary_note FROM transition_systems WHERE jurisdiction=$1 ORDER BY id', [code])).rows;
       const pub = await published(q, code);
-      const periods = [...new Set(pub.used.filter((d) => ['generation', 'capacity', 'ev'].includes(d.kind as string)).map((d) => d.period_label as string))].sort();
+      const avail = periodsOf(pub.used);
+      const periods = avail.annual;
       const period = periodQ ? PERIOD.parse(periodQ) : periods.at(-1) ?? null;
       const want = (c.req.query('systems') ?? '').split(',').filter(Boolean);
       const sel = want.length ? want.filter((s) => systems.some((x) => x.id === s)) : systems.map((x) => x.id as string);
       if (want.length && sel.length !== want.length) throw new ApiError('bad_request', 'unknown electricity system for this jurisdiction');
-      const obsFor = async (per: string) => observations(q, pub.used.filter((d) => d.period_label === per && ['generation', 'capacity', 'ev'].includes(d.kind as string)).map((d) => d.id as string));
-      const periodObs = period ? await obsFor(period) : [];
-      const indicators = period ? computeIndicators(periodObs, sel as string[]) : [];
+      const all = systems.map((x) => x.id as string);
+      const inputs = period ? await periodInputs(q, pub.used, period) : { obs: [], notes: [], datasets: [] };
+      const periodObs = inputs.obs;
+      const indicators = period ? computeIndicators(periodObs, sel as string[], { allSystems: all }) : [];
       // Generation by technology over the selected systems (battery excluded; a missing input makes that technology null).
       const mix = (GENERATION_TECH as readonly string[]).map((t) => {
-        const rows = periodObs.filter((o) => o.metric === 'generation_mwh' && o.technology === t && (sel as string[]).includes(o.systemId));
+        const rows = periodObs.filter((o) => o.metric === 'generation_mwh' && o.technology === t && o.coverage !== 'not_applicable' && o.systemId != null && (sel as string[]).includes(o.systemId));
         return { technology: t, renewable: (RENEWABLE_TECH as readonly string[]).includes(t), mwh: rows.length && rows.every((o) => o.value != null) ? Math.round(rows.reduce((a, o) => a + o.value!, 0)) : null, reported: rows.length > 0 };
       }).filter((m) => m.reported);
       const trend = [];
-      for (const per of periods) { const ind = computeIndicators(await obsFor(per), sel as string[]); trend.push({ period: per, reGenerationShare: ind.find((x) => x.indicator === 're_generation_share')!.value, reCapacityShare: ind.find((x) => x.indicator === 're_capacity_share')!.value }); }
+      for (const per of periods) {
+        const ind = computeIndicators((await periodInputs(q, pub.used, per)).obs, sel as string[], { allSystems: all });
+        const g = ind.find((x) => x.indicator === 're_generation_share')!, k = ind.find((x) => x.indicator === 're_capacity_share')!;
+        trend.push({ period: per, reGenerationShare: g.value, reCapacityShare: k.value, coverage: { generation: g.coverage.level, capacity: k.coverage.level } });
+      }
       const status = DATASET_KINDS.map((k) => { const d = pub.used.filter((x) => x.kind === k).at(-1); return { kind: k, latestPublishedPeriod: (d?.period_label as string) ?? null, version: d ? num(d.version) : null, synthetic: d ? !!d.synthetic : null }; });
-      return { systems, period, sel, indicators, trend, status, pub, mix };
+      return { systems, period, sel, indicators, trend, status, pub, mix, inputs, avail };
     });
     await deps.db.sys((q) => audit(q, c, { tenantId: null, action: 'transition.dashboard.viewed', category: 'data_access', targetType: 'jurisdiction', targetId: code, detail: { period: r.period } }));
     return c.json({
       jurisdiction: code, period: r.period, systems: r.systems.map((s) => ({ id: s.id, name: s.name, boundaryNote: s.boundary_note, selected: r.sel.includes(s.id as string) })),
-      indicators: r.indicators, generationMix: r.mix, trend: r.trend, reportingStatus: r.status, dataBasis: basis(r.pub.used, r.pub.excludedSynthetic), disclaimer: DISCLAIMER,
+      periods: r.avail, granularity: r.period ? granularityOf(r.period) : null,
+      indicators: r.indicators, generationMix: r.mix, trend: r.trend, reportingStatus: r.status, periodNotes: r.inputs.notes,
+      datasetsUsed: r.inputs.datasets.map(dsRef), dataBasis: basis(r.inputs.datasets.length ? r.inputs.datasets : r.pub.used, r.pub.excludedSynthetic), disclaimer: DISCLAIMER,
     });
   });
 
@@ -138,24 +187,41 @@ export function registerTransition(app: Hono<Env>, deps: Deps) {
       const pub = await published(q, code);
       const ndc = pub.used.filter((d) => d.kind === 'ndc').at(-1);
       const targets = ndc ? (await q.query<Row>('SELECT * FROM transition_ndc_targets WHERE dataset_id=$1 ORDER BY code', [ndc.id])).rows : [];
-      const periods = [...new Set(pub.used.filter((d) => d.kind === 'generation' || d.kind === 'capacity' || d.kind === 'ev').map((d) => d.period_label as string))].sort();
-      const latest = periods.at(-1);
       const systems = (await q.query<Row>('SELECT id FROM transition_systems WHERE jurisdiction=$1', [code])).rows.map((x) => x.id as string);
-      const ind = latest ? computeIndicators(await observations(q, pub.used.filter((d) => d.period_label === latest).map((d) => d.id as string)), systems) : [];
-      return { ndc, targets, latest, ind, pub };
+      // National indicators for every annual period with published data (stock/flow rules and coverage apply).
+      const byYear = new Map<string, { ind: IndicatorValue[]; datasets: Row[] }>();
+      for (const y of periodsOf(pub.used).annual) { const inp = await periodInputs(q, pub.used, y); byYear.set(y, { ind: computeIndicators(inp.obs, systems, { allSystems: systems }), datasets: inp.datasets }); }
+      return { ndc, targets, byYear, pub };
     });
+    const years = [...r.byYear.keys()].sort();
     return c.json({
-      jurisdiction: code, dataset: r.ndc ? { id: r.ndc.id, period: r.ndc.period_label, version: num(r.ndc.version) } : null,
+      jurisdiction: code, dataset: r.ndc ? { id: r.ndc.id, period: r.ndc.period_label, version: num(r.ndc.version), evidenceRef: r.ndc.evidence_ref ?? null, source: r.ndc.source_statement } : null,
       targets: r.targets.map((t) => {
-        const cur = t.indicator ? r.ind.find((x) => x.indicator === t.indicator) : null;
-        return {
-          ndcVersion: t.ndc_version, code: t.code, scope: t.scope, description: t.description, conditionality: t.conditionality, baselineYear: t.baseline_year ?? null, targetYear: t.target_year,
-          target: t.target_value == null ? null : { value: num(t.target_value), unit: t.unit }, responsibleAgency: t.responsible_agency, implementationStatus: t.implementation_status, evidenceRef: t.evidence_ref,
-          progress: t.scope === 'economy_wide' ? { assessed: false, note: 'Economy-wide progress needs the national greenhouse-gas inventory; Tropos does not infer it from energy indicators.' }
-            : cur ? { assessed: cur.status === 'calculated', indicator: cur.indicator, period: r.latest, value: cur.value, unit: cur.unit, inputStatus: cur.inputStatus, reason: cur.reason,
-              note: 'Indicator value against the target. Tropos does not declare a target achieved; the responsible institution does.' }
-              : { assessed: false, note: 'No indicator is linked to this target.' },
-        };
+        const target = { ndcVersion: t.ndc_version, code: t.code, scope: t.scope, description: t.description, conditionality: t.conditionality, baselineYear: t.baseline_year ?? null, baselineValue: t.baseline_value == null ? null : num(t.baseline_value),
+          targetYear: t.target_year, target: t.target_value == null ? null : { value: num(t.target_value), unit: t.unit }, direction: t.target_direction ?? null, responsibleAgency: t.responsible_agency, evidenceRef: t.evidence_ref,
+          // Declared by the responsible institution; NOT calculated by Tropos.
+          declaredStatus: { implementationStatus: t.implementation_status, declaredBy: t.responsible_agency ?? 'the responsible institution', note: 'Implementation status as declared by the institution, not calculated.' },
+          implementationStatus: t.implementation_status,
+          targetProvenance: r.ndc ? { datasetId: r.ndc.id, version: num(r.ndc.version), evidenceRef: t.evidence_ref ?? r.ndc.evidence_ref ?? null, synthetic: !!r.ndc.synthetic } : null };
+        if (t.scope === 'economy_wide') return { ...target, progress: { assessed: false, note: 'Economy-wide progress needs the national greenhouse-gas inventory; Tropos does not infer it from energy indicators.' } };
+        if (!t.indicator) return { ...target, progress: { assessed: false, note: 'No indicator is linked to this target.' } };
+        const m = methodFor(t.indicator as string);
+        if (!m || m.unit !== t.unit) return { ...target, progress: { assessed: false, note: `The target unit (${t.unit ?? 'none'}) is not comparable with ${t.indicator} (${m?.unit ?? 'unknown'}).` } };
+        // Latest comparable observation: the most recent year whose indicator is calculated with complete coverage.
+        const latestYear = [...years].reverse().find((y) => r.byYear.get(y)!.ind.find((i) => i.indicator === t.indicator)?.status === 'calculated');
+        const latestInd = latestYear ? r.byYear.get(latestYear)!.ind.find((i) => i.indicator === t.indicator)! : null;
+        const newest = years.at(-1) ? r.byYear.get(years.at(-1)!)!.ind.find((i) => i.indicator === t.indicator) : null;
+        const baseInd = t.baseline_year != null && r.byYear.has(String(t.baseline_year)) ? r.byYear.get(String(t.baseline_year))!.ind.find((i) => i.indicator === t.indicator) : null;
+        const prog = ndcProgress({ baselineYear: t.baseline_year == null ? null : num(t.baseline_year), baselineValue: t.baseline_value == null ? null : num(t.baseline_value), targetValue: t.target_value == null ? null : num(t.target_value), targetDirection: (t.target_direction as string) ?? null },
+          latestInd ? { value: latestInd.value, period: latestYear! } : null, baseInd?.status === 'calculated' ? { value: baseInd.value, period: String(t.baseline_year) } : null);
+        return { ...target, progress: {
+          assessed: !!latestInd, indicator: t.indicator, method: latestInd?.method ?? `${m.indicator}@${m.version}`, methodStatus: m.status,
+          period: latestYear ?? null, value: latestInd?.value ?? null, unit: m.unit, inputStatus: latestInd?.inputStatus ?? null, coverage: latestInd?.coverage.level ?? newest?.coverage.level ?? 'unavailable',
+          reason: latestInd ? null : newest?.reason ?? 'no published data for this indicator',
+          laterUnavailable: latestYear && newest && years.at(-1) !== latestYear ? { period: years.at(-1), reason: newest.reason } : null,
+          baseline: prog.baseline, gap: prog.gap, progressPct: prog.progressPct,
+          indicatorProvenance: latestYear ? r.byYear.get(latestYear)!.datasets.map(dsRef) : [],
+          note: 'Calculated indicator against the target. Tropos never declares a target achieved; the responsible institution does.' } };
       }),
       dataBasis: basis(r.ndc ? [r.ndc] : [], r.pub.excludedSynthetic),
       disclaimer: DISCLAIMER,
@@ -175,29 +241,39 @@ export function registerTransition(app: Hono<Env>, deps: Deps) {
     // Synthetic data may only be submitted where synthetic data is allowed in reports (demo/test).
     if (req.synthetic && !includeSynthetic()) throw new ApiError('conflict', 'synthetic datasets are not accepted in this environment');
     const out = await tx(p, async (q) => {
-      const agency = (await q.query<Row>('SELECT 1 FROM transition_members WHERE user_id=$1 AND jurisdiction=$2 AND agency_id=$3', [p.userId, req.jurisdiction, req.agencyId])).rows[0];
+      const agency = (await q.query<Row>('SELECT 1 FROM transition_members WHERE user_id=$1 AND jurisdiction=$2 AND agency_id=$3 AND role=$4', [p.userId, req.jurisdiction, req.agencyId, 'contributor'])).rows[0];
       if (!agency) throw new ApiError('forbidden', 'you can submit only on behalf of your own agency');
+      const j = (await q.query<Row>('SELECT demonstration FROM transition_jurisdictions WHERE code=$1', [req.jurisdiction])).rows[0]!;
+      if (!!j.demonstration !== req.synthetic) throw new ApiError('conflict', j.demonstration
+        ? 'this is a demonstration jurisdiction: it holds only synthetic data, so the submission must be marked synthetic'
+        : 'synthetic data cannot be submitted to a real jurisdiction (demonstration jurisdictions only)');
       const systems = (await q.query<Row>('SELECT id FROM transition_systems WHERE jurisdiction=$1', [req.jurisdiction])).rows.map((x) => x.id as string);
-      const v = validateSubmission(req.kind, req.csv, { systems, period: req.period });
+      const v = validateSubmission(req.kind, req.csv, { systems, period: req.period, synthetic: req.synthetic });
       if (!v.ok || !v.parsed) return { invalid: v };
       const series = `${req.jurisdiction}|${req.kind}|${req.period}`;
       const prev = (await q.query<Row>('SELECT max(version) v FROM transition_datasets WHERE series_key=$1', [series])).rows[0];
       const id = newId('tds');
+      const version = num(prev?.v) + 1;
+      const now = deps.now().toISOString();
+      const record = (from: string | null, to: string, role: string, note: string | null) =>
+        q.query(`INSERT INTO transition_reviews (dataset_id,jurisdiction,from_state,to_state,actor_user_id,actor_role,note,at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`, [id, req.jurisdiction, from, to, p.userId, role, note, now]);
+      // State machine enforced by the database (0028): insert as submitted, write rows, then validated.
       await q.query(`INSERT INTO transition_datasets (id,jurisdiction,agency_id,kind,title,period_label,methodology_version,series_key,version,state,synthetic,source_statement,evidence_ref,validation,submitted_by,created_at)
-        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'validated',$10,$11,$12,$13,$14,$15)`,
-        [id, req.jurisdiction, req.agencyId, req.kind, req.title, req.period, methodFor('re_generation_share')!.version, series, num(prev?.v) + 1, req.synthetic, req.sourceStatement, req.evidenceRef ?? null,
-          JSON.stringify({ ok: true, rows: v.rowCount, issues: [] }), p.userId, deps.now().toISOString()]);
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'submitted',$10,$11,$12,$13,$14,$15)`,
+        [id, req.jurisdiction, req.agencyId, req.kind, req.title, req.period, METHOD_REGISTER_VERSION, series, version, req.synthetic, req.sourceStatement, req.evidenceRef ?? null,
+          JSON.stringify({ ok: true, rows: v.rowCount, issues: [] }), p.userId, now]);
+      await record(null, 'submitted', 'contributor', null);
       const P = v.parsed;
-      if (P.kind === 'observations') for (const o of P.rows) await q.query(`INSERT INTO transition_observations (dataset_id,jurisdiction,system_id,period_label,metric,technology,value,data_status) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
-        [id, req.jurisdiction, o.systemId, o.period, o.metric, o.technology, o.value, o.dataStatus]);
+      if (P.kind === 'observations') for (const o of P.rows) await q.query(`INSERT INTO transition_observations (dataset_id,jurisdiction,system_id,period_label,metric,technology,value,data_status,coverage) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+        [id, req.jurisdiction, o.systemId, o.period, o.metric, o.technology, o.value, o.dataStatus, o.coverage ?? 'complete']);
       if (P.kind === 'projects') for (const o of P.rows) await q.query(`INSERT INTO transition_projects (dataset_id,jurisdiction,system_id,name,technology,segment,status,ac_mw,dc_mwp,storage_mw,storage_mwh,commissioned_year,data_status) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
         [id, req.jurisdiction, o.systemId, o.name, o.technology, o.segment, o.status, o.acMw, o.dcMwp, o.storageMw, o.storageMwh, o.commissionedYear, o.dataStatus]);
-      if (P.kind === 'ndc') for (const o of P.rows) await q.query(`INSERT INTO transition_ndc_targets (dataset_id,jurisdiction,ndc_version,code,scope,description,conditionality,baseline_year,target_year,indicator,target_value,unit,responsible_agency,implementation_status,evidence_ref) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
-        [id, req.jurisdiction, o.ndcVersion, o.code, o.scope, o.description, o.conditionality, o.baselineYear, o.targetYear, o.indicator, o.targetValue, o.unit, o.responsibleAgency, o.implementationStatus, o.evidenceRef]);
-      for (const [from, to, role, note] of [[null, 'submitted', 'contributor', null], ['submitted', 'validated', 'system', `automatic validation passed (${v.rowCount} rows)`]] as const)
-        await q.query(`INSERT INTO transition_reviews (dataset_id,jurisdiction,from_state,to_state,actor_user_id,actor_role,note,at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`, [id, req.jurisdiction, from, to, p.userId, role, note, deps.now().toISOString()]);
-      return { id, version: num(prev?.v) + 1, rows: v.rowCount };
-    });
+      if (P.kind === 'ndc') for (const o of P.rows) await q.query(`INSERT INTO transition_ndc_targets (dataset_id,jurisdiction,ndc_version,code,scope,description,conditionality,baseline_year,target_year,indicator,target_value,unit,responsible_agency,implementation_status,evidence_ref,baseline_value,target_direction) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
+        [id, req.jurisdiction, o.ndcVersion, o.code, o.scope, o.description, o.conditionality, o.baselineYear, o.targetYear, o.indicator, o.targetValue, o.unit, o.responsibleAgency, o.implementationStatus, o.evidenceRef, o.baselineValue, o.targetDirection]);
+      await q.query(`UPDATE transition_datasets SET state='validated' WHERE id=$1`, [id]);
+      await record('submitted', 'validated', 'system', `automatic validation passed (${v.rowCount} rows)`);
+      return { id, version, rows: v.rowCount };
+    }).catch(dbRule);
     if ('invalid' in out) throw new ApiError('unprocessable', 'the submission did not pass validation; nothing was stored', { issues: out.invalid!.issues.slice(0, 200), rows: out.invalid!.rowCount });
     await deps.db.sys((q) => audit(q, c, { tenantId: null, action: 'transition.submission.created', category: 'data_access', targetType: 'transition_dataset', targetId: out.id, detail: { jurisdiction: req.jurisdiction, kind: req.kind, period: req.period, version: out.version } }));
     return c.json({ id: out.id, state: 'validated', version: out.version, rows: out.rows }, 201);
@@ -240,6 +316,10 @@ export function registerTransition(app: Hono<Env>, deps: Deps) {
       if (!seen) throw notFound('submission');
       const roles = await rolesIn(p, seen.jurisdiction as string, q);
       // Lock only after the role check: FOR UPDATE needs the UPDATE policy (reviewers and publishers).
+      // Publication locks the whole series first, in version order, so that competing publications serialise
+      // without deadlocking (locking the dataset row first, then the series, deadlocked under PostgreSQL).
+      if (req.action === 'publish' && roles.has('publisher'))
+        await q.query('SELECT id FROM transition_datasets WHERE series_key=(SELECT series_key FROM transition_datasets WHERE id=$1) ORDER BY version FOR UPDATE', [c.req.param('id')]);
       const d = roles.has('reviewer') || roles.has('publisher') ? (await q.query<Row>('SELECT * FROM transition_datasets WHERE id=$1 FOR UPDATE', [c.req.param('id')])).rows[0] : seen;
       if (!d) throw notFound('submission');
       const rule = RULES[req.action];
@@ -249,18 +329,72 @@ export function registerTransition(app: Hono<Env>, deps: Deps) {
       if (!rule.from.includes(d.state as string)) throw new ApiError('conflict', `cannot ${req.action} a dataset that is ${d.state}`);
       if (req.action === 'return' && !req.note) throw new ApiError('bad_request', 'a returned dataset needs a note for the contributor');
       if (req.action === 'publish' && d.synthetic && !includeSynthetic()) throw new ApiError('conflict', 'synthetic data can never be published in this environment');
+      if (req.action === 'approve' && (await q.query<Row>(`SELECT 1 FROM transition_reviews WHERE dataset_id=$1 AND to_state='reviewed' AND actor_user_id=$2`, [d.id, p.userId])).rows.length)
+        throw new ApiError('forbidden', 'separation of duties: the reviewer of a dataset cannot also approve it');
+      let supersedes: string | null = null;
       if (req.action === 'publish') {
+        // Lock the whole series so that competing publications serialise; then refuse a stale version.
+        const series = (await q.query<Row>('SELECT id, version, state FROM transition_datasets WHERE series_key=$1 ORDER BY version FOR UPDATE', [d.series_key])).rows;
+        if (series.some((x) => num(x.version) > num(d.version) && (x.state === 'published' || x.state === 'superseded')))
+          throw new ApiError('conflict', 'a newer version of this release has already been published; this version is stale and cannot be published');
+        if ((series.find((x) => x.id === d.id)?.state ?? d.state) !== 'approved') throw new ApiError('conflict', 'this dataset is no longer awaiting publication');
         // Never overwrite: the release it replaces is superseded, and stays readable.
         const old = (await q.query<Row>(`UPDATE transition_datasets SET state='superseded' WHERE series_key=$1 AND state='published' RETURNING id`, [d.series_key])).rows;
         for (const o of old) await q.query(`INSERT INTO transition_reviews (dataset_id,jurisdiction,from_state,to_state,actor_user_id,actor_role,note,at) VALUES ($1,$2,'published','superseded',$3,'publisher',$4,$5)`, [o.id, d.jurisdiction, p.userId, `superseded by ${d.id}`, deps.now().toISOString()]);
-        if (old.length) await q.query('UPDATE transition_datasets SET supersedes_id=$2 WHERE id=$1', [d.id, old[0]!.id]);
+        supersedes = (old[0]?.id as string) ?? null;
       }
-      await q.query('UPDATE transition_datasets SET state=$2 WHERE id=$1', [d.id, rule.to]);
+      await q.query('UPDATE transition_datasets SET state=$2, supersedes_id=coalesce($3, supersedes_id) WHERE id=$1', [d.id, rule.to, supersedes]);
       await q.query(`INSERT INTO transition_reviews (dataset_id,jurisdiction,from_state,to_state,actor_user_id,actor_role,note,at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`, [d.id, d.jurisdiction, d.state, rule.to, p.userId, role, req.note ?? null, deps.now().toISOString()]);
-      return { id: d.id as string, jurisdiction: d.jurisdiction as string, from: d.state as string, to: rule.to };
-    });
+      let manifest: { sha256: string } | null = null;
+      if (req.action === 'publish') manifest = await writeManifest(q, { ...d, state: 'published', supersedes_id: supersedes ?? d.supersedes_id }, p.userId);
+      return { id: d.id as string, jurisdiction: d.jurisdiction as string, from: d.state as string, to: rule.to, manifest };
+    }).catch(dbRule);
     await deps.db.sys((q) => audit(q, c, { tenantId: null, action: `transition.dataset.${req.action}`, category: 'data_access', targetType: 'transition_dataset', targetId: out.id, detail: { jurisdiction: out.jurisdiction, from: out.from, to: out.to } }));
-    return c.json({ id: out.id, state: out.to });
+    return c.json({ id: out.id, state: out.to, ...(out.manifest ? { manifestSha256: out.manifest.sha256 } : {}) });
+  });
+
+  /**
+   * Release manifest, written in the publication transaction: the dataset (with a hash of its rows), every published
+   * input for the period, the methodology and factor versions, the indicators as calculated at publication, the
+   * decision history, and three distinct publication statements. Stored immutably with a SHA-256 of its canonical
+   * JSON, so an issued report can be reproduced and checked later without substituting newer methods.
+   */
+  async function writeManifest(q: Queryable, d: Row, publisher: string) {
+    const code = d.jurisdiction as string, period = d.period_label as string;
+    const table = d.kind === 'projects' ? 'transition_projects' : d.kind === 'ndc' ? 'transition_ndc_targets' : 'transition_observations';
+    const rowsHash = async (id: string) => sha256(canonical((await q.query<Row>(`SELECT * FROM ${table === 'transition_observations' ? 'transition_observations' : table} WHERE dataset_id=$1 ORDER BY id`, [id])).rows.map(({ id: _i, ...x }) => x)));
+    const pub = (await q.query<Row>(`SELECT * FROM transition_datasets WHERE jurisdiction=$1 AND state='published' ORDER BY kind, period_label`, [code])).rows;
+    const systems = (await q.query<Row>('SELECT id FROM transition_systems WHERE jurisdiction=$1 ORDER BY id', [code])).rows.map((x) => x.id as string);
+    const forPeriod = OBS_KINDS.includes(d.kind as string) ? await periodInputs(q, pub, period) : null;
+    const history = (await q.query<Row>('SELECT from_state, to_state, actor_role, at FROM transition_reviews WHERE dataset_id=$1 ORDER BY id', [d.id])).rows;
+    const inputs = [];
+    for (const x of forPeriod?.datasets ?? [d]) inputs.push({ id: x.id, kind: x.kind, period: x.period_label, version: num(x.version), register: x.methodology_version, rowsSha256: x.kind === d.kind ? await rowsHash(x.id as string) : null });
+    const outputs = forPeriod ? computeIndicators(forPeriod.obs, systems, { allSystems: systems }).map((i) => ({ indicator: i.indicator, method: i.method, value: i.value, unit: i.unit, status: i.status, coverage: i.coverage.level, inputStatus: i.inputStatus, reason: i.reason })) : [];
+    const manifest = {
+      schema: 'tropos.transition.release/1', jurisdiction: code, period, granularity: granularityOf(period),
+      dataset: { id: d.id, kind: d.kind, title: d.title, version: num(d.version), agencyId: d.agency_id, synthetic: !!d.synthetic, sourceStatement: d.source_statement, evidenceRef: d.evidence_ref ?? null,
+        submittedRegister: d.methodology_version, validation: d.validation, supersedes: d.supersedes_id ?? null, rowsSha256: await rowsHash(d.id as string) },
+      inputs, periodNotes: forPeriod?.notes ?? [],
+      methodRegister: METHOD_REGISTER_VERSION,
+      methods: CURRENT_METHODS.map((m) => ({ indicator: m.indicator, version: m.version, status: m.status, approvedBy: m.approvedBy })),
+      factors: TRANSITION_FACTORS.map((f) => ({ id: f.id, value: f.value, unit: f.unit, status: f.status, source: f.source })),
+      outputs, decisions: history.map((h) => ({ from: h.from_state, to: h.to_state, role: h.actor_role, at: iso(h.at) })),
+      publication: { publishedThroughTropos: true, approvedByInstitution: 'approved by the publishing agency\'s designated officer in the Tropos workflow; not a formal government endorsement', officialStatistics: false },
+      publishedAt: deps.now().toISOString(),
+    };
+    const hash = sha256(canonical(manifest));
+    await q.query('INSERT INTO transition_releases (dataset_id, jurisdiction, period_label, manifest, manifest_sha256, published_by, published_at) VALUES ($1,$2,$3,$4,$5,$6,$7)',
+      [d.id, code, period, JSON.stringify(manifest), hash, publisher, manifest.publishedAt]);
+    return { sha256: hash };
+  }
+
+  // A release manifest, with a check that it still matches its recorded hash.
+  app.get('/v1/transition/releases/:datasetId', async (c) => {
+    const p = requireAuth(c);
+    const row = (await tx(p, (q) => q.query<Row>('SELECT * FROM transition_releases WHERE dataset_id=$1', [c.req.param('datasetId')]))).rows[0];
+    if (!row) throw notFound('release');
+    const manifest = typeof row.manifest === 'string' ? JSON.parse(row.manifest) : row.manifest;
+    return c.json({ datasetId: row.dataset_id, jurisdiction: row.jurisdiction, period: row.period_label, manifest, sha256: row.manifest_sha256, verified: sha256(canonical(manifest)) === row.manifest_sha256, publishedAt: iso(row.published_at) });
   });
 
   // Country-owned regional sharing decision (publishers only).
@@ -288,21 +422,22 @@ export function registerTransition(app: Hono<Env>, deps: Deps) {
     // in. Nothing unpublished, nothing from a jurisdiction that has not opted in, no row-level data returned.
     const r = await deps.db.sys(async (q) => ({
       js: (await q.query<Row>('SELECT code, name, regional_opt_in FROM transition_jurisdictions ORDER BY code')).rows,
-      ds: (await q.query<Row>(`SELECT d.* FROM transition_datasets d JOIN transition_jurisdictions j ON j.code=d.jurisdiction WHERE j.regional_opt_in AND d.state='published' AND d.period_label=$1 AND d.kind IN ('generation','capacity','ev')`, [period])).rows,
+      ds: (await q.query<Row>(`SELECT d.* FROM transition_datasets d JOIN transition_jurisdictions j ON j.code=d.jurisdiction WHERE j.regional_opt_in AND d.state='published' AND (d.period_label=$1 OR d.period_label LIKE $1 || '-%') AND d.kind IN ('generation','capacity','ev')`, [period])).rows,
       sys: (await q.query<Row>(`SELECT s.id, s.jurisdiction FROM transition_systems s JOIN transition_jurisdictions j ON j.code=s.jurisdiction WHERE j.regional_opt_in`)).rows,
     }));
     const ds = includeSynthetic() ? r.ds : r.ds.filter((d) => !d.synthetic);
-    const obs = await deps.db.sys(async (q) => observations(q, ds.map((d) => d.id as string)));
+    const perJ = new Map<string, Awaited<ReturnType<typeof periodInputs>>>();
+    await deps.db.sys(async (q) => { for (const j of new Set(ds.map((d) => d.jurisdiction as string))) perJ.set(j, await periodInputs(q, ds.filter((d) => d.jurisdiction === j), period)); });
     const versions = new Set(ds.map((d) => d.methodology_version as string));
     const rows = r.js.map((j) => {
       if (!j.regional_opt_in) return { jurisdiction: j.code, name: j.name, included: false, reason: 'Not shared: the country has not opted in to regional sharing.' };
       const mine = ds.filter((d) => d.jurisdiction === j.code);
       if (!mine.length) return { jurisdiction: j.code, name: j.name, included: false, reason: `No published data for ${period}.` };
       const systems = r.sys.filter((s) => s.jurisdiction === j.code).map((s) => s.id as string);
-      const ind = computeIndicators(obs.filter((o) => systems.includes(o.systemId)), systems);
-      const pick = (k: string) => { const x = ind.find((i) => i.indicator === k)!; return { value: x.value, unit: x.unit, inputStatus: x.inputStatus, reason: x.reason }; };
+      const ind = computeIndicators(perJ.get(j.code as string)!.obs, systems, { allSystems: systems });
+      const pick = (k: string) => { const x = ind.find((i) => i.indicator === k)!; return { value: x.value, unit: x.unit, inputStatus: x.inputStatus, reason: x.reason, coverage: x.coverage.level, method: x.method }; };
       return { jurisdiction: j.code, name: j.name, included: true, synthetic: mine.some((d) => d.synthetic), methodologyVersions: [...new Set(mine.map((d) => d.methodology_version))],
-        reGenerationShare: pick('re_generation_share'), reCapacityShare: pick('re_capacity_share'), fossilGenerationShare: pick('fossil_generation_share'), evStock: pick('ev_stock') };
+        reGenerationShare: pick('re_generation_share'), reSupplyShare: pick('re_supply_share'), reCapacityShare: pick('re_capacity_share'), fossilGenerationShare: pick('fossil_generation_share'), evStock: pick('ev_stock') };
     });
     await deps.db.sys((q) => audit(q, c, { tenantId: null, action: 'transition.regional.viewed', category: 'data_access', targetType: 'region', targetId: 'CARICOM', detail: { period } }));
     return c.json({
@@ -320,26 +455,54 @@ export function registerTransition(app: Hono<Env>, deps: Deps) {
     const period = PERIOD.parse(c.req.query('period') ?? '');
     const format = c.req.query('format') === 'csv' ? 'csv' : 'json';
     const r = await tx(p, async (q) => {
-      const pub = await published(q, code, { period });
+      const all = await published(q, code);
+      const inputs = await periodInputs(q, all.used, period);
+      const others = all.used.filter((d) => !OBS_KINDS.includes(d.kind as string) && d.period_label === period);
+      const used = [...inputs.datasets, ...others];
+      const pub = { used, excludedSynthetic: all.excludedSynthetic };
       const systems = (await q.query<Row>('SELECT id FROM transition_systems WHERE jurisdiction=$1', [code])).rows.map((x) => x.id as string);
-      const ind = computeIndicators(await observations(q, pub.used.map((d) => d.id as string)), systems);
-      const approvals = pub.used.length ? (await q.query<Row>(`SELECT dataset_id, to_state, actor_role, at FROM transition_reviews WHERE dataset_id = ANY($1) AND to_state IN ('reviewed','approved','published') ORDER BY at`, [pub.used.map((d) => d.id)])).rows : [];
-      return { pub, ind, approvals };
+      const ind = computeIndicators(inputs.obs, systems, { allSystems: systems });
+      const ids = used.map((d) => d.id);
+      const approvals = used.length ? (await q.query<Row>(`SELECT dataset_id, to_state, actor_role, at FROM transition_reviews WHERE dataset_id = ANY($1) AND to_state IN ('reviewed','approved','published') ORDER BY at`, [ids])).rows : [];
+      const releases = used.length ? (await q.query<Row>('SELECT dataset_id, manifest_sha256, published_at FROM transition_releases WHERE dataset_id = ANY($1)', [ids])).rows : [];
+      return { pub, ind, approvals, releases, notes: inputs.notes };
     });
     const datasets = r.pub.used.map((d) => ({ id: d.id, kind: d.kind, title: d.title, period: d.period_label, version: num(d.version), methodologyVersion: d.methodology_version, source: d.source_statement, evidenceRef: d.evidence_ref ?? null, synthetic: !!d.synthetic,
-      approvals: r.approvals.filter((a) => a.dataset_id === d.id).map((a) => ({ step: a.to_state, role: a.actor_role, at: iso(a.at) })) }));
-    const report = { jurisdiction: code, period, indicators: r.ind, datasets, methodologyRegister: TRANSITION_METHODS, dataBasis: basis(r.pub.used, r.pub.excludedSynthetic), disclaimer: DISCLAIMER, generatedAt: deps.now().toISOString() };
+      approvals: r.approvals.filter((a) => a.dataset_id === d.id).map((a) => ({ step: a.to_state, role: a.actor_role, at: iso(a.at) })),
+      release: (() => { const x = r.releases.find((y) => y.dataset_id === d.id); return x ? { manifestSha256: x.manifest_sha256, publishedAt: iso(x.published_at) } : null; })() }));
+    const report = { jurisdiction: code, period, granularity: granularityOf(period), periodNotes: r.notes, indicators: r.ind, datasets, methodRegister: METHOD_REGISTER_VERSION, methodologyRegister: TRANSITION_METHODS, factors: TRANSITION_FACTORS, dataBasis: basis(r.pub.used, r.pub.excludedSynthetic), disclaimer: DISCLAIMER, generatedAt: deps.now().toISOString() };
     await deps.db.sys((q) => audit(q, c, { tenantId: null, action: `transition.report.${format}`, category: 'data_access', targetType: 'jurisdiction', targetId: code, detail: { period } }));
     if (format === 'csv') {
       const esc = (v: unknown) => { const s = v == null ? '' : String(v); const t = /^[=+\-@]/.test(s) ? `'${s}` : s; return /[",\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
-      const lines = [['jurisdiction', 'period', 'indicator', 'value', 'unit', 'status', 'input_status', 'numerator', 'denominator', 'method', 'reason'],
-        ...r.ind.map((i) => [code, period, i.indicator, i.value, i.unit, i.status, i.inputStatus, i.numerator, i.denominator, i.method, i.reason]),
+      const lines = [['jurisdiction', 'period', 'indicator', 'value', 'unit', 'status', 'coverage', 'input_status', 'numerator', 'denominator', 'method', 'factor', 'reason'],
+        ...r.ind.map((i) => [code, period, i.indicator, i.value, i.unit, i.status, i.coverage.level, i.inputStatus, i.numerator, i.denominator, i.method, i.factor ? `${i.factor.id} (${i.factor.status})` : null, i.reason]),
         [], ['data_basis', report.dataBasis.official ? 'official' : `not official: ${report.dataBasis.reasons.join(' ')}`], ['disclaimer', DISCLAIMER]];
       return c.body(lines.map((l) => l.map(esc).join(',')).join('\n'), 200, { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': `attachment; filename="tropos-transition-${code}-${period}.csv"` });
     }
     return c.json(report);
   });
 }
+
+/** A database integrity rule (migration 0028 triggers) refused the change: report it as a conflict or a refusal,
+ *  never as a server error. Concurrent submissions racing for the same version surface as a conflict too. */
+function dbRule(e: unknown): never {
+  const code = (e as { code?: string }).code;
+  const msg = (e as Error).message;
+  if (code === '42501') throw new ApiError('forbidden', msg);
+  if (code === '23514') throw new ApiError('conflict', msg);
+  if (code === '23505') throw new ApiError('conflict', 'another submission or decision for this release happened at the same time; reload and try again');
+  throw e;
+}
+
+const sha256 = (s: string) => createHash('sha256').update(s).digest('hex');
+/** Canonical JSON: keys sorted at every level, so the same manifest always hashes the same. */
+function canonical(v: unknown): string {
+  if (v === null || typeof v !== 'object') return JSON.stringify(v ?? null);
+  if (v instanceof Date) return JSON.stringify(v.toISOString());
+  if (Array.isArray(v)) return `[${v.map(canonical).join(',')}]`;
+  return `{${Object.keys(v as object).sort().filter((k) => (v as Record<string, unknown>)[k] !== undefined).map((k) => `${JSON.stringify(k)}:${canonical((v as Record<string, unknown>)[k])}`).join(',')}}`;
+}
+const dsRef = (d: Row) => ({ id: d.id, kind: d.kind, period: d.period_label, version: num(d.version), register: d.methodology_version, synthetic: !!d.synthetic });
 
 function dsDto(d: Row) {
   return { id: d.id, jurisdiction: d.jurisdiction, agencyId: d.agency_id, kind: d.kind, title: d.title, period: d.period_label, version: num(d.version), state: d.state, synthetic: !!d.synthetic,

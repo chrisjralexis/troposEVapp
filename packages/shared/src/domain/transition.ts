@@ -14,119 +14,311 @@ export const GENERATION_TECH = [...RENEWABLE_TECH, ...FOSSIL_TECH] as const;
 export const DATASET_KINDS = ['generation', 'capacity', 'projects', 'ndc', 'ev'] as const;
 export type DatasetKind = (typeof DATASET_KINDS)[number];
 
+export const COVERAGES = ['complete', 'partial', 'not_applicable'] as const;
+export type CoverageDecl = (typeof COVERAGES)[number];
+/** Flow quantities accumulate over a period (summable across months); stock quantities are a level at the end of
+ *  the period (never summed across months). */
+export const FLOW_METRICS = ['generation_mwh', 'imports_mwh', 'exports_mwh', 'demand_mwh', 'diesel_litres'] as const;
+export const STOCK_METRICS = ['capacity_mw_ac', 'capacity_mwp_dc', 'storage_mw', 'storage_mwh', 'ev_stock'] as const;
+export const isFlow = (metric: string) => (FLOW_METRICS as readonly string[]).includes(metric);
+
+export interface TransitionFactor { id: string; value: number; unit: string; fuel: string; source: string; status: 'unverified' | 'verified'; applicability: string }
+/** Factor register. The diesel factor stays UNVERIFIED until a national authority or an independent reviewer
+ *  confirms it for Grenada's fuel specification; every result that uses it carries its id and status. */
+export const TRANSITION_FACTORS: readonly TransitionFactor[] = [
+  { id: 'diesel_ipcc2006_v1', value: 2.68, unit: 'kg CO₂ per litre', fuel: 'diesel (gas/diesel oil)', source: 'IPCC 2006 Guidelines default for gas/diesel oil, converted to a per-litre value (density assumption not yet confirmed locally)',
+    status: 'unverified', applicability: 'Diesel burned for electricity generation; CO₂ only (no CH₄ or N₂O).' },
+];
+export const DIESEL_FACTOR = TRANSITION_FACTORS[0]!;
+export const DIESEL_KG_CO2_PER_LITRE = DIESEL_FACTOR.value;
+
 export interface TransitionMethod {
   indicator: string; version: string; name: string; unit: string;
-  numerator: string; denominator: string | null; boundary: string; exclusions: string[];
-  status: 'draft' | 'approved';
+  quantity: 'flow' | 'stock' | 'ratio_of_flows' | 'ratio_of_stocks';
+  numerator: string; denominator: string | null; boundary: string;
+  /** Technologies counted (and, for coverage, technologies that must be DECLARED for each system: a value, a
+   *  confirmed zero, "unavailable", or "not applicable"). */
+  technologies: readonly string[];
+  coverage: string; exclusions: string[];
+  /** draft: proposed by Tropos, not approved by any authority. approved: only with a recorded authorisation by the
+   *  responsible institution (none exists yet). retired: kept so that releases computed with it stay reproducible. */
+  status: 'draft' | 'approved' | 'retired';
+  approvedBy: null | { institution: string; reference: string; date: string };
+  supersededBy?: string; factor?: string;
 }
 
-/** Methodology register (versioned). 'draft' until the responsible national authority approves it. */
+const SYS = 'The selected electricity system(s) of the jurisdiction. Several systems are combined only when every selected system meets the coverage rule.';
+/** Methodology register (versioned). Every version stays listed: a published release names the versions it used,
+ *  and a retired version is never silently replaced in an issued report. No version is "approved": that needs the
+ *  responsible national authority's genuine authorisation, recorded with a reference. */
 export const TRANSITION_METHODS: readonly TransitionMethod[] = [
-  { indicator: 're_generation_share', version: '1.0', name: 'Renewable electricity generation share', unit: '%',
-    numerator: 'Net renewable electricity generation in the period (utility and IPP solar, commercial and distributed solar, wind, geothermal, hydro, other renewable), MWh',
-    denominator: 'Total net electricity generation in the period (renewable + fossil) plus reported imports, MWh',
-    boundary: 'The selected electricity system(s) of the jurisdiction; systems are summed only when every selected system reports',
-    exclusions: ['Battery discharge (storage shifts energy; it is not generation)', 'Exports are not subtracted from generation', 'Distributed solar counted once, as gross generation — never also as exports to the grid', 'An aggregate "all technologies" row is not combined with per-technology rows'],
-    status: 'draft' },
-  { indicator: 're_capacity_share', version: '1.0', name: 'Renewable installed capacity share', unit: '%',
-    numerator: 'Operational renewable capacity at the end of the period, MW AC', denominator: 'Total operational generating capacity at the end of the period, MW AC',
-    boundary: 'As above', exclusions: ['Pipeline capacity (planned, under construction)', 'DC nameplate (MWp)', 'Battery storage power'], status: 'draft' },
-  { indicator: 'fossil_generation_share', version: '1.0', name: 'Fossil-fuel dependency of electricity generation', unit: '%',
-    numerator: 'Fossil-fuel generation (diesel, HFO, other fossil), MWh', denominator: 'Same denominator as re_generation_share', boundary: 'As above', exclusions: ['Battery discharge'], status: 'draft' },
-  { indicator: 'electricity_demand', version: '1.0', name: 'Electricity demand (net generation + imports)', unit: 'MWh',
-    numerator: 'Total net generation plus reported imports', denominator: null, boundary: 'As above', exclusions: ['Battery discharge'], status: 'draft' },
-  { indicator: 'storage_capacity', version: '1.0', name: 'Battery storage capacity', unit: 'MW / MWh',
-    numerator: 'Operational battery storage power (MW) and energy (MWh), reported separately', denominator: null, boundary: 'As above', exclusions: ['Planned storage'], status: 'draft' },
-  { indicator: 'power_sector_co2', version: '1.0', name: 'Power-sector CO₂ from diesel generation (estimate)', unit: 't CO₂',
-    numerator: 'Diesel consumed for generation (litres) × 2.68 kg CO₂ per litre (IPCC 2006 default for gas/diesel oil; status: verify)', denominator: null,
-    boundary: 'Electricity generation only — not an economy-wide inventory', exclusions: ['HFO and other fuels until their consumption and factors are submitted', 'Non-CO₂ gases'], status: 'draft' },
-  { indicator: 'ev_stock', version: '1.0', name: 'Electric vehicles in use', unit: 'vehicles',
-    numerator: 'Battery-electric plus plug-in hybrid vehicles registered at the end of the period (submitted by the licensing authority)', denominator: null,
-    boundary: 'Jurisdiction', exclusions: ['Vehicles registered only on Tropos'], status: 'draft' },
+  { indicator: 're_generation_share', version: '2.0', name: 'Renewable electricity generation share', unit: '%', quantity: 'ratio_of_flows',
+    numerator: 'Net renewable electricity generation in the period: utility/IPP solar, commercial and distributed solar, wind, geothermal, hydro, other renewable (MWh)',
+    denominator: 'Total net electricity GENERATION in the period within the boundary: renewable + fossil (MWh). Imports are not generation and are excluded (see re_supply_share).',
+    boundary: SYS, technologies: GENERATION_TECH,
+    coverage: 'Every generation technology must be declared for every selected system (a value, a confirmed zero, or "not applicable"). An undeclared or unavailable technology makes the share unavailable; partial coverage of any technology gives no share.',
+    exclusions: ['Battery discharge (storage shifts energy; it is not generation)', 'Imports (they are supply, not generation)', 'Exports are not subtracted', 'Distributed solar is counted once, as generation, never also as exports to the grid', 'An "all technologies" total is used only to check per-technology rows, never added to them', 'Duplicate rows for the same system and technology (for example by a utility and a developer) are not summed'],
+    status: 'draft', approvedBy: null },
+  { indicator: 're_supply_share', version: '1.0', name: 'Renewable share of electricity supply', unit: '%', quantity: 'ratio_of_flows',
+    numerator: 'Net domestic renewable generation (MWh). The renewable content of imports is unknown and is not counted as renewable.',
+    denominator: 'Gross electricity supply: total net generation plus imports (MWh). Exports are reported separately and not subtracted.',
+    boundary: SYS, technologies: GENERATION_TECH,
+    coverage: 'As re_generation_share, and imports must be declared for each selected system: a value, a confirmed zero, or "not applicable" for an isolated system. Unavailable imports are never treated as zero.',
+    exclusions: ['Battery discharge'], status: 'draft', approvedBy: null },
+  { indicator: 'fossil_generation_share', version: '2.0', name: 'Fossil-fuel share of electricity generation', unit: '%', quantity: 'ratio_of_flows',
+    numerator: 'Fossil-fuel generation: diesel, HFO, other fossil (MWh)', denominator: 'Same denominator as re_generation_share 2.0 (generation only)', boundary: SYS, technologies: GENERATION_TECH,
+    coverage: 'As re_generation_share.', exclusions: ['Battery discharge', 'Imports'], status: 'draft', approvedBy: null },
+  { indicator: 'electricity_supplied', version: '1.0', name: 'Electricity supplied (generation + imports − exports)', unit: 'MWh', quantity: 'flow',
+    numerator: 'Total net generation plus imports minus exports. This is electricity SUPPLIED to the system, not measured customer demand (which also excludes network losses).', denominator: null, boundary: SYS, technologies: GENERATION_TECH,
+    coverage: 'Generation coverage as re_generation_share; imports and exports declared for every selected system.', exclusions: ['Battery discharge', 'Network losses are not estimated'], status: 'draft', approvedBy: null },
+  { indicator: 're_capacity_share', version: '1.0', name: 'Renewable installed capacity share', unit: '%', quantity: 'ratio_of_stocks',
+    numerator: 'Operational renewable capacity at the end of the period (MW AC)', denominator: 'Total operational generating capacity at the end of the period (MW AC)', boundary: SYS, technologies: GENERATION_TECH,
+    coverage: 'Every generation technology declared for every selected system (capacity, confirmed zero, or not applicable). A stock: the end-of-period level, never a sum of months.',
+    exclusions: ['Pipeline capacity (planned, under construction)', 'DC nameplate (MWp)', 'Battery storage power'], status: 'draft', approvedBy: null },
+  { indicator: 'storage_capacity', version: '1.0', name: 'Battery storage capacity', unit: 'MW / MWh', quantity: 'stock',
+    numerator: 'Operational battery storage power (MW) and energy (MWh), reported separately', denominator: null, boundary: SYS, technologies: ['battery'],
+    coverage: 'Storage power declared for every selected system (a value, a confirmed zero, or not applicable). One system missing makes the total unavailable.', exclusions: ['Planned storage', 'Battery throughput (charging or discharging energy)'], status: 'draft', approvedBy: null },
+  { indicator: 'diesel_generation_co2', version: '1.0', name: 'CO₂ from diesel burned for electricity (estimate)', unit: 't CO₂', quantity: 'flow',
+    numerator: 'Diesel consumed for generation (litres) × emission factor diesel_ipcc2006_v1 (unverified)', denominator: null,
+    boundary: 'Diesel generation in the selected systems only. NOT total power-sector emissions and NOT an economy-wide inventory.', technologies: ['diesel'],
+    coverage: 'Fuel consumption for every selected system where diesel generation is not declared "not applicable".', exclusions: ['Other fuels', 'Non-CO₂ gases'], status: 'draft', approvedBy: null, factor: 'diesel_ipcc2006_v1' },
+  { indicator: 'power_sector_co2', version: '2.0', name: 'Power-sector CO₂ from fuel combustion (estimate)', unit: 't CO₂', quantity: 'flow',
+    numerator: 'Fuel consumed for generation × fuel-specific factor, for EVERY fossil technology generating in the period', denominator: null,
+    boundary: 'Electricity generation in the selected systems. Not an economy-wide inventory.', technologies: FOSSIL_TECH,
+    coverage: 'Complete only when every fossil technology with non-zero generation has fuel data and a factor. Diesel-only data never stands in for the whole power sector (HFO or other fossil generation makes it unavailable).',
+    exclusions: ['Non-CO₂ gases'], status: 'draft', approvedBy: null, factor: 'diesel_ipcc2006_v1' },
+  { indicator: 'ev_stock', version: '2.0', name: 'Electric vehicles in use (end of period)', unit: 'vehicles', quantity: 'stock',
+    numerator: 'Battery-electric plus plug-in hybrid vehicles registered at the end of the period, from the licensing authority', denominator: null,
+    boundary: 'The jurisdiction (a national registry total) or the selected systems (island-level rows). A national total and island rows are never added together.', technologies: ['ev_bev', 'ev_phev'],
+    coverage: 'All selected: the national total if submitted, otherwise every system. A subset: island-level rows for each selected system.', exclusions: ['Vehicles registered only on Tropos'], status: 'draft', approvedBy: null },
+  // ── retired versions, kept for reproducibility of releases issued with them ──
+  { indicator: 're_generation_share', version: '1.0', name: 'Renewable electricity generation share (retired definition)', unit: '%', quantity: 'ratio_of_flows',
+    numerator: 'Net renewable electricity generation (MWh)', denominator: 'Total net generation PLUS imports (MWh) — a supply share mislabelled as a generation share', boundary: SYS, technologies: GENERATION_TECH,
+    coverage: 'At least one generation row per system (insufficient: an undeclared fossil source looked complete).', exclusions: ['Battery discharge'], status: 'retired', approvedBy: null, supersededBy: 're_generation_share@2.0 and re_supply_share@1.0' },
+  { indicator: 'fossil_generation_share', version: '1.0', name: 'Fossil-fuel dependency (retired definition)', unit: '%', quantity: 'ratio_of_flows', numerator: 'Fossil generation', denominator: 'Generation plus imports',
+    boundary: SYS, technologies: GENERATION_TECH, coverage: 'As re_generation_share 1.0', exclusions: [], status: 'retired', approvedBy: null, supersededBy: 'fossil_generation_share@2.0' },
+  { indicator: 'electricity_demand', version: '1.0', name: 'Electricity demand (retired name)', unit: 'MWh', quantity: 'flow', numerator: 'Generation plus imports', denominator: null,
+    boundary: SYS, technologies: GENERATION_TECH, coverage: 'As re_generation_share 1.0', exclusions: [], status: 'retired', approvedBy: null, supersededBy: 'electricity_supplied@1.0 (supply is not measured demand)' },
+  { indicator: 'power_sector_co2', version: '1.0', name: 'Power-sector CO₂ from diesel (retired: diesel-only presented as power sector)', unit: 't CO₂', quantity: 'flow', numerator: 'Diesel litres × 2.68', denominator: null,
+    boundary: 'Electricity generation', technologies: ['diesel'], coverage: 'Diesel only', exclusions: [], status: 'retired', approvedBy: null, supersededBy: 'diesel_generation_co2@1.0 and power_sector_co2@2.0' },
+  { indicator: 'ev_stock', version: '1.0', name: 'Electric vehicles in use (retired)', unit: 'vehicles', quantity: 'stock', numerator: 'Sum of all EV rows', denominator: null, boundary: 'Jurisdiction',
+    technologies: ['ev_bev', 'ev_phev'], coverage: 'Any row', exclusions: [], status: 'retired', approvedBy: null, supersededBy: 'ev_stock@2.0 (no national + island double counting)' },
 ];
-export const methodFor = (indicator: string) => TRANSITION_METHODS.find((m) => m.indicator === indicator);
-export const DIESEL_KG_CO2_PER_LITRE = 2.68;
+/** The CURRENT (non-retired) version of an indicator; `version` picks a specific one. */
+export const methodFor = (indicator: string, version?: string) =>
+  TRANSITION_METHODS.find((m) => m.indicator === indicator && (version ? m.version === version : m.status !== 'retired'));
+export const CURRENT_METHODS = TRANSITION_METHODS.filter((m) => m.status !== 'retired');
+/** Identifier of the current register, recorded in every release manifest. */
+export const METHOD_REGISTER_VERSION = '2026.12-6.1';
 
-export interface Observation { systemId: string; period: string; metric: string; technology: string; value: number | null; dataStatus: DataStatus }
+export interface Observation {
+  /** null = a jurisdiction-wide (national) figure, allowed only for ev_stock. */
+  systemId: string | null; period: string; metric: string; technology: string; value: number | null; dataStatus: DataStatus;
+  coverage?: CoverageDecl;
+}
+export interface SystemCoverage { systemId: string; level: 'complete' | 'partial' | 'missing'; missing: string[]; partial: string[]; notApplicable: string[]; confirmedZero: string[] }
+/** How completely the inputs of one indicator are covered. */
+export interface Coverage {
+  level: 'complete' | 'partial' | 'unavailable';
+  systems: SystemCoverage[];
+  /** Every contributing value is independently verified. */
+  verified: boolean;
+  /** At least one contributing value is estimated, projected or simulated. */
+  estimated: boolean;
+  issues: string[];
+}
 export interface IndicatorValue {
   indicator: string; name: string; unit: string; method: string;
-  value: number | null; status: 'calculated' | 'unavailable';
+  value: number | null;
+  /** partial: some input covers only part of its category. Totals are then shown as a lower bound; shares are not calculated. */
+  status: 'calculated' | 'partial' | 'unavailable';
   inputStatus: DataStatus | null; numerator: number | null; denominator: number | null;
-  reason: string | null; notes: string[];
+  reason: string | null; notes: string[]; coverage: Coverage;
   /** For storage: energy in MWh beside power in MW. */
   secondary?: { value: number | null; unit: string };
+  factor?: { id: string; value: number; unit: string; status: TransitionFactor['status'] };
 }
 
 function weakest(list: DataStatus[]): DataStatus | null {
   return WEAKEST.find((s) => list.includes(s)) ?? null;
 }
 const r1 = (x: number) => Math.round(x * 10) / 10;
+const sum = (xs: Observation[]) => xs.reduce((a, o) => a + (o.value ?? 0), 0);
+const declOf = (o: Observation): CoverageDecl => o.coverage ?? 'complete';
+
+/** Declared coverage of one metric over a set of technologies for one system. */
+function declared(obs: Observation[], systemId: string, metric: string, techs: readonly string[]) {
+  const rows = obs.filter((o) => o.systemId === systemId && o.metric === metric && techs.includes(o.technology));
+  const sc: SystemCoverage = { systemId, level: 'complete', missing: [], partial: [], notApplicable: [], confirmedZero: [] };
+  const dup = techs.filter((t) => rows.filter((o) => o.technology === t).length > 1);
+  for (const t of techs) {
+    const r = rows.find((o) => o.technology === t);
+    if (!r) { sc.missing.push(`${t} (not declared)`); continue; }
+    if (declOf(r) === 'not_applicable') { sc.notApplicable.push(t); continue; }
+    if (r.value == null) { sc.missing.push(`${t} (unavailable)`); continue; }
+    if (r.value === 0) sc.confirmedZero.push(t);
+    if (declOf(r) === 'partial') sc.partial.push(t);
+  }
+  // A system that reported nothing at all is said so plainly, not as a list of every undeclared technology.
+  if (!rows.length) sc.missing = [`no ${metric} data reported`];
+  sc.level = sc.missing.length || dup.length ? 'missing' : sc.partial.length ? 'partial' : 'complete';
+  return { sc, rows: rows.filter((o) => declOf(o) !== 'not_applicable' && o.value != null), duplicates: dup };
+}
+
+function coverageOf(systems: SystemCoverage[], used: Observation[], issues: string[]): Coverage {
+  const level = issues.length || systems.some((s) => s.level === 'missing') ? 'unavailable' : systems.some((s) => s.level === 'partial') ? 'partial' : 'complete';
+  return { level, systems, issues, verified: used.length > 0 && used.every((o) => o.dataStatus === 'verified'), estimated: used.some((o) => ['estimated', 'projected', 'simulated'].includes(o.dataStatus)) };
+}
+const describeMissing = (systems: SystemCoverage[]) => systems.filter((s) => s.level === 'missing').map((s) => `${s.systemId}: ${s.missing.join(', ') || 'duplicate rows'}`).join('; ');
 
 /**
- * Compute the indicators for one period over the given systems. Every system in `systems` must report what an
- * indicator needs, otherwise the indicator is unavailable (a partial national figure is never presented as whole).
+ * Compute the indicators for ONE period over the given systems, using explicit coverage rules: a technology must be
+ * declared for every selected system (a value, a confirmed zero, or "not applicable"); unavailable or undeclared
+ * inputs make an indicator unavailable; partial inputs give a lower-bound total and no share. Rows for one period
+ * only (callers derive annual figures from months with deriveAnnual()).
  */
-export function computeIndicators(obs: Observation[], systems: string[]): IndicatorValue[] {
+export function computeIndicators(obs: Observation[], systems: string[], opts: { allSystems?: string[] } = {}): IndicatorValue[] {
   const out: IndicatorValue[] = [];
   const base = (indicator: string) => { const m = methodFor(indicator)!; return { indicator, name: m.name, unit: m.unit, method: `${m.indicator}@${m.version}` }; };
-  const unavailable = (indicator: string, reason: string, notes: string[] = []): IndicatorValue => ({ ...base(indicator), value: null, status: 'unavailable', inputStatus: null, numerator: null, denominator: null, reason, notes });
-  const inSys = obs.filter((o) => systems.includes(o.systemId));
+  const unavailable = (indicator: string, reason: string, coverage: Coverage, notes: string[] = []): IndicatorValue =>
+    ({ ...base(indicator), value: null, status: coverage.level === 'partial' ? 'partial' : 'unavailable', inputStatus: null, numerator: null, denominator: null, reason, notes, coverage });
+  const inSys = obs.filter((o) => o.systemId != null && systems.includes(o.systemId));
+  const st = (rows: Observation[]) => weakest(rows.map((o) => o.dataStatus).filter((s) => s !== 'unavailable'));
 
-  // ── generation-based indicators ──
-  const gen = inSys.filter((o) => o.metric === 'generation_mwh');
-  const missingSystems = systems.filter((s) => !gen.some((o) => o.systemId === s));
-  const aggregateOnly = systems.filter((s) => gen.some((o) => o.systemId === s && o.technology === 'all') && !gen.some((o) => o.systemId === s && o.technology !== 'all' && o.technology !== 'battery'));
-  const perTech = gen.filter((o) => (GENERATION_TECH as readonly string[]).includes(o.technology));
-  const genNotes: string[] = [];
-  if (gen.some((o) => o.technology === 'battery')) genNotes.push('Battery discharge reported and excluded (storage is not generation).');
-  if (systems.some((s) => gen.some((o) => o.systemId === s && o.technology === 'all')) && !aggregateOnly.length) genNotes.push('An "all technologies" total was ignored in favour of per-technology rows (no double counting).');
-  const imports = inSys.filter((o) => o.metric === 'imports_mwh');
-  const nullGen = perTech.filter((o) => o.value == null);
-  const genReason = missingSystems.length ? `no generation data for ${missingSystems.join(', ')}`
-    : aggregateOnly.length ? `only an "all technologies" total for ${aggregateOnly.join(', ')}: the renewable part cannot be separated`
-      : nullGen.length ? `generation unavailable for ${[...new Set(nullGen.map((o) => `${o.systemId}/${o.technology}`))].join(', ')}` : null;
-  if (genReason) {
-    for (const i of ['re_generation_share', 'fossil_generation_share', 'electricity_demand']) out.push(unavailable(i, genReason, genNotes));
-  } else {
-    const re = perTech.filter((o) => (RENEWABLE_TECH as readonly string[]).includes(o.technology)).reduce((a, o) => a + o.value!, 0);
-    const fossil = perTech.filter((o) => (FOSSIL_TECH as readonly string[]).includes(o.technology)).reduce((a, o) => a + o.value!, 0);
-    const imp = imports.reduce((a, o) => a + (o.value ?? 0), 0);
-    const notes = [...genNotes, imports.length ? `Imports of ${r1(imp)} MWh included in the denominator.` : 'No imports reported: the system(s) are treated as isolated.'];
-    if (imports.some((o) => o.value == null)) notes.push('An imports value was unavailable and is not counted.');
-    const denom = re + fossil + imp;
-    const st = weakest([...perTech, ...imports].map((o) => o.dataStatus).filter((s) => s !== 'unavailable'));
-    if (denom <= 0) for (const i of ['re_generation_share', 'fossil_generation_share']) out.push(unavailable(i, 'total supply is zero', notes));
-    else {
-      out.push({ ...base('re_generation_share'), value: r1((re / denom) * 100), status: 'calculated', inputStatus: st, numerator: r1(re), denominator: r1(denom), reason: null, notes });
-      out.push({ ...base('fossil_generation_share'), value: r1((fossil / denom) * 100), status: 'calculated', inputStatus: st, numerator: r1(fossil), denominator: r1(denom), reason: null, notes });
+  // ── generation family ──
+  const genIssues: string[] = []; const genNotes: string[] = [];
+  const gen = systems.map((s) => declared(inSys, s, 'generation_mwh', GENERATION_TECH));
+  for (const g of gen) if (g.duplicates.length) genIssues.push(`duplicate reporting for ${g.sc.systemId}: ${g.duplicates.join(', ')} (for example by a utility and a developer); not summed`);
+  if (inSys.some((o) => o.metric === 'generation_mwh' && o.technology === 'battery')) genNotes.push('Battery discharge reported and excluded (storage is not generation).');
+  for (const g of gen) {
+    const agg = inSys.filter((o) => o.systemId === g.sc.systemId && o.metric === 'generation_mwh' && o.technology === 'all' && o.value != null);
+    if (agg.length > 1) genIssues.push(`more than one "all technologies" total for ${g.sc.systemId}`);
+    else if (agg.length === 1 && g.sc.level !== 'missing') {
+      const tot = agg[0]!.value!, parts = sum(g.rows);
+      if (parts > tot * 1.01) genIssues.push(`per-technology generation for ${g.sc.systemId} (${r1(parts)} MWh) exceeds its reported total (${r1(tot)} MWh)`);
+      else if (parts < tot * 0.99) { g.sc.level = 'partial'; g.sc.partial.push(`per-technology rows cover ${r1(parts)} of ${r1(tot)} MWh reported in total`); }
+      else genNotes.push(`The "all technologies" total for ${g.sc.systemId} agrees with the per-technology rows (used only as a check).`);
     }
-    out.push({ ...base('electricity_demand'), value: r1(denom), status: 'calculated', inputStatus: st, numerator: r1(denom), denominator: null, reason: null, notes });
   }
-
-  // ── capacity-based indicators (operational capacity, MW AC) ──
-  const cap = inSys.filter((o) => o.metric === 'capacity_mw_ac' && (GENERATION_TECH as readonly string[]).includes(o.technology));
-  const capMissing = systems.filter((s) => !cap.some((o) => o.systemId === s));
-  if (capMissing.length || cap.some((o) => o.value == null)) out.push(unavailable('re_capacity_share', capMissing.length ? `no capacity data for ${capMissing.join(', ')}` : 'a capacity value is unavailable'));
-  else {
-    const reCap = cap.filter((o) => (RENEWABLE_TECH as readonly string[]).includes(o.technology)).reduce((a, o) => a + o.value!, 0);
-    const all = cap.reduce((a, o) => a + o.value!, 0);
-    out.push(all > 0 ? { ...base('re_capacity_share'), value: r1((reCap / all) * 100), status: 'calculated', inputStatus: weakest(cap.map((o) => o.dataStatus)), numerator: r1(reCap), denominator: r1(all), reason: null,
-      notes: ['Operational capacity only; the project pipeline is reported separately.', 'Not interchangeable with the generation share.'] } : unavailable('re_capacity_share', 'total capacity is zero'));
+  const genRows = gen.flatMap((g) => g.rows);
+  const genCov = coverageOf(gen.map((g) => g.sc), genRows, genIssues);
+  const re = sum(genRows.filter((o) => (RENEWABLE_TECH as readonly string[]).includes(o.technology)));
+  const fossil = sum(genRows.filter((o) => (FOSSIL_TECH as readonly string[]).includes(o.technology)));
+  const genReason = genIssues[0] ?? (genCov.level === 'unavailable' ? `generation coverage incomplete — ${describeMissing(genCov.systems)}` : null);
+  const partialReason = (c: Coverage) => `partial coverage (${c.systems.filter((s) => s.partial.length).map((s) => `${s.systemId}: ${s.partial.join(', ')}`).join('; ')}); a share is not calculated from partial data`;
+  for (const [i, num] of [['re_generation_share', re], ['fossil_generation_share', fossil]] as const) {
+    if (genReason) out.push(unavailable(i, genReason, genCov, genNotes));
+    else if (genCov.level === 'partial') out.push(unavailable(i, partialReason(genCov), genCov, genNotes));
+    else if (re + fossil <= 0) out.push(unavailable(i, 'total generation is zero', genCov, genNotes));
+    else out.push({ ...base(i), value: r1((num / (re + fossil)) * 100), status: 'calculated', inputStatus: st(genRows), numerator: r1(num), denominator: r1(re + fossil), reason: null, notes: [...genNotes, 'Generation only: imports are excluded (see the renewable share of supply).'], coverage: genCov });
   }
-  const sMw = inSys.filter((o) => o.metric === 'storage_mw'), sMwh = inSys.filter((o) => o.metric === 'storage_mwh');
-  if (!sMw.length || sMw.some((o) => o.value == null)) out.push(unavailable('storage_capacity', 'no battery storage capacity reported'));
-  else out.push({ ...base('storage_capacity'), value: r1(sMw.reduce((a, o) => a + o.value!, 0)), unit: 'MW', status: 'calculated', inputStatus: weakest([...sMw, ...sMwh].map((o) => o.dataStatus)), numerator: null, denominator: null, reason: null,
-    notes: ['Storage power and energy are reported separately and are not generation capacity.'], secondary: { value: sMwh.length && sMwh.every((o) => o.value != null) ? r1(sMwh.reduce((a, o) => a + o.value!, 0)) : null, unit: 'MWh' } });
+  // Imports and exports, declared per system (not_applicable for an isolated system).
+  // One row per system with technology "all"; an isolated system declares them "not applicable".
+  const flow = (metric: string) => systems.map((s) => declared(inSys, s, metric, ['all']));
+  const imp = flow('imports_mwh'), exp = flow('exports_mwh');
+  const impCov = coverageOf([...genCov.systems, ...imp.map((x) => ({ ...x.sc, missing: x.sc.missing.map((m) => `imports ${m}`) }))], [...genRows, ...imp.flatMap((x) => x.rows)], genIssues);
+  const impSum = sum(imp.flatMap((x) => x.rows));
+  if (genReason || impCov.level === 'unavailable') out.push(unavailable('re_supply_share', genReason ?? `imports not declared or unavailable — ${describeMissing(impCov.systems)} (unavailable imports are never treated as zero)`, impCov, genNotes));
+  else if (impCov.level === 'partial') out.push(unavailable('re_supply_share', partialReason(impCov), impCov, genNotes));
+  else if (re + fossil + impSum <= 0) out.push(unavailable('re_supply_share', 'total supply is zero', impCov));
+  else out.push({ ...base('re_supply_share'), value: r1((re / (re + fossil + impSum)) * 100), status: 'calculated', inputStatus: st([...genRows, ...imp.flatMap((x) => x.rows)]), numerator: r1(re), denominator: r1(re + fossil + impSum), reason: null,
+    notes: [...genNotes, impSum > 0 ? `Imports of ${r1(impSum)} MWh counted as non-renewable (their renewable content is unknown).` : 'Imports declared as zero or not applicable.'], coverage: impCov });
+  const supCov = coverageOf([...impCov.systems, ...exp.map((x) => ({ ...x.sc, missing: x.sc.missing.map((m) => `exports ${m}`) }))], [...genRows, ...imp.flatMap((x) => x.rows), ...exp.flatMap((x) => x.rows)], genIssues);
+  const expSum = sum(exp.flatMap((x) => x.rows));
+  if (supCov.level === 'unavailable') out.push(unavailable('electricity_supplied', genReason ?? `imports or exports not declared or unavailable — ${describeMissing(supCov.systems)}`, supCov, genNotes));
+  else { const v = re + fossil + impSum - expSum; out.push({ ...base('electricity_supplied'), value: r1(v), status: supCov.level === 'partial' ? 'partial' : 'calculated', inputStatus: st([...genRows, ...imp.flatMap((x) => x.rows), ...exp.flatMap((x) => x.rows)]), numerator: r1(v), denominator: null, reason: null,
+    notes: [...genNotes, ...(supCov.level === 'partial' ? ['Partial coverage: this total is a lower bound.'] : []), 'Electricity supplied, not measured customer demand.'], coverage: supCov }); }
 
-  // ── emissions (estimate) and EVs ──
-  const diesel = inSys.filter((o) => o.metric === 'diesel_litres');
-  if (!diesel.length || diesel.some((o) => o.value == null)) out.push(unavailable('power_sector_co2', 'no diesel consumption submitted'));
-  else { const l = diesel.reduce((a, o) => a + o.value!, 0); out.push({ ...base('power_sector_co2'), value: r1((l * DIESEL_KG_CO2_PER_LITRE) / 1000), status: 'calculated', inputStatus: 'estimated', numerator: l, denominator: null, reason: null,
-    notes: ['Estimate: fuel × default factor (status: verify). Electricity generation only; not an economy-wide inventory.'] }); }
-  const ev = inSys.filter((o) => o.metric === 'ev_stock');
-  if (!ev.length || ev.some((o) => o.value == null)) out.push(unavailable('ev_stock', 'no vehicle-registry data submitted'));
-  else out.push({ ...base('ev_stock'), value: ev.reduce((a, o) => a + o.value!, 0), status: 'calculated', inputStatus: weakest(ev.map((o) => o.dataStatus)), numerator: null, denominator: null, reason: null, notes: [] });
+  // ── capacity share (stock, MW AC) ──
+  const cap = systems.map((s) => declared(inSys, s, 'capacity_mw_ac', GENERATION_TECH));
+  const capIssues = cap.filter((c) => c.duplicates.length).map((c) => `duplicate capacity rows for ${c.sc.systemId}: ${c.duplicates.join(', ')}`);
+  const capRows = cap.flatMap((c) => c.rows), capCov = coverageOf(cap.map((c) => c.sc), capRows, capIssues);
+  const reCap = sum(capRows.filter((o) => (RENEWABLE_TECH as readonly string[]).includes(o.technology))), allCap = sum(capRows);
+  if (capCov.level === 'unavailable') out.push(unavailable('re_capacity_share', capIssues[0] ?? `capacity coverage incomplete — ${describeMissing(capCov.systems)}`, capCov));
+  else if (capCov.level === 'partial') out.push(unavailable('re_capacity_share', partialReason(capCov), capCov));
+  else if (allCap <= 0) out.push(unavailable('re_capacity_share', 'total capacity is zero', capCov));
+  else out.push({ ...base('re_capacity_share'), value: r1((reCap / allCap) * 100), status: 'calculated', inputStatus: st(capRows), numerator: r1(reCap), denominator: r1(allCap), reason: null,
+    notes: ['Operational capacity at the end of the period; the project pipeline is reported separately.', 'Not interchangeable with the generation share.'], coverage: capCov });
+
+  // ── storage (stock) ──
+  const sMw = systems.map((s) => declared(inSys, s, 'storage_mw', ['battery']));
+  const sMwh = systems.map((s) => declared(inSys, s, 'storage_mwh', ['battery']));
+  const sCov = coverageOf(sMw.map((x) => x.sc), sMw.flatMap((x) => x.rows), sMw.filter((x) => x.duplicates.length).map((x) => `duplicate storage rows for ${x.sc.systemId}`));
+  if (sCov.level === 'unavailable') out.push(unavailable('storage_capacity', `storage not declared for every selected system — ${describeMissing(sCov.systems)}`, sCov));
+  else out.push({ ...base('storage_capacity'), value: r1(sum(sMw.flatMap((x) => x.rows))), unit: 'MW', status: sCov.level === 'partial' ? 'partial' : 'calculated', inputStatus: st([...sMw, ...sMwh].flatMap((x) => x.rows)), numerator: null, denominator: null, reason: null,
+    notes: ['Storage power and energy are reported separately and are not generation capacity.'], coverage: sCov,
+    secondary: { value: sMwh.every((x) => x.sc.level !== 'missing') ? r1(sum(sMwh.flatMap((x) => x.rows))) : null, unit: 'MWh' } });
+
+  // ── emissions (estimates, factor provenance attached) ──
+  const factor = { id: DIESEL_FACTOR.id, value: DIESEL_FACTOR.value, unit: DIESEL_FACTOR.unit, status: DIESEL_FACTOR.status };
+  const dieselSystems = gen.filter((g) => !g.sc.notApplicable.includes('diesel')).map((g) => g.sc.systemId);
+  const fuel = systems.map((s) => dieselSystems.includes(s) ? declared(inSys, s, 'diesel_litres', ['diesel']) : { sc: { systemId: s, level: 'complete' as const, missing: [], partial: [], notApplicable: ['diesel'], confirmedZero: [] }, rows: [], duplicates: [] });
+  const fuelCov = coverageOf(fuel.map((f) => ({ ...f.sc, missing: f.sc.missing.map((m) => `diesel fuel ${m}`) })), fuel.flatMap((f) => f.rows), []);
+  const litres = sum(fuel.flatMap((f) => f.rows));
+  const co2 = r1((litres * DIESEL_FACTOR.value) / 1000);
+  const factorNote = `Estimate: litres × ${DIESEL_FACTOR.value} ${DIESEL_FACTOR.unit} (${DIESEL_FACTOR.id}, factor status: ${DIESEL_FACTOR.status}).`;
+  if (fuelCov.level === 'unavailable') out.push(unavailable('diesel_generation_co2', `diesel consumption missing — ${describeMissing(fuelCov.systems)}`, fuelCov));
+  else out.push({ ...base('diesel_generation_co2'), value: co2, status: fuelCov.level === 'partial' ? 'partial' : 'calculated', inputStatus: 'estimated', numerator: litres, denominator: null, reason: null, coverage: fuelCov, factor,
+    notes: [factorNote, 'Diesel generation only: not total power-sector emissions and not an economy-wide inventory.'] });
+  const otherFossil = genRows.filter((o) => o.technology !== 'diesel' && (FOSSIL_TECH as readonly string[]).includes(o.technology) && (o.value ?? 0) > 0);
+  const psCov = coverageOf([...genCov.systems, ...fuelCov.systems], [...genRows, ...fuel.flatMap((f) => f.rows)], genIssues);
+  if (genReason) out.push(unavailable('power_sector_co2', `fossil generation coverage unknown — ${genReason}`, psCov));
+  else if (otherFossil.length) out.push(unavailable('power_sector_co2', `${[...new Set(otherFossil.map((o) => o.technology))].join(', ')} generation reported without fuel data or a factor: diesel-only emissions are not the power sector`, psCov));
+  else if (psCov.level !== 'complete') out.push(unavailable('power_sector_co2', fuelCov.level === 'unavailable' ? `diesel consumption missing — ${describeMissing(fuelCov.systems)}` : partialReason(psCov), psCov));
+  else out.push({ ...base('power_sector_co2'), value: co2, status: 'calculated', inputStatus: 'estimated', numerator: litres, denominator: null, reason: null, coverage: psCov, factor,
+    notes: [factorNote, 'Every fossil technology generating in the period is covered (other fossil sources declared zero or not applicable).'] });
+
+  // ── EV stock (national registry vs island rows; never both) ──
+  const evAll = obs.filter((o) => o.metric === 'ev_stock');
+  const national = evAll.filter((o) => o.systemId == null);
+  const everySystem = !opts.allSystems || opts.allSystems.every((s) => systems.includes(s));
+  const evNotes: string[] = [];
+  const evPer = systems.map((s) => { const rows = evAll.filter((o) => o.systemId === s); const sc: SystemCoverage = { systemId: s, level: rows.length && rows.every((o) => o.value != null) ? 'complete' : 'missing', missing: rows.length ? rows.filter((o) => o.value == null).map((o) => `${o.technology} (unavailable)`) : ['ev_stock (not declared)'], partial: [], notApplicable: [], confirmedZero: rows.filter((o) => o.value === 0).map((o) => o.technology) }; return { sc, rows }; });
+  const evDup = [...new Set(evAll.map((o) => `${o.systemId}|${o.technology}`))].filter((k) => evAll.filter((o) => `${o.systemId}|${o.technology}` === k).length > 1);
+  if (evDup.length) out.push(unavailable('ev_stock', `duplicate vehicle rows (${evDup.join(', ')}); not summed`, coverageOf([], evAll, ['duplicate'])));
+  else if (everySystem && national.length) {
+    if (national.some((o) => o.value == null)) out.push(unavailable('ev_stock', 'the national registry total is unavailable', coverageOf([], national, ['national total unavailable'])));
+    else {
+      const islands = evPer.flatMap((x) => x.rows);
+      if (islands.length) evNotes.push(`Island-level rows (${sum(islands)} vehicles) are not added to the national registry total (no double counting).`);
+      out.push({ ...base('ev_stock'), value: sum(national), status: 'calculated', inputStatus: st(national), numerator: null, denominator: null, reason: null, notes: ['National registry total.', ...evNotes], coverage: coverageOf([], national, []) });
+    }
+  } else {
+    const c = coverageOf(evPer.map((x) => x.sc), evPer.flatMap((x) => x.rows), []);
+    if (c.level === 'unavailable') out.push(unavailable('ev_stock', national.length && !everySystem ? 'only a national registry total exists; it cannot be split by system' : `no vehicle-registry data for ${describeMissing(c.systems)}`, c));
+    else out.push({ ...base('ev_stock'), value: sum(evPer.flatMap((x) => x.rows)), status: 'calculated', inputStatus: st(evPer.flatMap((x) => x.rows)), numerator: null, denominator: null, reason: null, notes: ['Sum of island-level registry rows for the selected systems.'], coverage: c });
+  }
   return out;
+}
+
+/**
+ * Derive annual observations from monthly ones. Flow quantities are summed only when all twelve months are present
+ * for the same system, metric and technology; stock quantities take the December (end-of-year) level and are never
+ * summed. Anything less is unavailable for the year.
+ */
+export function deriveAnnual(monthly: Observation[], year: string): { rows: Observation[]; notes: string[] } {
+  const months = Array.from({ length: 12 }, (_, i) => `${year}-${String(i + 1).padStart(2, '0')}`);
+  const inYear = monthly.filter((o) => months.includes(o.period));
+  const keys = [...new Set(inYear.map((o) => `${o.systemId ?? ''}|${o.metric}|${o.technology}`))];
+  const rows: Observation[] = []; const incomplete: string[] = [];
+  for (const k of keys) {
+    const [sys, metric, technology] = k.split('|') as [string, string, string];
+    const series = inYear.filter((o) => `${o.systemId ?? ''}|${o.metric}|${o.technology}` === k);
+    const base = { systemId: sys || null, period: year, metric, technology };
+    if (isFlow(metric)) {
+      const byMonth = months.map((m) => series.filter((o) => o.period === m));
+      if (byMonth.some((x) => x.length !== 1)) { incomplete.push(`${k} (${byMonth.filter((x) => x.length === 1).length}/12 months)`); rows.push({ ...base, value: null, dataStatus: 'unavailable', coverage: 'complete' }); continue; }
+      const xs = byMonth.map((x) => x[0]!);
+      if (xs.every((o) => declOf(o) === 'not_applicable')) { rows.push({ ...base, value: null, dataStatus: 'reported', coverage: 'not_applicable' }); continue; }
+      if (xs.some((o) => o.value == null && declOf(o) !== 'not_applicable')) { rows.push({ ...base, value: null, dataStatus: 'unavailable', coverage: 'complete' }); continue; }
+      rows.push({ ...base, value: sum(xs), dataStatus: weakest(xs.filter((o) => o.value != null).map((o) => o.dataStatus)) ?? 'reported', coverage: xs.some((o) => declOf(o) === 'partial') ? 'partial' : 'complete' });
+    } else {
+      const dec = series.filter((o) => o.period === `${year}-12`);
+      if (dec.length !== 1) { incomplete.push(`${k} (no December level)`); rows.push({ ...base, value: null, dataStatus: 'unavailable', coverage: 'complete' }); continue; }
+      rows.push({ ...dec[0]!, period: year });
+    }
+  }
+  return { rows, notes: incomplete.length ? [`Annual figures derived from months are unavailable where months are missing: ${incomplete.slice(0, 6).join(', ')}${incomplete.length > 6 ? '…' : ''}.`] : ['Annual figures derived from twelve monthly datasets (flows summed; stocks at December).'] };
 }
 
 // ── Submission CSV validation ──
@@ -134,7 +326,8 @@ export interface ValidationIssue { line: number; message: string }
 export type ParsedRows =
   | { kind: 'observations'; rows: Observation[] }
   | { kind: 'projects'; rows: { systemId: string; name: string; technology: string; segment: string; status: string; acMw: number | null; dcMwp: number | null; storageMw: number | null; storageMwh: number | null; commissionedYear: number | null; dataStatus: DataStatus }[] }
-  | { kind: 'ndc'; rows: { ndcVersion: string; code: string; scope: string; description: string; conditionality: string; baselineYear: number | null; targetYear: number; indicator: string | null; targetValue: number | null; unit: string | null; responsibleAgency: string | null; implementationStatus: string; evidenceRef: string | null }[] };
+  | { kind: 'ndc'; rows: { ndcVersion: string; code: string; scope: string; description: string; conditionality: string; baselineYear: number | null; targetYear: number; indicator: string | null; targetValue: number | null; unit: string | null; responsibleAgency: string | null; implementationStatus: string; evidenceRef: string | null;
+    baselineValue: number | null; targetDirection: 'increase' | 'decrease' | 'maintain' | null }[] };
 
 const METRICS_FOR: Record<Exclude<DatasetKind, 'projects' | 'ndc'>, string[]> = {
   generation: ['generation_mwh', 'imports_mwh', 'exports_mwh', 'demand_mwh', 'diesel_litres'],
@@ -142,12 +335,16 @@ const METRICS_FOR: Record<Exclude<DatasetKind, 'projects' | 'ndc'>, string[]> = 
   ev: ['ev_stock'],
 };
 export const CSV_HEADERS: Record<DatasetKind, string[]> = {
-  generation: ['system_id', 'period', 'metric', 'technology', 'value', 'data_status', 'note'],
-  capacity: ['system_id', 'period', 'metric', 'technology', 'value', 'data_status', 'note'],
-  ev: ['system_id', 'period', 'metric', 'technology', 'value', 'data_status', 'note'],
+  generation: ['system_id', 'period', 'metric', 'technology', 'value', 'data_status', 'note', 'coverage'],
+  capacity: ['system_id', 'period', 'metric', 'technology', 'value', 'data_status', 'note', 'coverage'],
+  ev: ['system_id', 'period', 'metric', 'technology', 'value', 'data_status', 'note', 'coverage'],
   projects: ['system_id', 'name', 'technology', 'segment', 'status', 'ac_mw', 'dc_mwp', 'storage_mw', 'storage_mwh', 'commissioned_year', 'data_status'],
-  ndc: ['ndc_version', 'code', 'scope', 'description', 'conditionality', 'baseline_year', 'target_year', 'indicator', 'target_value', 'unit', 'responsible_agency', 'implementation_status', 'evidence_ref'],
+  ndc: ['ndc_version', 'code', 'scope', 'description', 'conditionality', 'baseline_year', 'target_year', 'indicator', 'target_value', 'unit', 'responsible_agency', 'implementation_status', 'evidence_ref', 'baseline_value', 'target_direction'],
 };
+/** Trailing columns that older files may omit (backwards compatible with Phase 6 templates). */
+const OPTIONAL_TRAILING: Record<DatasetKind, number> = { generation: 1, capacity: 1, ev: 1, projects: 0, ndc: 2 };
+export const PERIOD_RE = /^\d{4}(-(0[1-9]|1[0-2]))?$/;
+export const granularityOf = (period: string): 'annual' | 'monthly' => (period.length === 4 ? 'annual' : 'monthly');
 const TECH = [...GENERATION_TECH, 'battery', 'all', 'ev_bev', 'ev_phev'];
 
 function splitCsv(text: string): string[][] {
@@ -163,36 +360,55 @@ function splitCsv(text: string): string[][] {
 const numOrNull = (s: string | undefined): number | null | 'bad' => { const t = (s ?? '').trim(); if (t === '') return null; const n = Number(t); return Number.isFinite(n) && n >= 0 ? n : 'bad'; };
 
 /** Parse and validate a submission. `period` is the dataset's period label (YYYY or YYYY-MM); rows must fall in it. */
-export function validateSubmission(kind: DatasetKind, csv: string, ctx: { systems: string[]; period: string }): { ok: boolean; issues: ValidationIssue[]; parsed: ParsedRows | null; rowCount: number } {
+export function validateSubmission(kind: DatasetKind, csv: string, ctx: { systems: string[]; period: string; synthetic?: boolean }): { ok: boolean; issues: ValidationIssue[]; parsed: ParsedRows | null; rowCount: number } {
   const lines = splitCsv(csv);
   const issues: ValidationIssue[] = [];
   if (lines.length < 2) return { ok: false, issues: [{ line: 1, message: 'the file needs a header row and at least one data row' }], parsed: null, rowCount: 0 };
   const header = lines[0]!.map((h) => h.trim().toLowerCase());
   const want = CSV_HEADERS[kind];
-  if (want.some((h, i) => header[i] !== h)) return { ok: false, issues: [{ line: 1, message: `header must be: ${want.join(',')}` }], parsed: null, rowCount: 0 };
+  const required = want.length - OPTIONAL_TRAILING[kind];
+  if (header.length < required || want.slice(0, Math.max(required, Math.min(header.length, want.length))).some((h, i) => header[i] !== h))
+    return { ok: false, issues: [{ line: 1, message: `header must be: ${want.join(',')} (the last ${OPTIONAL_TRAILING[kind] || 'no'} column(s) optional)` }], parsed: null, rowCount: 0 };
+  if (!PERIOD_RE.test(ctx.period)) return { ok: false, issues: [{ line: 1, message: `period ${ctx.period} must be YYYY or YYYY-MM with a month from 01 to 12` }], parsed: null, rowCount: 0 };
   const body = lines.slice(1).map((cells, i) => ({ line: i + 2, get: (k: string) => (cells[want.indexOf(k)] ?? '').trim() }));
   if (body.length > 5000) issues.push({ line: 1, message: 'at most 5,000 rows per submission' });
-  const status = (l: number, v: string): DataStatus | null => { if ((DATA_STATUSES as readonly string[]).includes(v)) return v as DataStatus; issues.push({ line: l, message: `data_status must be one of ${DATA_STATUSES.join(', ')}` }); return null; };
+  const status = (l: number, v: string): DataStatus | null => {
+    if (!(DATA_STATUSES as readonly string[]).includes(v)) { issues.push({ line: l, message: `data_status must be one of ${DATA_STATUSES.join(', ')}` }); return null; }
+    // Provenance must be consistent: a dataset declared real cannot carry simulated rows (the database refuses it too).
+    if (v === 'simulated' && ctx.synthetic === false) issues.push({ line: l, message: 'a dataset that is not marked synthetic cannot contain simulated rows' });
+    return v as DataStatus;
+  };
 
   if (kind === 'generation' || kind === 'capacity' || kind === 'ev') {
     const rows: Observation[] = [];
     const seen = new Set<string>();
     for (const r of body) {
       const sys = r.get('system_id'), period = r.get('period'), metric = r.get('metric'), tech = r.get('technology');
-      if (!ctx.systems.includes(sys)) issues.push({ line: r.line, message: `unknown electricity system ${sys || '(empty)'} for this jurisdiction` });
-      if (!(period === ctx.period || period.startsWith(`${ctx.period}-`))) issues.push({ line: r.line, message: `period ${period || '(empty)'} is outside the dataset period ${ctx.period}` });
+      const cov = (r.get('coverage') || 'complete') as CoverageDecl;
+      // A national (jurisdiction-wide) row has an empty system_id: allowed only for the vehicle registry.
+      if (!(sys === '' && metric === 'ev_stock') && !ctx.systems.includes(sys)) issues.push({ line: r.line, message: `unknown electricity system ${sys || '(empty)'} for this jurisdiction${metric === 'ev_stock' ? '' : ' (only ev_stock may be national, with an empty system_id)'}` });
+      // Exactly the dataset's period: monthly rows go in a monthly dataset, so annual and monthly data never mix.
+      if (period !== ctx.period) issues.push({ line: r.line, message: `period ${period || '(empty)'} must equal the dataset period ${ctx.period} (${granularityOf(ctx.period)} dataset)` });
       if (!METRICS_FOR[kind].includes(metric)) issues.push({ line: r.line, message: `metric ${metric || '(empty)'} is not allowed in a ${kind} dataset (${METRICS_FOR[kind].join(', ')})` });
       if (!TECH.includes(tech)) issues.push({ line: r.line, message: `unknown technology ${tech || '(empty)'}` });
+      if (!(COVERAGES as readonly string[]).includes(cov)) issues.push({ line: r.line, message: `coverage must be one of ${COVERAGES.join(', ')} (or empty for complete)` });
       if (metric === 'storage_mw' || metric === 'storage_mwh') { if (tech !== 'battery') issues.push({ line: r.line, message: 'storage rows use technology battery' }); }
       else if (kind === 'capacity' && tech === 'battery') issues.push({ line: r.line, message: 'battery capacity is reported as storage_mw / storage_mwh, not generation capacity' });
+      if ((metric === 'imports_mwh' || metric === 'exports_mwh') && tech !== 'all') issues.push({ line: r.line, message: `${metric} rows use technology all (one per system)` });
+      if (metric === 'diesel_litres' && tech !== 'diesel') issues.push({ line: r.line, message: 'diesel_litres rows use technology diesel' });
+      if (metric === 'ev_stock' && !['ev_bev', 'ev_phev'].includes(tech)) issues.push({ line: r.line, message: 'ev_stock rows use technology ev_bev or ev_phev' });
       const v = numOrNull(r.get('value'));
       const st = status(r.line, r.get('data_status'));
       if (v === 'bad') issues.push({ line: r.line, message: 'value must be a non-negative number or empty (unavailable)' });
-      if (v === null && st && st !== 'unavailable') issues.push({ line: r.line, message: 'an empty value must have data_status unavailable (missing is never zero)' });
-      if (v !== null && v !== 'bad' && st === 'unavailable') issues.push({ line: r.line, message: 'data_status unavailable needs an empty value' });
+      if (cov === 'not_applicable') { if (v !== null) issues.push({ line: r.line, message: 'a "not applicable" declaration has an empty value (0 is a confirmed zero, not absence)' }); }
+      else {
+        if (v === null && st && st !== 'unavailable') issues.push({ line: r.line, message: 'an empty value must have data_status unavailable (missing is never zero)' });
+        if (v !== null && v !== 'bad' && st === 'unavailable') issues.push({ line: r.line, message: 'data_status unavailable needs an empty value' });
+      }
+      if (metric === 'ev_stock' && typeof v === 'number' && !Number.isInteger(v)) issues.push({ line: r.line, message: 'a vehicle count is a whole number' });
       const key = `${sys}|${period}|${metric}|${tech}`;
-      if (seen.has(key)) issues.push({ line: r.line, message: `duplicate row for ${sys} ${period} ${metric} ${tech}` }); seen.add(key);
-      if (st && v !== 'bad') rows.push({ systemId: sys, period, metric, technology: tech, value: v, dataStatus: st });
+      if (seen.has(key)) issues.push({ line: r.line, message: `duplicate row for ${sys || 'national'} ${period} ${metric} ${tech}` }); seen.add(key);
+      if (st && v !== 'bad') rows.push({ systemId: sys || null, period, metric, technology: tech, value: v, dataStatus: st, coverage: cov });
     }
     return { ok: issues.length === 0, issues, parsed: issues.length ? null : { kind: 'observations', rows }, rowCount: body.length };
   }
@@ -217,21 +433,53 @@ export function validateSubmission(kind: DatasetKind, csv: string, ctx: { system
     return { ok: issues.length === 0, issues, parsed: issues.length ? null : { kind: 'projects', rows }, rowCount: body.length };
   }
   const rows: Extract<ParsedRows, { kind: 'ndc' }>['rows'] = [];
-  const indicators = TRANSITION_METHODS.map((m) => m.indicator);
+  const indicators = CURRENT_METHODS.map((m) => m.indicator);
+  const codes = new Set<string>();
+  const year = (l: number, label: string, v: number | null | 'bad') => { if (typeof v === 'number' && (!Number.isInteger(v) || v < 1990 || v > 2100)) issues.push({ line: l, message: `${label} must be a whole year between 1990 and 2100` }); };
   for (const r of body) {
-    const scope = r.get('scope'), cond = r.get('conditionality'), impl = r.get('implementation_status'), ind = r.get('indicator');
-    const by = numOrNull(r.get('baseline_year')), ty = numOrNull(r.get('target_year')), tv = numOrNull(r.get('target_value'));
+    const scope = r.get('scope'), cond = r.get('conditionality'), impl = r.get('implementation_status'), ind = r.get('indicator'), unit = r.get('unit'), dir = r.get('target_direction');
+    const by = numOrNull(r.get('baseline_year')), ty = numOrNull(r.get('target_year')), tv = numOrNull(r.get('target_value')), bv = numOrNull(r.get('baseline_value'));
     if (!r.get('ndc_version') || !r.get('code') || !r.get('description')) issues.push({ line: r.line, message: 'ndc_version, code and description are required' });
+    const codeKey = `${r.get('ndc_version')}|${r.get('code')}`;
+    if (r.get('code') && codes.has(codeKey)) issues.push({ line: r.line, message: `duplicate target code ${r.get('code')} for NDC version ${r.get('ndc_version')}` }); codes.add(codeKey);
     if (!['energy_sector', 'electricity', 'transport', 'economy_wide', 'other_sector'].includes(scope)) issues.push({ line: r.line, message: 'scope must be energy_sector, electricity, transport, economy_wide or other_sector' });
     if (!['conditional', 'unconditional'].includes(cond)) issues.push({ line: r.line, message: 'conditionality must be conditional or unconditional' });
     if (!['not_started', 'in_progress', 'achieved', 'off_track', 'unknown'].includes(impl)) issues.push({ line: r.line, message: 'implementation_status must be not_started, in_progress, achieved, off_track or unknown' });
     if (ty === null || ty === 'bad') issues.push({ line: r.line, message: 'target_year is required' });
-    if (by === 'bad' || tv === 'bad') issues.push({ line: r.line, message: 'baseline_year and target_value must be numbers or empty' });
+    if (by === 'bad' || tv === 'bad' || bv === 'bad') issues.push({ line: r.line, message: 'baseline_year, baseline_value and target_value must be non-negative numbers or empty' });
+    year(r.line, 'baseline_year', by); year(r.line, 'target_year', ty);
     if (typeof by === 'number' && typeof ty === 'number' && by >= ty) issues.push({ line: r.line, message: 'baseline_year must be before target_year' });
-    if (ind && !indicators.includes(ind)) issues.push({ line: r.line, message: `indicator ${ind} is not in the methodology register` });
+    if (bv !== null && by === null) issues.push({ line: r.line, message: 'a baseline_value needs its baseline_year' });
+    if (dir && !['increase', 'decrease', 'maintain'].includes(dir)) issues.push({ line: r.line, message: 'target_direction must be increase, decrease or maintain' });
+    if (unit === '%') for (const [k, v] of [['target_value', tv], ['baseline_value', bv]] as const) if (typeof v === 'number' && v > 100) issues.push({ line: r.line, message: `${k} is a percentage and cannot exceed 100` });
+    if (ind) {
+      const m = methodFor(ind);
+      if (!m) issues.push({ line: r.line, message: `indicator ${ind} is not a current indicator in the methodology register` });
+      else {
+        // The target must be comparable with the indicator it is tracked against.
+        if (unit !== m.unit) issues.push({ line: r.line, message: `unit "${unit || '(empty)'}" is not comparable with ${ind}, measured in ${m.unit}` });
+        if (!dir) issues.push({ line: r.line, message: 'a target linked to an indicator needs target_direction (increase, decrease or maintain)' });
+        if (tv === null) issues.push({ line: r.line, message: 'a target linked to an indicator needs target_value' });
+        if (ind === 'ev_stock' && scope !== 'transport') issues.push({ line: r.line, message: 'ev_stock tracks a transport target (scope transport)' });
+        if (ind !== 'ev_stock' && !['electricity', 'energy_sector'].includes(scope)) issues.push({ line: r.line, message: `${ind} tracks an electricity or energy-sector target` });
+      }
+    }
     if (ind && scope === 'economy_wide') issues.push({ line: r.line, message: 'an economy-wide target cannot be linked to an energy indicator (energy progress is not economy-wide progress)' });
-    if (typeof ty === 'number' && by !== 'bad' && tv !== 'bad') rows.push({ ndcVersion: r.get('ndc_version'), code: r.get('code'), scope, description: r.get('description'), conditionality: cond, baselineYear: by, targetYear: ty, indicator: ind || null,
-      targetValue: tv, unit: r.get('unit') || null, responsibleAgency: r.get('responsible_agency') || null, implementationStatus: impl, evidenceRef: r.get('evidence_ref') || null });
+    if (typeof ty === 'number' && by !== 'bad' && tv !== 'bad' && bv !== 'bad') rows.push({ ndcVersion: r.get('ndc_version'), code: r.get('code'), scope, description: r.get('description'), conditionality: cond, baselineYear: by, targetYear: ty, indicator: ind || null,
+      targetValue: tv, unit: unit || null, responsibleAgency: r.get('responsible_agency') || null, implementationStatus: impl, evidenceRef: r.get('evidence_ref') || null,
+      baselineValue: bv, targetDirection: (dir || null) as 'increase' | 'decrease' | 'maintain' | null });
   }
   return { ok: issues.length === 0, issues, parsed: issues.length ? null : { kind: 'ndc', rows }, rowCount: body.length };
+}
+
+/** Progress of an NDC target against a comparable indicator. Never declares a target achieved. */
+export function ndcProgress(t: { baselineYear: number | null; baselineValue: number | null; targetValue: number | null; targetDirection: string | null },
+  latest: { value: number | null; period: string } | null, baselineObserved: { value: number | null; period: string } | null) {
+  const baseline = baselineObserved?.value != null ? { value: baselineObserved.value, source: 'observed' as const, period: baselineObserved.period }
+    : t.baselineValue != null ? { value: t.baselineValue, source: 'declared_in_ndc' as const, period: t.baselineYear == null ? null : String(t.baselineYear) } : null;
+  if (!latest || latest.value == null || t.targetValue == null) return { baseline, latest, gap: null, progressPct: null };
+  const gap = Math.round((t.targetValue - latest.value) * 10) / 10;
+  const span = baseline ? t.targetValue - baseline.value : 0;
+  const progressPct = baseline && span !== 0 && t.targetDirection !== 'maintain' ? Math.round(((latest.value - baseline.value) / span) * 1000) / 10 : null;
+  return { baseline, latest, gap, progressPct };
 }

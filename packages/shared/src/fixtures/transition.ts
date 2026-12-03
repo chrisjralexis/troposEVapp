@@ -32,6 +32,10 @@ export const TRANSITION_AGENCIES = [
 
 export const TRANSITION_USERS = [
   { id: 'usr_tr_contrib', email: 'transition.contributor@example.invalid', displayName: 'Utility data officer (synthetic)', jurisdiction: 'GD', agency: 'tag_gd_utility', roles: ['contributor'] },
+  // One contributor per submitting agency: a dataset is always submitted by a contributor of its own agency.
+  { id: 'usr_tr_contrib_reg', email: 'transition.regulator-data@example.invalid', displayName: 'Regulator data officer (synthetic)', jurisdiction: 'GD', agency: 'tag_gd_regulator', roles: ['contributor'] },
+  { id: 'usr_tr_contrib_stats', email: 'transition.stats-data@example.invalid', displayName: 'Statistics data officer (synthetic)', jurisdiction: 'GD', agency: 'tag_gd_stats', roles: ['contributor'] },
+  { id: 'usr_tr_contrib_min', email: 'transition.ministry-data@example.invalid', displayName: 'Ministry data officer (synthetic)', jurisdiction: 'GD', agency: 'tag_gd_ministry', roles: ['contributor'] },
   { id: 'usr_tr_review', email: 'transition.reviewer@example.invalid', displayName: 'Regulator analyst (synthetic)', jurisdiction: 'GD', agency: 'tag_gd_regulator', roles: ['reviewer'] },
   { id: 'usr_tr_publish', email: 'transition.publisher@example.invalid', displayName: 'Ministry energy director (synthetic)', jurisdiction: 'GD', agency: 'tag_gd_ministry', roles: ['publisher'] },
   { id: 'usr_tr_viewer', email: 'transition.viewer@example.invalid', displayName: 'Statistics officer (synthetic)', jurisdiction: 'GD', agency: 'tag_gd_stats', roles: ['viewer'] },
@@ -40,13 +44,19 @@ export const TRANSITION_USERS = [
   { id: 'usr_tr_regional', email: 'transition.regional@example.invalid', displayName: 'Regional analyst (synthetic)', jurisdiction: null, agency: 'tag_regional', roles: [] },
 ] as const;
 
-const G = 'system_id,period,metric,technology,value,data_status,note';
+const G = 'system_id,period,metric,technology,value,data_status,note,coverage';
+/** Technologies that do not exist in these (synthetic) systems are DECLARED not applicable, so that coverage is
+ *  explicit: a missing declaration makes national indicators unavailable (Phase 6.1 coverage rules). */
+const NA_GEN = ['wind', 'geothermal', 'hydro', 'other_renewable', 'hfo', 'other_fossil'];
+const na = (sys: string, y: string, metric: string, techs: string[]) => techs.map((t) => `${sys},${y},${metric},${t},,reported,,not_applicable`);
 const gen = (sys: string, y: string, d: number, su: number, sd: number, sci: number, litres: number, battery = 0) =>
   [`${sys},${y},generation_mwh,diesel,${d},reported,`, `${sys},${y},generation_mwh,solar_utility,${su},measured,`, `${sys},${y},generation_mwh,solar_distributed,${sd},estimated,metered export + estimated self-use`,
-    `${sys},${y},generation_mwh,solar_ci,${sci},reported,`, ...(battery ? [`${sys},${y},generation_mwh,battery,${battery},measured,discharge (excluded from generation)`] : []), `${sys},${y},diesel_litres,diesel,${litres},reported,`].join('\n');
+    `${sys},${y},generation_mwh,solar_ci,${sci},reported,`, ...na(sys, y, 'generation_mwh', NA_GEN), ...(battery ? [`${sys},${y},generation_mwh,battery,${battery},measured,discharge (excluded from generation)`] : []),
+    `${sys},${y},diesel_litres,diesel,${litres},reported,`, ...na(sys, y, 'imports_mwh', ['all']), ...na(sys, y, 'exports_mwh', ['all'])].join('\n');
 const cap = (sys: string, y: string, d: number, su: number, sd: number, sci: number, bMw = 0, bMwh = 0) =>
   [`${sys},${y},capacity_mw_ac,diesel,${d},reported,`, `${sys},${y},capacity_mw_ac,solar_utility,${su},reported,`, `${sys},${y},capacity_mw_ac,solar_distributed,${sd},estimated,`, `${sys},${y},capacity_mw_ac,solar_ci,${sci},reported,`,
-    ...(bMw ? [`${sys},${y},storage_mw,battery,${bMw},reported,`, `${sys},${y},storage_mwh,battery,${bMwh},reported,`] : [])].join('\n');
+    ...na(sys, y, 'capacity_mw_ac', NA_GEN),
+    ...(bMw ? [`${sys},${y},storage_mw,battery,${bMw},reported,`, `${sys},${y},storage_mwh,battery,${bMwh},reported,`] : na(sys, y, 'storage_mw', ['battery']).concat(na(sys, y, 'storage_mwh', ['battery'])))].join('\n');
 
 export interface TransitionDatasetFixture {
   id: string; jurisdiction: string; agency: string; kind: DatasetKind; title: string; period: string; version: number;
@@ -54,15 +64,19 @@ export interface TransitionDatasetFixture {
 }
 /** Synthetic datasets. Published ones carry a full review history in the seed (contributor → reviewer → publisher). */
 export const TRANSITION_DATASETS: TransitionDatasetFixture[] = [
+  // Deliberately INCOMPLETE (published): Petite Martinique did not report and Carriacou's distributed solar is not
+  // declared, so national 2023 generation indicators are unavailable rather than understated.
+  { id: 'tds_gd_gen_2023', jurisdiction: 'GD', agency: 'tag_gd_utility', kind: 'generation', title: 'Electricity generation 2023 (synthetic, incomplete)', period: '2023', version: 1, state: 'published', submittedBy: 'usr_tr_contrib',
+    csv: `${G}\n${gen('GD-MAIN', '2023', 207000, 2600, 4300, 2100, 49000000)}\n${gen('GD-CARRIACOU', '2023', 10100, 300, 0, 0, 2450000).split('\n').filter((l) => !l.includes('solar_distributed')).join('\n')}` },
   { id: 'tds_gd_gen_2024', jurisdiction: 'GD', agency: 'tag_gd_utility', kind: 'generation', title: 'Electricity generation 2024 (synthetic)', period: '2024', version: 1, state: 'published', submittedBy: 'usr_tr_contrib',
     csv: `${G}\n${gen('GD-MAIN', '2024', 205000, 3100, 5200, 2600, 48500000)}\n${gen('GD-CARRIACOU', '2024', 9800, 450, 300, 0, 2400000)}\n${gen('GD-PM', '2024', 1300, 0, 60, 0, 330000)}` },
   { id: 'tds_gd_gen_2025', jurisdiction: 'GD', agency: 'tag_gd_utility', kind: 'generation', title: 'Electricity generation 2025 (synthetic)', period: '2025', version: 1, state: 'published', submittedBy: 'usr_tr_contrib',
     csv: `${G}\n${gen('GD-MAIN', '2025', 199000, 6400, 7900, 3500, 47000000, 1800)}\n${gen('GD-CARRIACOU', '2025', 9300, 900, 420, 0, 2280000, 150)}\n${gen('GD-PM', '2025', 1250, 0, 90, 0, 316000)}` },
-  { id: 'tds_gd_cap_2025', jurisdiction: 'GD', agency: 'tag_gd_regulator', kind: 'capacity', title: 'Installed capacity at end of 2025 (synthetic)', period: '2025', version: 1, state: 'published', submittedBy: 'usr_tr_contrib',
+  { id: 'tds_gd_cap_2025', jurisdiction: 'GD', agency: 'tag_gd_regulator', kind: 'capacity', title: 'Installed capacity at end of 2025 (synthetic)', period: '2025', version: 1, state: 'published', submittedBy: 'usr_tr_contrib_reg',
     csv: `${G}\n${cap('GD-MAIN', '2025', 52, 4.5, 6.8, 2.9, 2, 4)}\n${cap('GD-CARRIACOU', '2025', 3.2, 0.7, 0.35, 0, 0.5, 1)}\n${cap('GD-PM', '2025', 0.6, 0, 0.08, 0)}` },
-  { id: 'tds_gd_ev_2025', jurisdiction: 'GD', agency: 'tag_gd_stats', kind: 'ev', title: 'Electric vehicles registered, end of 2025 (synthetic)', period: '2025', version: 1, state: 'published', submittedBy: 'usr_tr_contrib',
+  { id: 'tds_gd_ev_2025', jurisdiction: 'GD', agency: 'tag_gd_stats', kind: 'ev', title: 'Electric vehicles registered, end of 2025 (synthetic)', period: '2025', version: 1, state: 'published', submittedBy: 'usr_tr_contrib_stats',
     csv: `${G}\nGD-MAIN,2025,ev_stock,ev_bev,212,reported,\nGD-MAIN,2025,ev_stock,ev_phev,48,reported,\nGD-CARRIACOU,2025,ev_stock,ev_bev,6,reported,\nGD-PM,2025,ev_stock,ev_bev,0,reported,` },
-  { id: 'tds_gd_proj_2025', jurisdiction: 'GD', agency: 'tag_gd_regulator', kind: 'projects', title: 'Renewable energy project register 2025 (synthetic)', period: '2025', version: 1, state: 'published', submittedBy: 'usr_tr_contrib',
+  { id: 'tds_gd_proj_2025', jurisdiction: 'GD', agency: 'tag_gd_regulator', kind: 'projects', title: 'Renewable energy project register 2025 (synthetic)', period: '2025', version: 1, state: 'published', submittedBy: 'usr_tr_contrib_reg',
     csv: `system_id,name,technology,segment,status,ac_mw,dc_mwp,storage_mw,storage_mwh,commissioned_year,data_status
 GD-MAIN,Synthetic utility PV 1,solar_utility,utility_scale,operational,2.5,3.0,,,2023,reported
 GD-MAIN,Synthetic utility PV 2,solar_utility,utility_scale,operational,2.0,2.4,,,2025,reported
@@ -72,12 +86,12 @@ GD-MAIN,Synthetic grid battery,battery,utility_scale,operational,,,2,4,2025,repo
 GD-MAIN,Synthetic solar park (pipeline),solar_utility,utility_scale,planned,10,12,,,,projected
 GD-MAIN,Synthetic geothermal exploration,geothermal,utility_scale,planned,15,,,,,projected
 GD-CARRIACOU,Synthetic hybrid PV + BESS,solar_utility,utility_scale,under_construction,1.2,1.4,,,,reported` },
-  { id: 'tds_gd_ndc_2025', jurisdiction: 'GD', agency: 'tag_gd_ministry', kind: 'ndc', title: 'NDC tracker (illustrative example — not Grenada\'s NDC)', period: '2025', version: 1, state: 'published', submittedBy: 'usr_tr_contrib',
-    csv: `ndc_version,code,scope,description,conditionality,baseline_year,target_year,indicator,target_value,unit,responsible_agency,implementation_status,evidence_ref
-Illustrative example (synthetic),E-1,electricity,Raise renewable electricity generation share,conditional,2010,2030,re_generation_share,50,%,Ministry responsible for energy,in_progress,synthetic
-Illustrative example (synthetic),E-2,electricity,Raise renewable installed capacity share,unconditional,2010,2030,re_capacity_share,60,%,Ministry responsible for energy,in_progress,synthetic
-Illustrative example (synthetic),T-1,transport,Electric vehicles in use,conditional,2020,2030,ev_stock,2000,vehicles,Transport authority,in_progress,synthetic
-Illustrative example (synthetic),X-1,economy_wide,Economy-wide greenhouse gas reduction against baseline,conditional,2010,2030,,40,% below baseline,Ministry responsible for climate,unknown,synthetic` },
+  { id: 'tds_gd_ndc_2025', jurisdiction: 'GD', agency: 'tag_gd_ministry', kind: 'ndc', title: 'NDC tracker (illustrative example — not Grenada\'s NDC)', period: '2025', version: 1, state: 'published', submittedBy: 'usr_tr_contrib_min',
+    csv: `ndc_version,code,scope,description,conditionality,baseline_year,target_year,indicator,target_value,unit,responsible_agency,implementation_status,evidence_ref,baseline_value,target_direction
+Illustrative example (synthetic),E-1,electricity,Raise renewable electricity generation share,conditional,2010,2030,re_generation_share,50,%,Ministry responsible for energy,in_progress,synthetic,2,increase
+Illustrative example (synthetic),E-2,electricity,Raise renewable installed capacity share,unconditional,2010,2030,re_capacity_share,60,%,Ministry responsible for energy,in_progress,synthetic,3,increase
+Illustrative example (synthetic),T-1,transport,Electric vehicles in use,conditional,2020,2030,ev_stock,2000,vehicles,Transport authority,in_progress,synthetic,20,increase
+Illustrative example (synthetic),X-1,economy_wide,Economy-wide greenhouse gas reduction against baseline,conditional,2010,2030,,40,% below baseline,Ministry responsible for climate,unknown,synthetic,,decrease` },
   // Awaiting review: must never be visible to viewers, other countries or regional views.
   { id: 'tds_gd_gen_2025_v2', jurisdiction: 'GD', agency: 'tag_gd_utility', kind: 'generation', title: 'Electricity generation 2025, revised (synthetic, awaiting review)', period: '2025', version: 2, state: 'validated', submittedBy: 'usr_tr_contrib',
     csv: `${G}\n${gen('GD-MAIN', '2025', 199500, 6400, 8100, 3500, 47100000, 1800)}\n${gen('GD-CARRIACOU', '2025', 9300, 900, 420, 0, 2280000, 150)}\n${gen('GD-PM', '2025', 1250, 0, 90, 0, 316000)}` },

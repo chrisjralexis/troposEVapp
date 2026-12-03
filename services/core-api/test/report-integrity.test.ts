@@ -146,3 +146,24 @@ describe('Energy portfolio and site figures: no hard-coded provenance, missing i
     expect(port.period).toEqual(site.period);
   });
 });
+
+describe('Phase 6.1 §11: synthetic facilities never enter a real client portfolio total outside demo', () => {
+  it('with REPORTS_INCLUDE_SYNTHETIC=off, synthetic sites are listed but excluded from totals, and the exclusion is counted', async () => {
+    const off = await harness({ REPORTS_INCLUDE_SYNTHETIC: 'off' });
+    try {
+      const r = await off.req('GET', '/v1/energy/sites?from=2026-11-10&to=2026-11-15', { as: U.energyMgr });
+      const synthetic = r.json.data.filter((s: any) => s.recordKind === 'synthetic');
+      expect(synthetic.length).toBeGreaterThan(0);
+      expect(synthetic.some((s: any) => s.generationKwh != null)).toBe(true);     // they have (simulated) data …
+      expect(r.json.portfolio).toMatchObject({ generationKwh: null, generationSitesReporting: 0, avoidedKgCo2: null, excludedSyntheticSites: synthetic.length }); // … that is not totalled
+      expect(r.json.portfolio.sites).toBe(r.json.data.length);
+    } finally { await off.close(); }
+    // In demo/test the totals include them, and say so.
+    const on = await harness();
+    try {
+      const demo = await on.req('GET', '/v1/energy/sites?from=2026-11-10&to=2026-11-15', { as: U.energyMgr });
+      expect(demo.json.portfolio.generationKwh).not.toBeNull();
+      expect(demo.json.portfolio.excludedSyntheticSites).toBe(0);
+    } finally { await on.close(); }
+  });
+});

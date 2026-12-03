@@ -25,6 +25,8 @@ export const CONNECTED_VIEWS = new Set(['op-overview', 'chargers', 'sessions', '
   'schedule', 'depot', 'fleet-access', 'notice', 'emissions', 'grid', 'approvals', 'incidents', 'integrations', 'territories', 'reconciliation', 'subscriptions', 'csms-review']);
 
 import { ago, dayHm, dur, hm, kwhS, major, monthToDate, pct, sumMoney } from './model/format';
+import { revenueByDay, sessionCounts, sessionRow, todayTotals, type OperatorSession } from './model/sessions';
+import { chargerStatus, commandPhaseAfterError, fleetCounts, maxPowerKw, statusFamily, type OperatorCharger } from './model/chargers';
 const API = (import.meta.env.VITE_TROPOS_API_URL as string | undefined) ?? '/api';
 const tokens = new Map<string, string>();
 try { const raw = sessionStorage.getItem('tropos.ops.tokens'); if (raw) for (const [k, v] of Object.entries(JSON.parse(raw))) tokens.set(k, v as string); } catch { /* storage unavailable */ }
@@ -197,43 +199,41 @@ export function applyLive(out: any, live: Live, h: Helpers): any {
 
   // ── Operator ──
   if (live.role === 'operator') {
-    const chargers = d.chargers as any[];
-    const active = (d.sessions as any[]).filter((x) => ['requested', 'authorising', 'handshake', 'charging', 'suspended', 'finishing'].includes(x.state));
-    const completed = (d.sessions as any[]).filter((x) => x.state === 'completed');
-    const todayKey = new Date().toISOString().slice(0, 10);
-    const today = completed.filter((x) => (x.endedAt ?? '').slice(0, 10) === todayKey);
-    const online = chargers.filter((c) => c.lifecycle === 'live' && c.freshness === 'live');
-    const offline = chargers.filter((c) => c.lifecycle === 'live' && c.freshness !== 'live');
-    const faulted = chargers.filter((c) => c.connectors.some((k: any) => k.status === 'faulted'));
+    // Typed view models (model/sessions.ts, model/chargers.ts; Phase 6.1 §10).
+    const chargers = d.chargers as OperatorCharger[];
+    const sessions = d.sessions as OperatorSession[];
+    const fc = fleetCounts(chargers), sc = sessionCounts(sessions), td = todayTotals(sessions);
     const mtd = sumMoney((d.report?.sites ?? []).map((r: any) => r.gross));
-    const util = chargers.filter((c) => c.utilisation30d != null);
     o.opKpis = [
-      { label: 'CHARGERS ONLINE', value: String(online.length), note: `of ${chargers.filter((c) => c.lifecycle === 'live').length} live`, color: '#14151A' },
-      { label: 'CHARGERS OFFLINE', value: String(offline.length), note: `${faulted.length} with a faulted connector`, color: offline.length ? '#C13B2E' : '#14151A' },
-      { label: 'ACTIVE SESSIONS', value: String(active.length), note: `across ${new Set(active.map((x) => x.siteId)).size} sites`, color: '#2B54D8' },
-      { label: 'ENERGY TODAY', value: kwhS(today.reduce((a, x) => a + (x.energyKwh ?? 0), 0)), note: `${today.length} completed sessions`, color: '#14151A' },
-      { label: 'REVENUE TODAY', value: cur + ' ' + money(today.reduce((a, x) => a + xcd(x.gross), 0)), note: 'gross, VAT-inclusive', color: '#14151A' },
+      { label: 'CHARGERS ONLINE', value: String(fc.online), note: `of ${fc.live} live`, color: '#14151A' },
+      { label: 'CHARGERS OFFLINE', value: String(fc.offline), note: `${fc.faulted} with a faulted connector`, color: fc.offline ? '#C13B2E' : '#14151A' },
+      { label: 'ACTIVE SESSIONS', value: String(sc.active), note: `across ${sc.activeSites} sites`, color: '#2B54D8' },
+      { label: 'ENERGY TODAY', value: kwhS(td.energyKwh), note: `${td.count} completed sessions`, color: '#14151A' },
+      { label: 'REVENUE TODAY', value: td.revenue.total == null ? (td.count ? '—' : cur + ' ' + money(0)) : (td.revenue.currency ?? cur) + ' ' + money(td.revenue.total),
+        note: td.revenue.mixed ? 'sessions in different currencies: not added together' : 'gross, VAT-inclusive', color: '#14151A' },
       { label: 'REVENUE MTD', value: mtd.total == null ? '—' : (mtd.currency ?? cur) + ' ' + money(mtd.total), note: mtd.mixed ? 'sites report different currencies: not added together' : mtd.missing ? `gross, VAT-inclusive · excludes ${mtd.missing} site(s) with mixed currencies` : 'gross, VAT-inclusive', color: '#14151A' },
-      { label: 'UTILISATION', value: pct(util.length ? util.reduce((a, c) => a + c.utilisation30d, 0) / util.length : null), note: '30-day average', color: '#14151A' },
+      { label: 'UTILISATION', value: pct(fc.utilisation), note: '30-day average', color: '#14151A' },
     ].slice(0, out.opKpis.length);
+    const faulted = chargers.filter((c) => c.connectors.some((k) => k.status === 'faulted'));
+    const offline = chargers.filter((c) => c.lifecycle === 'live' && c.freshness !== 'live');
     o.opAlerts = [
       ...faulted.map((c) => ({ title: `${c.ocppId} has a faulted connector`, body: `${c.siteName} · ${c.connectors.filter((k: any) => k.status === 'faulted').map((k: any) => k.note ?? `connector ${k.connectorNo}`).join('; ')}`, dot: '#C13B2E', tag: 'FAULT' })),
       ...offline.map((c) => ({ title: c.lastSeenAt ? `${c.ocppId} no heartbeat for ${ago(c.lastSeenAt)}` : `${c.ocppId} has never reported`, body: `${c.siteName} · last message ${dayHm(c.lastSeenAt)}`, dot: '#C13B2E', tag: 'OFFLINE' })),
       ...(d.disputes as any[]).filter((x) => x.state !== 'resolved').slice(0, 2).map((x) => ({ title: `Billing dispute open ${Math.round(x.ageHours)} h${x.siteName ? ' · ' + x.siteName : ''}`, body: x.description, dot: '#B4700A', tag: 'DISPUTE' })),
     ].slice(0, 4);
-    const days = Array.from({ length: 14 }, (_, i) => new Date(Date.now() - (13 - i) * 86_400_000).toISOString().slice(0, 10));
-    const perDay = days.map((k) => completed.filter((x) => (x.endedAt ?? '').slice(0, 10) === k).reduce((a, x) => a + xcd(x.gross), 0));
+    // One currency per chart; sessions billed in another currency are not converted or added (counted separately).
+    const perDay = revenueByDay(sessions, cur).values;
     const max = Math.max(1, ...perDay);
     o.revBars = perDay.map((v, i) => ({ h: Math.max(2, Math.round((v / max) * 100)) + '%', c: i === 13 ? '#174C4F' : '#BFD1CF' }));
 
     o.chargers = chargers.map((c) => {
-      const conn = c.connectors as any[];
-      const status = c.lifecycle !== 'live' ? c.lifecycle : conn.every((k) => k.status === 'planned') ? 'planned' : conn.some((k) => k.status === 'faulted') ? 'faulted' : c.freshness !== 'live' ? (c.freshness === 'unavailable' ? 'offline' : 'unknown') : conn.some((k) => k.status === 'inuse') ? 'charging' : conn.some((k) => k.status === 'available') ? 'available' : 'offline';
-      const k = ST[status === 'available' ? 'ready' : status === 'charging' ? 'charging' : status === 'faulted' || status === 'offline' ? 'offline' : 'waiting'];
-      const hb = { live: ['#E6F4F0', '#0A6E55'], stale: ['#FDF6E7', '#7A4E06'], unavailable: ['#F3F1EC', '#5F6270'] }[c.freshness as 'live'];
-      const maxKw = Math.max(...conn.map((x) => x.powerKw));
+      const conn = c.connectors;
+      const status = chargerStatus(c);
+      const k = ST[statusFamily(status) === 'ready' ? 'ready' : statusFamily(status)];
+      const hb = ({ live: ['#E6F4F0', '#0A6E55'], stale: ['#FDF6E7', '#7A4E06'], unavailable: ['#F3F1EC', '#5F6270'] } as Record<string, string[]>)[c.freshness] ?? ['#F3F1EC', '#5F6270'];
+      const maxKw = maxPowerKw(c);
       return {
-        id: c.ocppId, chargerId: c.id, site: c.siteName, hw: [c.vendor, c.model].filter(Boolean).join(' ') || '—', power: `${maxKw} kW`,
+        id: c.ocppId, chargerId: c.id, site: c.siteName, hw: [c.vendor, c.model].filter(Boolean).join(' ') || '—', power: maxKw == null ? '—' : `${maxKw} kW`,
         connectors: conn.map((x) => `${x.standard} ${x.status}`).join(' · '), util: pct(c.utilisation30d),
         status: status.toUpperCase(), stBg: k[0], stDot: k[1], stFg: k[2],
         hbState: String(c.freshness).toUpperCase(), hbBg: hb[0], hbFg: hb[1], lastSeen: c.lastSeenAt ? `${dayHm(c.lastSeenAt)} · ${ago(c.lastSeenAt)} ago` : 'never reported',
@@ -253,15 +253,20 @@ export function applyLive(out: any, live: Live, h: Helpers): any {
         h.setState({ cmd: { action: act, phase: r.state, at: hm(r.updatedAt) } });
         h.toast(`${m.id}: ${r.state}${r.detail ? ' — ' + r.detail : ''}`, r.state === 'completed' ? 'ok' : 'warn');
         h.reload();
-      } catch (e) { h.setState({ cmd: { action: act, phase: 'timeout', at: hm(new Date().toISOString()) } }); fail(e); }
+      } catch (e) {
+        // A definite refusal is "rejected"; a timeout or server error is UNKNOWN and is never resent (model/chargers.ts).
+        const r = commandPhaseAfterError(e);
+        h.setState({ cmd: { action: act, phase: r.phase, at: hm(new Date().toISOString()) } });
+        h.toast(`${m.id}: ${r.note} ${h.apiError(e)}`, 'warn');
+      }
     };
 
-    o.opSessions = (d.sessions as any[]).slice(0, 60).map((x) => {
-      const label = x.state !== 'completed' ? (x.state === 'failed' ? 'FAILED' : 'IN PROGRESS') : x.paymentMethod === 'fleet_account' ? 'INVOICED' : x.paymentStatus === 'captured' ? 'PAID' : (x.paymentStatus ?? '—').toUpperCase();
-      const k = label === 'PAID' || label === 'INVOICED' ? ST.ready : label === 'FAILED' ? ST.offline : ST.waiting;
-      return { id: x.receiptNumber ?? x.id.slice(0, 14), driver: x.vehiclePlate ?? (x.paymentMethod === 'fleet_account' ? 'Fleet account' : 'Driver (private)'), charger: `${x.chargerOcppId} · ${x.connectorNo}`,
-        start: dayHm(x.startedAt ?? x.requestedAt), dur: dur(x.startedAt, x.endedAt), kwh: x.energyKwh == null ? '—' : x.energyKwh.toFixed(1), cost: x.gross ? money(xcd(x.gross), 2) : '—', rawCost: xcd(x.gross),
-        payment: label, pBg: k[0], pDot: k[1], pFg: k[2] };
+    o.opSessions = sessions.slice(0, 60).map((x) => {
+      const r = sessionRow(x, money);
+      const k = r.tone === 'ok' ? ST.ready : r.tone === 'bad' ? ST.offline : ST.waiting;
+      // A cost in another currency than the console's says so (never shown as if it were the console currency).
+      return { id: r.id, driver: r.driver, charger: r.charger, start: r.start, dur: r.dur, kwh: r.kwh, cost: r.currency && r.currency !== cur ? `${r.currency} ${r.cost}` : r.cost,
+        rawCost: x.gross && x.gross.currency === cur ? x.gross.amountMinor / 100 : 0, payment: r.payment, pBg: k[0], pDot: k[1], pFg: k[2] };
     });
 
     // Disputes: real cases; refund/decline via the decision API (outbox-backed refunds).

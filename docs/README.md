@@ -67,6 +67,7 @@ Read in order. Each document states what is **implemented**, **simulated**,
 | **Phase 5.4** | **Driver experience: completion report** · progress checkpoint | [phase5.4-completion-report.md](phase5.4-completion-report.md), [phase5.4-progress.md](phase5.4-progress.md) |
 | **Phase 5.5** | **Ecosystem integrity and acceptance: completion report** · progress checkpoint | [phase5.5-completion-report.md](phase5.5-completion-report.md), [phase5.5-progress.md](phase5.5-progress.md) |
 | **Phase 6** | **Pilot deployment and Tropos Transition: completion report** · progress checkpoint | [phase6-completion-report.md](phase6-completion-report.md), [phase6-progress.md](phase6-progress.md) |
+| **Phase 6.1** | **Institutional data integrity and pilot hardening: completion report** · progress checkpoint | [phase6.1-completion-report.md](phase6.1-completion-report.md), [phase6.1-progress.md](phase6.1-progress.md) |
 | Phase 6 | Release candidate · deployment runbook · Energy pilot programme · Tropos Transition · Driver native testing | [66](66-release-candidate.md), [67](67-deployment-runbook.md), [68](68-energy-pilot-programme.md), [69](69-tropos-transition.md), [70](70-driver-native-testing.md) |
 | Phase 5.5 | Developer handover index · feature readiness (with evidence) · risk register · Phase 6 roadmap · demo guide · merge sequence | [62](62-developer-handover.md), [63](63-feature-readiness.md), [64](64-risk-register.md), [65](65-phase6-roadmap.md), [demo-guide.md](demo-guide.md), [18](18-merge-sequence.md) |
 

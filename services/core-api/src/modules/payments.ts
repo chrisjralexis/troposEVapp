@@ -4,6 +4,7 @@
 //  • daily reconciliation of the Tropos ledger against the provider's settlement report
 // Live payments stay disabled: only the sandbox provider is wired (see docs/21-payments.md).
 import type { Hono } from 'hono';
+import { CAPTURE_UNCONFIRMED_MS } from '../services/charging';
 import { z } from 'zod';
 import type { Deps, Env } from './common';
 import { idempotencyKey } from '@tropos/shared';
@@ -116,6 +117,9 @@ export interface ReconciliationReport {
   missingInTropos: { providerRef: string; kind: string; amountMinor: number }[];
   amountMismatches: { paymentId: string; providerRef: string; troposMinor: number; providerMinor: number }[];
   refundMismatches: { providerRef: string; troposMinor: number; providerMinor: number }[];
+  /** Payments whose provider outcome is UNKNOWN (capture or top-up answer lost; still 'authorised' after the
+   *  confirmation window). Listed for human review against the provider's records; never retried or settled here. */
+  unconfirmed: { paymentId: string; sessionId: string | null; userId: string | null; amountMinor: number; currency: string; createdAt: string; status: 'outcome_unknown'; action: string }[];
   balanced: boolean;
 }
 
@@ -123,7 +127,10 @@ export interface ReconciliationReport {
 export async function reconcile(deps: Deps, date: string, tenantId?: string): Promise<ReconciliationReport> {
   const from = `${date}T00:00:00.000Z`;
   const to = new Date(Date.parse(from) + 86_400_000).toISOString();
-  const { pays, refunds } = await deps.db.sys(async (q) => ({
+  const confirmBefore = new Date(Math.min(Date.parse(to), deps.now().getTime()) - CAPTURE_UNCONFIRMED_MS).toISOString();
+  const { pays, refunds, open } = await deps.db.sys(async (q) => ({
+    open: (await q.query<Row>(`SELECT id, session_id, user_id, amount_minor, currency, created_at FROM payments WHERE provider=$1 AND status='authorised' AND created_at < $2 AND ($3::text IS NULL OR tenant_id=$3) ORDER BY created_at`,
+      [deps.payments.key, confirmBefore, tenantId ?? null])).rows,
     pays: (await q.query<Row>(`SELECT id, provider_ref, amount_minor FROM payments WHERE provider=$1 AND status IN ('captured','partially_refunded','refunded') AND created_at >= $2 AND created_at < $3 AND ($4::text IS NULL OR tenant_id=$4)`,
       [deps.payments.key, from, to, tenantId ?? null])).rows,
     refunds: (await q.query<Row>(`SELECT p.provider_ref, sum(o.amount_minor) AS s FROM payment_operations o JOIN payments p ON p.id=o.payment_id WHERE p.provider=$1 AND o.kind='refund' AND o.state='done' AND o.processed_at >= $2 AND o.processed_at < $3 AND ($4::text IS NULL OR p.tenant_id=$4) GROUP BY p.provider_ref`,
@@ -132,7 +139,10 @@ export async function reconcile(deps: Deps, date: string, tenantId?: string): Pr
   const lines = await deps.payments.settlement(date);
   const caps = new Map(lines.filter((l) => l.kind === 'capture').map((l) => [l.providerRef, l]));
   const known = new Set(pays.map((p) => p.provider_ref as string));
-  const r: ReconciliationReport = { date, provider: deps.payments.key, simulated: deps.payments.simulated, matched: 0, missingAtProvider: [], missingInTropos: [], amountMismatches: [], refundMismatches: [], balanced: true };
+  const r: ReconciliationReport = { date, provider: deps.payments.key, simulated: deps.payments.simulated, matched: 0, missingAtProvider: [], missingInTropos: [], amountMismatches: [], refundMismatches: [], balanced: true,
+    unconfirmed: open.map((p) => ({ paymentId: p.id as string, sessionId: (p.session_id as string) ?? null, userId: (p.user_id as string) ?? null, amountMinor: num(p.amount_minor), currency: p.currency as string,
+      createdAt: new Date(p.created_at as string).toISOString(), status: 'outcome_unknown' as const,
+      action: 'Check this payment in the provider\'s records (reference = paymentId); apply the provider\'s signed webhook or record a decision. It is never retried automatically and has no receipt until confirmed.' })) };
   for (const p of pays) {
     const l = caps.get(p.provider_ref as string);
     if (!l) r.missingAtProvider.push({ paymentId: p.id as string, providerRef: p.provider_ref as string, amountMinor: num(p.amount_minor) });
@@ -147,7 +157,7 @@ export async function reconcile(deps: Deps, date: string, tenantId?: string): Pr
     const pv = provRefunds.get(t.provider_ref as string) ?? 0;
     if (pv !== num(t.s)) r.refundMismatches.push({ providerRef: t.provider_ref as string, troposMinor: num(t.s), providerMinor: pv });
   }
-  r.balanced = !r.missingAtProvider.length && !r.missingInTropos.length && !r.amountMismatches.length && !r.refundMismatches.length;
+  r.balanced = !r.missingAtProvider.length && !r.missingInTropos.length && !r.amountMismatches.length && !r.refundMismatches.length && !r.unconfirmed.length;
   return r;
 }
 

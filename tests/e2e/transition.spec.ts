@@ -6,11 +6,14 @@ const BASE = 'http://127.0.0.1:5176';
 const as = async (page: Page, email: string, hash = '') => {
   await page.goto(`${BASE}/?as=${encodeURIComponent(email)}${hash}`);
   await expect(page.getByText('Energy Transition & Climate Intelligence').first()).toBeVisible();
+  // Signed in as THIS account (the previous one is dropped first), not merely on the page.
+  await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible();
 };
 
 test('country dashboard: published, labelled synthetic, with numerator and denominator; no serious accessibility violations', async ({ page }) => {
   await as(page, 'transition.viewer@example.invalid', '#/dashboard/GD');
-  await expect(page.getByRole('note').filter({ hasText: 'Synthetic demonstration data' })).toBeVisible();
+  // The page-wide banner specifically: once data loads, the data-basis note also mentions synthetic data (CI flake on f627591).
+  await expect(page.locator('.banner[role=note]').filter({ hasText: 'Synthetic demonstration data' })).toBeVisible();
   const share = page.locator('.tile').filter({ hasText: 'Renewable generation share' });
   await expect(share).toContainText('8.4 %');
   await expect(share).toContainText('of 228,760');
@@ -29,7 +32,7 @@ test('a contributor\'s invalid file is refused with line-level reasons and nothi
   await page.getByLabel('Title').fill('Generation 2026 (e2e)');
   await page.getByLabel(/Source of the data/).fill('Utility monthly returns (e2e test)');
   await page.getByLabel('CSV').fill('system_id,period,metric,technology,value,data_status,note\nGD-MAIN,2026,generation_mwh,wind,,reported,');
-  await page.getByLabel('Year').fill('2026');
+  await page.getByLabel(/^Period/).fill('2026');
   await page.getByRole('button', { name: 'Validate and submit' }).click();
   await expect(page.getByRole('alert')).toContainText('missing is never zero');
 });
@@ -42,4 +45,89 @@ test('review queue for the regulator; regional view excludes a country that has 
   await expect(page.getByRole('heading', { name: 'CARICOM regional comparison' })).toBeVisible();
   await expect(page.getByRole('row').filter({ hasText: 'Synthetic Island B' })).toContainText('not opted in');
   await expect(page.getByRole('row').filter({ hasText: 'Synthetic Island A' })).toContainText('%');
+});
+
+// ── Phase 6.1 ──
+
+test('sign-in fails closed: if Tropos Core cannot confirm the sign-in mode, no demonstration accounts are offered', async ({ page }) => {
+  await page.route('**/api/v1/meta', (r) => r.abort());
+  await page.goto(BASE);
+  await expect(page.getByRole('alert')).toContainText('sign-in is unavailable');
+  await expect(page.getByRole('button', { name: /Statistics officer/ })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
+  await page.unroute('**/api/v1/meta');
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(page.getByRole('button', { name: /Statistics officer/ })).toBeVisible();
+});
+
+test('a slow answer for an earlier period never replaces the period chosen since', async ({ page }) => {
+  let release!: () => void;
+  const held = new Promise<void>((r) => { release = r; });
+  await page.route('**/dashboard?period=2023', async (route) => { const res = await route.fetch(); await held; await route.fulfill({ response: res }); });
+  await as(page, 'transition.viewer@example.invalid', '#/dashboard/GD');
+  const share = page.locator('.tile').filter({ hasText: 'Renewable generation share' });
+  await expect(share).toContainText('8.4 %');
+  await page.getByLabel('Period').selectOption('2023');      // held
+  await expect(page.getByRole('status')).toContainText('Loading');
+  await page.getByLabel('Period').selectOption('2024');      // answered at once
+  await expect(page.getByRole('heading', { name: /National energy dashboard · 2024/ })).toBeVisible();
+  release();                                                   // the stale 2023 answer now arrives
+  await page.waitForTimeout(300);
+  await expect(page.getByRole('heading', { name: /National energy dashboard · 2024/ })).toBeVisible();
+});
+
+test('an incomplete national dataset gives unavailable indicators with the reason, never an understated share', async ({ page }) => {
+  await as(page, 'transition.viewer@example.invalid', '#/dashboard/GD');
+  await page.getByLabel('Period').selectOption('2023');
+  const share = page.locator('.tile').filter({ hasText: 'Renewable generation share' });
+  await expect(share).toContainText('—');
+  await expect(share).toContainText('INCOMPLETE');
+  await expect(share).toContainText(/GD-CARRIACOU: solar_distributed \(not declared\)/);
+  await expect(share).toContainText(/GD-PM/);
+  await share.getByRole('link', { name: 're_generation_share@2.0' }).click();
+  await expect(page.getByRole('heading', { name: 'Indicator and methodology register' })).toBeVisible();
+  await expect(page.getByRole('row').filter({ hasText: 're_generation_share@1.0' })).toContainText('retired');
+  const r = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
+  expect(r.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical').map((v) => v.id)).toEqual([]);
+});
+
+test('NDC targets are compared with a comparable indicator; the declared status is kept apart', async ({ page }) => {
+  await as(page, 'transition.viewer@example.invalid', '#/ndc/GD');
+  const e1 = page.getByRole('row').filter({ hasText: 'E-1' });
+  await expect(e1).toContainText('8.4 %');
+  await expect(e1).toContainText('41.6 % to go');
+  await expect(e1).toContainText('declared baseline');
+  await expect(e1).toContainText('declared, not calculated');
+  await expect(page.getByRole('row').filter({ hasText: 'X-1' })).toContainText('greenhouse-gas inventory');
+});
+
+test('a corrected dataset supersedes the earlier release, which stays readable; a manifest is recorded', async ({ page }) => {
+  const REV = 'Electricity generation 2025, revised';
+  const stateOf = async () => (await page.getByRole('row').filter({ hasText: REV }).locator('.pill').first().textContent())?.trim();
+  // Each step runs only if the dataset is still at that state (safe under a CI retry).
+  await as(page, 'transition.reviewer@example.invalid', '#/review/GD');
+  await expect(page.getByRole('row').filter({ hasText: REV })).toBeVisible();
+  if ((await stateOf()) === 'validated') {
+    await page.getByRole('row').filter({ hasText: REV }).getByRole('button', { name: 'Mark reviewed' }).click();
+    await expect(page.getByRole('status')).toContainText('review recorded');
+  }
+  await as(page, 'transition.publisher@example.invalid', '#/review/GD');
+  const row = page.getByRole('row').filter({ hasText: REV });
+  // Wait until the queue has loaded (the row, or an empty queue after a retry) before reading its state.
+  await expect(row.or(page.getByText('Nothing here.'))).toBeVisible();
+  if (await row.count() && (await stateOf()) === 'reviewed') {
+    await row.getByRole('button', { name: 'Approve' }).click();
+    await expect(page.getByRole('status')).toContainText('approve recorded');
+    await expect(row.locator('.pill').first()).toHaveText('approved');
+  }
+  if (await row.count() && (await stateOf()) === 'approved') {
+    page.once('dialog', (d) => d.accept());
+    await row.getByRole('button', { name: 'Publish' }).click();
+    await expect(page.getByRole('status')).toContainText('release manifest');
+  }
+  await page.goto(`${BASE}/#/submissions/GD`);
+  await expect(page.getByRole('row').filter({ hasText: 'Electricity generation 2025 (synthetic)' })).toContainText('superseded');
+  await expect(page.getByRole('row').filter({ hasText: REV })).toContainText('published');
+  await page.goto(`${BASE}/#/reports/GD`);
+  await expect(page.getByText(/release manifest [0-9a-f]{12}…/)).toBeVisible();
 });

@@ -131,3 +131,20 @@ Test paths:
 - `OpsApp.tsx` is still large (first extraction done; next steps in the progress doc §6).
 - Transition is annual-only.
 - Upgraded demo databases should be reseeded so that the REAP facility becomes a `project` record.
+
+## Phase 6.1 additions (3 Dec 2026)
+
+| Function | Status | Evidence |
+|---|---|---|
+| Transition immutability, workflow, jurisdiction and agency isolation enforced in the database (application role, not only the API) | IT | `transition-integrity` (17, incl. 4 concurrency); PostgreSQL 16 and PGlite; migration 0028 |
+| Synthetic data only in demonstration jurisdictions; no simulated rows in a real dataset | IT | `transition-integrity` §C; shared validator |
+| Indicator coverage rules and the ten mandatory scenarios | IT | shared `transition` (25) |
+| Methodology register: versions, retired definitions, factor status; nothing approved | IT / OWN | shared `transition`; approval needs a national authority |
+| Monthly datasets; annual from twelve months; stocks never summed | IT (foundation) | shared `transition` (periods), `transition` (reporting periods). Monthly dashboards beyond one selector: OUT |
+| NDC comparability, baseline, gap, progress, both provenances | IT | `transition` (NDC), e2e `transition` |
+| Release manifests (hashed, immutable) | IT | `transition` (supersession), e2e |
+| Transition sign-in fails closed; no stale responses | IT | `apps/transition/tests/state.test.ts`, e2e `transition` (8) |
+| Operations session and charger view models | IT | `apps/operations/tests/view-models.test.ts` |
+| Energy portfolio excludes synthetic facilities outside demo | IT | `report-integrity` §11 |
+| Unconfirmed payment outcomes listed in daily reconciliation | IT / EXT | `ambiguous-outcomes`; matching to a real provider's records needs a provider |
+| Transition monthly analytics, uncertainty fields, API ingestion, public release pages, institutional approval of methods | OUT / OWN | docs/69 §3 |

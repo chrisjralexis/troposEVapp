@@ -1,7 +1,7 @@
 // Synthetic development seed. Idempotent: wipes and reloads fixture tenants.
 // Single source: @tropos/shared/fixtures (the same data the Driver app ships).
 import { CHARGING_SITES, ENERGY_SITES, FLEET_ASSIGNMENTS, NETWORK_TENANT, SITE_AGREEMENTS, TENANTS, TRANSITION_AGENCIES, TRANSITION_DATASETS, TRANSITION_JURISDICTIONS, TRANSITION_OPT_IN, TRANSITION_SYSTEMS, TRANSITION_USERS, USERS, VEHICLES } from '@tropos/shared/fixtures';
-import { priceSession, tariffFromDecimal, validateSubmission } from '@tropos/shared';
+import { priceSession, tariffFromDecimal, validateSubmission, METHOD_REGISTER_VERSION } from '@tropos/shared';
 import type { Db, Queryable } from './db';
 import { generateIntervals, SYNTHETIC_SCENARIOS } from '../integrations/energy/synthetic';
 
@@ -181,8 +181,9 @@ export async function seed(db: Db, opts: SeedOptions = {}) {
  *  history so the workflow is visible. */
 async function seedTransition(q: Queryable, now: Date) {
   const at = (h: number) => new Date(now.getTime() - h * 3_600_000).toISOString();
-  await insertMany(q, 'transition_jurisdictions', ['code', 'name', 'hosting_note', 'regional_opt_in'],
-    TRANSITION_JURISDICTIONS.map((j) => [j.code, j.name, j.hostingNote, (TRANSITION_OPT_IN as readonly string[]).includes(j.code)]));
+  // Every fixture jurisdiction is a DEMONSTRATION jurisdiction: the database then accepts only synthetic data there.
+  await insertMany(q, 'transition_jurisdictions', ['code', 'name', 'hosting_note', 'regional_opt_in', 'demonstration'],
+    TRANSITION_JURISDICTIONS.map((j) => [j.code, j.name, j.hostingNote, (TRANSITION_OPT_IN as readonly string[]).includes(j.code), true]));
   await insertMany(q, 'transition_systems', ['id', 'jurisdiction', 'name', 'boundary_note'], TRANSITION_SYSTEMS.map((x) => [x.id, x.jurisdiction, x.name, x.boundaryNote]));
   await insertMany(q, 'transition_agencies', ['id', 'jurisdiction', 'name', 'kind'], TRANSITION_AGENCIES.map((a) => [a.id, a.jurisdiction, a.name, a.kind]));
   await insertMany(q, 'users', ['id', 'email', 'display_name', 'mfa_enrolled'], TRANSITION_USERS.map((u) => [u.id, u.email, u.displayName, false]));
@@ -193,23 +194,30 @@ async function seedTransition(q: Queryable, now: Date) {
   const publisher = (j: string) => TRANSITION_USERS.find((u) => u.jurisdiction === j && (u.roles as readonly string[]).includes('publisher'))!.id;
   for (const [i, d] of TRANSITION_DATASETS.entries()) {
     const systems = TRANSITION_SYSTEMS.filter((x) => x.jurisdiction === d.jurisdiction).map((x) => x.id);
-    const v = validateSubmission(d.kind, d.csv, { systems, period: d.period });
+    const v = validateSubmission(d.kind, d.csv, { systems, period: d.period, synthetic: true });
     if (!v.ok || !v.parsed) throw new Error(`synthetic Transition dataset ${d.id} is invalid: ${v.issues.map((x) => `${x.line}: ${x.message}`).join('; ')}`);
     const series = `${d.jurisdiction}|${d.kind}|${d.period}`;
-    await q.query(`INSERT INTO transition_datasets (id,jurisdiction,agency_id,kind,title,period_label,methodology_version,series_key,version,state,synthetic,source_statement,evidence_ref,validation,submitted_by,created_at)
-      VALUES ($1,$2,$3,$4,$5,$6,'1.0',$7,$8,$9,true,$10,'synthetic demonstration data',$11,$12,$13)`,
-      [d.id, d.jurisdiction, d.agency, d.kind, d.title, d.period, series, d.version, d.state, 'SYNTHETIC demonstration data generated for Tropos; not supplied by any government, utility or regulator',
-        JSON.stringify({ ok: true, rows: v.rowCount, issues: [] }), d.submittedBy, at(200 - i)]);
-    const p = v.parsed;
-    if (p.kind === 'observations') for (const o of p.rows) await q.query(`INSERT INTO transition_observations (dataset_id,jurisdiction,system_id,period_label,metric,technology,value,data_status) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
-      [d.id, d.jurisdiction, o.systemId, o.period, o.metric, o.technology, o.value, o.dataStatus]);
-    if (p.kind === 'projects') for (const o of p.rows) await q.query(`INSERT INTO transition_projects (dataset_id,jurisdiction,system_id,name,technology,segment,status,ac_mw,dc_mwp,storage_mw,storage_mwh,commissioned_year,data_status) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
-      [d.id, d.jurisdiction, o.systemId, o.name, o.technology, o.segment, o.status, o.acMw, o.dcMwp, o.storageMw, o.storageMwh, o.commissionedYear, o.dataStatus]);
-    if (p.kind === 'ndc') for (const o of p.rows) await q.query(`INSERT INTO transition_ndc_targets (dataset_id,jurisdiction,ndc_version,code,scope,description,conditionality,baseline_year,target_year,indicator,target_value,unit,responsible_agency,implementation_status,evidence_ref) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
-      [d.id, d.jurisdiction, o.ndcVersion, o.code, o.scope, o.description, o.conditionality, o.baselineYear, o.targetYear, o.indicator, o.targetValue, o.unit, o.responsibleAgency, o.implementationStatus, o.evidenceRef]);
+    // The seed follows the same state machine the database enforces (migration 0028): insert as submitted, write
+    // the rows, then each transition with its decision record.
     const steps: [string | null, string, string, string][] = [[null, 'submitted', d.submittedBy, 'contributor'], ['submitted', 'validated', d.submittedBy, 'system']];
     if (d.state === 'published') steps.push(['validated', 'reviewed', reviewer(d.jurisdiction), 'reviewer'], ['reviewed', 'approved', publisher(d.jurisdiction), 'publisher'], ['approved', 'published', publisher(d.jurisdiction), 'publisher']);
-    for (const [k, [from, to, actor, role]] of steps.entries()) await q.query(`INSERT INTO transition_reviews (dataset_id,jurisdiction,from_state,to_state,actor_user_id,actor_role,note,at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
-      [d.id, d.jurisdiction, from, to, actor, role, to === 'validated' ? 'automatic validation passed' : null, at(200 - i - k * 0.1)]);
+    const record = (k: number) => { const [from, to, actor, role] = steps[k]!; return q.query(`INSERT INTO transition_reviews (dataset_id,jurisdiction,from_state,to_state,actor_user_id,actor_role,note,at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+      [d.id, d.jurisdiction, from, to, actor, role, to === 'validated' ? 'automatic validation passed' : null, at(200 - i - k * 0.1)]); };
+    await q.query(`INSERT INTO transition_datasets (id,jurisdiction,agency_id,kind,title,period_label,methodology_version,series_key,version,state,synthetic,source_statement,evidence_ref,validation,submitted_by,created_at)
+      VALUES ($1,$2,$3,$4,$5,$6,$13,$7,$8,'submitted',true,$9,'synthetic demonstration data',$10,$11,$12)`,
+      [d.id, d.jurisdiction, d.agency, d.kind, d.title, d.period, series, d.version, 'SYNTHETIC demonstration data generated for Tropos; not supplied by any government, utility or regulator',
+        JSON.stringify({ ok: true, rows: v.rowCount, issues: [] }), d.submittedBy, at(200 - i), METHOD_REGISTER_VERSION]);
+    await record(0);
+    const p = v.parsed;
+    if (p.kind === 'observations') for (const o of p.rows) await q.query(`INSERT INTO transition_observations (dataset_id,jurisdiction,system_id,period_label,metric,technology,value,data_status,coverage) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+      [d.id, d.jurisdiction, o.systemId, o.period, o.metric, o.technology, o.value, o.dataStatus, o.coverage ?? 'complete']);
+    if (p.kind === 'projects') for (const o of p.rows) await q.query(`INSERT INTO transition_projects (dataset_id,jurisdiction,system_id,name,technology,segment,status,ac_mw,dc_mwp,storage_mw,storage_mwh,commissioned_year,data_status) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
+      [d.id, d.jurisdiction, o.systemId, o.name, o.technology, o.segment, o.status, o.acMw, o.dcMwp, o.storageMw, o.storageMwh, o.commissionedYear, o.dataStatus]);
+    if (p.kind === 'ndc') for (const o of p.rows) await q.query(`INSERT INTO transition_ndc_targets (dataset_id,jurisdiction,ndc_version,code,scope,description,conditionality,baseline_year,target_year,indicator,target_value,unit,responsible_agency,implementation_status,evidence_ref,baseline_value,target_direction) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
+      [d.id, d.jurisdiction, o.ndcVersion, o.code, o.scope, o.description, o.conditionality, o.baselineYear, o.targetYear, o.indicator, o.targetValue, o.unit, o.responsibleAgency, o.implementationStatus, o.evidenceRef, o.baselineValue, o.targetDirection]);
+    for (let k = 1; k < steps.length; k++) {
+      await q.query('UPDATE transition_datasets SET state=$2 WHERE id=$1', [d.id, steps[k]![1]]);
+      await record(k);
+    }
   }
 }
