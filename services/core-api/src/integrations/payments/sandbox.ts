@@ -32,16 +32,19 @@ export interface PaymentSandbox extends PaymentProvider {
 export function createPaymentSandbox(opts: { now?: () => Date } = {}): PaymentSandbox {
   let n = 0;
   const ledger: SettlementLine[] = [];
+  /** What the simulated provider did per Tropos reference (for lookup). */
+  const byReference = new Map<string, { status: 'captured' | 'declined'; providerRef: string; amountMinor: number; currency: string; at: string }>();
   const day = () => (opts.now?.() ?? new Date()).toISOString();
   return {
     key: 'pay.sandbox',
     simulated: true,
     ledger,
-    async capture({ amountMinor, method, currency }) {
+    async capture({ amountMinor, method, currency, reference }) {
       n++;
-      if (method === 'card_sandbox' && amountMinor % 100 === 13) return { status: 'declined', providerRef: `SBX-D${n}`, detail: 'Card declined (sandbox test amount)' };
+      if (method === 'card_sandbox' && amountMinor % 100 === 13) { byReference.set(reference, { status: 'declined', providerRef: `SBX-D${n}`, amountMinor, currency, at: day() }); return { status: 'declined', providerRef: `SBX-D${n}`, detail: 'Card declined (sandbox test amount)' }; }
       const providerRef = `SBX-${Date.now()}-${n}`;
       ledger.push({ providerRef, kind: 'capture', amountMinor, currency, settledAt: day() });
+      byReference.set(reference, { status: 'captured', providerRef, amountMinor, currency, at: day() });
       return { status: 'captured', providerRef, detail: 'Captured (sandbox)' };
     },
     async refund({ providerRef, amountMinor, currency }) {
@@ -62,5 +65,10 @@ export function createPaymentSandbox(opts: { now?: () => Date } = {}): PaymentSa
       return e;
     },
     async settlement(dayUtc) { return ledger.filter((l) => l.settledAt.slice(0, 10) === dayUtc); },
+    async lookup(reference) {
+      const r = byReference.get(reference);
+      return r ? { found: true, status: r.status, providerRef: r.providerRef, amountMinor: r.amountMinor, currency: r.currency, recordedAt: r.at }
+        : { found: false, status: 'not_found', providerRef: null, amountMinor: null, currency: null, recordedAt: null };
+    },
   };
 }

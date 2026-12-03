@@ -339,6 +339,22 @@ paths:
     post: { summary: Provider webhook. Authenticated only by HMAC signature (x-tropos-signature t=,v1=) with a 300 s replay window; duplicates are ignored, security: [{}], parameters: [{ name: provider, in: path, required: true, schema: { type: string } }], responses: { '200': { description: received with outcome }, '401': { description: bad signature or stale }, '404': { description: unknown provider } } }
   /v1/payments/sandbox/complete:
     post: { summary: SIMULATOR ONLY (refused in production) - complete or fail the caller's hosted checkout via the signed webhook path, responses: { '200': { description: outcome }, '404': { description: not available or not yours } } }
+  /v1/payments/unconfirmed:
+    get: { summary: 'Payments whose provider outcome is unknown (authorised past the confirmation window) for an organisation, with any open reconciliation case (payments.refund)', parameters: [{ name: tenantId, in: query, required: true, schema: { type: string } }], responses: { '200': { description: ok }, '403': { description: payments.refund required } } }
+  /v1/payments/{id}/recon-cases:
+    post: { summary: 'Open a reconciliation case for a payment with an unknown outcome (one open case per payment)', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '201': { description: opened }, '404': { description: unknown or other organisation }, '409': { description: not an unknown outcome, or a case is already open } } }
+  /v1/payments/recon-cases:
+    get: { summary: 'Reconciliation cases of an organisation (payments.refund; RLS)', parameters: [{ name: tenantId, in: query, required: true, schema: { type: string } }], responses: { '200': { description: ok }, '403': { description: payments.refund required } } }
+  /v1/payments/recon-cases/{id}:
+    get: { summary: 'A reconciliation case with its append-only history', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: ok }, '404': { description: unknown or other organisation } } }
+  /v1/payments/recon-cases/{id}/lookup:
+    post: { summary: 'Search the provider by our references (payment and session id); the result is recorded as evidence (simulated with the sandbox provider)', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: results }, '404': { description: unknown or other organisation }, '409': { description: resolved, or the provider has no verified lookup } } }
+  /v1/payments/recon-cases/{id}/evidence:
+    post: { summary: 'Record provider evidence (settlement report, portal record or signed webhook; never an operator statement); amount and currency compared with the payment', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '201': { description: recorded, with any discrepancy }, '400': { description: invalid evidence }, '404': { description: unknown or other organisation }, '409': { description: resolved } } }
+  /v1/payments/recon-cases/{id}/escalate:
+    post: { summary: 'Escalate an open case to the provider', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: escalated }, '404': { description: unknown or other organisation }, '409': { description: not open } } }
+  /v1/payments/recon-cases/{id}/resolve:
+    post: { summary: 'Resolve on matching provider evidence, by someone other than the evidence recorder; applied once (capture with receipt, or failed); never re-captures', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: resolved }, '403': { description: four eyes }, '404': { description: unknown or other organisation }, '409': { description: no evidence, discrepancy, unknown outcome, mismatch or already applied } } }
   /v1/payments/reconciliation:
     get: { summary: Daily reconciliation of one organisation's payments against the provider settlement report, parameters: [{ name: date, in: query, required: true, schema: { type: string, format: date } }, { name: tenantId, in: query, required: true, schema: { type: string } }], responses: { '200': { description: report }, '403': { description: not an operator of that organisation } } }
   /v1/energy/connectors:

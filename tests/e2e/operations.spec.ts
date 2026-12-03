@@ -280,3 +280,31 @@ test('responsive and accessible: key Operations screens at laptop and tablet siz
     expect(r.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical').map((v) => `${view}: ${v.id}`)).toEqual([]);
   }
 });
+
+test('Phase 6.2: an unknown payment outcome goes through a reconciliation case; the evidence recorder cannot resolve it', async ({ page, request }) => {
+  await page.goto(`${OPS}/?role=operator`);
+  await signedIn(page);
+  await page.getByRole('button', { name: /^Payment reconciliation/ }).first().click();
+  const table = page.getByRole('table', { name: 'Payments with an unknown outcome' });
+  await expect(table).toBeVisible();
+  const row = table.getByRole('row').nth(1);
+  const paymentId = (await row.getByRole('cell').first().textContent())!.trim();
+  const caseBtn = row.getByRole('button', { name: /Open case|Case \(/ });
+  if ((await caseBtn.textContent())?.startsWith('Open')) await caseBtn.click(); else await caseBtn.click();
+  const panel = page.getByLabel('Reconciliation case', { exact: true });
+  await expect(panel).toContainText('Case opened for');
+  await panel.getByRole('button', { name: 'Search provider by our references' }).click();
+  await expect(panel).toContainText('SIMULATED');
+  await expect(panel.getByRole('button', { name: 'Resolve' })).toBeDisabled();
+  await expect(panel).toContainText('Four eyes');
+  // A second person (finance controller) resolves through the API; the payment is never marked paid without evidence.
+  const tok = (await (await request.post(`${API}/v1/auth/dev-login`, { data: { email: 'finance.controller@example.invalid' } })).json()).token;
+  const cases = await (await request.get(`${API}/v1/payments/recon-cases?tenantId=ten_reap`, { headers: { authorization: `Bearer ${tok}` } })).json();
+  const k = cases.data.find((c: any) => c.paymentId === paymentId);
+  const res = await request.post(`${API}/v1/payments/recon-cases/${k.id}/resolve`, { headers: { authorization: `Bearer ${tok}` }, data: { resolution: 'not_captured_confirmed', note: 'Simulated provider has no record of this reference' } });
+  expect(res.status()).toBe(200);
+  await page.reload();
+  await signedIn(page);
+  await page.getByRole('button', { name: /^Payment reconciliation/ }).first().click();
+  await expect(page.getByRole('table', { name: 'Reconciliation cases' })).toContainText('RESOLVED');
+});

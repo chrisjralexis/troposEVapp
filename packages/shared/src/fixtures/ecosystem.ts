@@ -38,6 +38,8 @@ export const USERS: readonly UserFixture[] = [
   { id: 'usr_fleetdriver', email: 'fleet.driver@example.invalid', displayName: 'Fleet Driver (GoG sample)', memberships: [{ tenantId: 'ten_public', role: 'driver' }, { tenantId: 'ten_gog', role: 'fleet_driver' }] },
   { id: 'usr_fleetmgr', email: 'fleet.manager@example.invalid', displayName: 'Fleet Manager (GoG sample)', memberships: [{ tenantId: 'ten_gog', role: 'fleet_manager' }] },
   { id: 'usr_operator', email: 'operator@example.invalid', displayName: 'REAP Charge Operator', memberships: [{ tenantId: 'ten_reap', role: 'charge_operator' }] },
+  // Second REAP finance person (Phase 6.2): resolves payment reconciliation cases whose evidence the operator recorded (four eyes).
+  { id: 'usr_finance', email: 'finance.controller@example.invalid', displayName: 'REAP Finance Controller (synthetic)', memberships: [{ tenantId: 'ten_reap', role: 'charge_operator' }] },
   { id: 'usr_green_op', email: 'operator.green@example.invalid', displayName: 'Green Power Operator', memberships: [{ tenantId: 'ten_green', role: 'charge_operator' }] },
   { id: 'usr_siteowner', email: 'host@example.invalid', displayName: 'Coral Cove Site Owner', memberships: [{ tenantId: 'ten_coral', role: 'site_owner' }, { tenantId: 'ten_coral', role: 'energy_owner' }, { tenantId: 'ten_coral', role: 'fleet_manager' }] },
   { id: 'usr_orgadmin', email: 'org.admin@example.invalid', displayName: 'GoG Fleet Administrator', memberships: [{ tenantId: 'ten_gog', role: 'org_admin' }] },

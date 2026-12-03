@@ -62,7 +62,7 @@ async function main() {
   }
   const empty = (await deps.db.query<{ n: number }>('SELECT count(*)::int n FROM tenants')).rows[0]!.n === 0;
   if (deps.cfg.AUTO_SEED === 'on' && (empty || deps.db.kind === 'pglite')) {
-    const r = await seed(deps.db);
+    const r = await seed(deps.db, { unconfirmedDemoPayment: true });
     deps.log.info('synthetic seed loaded', { energyIntervals: r.energyIntervals });
   }
   // Outside the demo profile, synthetic fixture accounts are always locked (no demo sign-in).

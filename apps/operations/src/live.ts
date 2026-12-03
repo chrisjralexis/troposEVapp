@@ -26,6 +26,7 @@ export const CONNECTED_VIEWS = new Set(['op-overview', 'chargers', 'sessions', '
 
 import { ago, dayHm, dur, hm, kwhS, major, monthToDate, pct, sumMoney } from './model/format';
 import { revenueByDay, sessionCounts, sessionRow, todayTotals, type OperatorSession } from './model/sessions';
+import { revenueSummary, type PaymentRecord, type SiteRevenue } from './model/finance';
 import { chargerStatus, commandPhaseAfterError, fleetCounts, maxPowerKw, statusFamily, type OperatorCharger } from './model/chargers';
 const API = (import.meta.env.VITE_TROPOS_API_URL as string | undefined) ?? '/api';
 const tokens = new Map<string, string>();
@@ -306,9 +307,9 @@ export function applyLive(out: any, live: Live, h: Helpers): any {
         try { await h.client.replyCase(sel.id, { body: 'Could you share a photo of the vehicle display or the time you unplugged?', state: 'waiting' }); h.toast('Driver asked for more detail.'); h.reload(); } catch (e) { fail(e); }
       };
       const open = cases.filter((x) => !x.decision);
-      const refundedMtd = (d.payments as any[]).reduce((a, p) => a + xcd(p.refunded), 0);
+      const refundedMtd = revenueSummary([], d.payments as PaymentRecord[]);
       o.disputeKpis = out.disputeKpis.map((k: any) => k.label === 'OPEN CASES' ? { ...k, value: String(open.length), note: `${open.filter((x) => x.state === 'waiting').length} awaiting the driver` }
-        : k.label === 'REFUNDED MTD' ? { ...k, value: cur + ' ' + money(refundedMtd, 2), note: 'processed refunds' }
+        : k.label === 'REFUNDED MTD' ? { ...k, value: refundedMtd.refunds == null ? '—' : (refundedMtd.refundsCurrency ?? cur) + ' ' + money(refundedMtd.refunds, 2), note: refundedMtd.refundsMixed ? 'refunds in different currencies: not added together' : 'processed refunds' }
         : k.label === 'BREACHING SLA' ? { ...k, value: String(open.filter((x) => x.ageHours > 24).length), note: 'open over 24 h' }
         : { ...k, value: '—', note: 'not yet calculated from records' });
     }
@@ -359,25 +360,25 @@ export function applyLive(out: any, live: Live, h: Helpers): any {
     }
 
     // Revenue: from priced sessions (no invented costs).
-    const sites = (d.report?.sites ?? []) as any[];
-    // Never add across currencies, never count a missing amount as zero: an incomplete total shows "—" (Phase 6 WS6).
-    const G = sumMoney(sites.map((r) => r.gross)), N = sumMoney(sites.map((r) => r.net)), X = sumMoney(sites.map((r) => r.tax));
-    const complete = !G.mixed && !G.missing && G.total != null;
-    const gross = G.total ?? 0, net = N.total ?? 0, tax = X.total ?? 0;
+    // Typed finance view model (model/finance.ts, Phase 6.2): never across currencies; VAT-inclusive refunds are not
+    // subtracted from the ex-VAT net (the previous "net after refunds" mixed the two).
+    const R = revenueSummary((d.report?.sites ?? []) as SiteRevenue[], d.payments as PaymentRecord[]);
+    const complete = R.complete;
+    const gross = R.gross ?? 0, net = R.net ?? 0, tax = R.tax ?? 0;
     const m = (v: number) => (complete ? money(v) : '—');
-    const kwh = sites.reduce((a, r) => a + r.energyKwh, 0);
-    const refunded = (d.payments as any[]).reduce((a, p) => a + xcd(p.refunded), 0);
+    const kwh = R.energyKwh;
     const L = (label: string, note: string, value: string, strong = false, color = '#C9C6BE') => ({ label, note, value, color, font: strong ? '600 14px Archivo,sans-serif' : '500 13.5px Archivo,sans-serif', valueFont: (strong ? '600 15px' : '500 14px') + " 'JetBrains Mono',monospace", valueColor: strong ? '#14151A' : '#5F6270' });
     // Reporting period of the data on screen (month to date), never a fixed month.
     o.periodLabel = d.report?.period?.from ? monthToDate(String(d.report.period.from).slice(0, 10)) : 'Month to date';
     o.waterfall = [
       L('Gross charging revenue', complete ? `${kwhS(kwh)} delivered · month to date` : 'Not totalled: sites report different currencies or a site has no single-currency amount', m(gross), true, '#174C4F'),
       L('VAT collected', 'Payable to the Inland Revenue Division', complete ? '−' + m(tax) : '—'),
-      L('Refunds processed', 'Disputes decided this period', '−' + money(refunded)),
+      L('Net charging revenue (ex-VAT)', 'Calculated from priced sessions, before refunds', m(net), true, '#E3E52C'),
+      L('Refunds processed (VAT-inclusive)', R.refundsMixed ? 'Refunds in different currencies: not added together' : 'Disputes decided this period; their VAT share is not recorded per refund', R.refunds == null ? '—' : '−' + money(R.refunds)),
+      L('Gross after refunds (VAT-inclusive)', 'Gross charging revenue less refunds, like for like', R.grossAfterRefunds == null ? '—' : money(R.grossAfterRefunds), true, '#174C4F'),
       L('Energy cost, card fees, host share', 'Not yet recorded in Tropos Core — add supplier and settlement data', '—'),
-      L('Net charging revenue (ex-VAT, after refunds)', 'Calculated from priced sessions', m(net - refunded), true, '#E3E52C'),
     ];
-    o.refunds = money(refunded, 2);
+    o.refunds = R.refunds == null ? '—' : money(R.refunds, 2);
   }
 
   // ── Fleet manager ──

@@ -31,7 +31,7 @@ if (cmd === 'reset') {
 const applied = await migrate(db);
 console.log(applied.length ? `applied: ${applied.join(', ')}` : 'schema up to date');
 if (cmd === 'seed' || cmd === 'reset') {
-  console.log('seeded', await seed(db));
+  console.log('seeded', await seed(db, { unconfirmedDemoPayment: true }));
   if (profile !== 'demo') console.log('synthetic accounts locked:', await lockSyntheticAccounts(db));
 }
 if (cmd === 'bootstrap-admin') {

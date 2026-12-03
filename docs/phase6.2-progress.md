@@ -17,8 +17,8 @@
 | 2 | Monthly analytics (§4) | Series API and charts; complete / YTD / partial distinguished; gaps never zero; stocks never summed | **Done** | `b15ab1c` |
 | 3 | Methodology governance and uncertainty, data-quality dashboard (§6–7) | Per-jurisdiction approvals, append-only, separation of duties; uncertainty fields with documented propagation | **Done** | `6b84e22` |
 | 4 | Submission templates and wizard (§8) | Per-jurisdiction templates; preview; workshop package | **Done** | `0760e4d` |
-| 5 | NDC and project intelligence (§5, §9) | Milestones, actions, policies; project stages and pipeline | **Done** | WS5 commit |
-| 6 | Operations finance and reconciliation (§11) | Typed view models; reconciliation case workflow with an immutable history | | |
+| 5 | NDC and project intelligence (§5, §9) | Milestones, actions, policies; project stages and pipeline | **Done** | `381cd13` |
+| 6 | Operations finance and reconciliation (§11) | Typed view models; reconciliation case workflow with an immutable history | **Done** | WS6 commit |
 | 7 | Reports, Energy and Driver regressions, release docs, advisories (§10, §12–15) | | | |
 
 ## 1. Release-manifest integrity (§3): done
@@ -214,3 +214,32 @@ The latest *comparable* value comes from complete years only. Policies (versione
 **Fixtures:** a synthetic policy dataset and refined project stages, all labelled "illustrative example — synthetic".
 
 **Evidence:** `transition-governance` (+3 tests); the register/NDC e2e test (with axe); the Transition spec passes 12/12.
+
+## 6. Operations finance and reconciliation (§11): done
+
+**Defects confirmed first (regression tests added before the fixes):**
+- **Mixed currencies:** the Operations revenue waterfall and the disputes "Refunded MTD" figure added refunds across currencies.
+- **Mixed tax bases:** VAT-inclusive refunds were subtracted from ex-VAT net revenue. The waterfall now has separate, labelled lines: net charging revenue (ex-VAT), refunds processed (VAT-inclusive) and gross after refunds (VAT-inclusive). Each currency is reported on its own.
+- **No resolution route for unknown outcomes:** a payment left `authorised` after a lost provider answer had no way to be resolved.
+
+**Typed view models.** `apps/operations/src/model/finance.ts` provides `revenueSummary`, `reconExceptions` (with a "What to do" hint for each exception), `caseEventText` and `resolutionHint`. 5 unit tests.
+
+**Reconciliation cases.** Migration `0033`, `src/modules/recon-cases.ts`, and 8 endpoints documented in OpenAPI.
+- **Identify:** lists payments with an unknown outcome. One open case per payment.
+- **Search:** queries the provider by our references (payment id and session id). This is simulated through the sandbox provider's `lookup`. A provider without a verified lookup returns 409.
+- **Record evidence:** accepted only from the provider (settlement report, portal record or signed webhook), never from an operator's statement. Amount and currency are compared with the payment, and any mismatch is recorded as a discrepancy.
+- **Escalate:** an open case can be escalated to the provider.
+- **Resolve:** allowed only when there is evidence, no discrepancy, and the evidence status matches the resolution. It must be done by someone other than the person who recorded the evidence, and the payment must still be `authorised`. A resolution is applied once: either a capture with a receipt (a top-up also credits the wallet once), or a failure. Nothing is re-captured, re-credited or re-sent.
+- **Audit history:** the case history is append-only. Case state changes are limited to open → escalated → resolved, and a resolved case is final. These rules are enforced by database triggers. Reads use row-level security (RLS); writes go through the reviewed privileged path (`docs/security/privileged-paths.json`: 8 calls).
+
+**UI.** In the Operations console, the Payment reconciliation section adds "Payments with an unknown outcome" and "Reconciliation cases", with a case panel.
+
+**Demo seed.** One synthetic `ten_reap` sandbox payment is left `authorised`, with no provider reference.
+
+**Tests.**
+- `recon-cases.test.ts` (4, on PGlite and PostgreSQL) covers the happy path, four eyes, discrepancy blocking, operator assertion refused, applied once, cross-tenant 404/403 and the append-only history.
+- The Operations e2e test "an unknown payment outcome goes through a reconciliation case; the evidence recorder cannot resolve it" passes.
+
+**Owner decision needed: top-ups on the public tenant.** Wallet top-ups belong to `ten_public`, but no seeded role holds `payments.refund` there, not even the platform administrator. The test therefore grants a finance membership explicitly. Who reconciles driver top-ups in production is an owner decision.
+
+**External dependency.** Real settlement resolution needs a verified payment provider with a documented lookup and settlement-report API. The sandbox lookup is a simulation.

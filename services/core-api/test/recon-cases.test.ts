@@ -1,0 +1,118 @@
+// Phase 6.2 §11: provider-neutral reconciliation cases for payments whose provider outcome is unknown.
+// Resolution needs PROVIDER evidence matching the payment, a different person from the evidence recorder, and is
+// applied once. Nothing is retried and nothing is marked paid on an operator's statement.
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { harness, U } from './helpers';
+import { simulatorHeartbeat } from '../src/modules/sites';
+
+let h: Awaited<ReturnType<typeof harness>>;
+beforeAll(async () => { h = await harness(); });
+afterAll(async () => { await h.close(); });
+const sys = (sql: string, a: unknown[] = []) => h.deps.db.sys((q) => q.query<any>(sql, a)).then((r) => r.rows);
+const FIN = 'finance.controller@example.invalid';
+function captureThenTimeout() {
+  const orig = h.deps.payments.capture.bind(h.deps.payments);
+  const calls = { n: 0, restore: () => { h.deps.payments.capture = orig; } };
+  h.deps.payments.capture = async (i) => { calls.n++; await orig(i); throw new Error('provider timeout after 30 s'); };
+  return calls;
+}
+/** A card-paid charging session whose capture happened at the provider but whose answer was lost. */
+async function unconfirmedSession(key: string) {
+  const site = await h.req('GET', '/v1/sites/reap-grand-anse');
+  const connectorNo = site.json.chargers.flatMap((c: any) => c.connectors).findIndex((k: any) => k.status === 'available' && k.standard === 'CCS2') + 1;
+  const start = await h.req('POST', '/v1/sessions', { as: U.driver, body: { siteId: 'reap-grand-anse', connectorNo, vehicleId: 'veh_kona', paymentMethod: 'card_sandbox', idempotencyKey: key } });
+  expect(start.status).toBe(201);
+  h.advance(6_000); await h.svc.tick();
+  for (let m = 0; m < 10; m += 5) { h.advance(5 * 60_000); await simulatorHeartbeat(h.deps); await h.svc.tick(); }
+  const calls = captureThenTimeout();
+  await h.req('POST', `/v1/sessions/${start.json.id}/stop`, { as: U.driver });
+  for (let i = 0; i < 3; i++) { h.advance(3 * 60_000); await h.svc.tick(); }
+  calls.restore();
+  const pay = (await sys('SELECT id, status FROM payments WHERE session_id=$1', [start.json.id]))[0];
+  expect(pay.status).toBe('authorised');
+  return { sessionId: start.json.id as string, paymentId: pay.id as string, calls };
+}
+
+describe('reconciliation cases: unknown provider outcomes', () => {
+  let ctx: Awaited<ReturnType<typeof unconfirmedSession>>;
+  beforeAll(async () => { ctx = await unconfirmedSession('p62-recon-01'); });
+
+  it('the unconfirmed payment is listed for its organisation only', async () => {
+    const r = await h.req('GET', '/v1/payments/unconfirmed?tenantId=ten_reap', { as: U.operator });
+    expect(r.json.data.map((x: any) => x.paymentId)).toContain(ctx.paymentId);
+    expect(r.json.note).toMatch(/Never retried automatically/);
+    expect((await h.req('GET', '/v1/payments/unconfirmed?tenantId=ten_reap', { as: U.greenOp })).status).toBe(403);
+    expect((await h.req('GET', '/v1/payments/unconfirmed?tenantId=ten_reap', { as: U.driver })).status).toBe(403);
+  });
+
+  it('a case is resolved only on matching provider evidence, by a second person, exactly once', async () => {
+    const open = await h.req('POST', `/v1/payments/${ctx.paymentId}/recon-cases`, { as: U.operator });
+    expect(open.status).toBe(201);
+    const id = open.json.id;
+    expect((await h.req('POST', `/v1/payments/${ctx.paymentId}/recon-cases`, { as: U.operator })).status).toBe(409);       // one open case
+    expect((await h.req('GET', `/v1/payments/recon-cases/${id}`, { as: U.greenOp })).status).toBe(404);                     // cross-tenant
+    // An operator's statement is not evidence; resolving without evidence is refused.
+    expect((await h.req('POST', `/v1/payments/recon-cases/${id}/evidence`, { as: U.operator, body: { source: 'operator_statement', providerStatus: 'captured', documentRef: 'I am sure it was paid' } })).status).toBe(400);
+    expect((await h.req('POST', `/v1/payments/recon-cases/${id}/resolve`, { as: FIN, body: { resolution: 'capture_confirmed', note: 'Customer says they paid' } })).status).toBe(409);
+    // Search the (simulated) provider by our references: it captured under the session reference.
+    const lk = await h.req('POST', `/v1/payments/recon-cases/${id}/lookup`, { as: U.operator });
+    expect(lk.json).toMatchObject({ simulated: true, discrepancy: [] });
+    expect(lk.json.results.find((r: any) => r.reference === ctx.sessionId)).toMatchObject({ found: true, status: 'captured' });
+    // Four eyes; and the resolution must match what the evidence shows.
+    expect((await h.req('POST', `/v1/payments/recon-cases/${id}/resolve`, { as: U.operator, body: { resolution: 'capture_confirmed', note: 'Provider record shows a capture' } })).status).toBe(403);
+    expect((await h.req('POST', `/v1/payments/recon-cases/${id}/resolve`, { as: FIN, body: { resolution: 'not_captured_confirmed', note: 'Provider record shows a capture' } })).status).toBe(409);
+    const res = await h.req('POST', `/v1/payments/recon-cases/${id}/resolve`, { as: FIN, body: { resolution: 'capture_confirmed', note: 'Provider record shows a capture of the same amount' } });
+    expect(res.status).toBe(200);
+    expect(res.json).toMatchObject({ state: 'resolved', paymentStatus: 'captured', receipt: expect.stringMatching(/\w/) });
+    const pay = (await sys('SELECT status, receipt_number, provider_ref FROM payments WHERE id=$1', [ctx.paymentId]))[0];
+    expect(pay).toMatchObject({ status: 'captured', receipt_number: res.json.receipt });
+    expect(pay.provider_ref).toMatch(/^SBX-/);
+    expect(ctx.calls.n).toBe(1);                                                                                             // never re-captured
+    expect((await h.req('POST', `/v1/payments/recon-cases/${id}/resolve`, { as: FIN, body: { resolution: 'capture_confirmed', note: 'Provider record shows a capture' } })).status).toBe(409);
+    const detail = (await h.req('GET', `/v1/payments/recon-cases/${id}`, { as: U.operator })).json;
+    expect(detail.events.map((e: any) => e.kind)).toEqual(['opened', 'search', 'evidence', 'resolved']);
+    // The history is append-only and a resolved case is final, even on the owner path.
+    await expect(h.deps.db.sys((q) => q.query(`UPDATE payment_recon_events SET detail='{}' WHERE case_id=$1`, [id]))).rejects.toThrow(/append-only/);
+    await expect(h.deps.db.sys((q) => q.query(`UPDATE payment_recon_cases SET state='open' WHERE id=$1`, [id]))).rejects.toThrow(/final/);
+    // RLS: the case is readable only within its organisation.
+    const seen = (u: string, tenants: string[]) => h.deps.db.tx({ tenantIds: tenants, userId: u }, (q) => q.query<any>('SELECT count(*)::int n FROM payment_recon_cases')).then((r) => r.rows[0].n);
+    expect(await seen('usr_operator', ['ten_reap'])).toBeGreaterThan(0);
+    expect(await seen('usr_driver', ['ten_public'])).toBe(0);
+  });
+
+  it('provider evidence of "not found" resolves as not captured: no receipt, no retry', async () => {
+    const s = await unconfirmedSession('p62-recon-02');
+    const id = (await h.req('POST', `/v1/payments/${s.paymentId}/recon-cases`, { as: U.operator })).json.id;
+    expect((await h.req('POST', `/v1/payments/recon-cases/${id}/evidence`, { as: U.operator, body: { source: 'provider_settlement_report', providerStatus: 'not_found', documentRef: 'settlement-2026-11-20.csv (sandbox)' } })).status).toBe(201);
+    const r = await h.req('POST', `/v1/payments/recon-cases/${id}/resolve`, { as: FIN, body: { resolution: 'not_captured_confirmed', note: 'Not in the provider settlement report' } });
+    expect(r.json).toMatchObject({ paymentStatus: 'failed', receipt: null });
+    expect((await sys('SELECT status, receipt_number FROM payments WHERE id=$1', [s.paymentId]))[0]).toEqual({ status: 'failed', receipt_number: null });
+  });
+});
+
+describe('reconciliation cases: wallet top-up with a discrepancy', () => {
+  it('a differing amount blocks resolution until matching evidence is recorded; the credit is applied once', async () => {
+    // Top-ups belong to the public organisation. Nobody holds payments.refund there by default (owner decision: REAP's
+    // finance staff need membership of it); grant it to the operator and the finance controller for this test.
+    expect((await h.req('GET', '/v1/payments/unconfirmed?tenantId=ten_public', { as: U.admin })).status).toBe(403);
+    await h.deps.db.sys(async (q) => { for (const u of ['usr_finance', 'usr_operator']) await q.query(`INSERT INTO memberships (user_id, tenant_id, role) VALUES ($1,'ten_public','charge_operator') ON CONFLICT DO NOTHING`, [u]); });
+    h.forget(FIN); h.forget(U.operator);
+    const before = (await h.req('GET', '/v1/wallet', { as: U.driver })).json.balance.amountMinor;
+    const calls = captureThenTimeout();
+    const first = await h.req('POST', '/v1/wallet/topups', { as: U.driver, body: { amountMinor: 5_000, idempotencyKey: 'p62-topup-recon-01' } });
+    calls.restore();
+    const paymentId = first.json.error.details.paymentId;
+    expect((await h.req('POST', `/v1/payments/${paymentId}/recon-cases`, { as: U.operator })).status).toBe(409);                // still inside the confirmation window
+    h.advance(3 * 60_000);
+    const id = (await h.req('POST', `/v1/payments/${paymentId}/recon-cases`, { as: U.operator })).json.id;
+    const bad = await h.req('POST', `/v1/payments/recon-cases/${id}/evidence`, { as: U.operator, body: { source: 'provider_portal_record', providerStatus: 'captured', providerRef: 'SBX-X1', amountMinor: 4_500, currency: 'XCD', documentRef: 'portal export (sandbox)' } });
+    expect(bad.json.discrepancy[0]).toMatch(/amount: Tropos 5000, provider 4500/);
+    expect((await h.req('POST', `/v1/payments/recon-cases/${id}/resolve`, { as: FIN, body: { resolution: 'capture_confirmed', note: 'Provider portal shows a capture' } })).json.error.message).toMatch(/escalate/);
+    expect((await h.req('POST', `/v1/payments/recon-cases/${id}/escalate`, { as: U.operator, body: { reason: 'Provider portal shows 45.00, Tropos expected 50.00' } })).json.state).toBe('escalated');
+    await h.req('POST', `/v1/payments/recon-cases/${id}/evidence`, { as: U.operator, body: { source: 'provider_settlement_report', providerStatus: 'captured', providerRef: 'SBX-X1', amountMinor: 5_000, currency: 'XCD', documentRef: 'corrected settlement report (sandbox)' } });
+    expect((await h.req('POST', `/v1/payments/recon-cases/${id}/resolve`, { as: FIN, body: { resolution: 'capture_confirmed', note: 'Settlement report confirms 50.00' } })).status).toBe(200);
+    expect((await h.req('GET', '/v1/wallet', { as: U.driver })).json.balance.amountMinor).toBe(before + 5_000);
+    expect((await sys(`SELECT count(*)::int n FROM ledger_entries WHERE payment_id=$1 AND kind='topup'`, [paymentId]))[0].n).toBe(1);
+    expect(calls.n).toBe(1);
+  });
+});

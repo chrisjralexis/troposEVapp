@@ -26,6 +26,7 @@ import { registerPlanning } from '../modules/planning';
 import { registerMaintenance } from '../modules/maintenance';
 import { registerDriverServices } from '../modules/driver';
 import { registerPayments } from '../modules/payments';
+import { registerReconCases } from '../modules/recon-cases';
 import { registerIntegrations } from '../modules/integrations';
 import { registerPlatform } from '../modules/platform';
 import { registerEnergyServices } from '../modules/energy-services';
@@ -163,6 +164,7 @@ export function createApp(deps: Deps, svc: ChargingService = createChargingServi
   registerMaintenance(app, deps);
   registerDriverServices(app, deps);
   registerPayments(app, deps);
+  registerReconCases(app, deps);
   registerIntegrations(app, deps);
   registerPlatform(app, deps);
   registerEnergyServices(app, deps);

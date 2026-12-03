@@ -17,7 +17,10 @@ async function insertMany(q: Queryable, table: string, cols: string[], rows: unk
 
 const OCPP_ABBR = (id: string) => id.replace(/^(reap|gp|gog)-/, '').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 6);
 
-export interface SeedOptions { now?: Date; energyDays?: number }
+export interface SeedOptions { now?: Date; energyDays?: number;
+  /** Demo/e2e only: leave one recent anonymous card payment with an UNKNOWN provider outcome (status 'authorised', no
+   *  provider reference, no receipt) for the reconciliation-case journey. API test harnesses leave it off. */
+  unconfirmedDemoPayment?: boolean }
 
 export async function seed(db: Db, opts: SeedOptions = {}) {
   const now = opts.now ?? new Date();
@@ -151,6 +154,10 @@ export async function seed(db: Db, opts: SeedOptions = {}) {
     }
     await insertMany(q, 'charging_sessions', ['id', 'tenant_id', 'driver_tenant_id', 'user_id', 'vehicle_id', 'site_id', 'charger_id', 'connector_no', 'state', 'tariff_version_id', 'payment_method',
       'meter_start_wh', 'meter_stop_wh', 'requested_at', 'started_at', 'ended_at', 'gross_minor', 'net_minor', 'tax_minor', 'currency', 'simulated'], sessions, 200);
+    if (opts.unconfirmedDemoPayment) {
+      const last = [...payments].reverse().find((x) => x[1] === 'ten_reap' && x[4] === 'pay.sandbox');
+      if (last) { last[5] = null; last[8] = 'authorised'; }
+    }
     await insertMany(q, 'payments', ['id', 'tenant_id', 'session_id', 'user_id', 'provider', 'provider_ref', 'amount_minor', 'currency', 'status', 'created_at'], payments, 300);
 
     // Gap-free receipt numbers for historical captured payments, then continue the sequences.
