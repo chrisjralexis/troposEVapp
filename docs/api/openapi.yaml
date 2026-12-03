@@ -40,17 +40,17 @@ components:
             details: {}
 paths:
   /healthz:
-    get: { summary: Liveness, security: [], responses: { '200': { description: ok } } }
+    get: { summary: 'Liveness', security: [], responses: { '200': { description: ok } } }
   /readyz:
-    get: { summary: Readiness (database reachable), security: [], responses: { '200': { description: ready }, '503': { description: not ready } } }
+    get: { summary: 'Readiness (database reachable)', security: [], responses: { '200': { description: ready }, '503': { description: not ready } } }
   /v1/meta:
-    get: { summary: Environment, simulation flags and notices, security: [], responses: { '200': { description: ok } } }
+    get: { summary: 'Environment, simulation flags and notices', security: [], responses: { '200': { description: ok } } }
   /v1/integrations/vendors:
-    get: { summary: Integration capability register (assessment, not access), security: [], responses: { '200': { description: ok } } }
+    get: { summary: 'Integration capability register (assessment, not access)', security: [], responses: { '200': { description: ok } } }
   /v1/plans:
-    get: { summary: Product plans and entitlements, security: [], responses: { '200': { description: ok } } }
+    get: { summary: 'Product plans and entitlements', security: [], responses: { '200': { description: ok } } }
   /v1/emission-factors:
-    get: { summary: Versioned emission factors, security: [], responses: { '200': { description: ok } } }
+    get: { summary: 'Versioned emission factors', security: [], responses: { '200': { description: ok } } }
   /v1/auth/dev-login:
     post:
       summary: Development sign-in for synthetic example.invalid accounts (AUTH_MODE=dev only; refused in production)
@@ -58,12 +58,12 @@ paths:
       requestBody: { required: true, content: { application/json: { schema: { type: object, required: [email], properties: { email: { type: string, format: email } } } } } }
       responses: { '200': { description: token }, '401': { description: unknown account }, '429': { description: rate limited } }
   /v1/me:
-    get: { summary: Caller identity, memberships and effective permissions, responses: { '200': { description: ok }, '401': { description: unauthenticated } } }
+    get: { summary: 'Caller identity, memberships and effective permissions', responses: { '200': { description: ok }, '401': { description: unauthenticated } } }
   /v1/sites:
-    get: { summary: Charging sites visible to the caller (public sites for anonymous; restricted sites for members). Each site carries tariff (version in force: id, currency, prices, taxRate), territory and timeZone, and per-charger lifecycle, security: [{}, { bearer: [] }], responses: { '200': { description: ok } } }
-    post: { summary: Create a planned charging site (sites.write on the operator tenant; parish must be canonical), responses: { '201': { description: created }, '409': { description: id exists } } }
+    get: { summary: 'Charging sites visible to the caller (public sites for anonymous; restricted sites for members). Each site carries tariff (version in force: id, currency, prices, taxRate), territory and timeZone, and per-charger lifecycle', security: [{}, { bearer: [] }], responses: { '200': { description: ok } } }
+    post: { summary: 'Create a planned charging site (sites.write on the operator tenant; parish must be canonical)', responses: { '201': { description: created }, '409': { description: id exists } } }
   /v1/sites/{id}:
-    get: { summary: One site with chargers, connectors (status + freshness) and current tariff, security: [{}, { bearer: [] }], parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: ok }, '404': { description: not found or not visible } } }
+    get: { summary: 'One site with chargers, connectors (status + freshness) and current tariff', security: [{}, { bearer: [] }], parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: ok }, '404': { description: not found or not visible } } }
   /v1/sessions:
     get:
       summary: Sessions — scope=mine (driver) or scope=tenant (sessions.read)
@@ -100,7 +100,7 @@ paths:
   /v1/sessions/{id}/stop:
     post: { summary: 'Stop (driver or operator). Prices from tariff version; captures payment. Idempotent: a repeated stop, or a stop of a finishing or finished session, returns the session as it is now (state tells the outcome; never assume completed)', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: 'session (charging with stopRequestedAt, finishing, completed or failed)' }, '409': { description: 'not stoppable (e.g. interrupted: awaiting reconciliation)' }, '503': { description: charger unreachable } } }
   /v1/chargers:
-    get: { summary: Operator charger list with heartbeat freshness (chargers.read), responses: { '200': { description: ok } } }
+    get: { summary: 'Operator charger list with heartbeat freshness (chargers.read)', responses: { '200': { description: ok } } }
   /v1/chargers/{id}/commands:
     post:
       summary: Queue a charger command (chargers.command). Success is never inferred — completed only on confirmation.
@@ -108,81 +108,81 @@ paths:
       requestBody: { required: true, content: { application/json: { schema: { type: object, required: [command, idempotencyKey], properties: { command: { type: string, enum: [remote_start, remote_stop, soft_reset, hard_reset, unlock_connector, change_availability] }, connectorNo: { type: integer }, reason: { type: string }, idempotencyKey: { type: string } } } } } }
       responses: { '202': { description: 'command with state submitted|accepted|rejected|timeout|completed|failed' }, '404': { description: not found or other tenant } }
   /v1/commands/{id}:
-    get: { summary: Command status, parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: ok } } }
+    get: { summary: 'Command status', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: ok } } }
   /v1/wallet:
-    get: { summary: Wallet balance and ledger, responses: { '200': { description: ok } } }
+    get: { summary: 'Wallet balance and ledger', responses: { '200': { description: ok } } }
   /v1/wallet/topups:
-    post: { summary: Top up via payment sandbox (idempotent), requestBody: { required: true, content: { application/json: { schema: { type: object, required: [amountMinor, idempotencyKey], properties: { amountMinor: { type: integer, minimum: 1000, maximum: 100000 }, idempotencyKey: { type: string } } } } } }, responses: { '201': { description: new balance }, '402': { description: declined } } }
+    post: { summary: 'Top up via payment sandbox (idempotent)', requestBody: { required: true, content: { application/json: { schema: { type: object, required: [amountMinor, idempotencyKey], properties: { amountMinor: { type: integer, minimum: 1000, maximum: 100000 }, idempotencyKey: { type: string } } } } } }, responses: { '201': { description: new balance }, '402': { description: declined } } }
   /v1/payments/{id}/refunds:
-    post: { summary: Refund (payments.refund on the payment's tenant); cannot exceed captured amount, parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '201': { description: refund }, '422': { description: exceeds refundable } } }
+    post: { summary: 'Refund (payments.refund on the payment''s tenant); cannot exceed captured amount', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '201': { description: refund }, '422': { description: exceeds refundable } } }
   /v1/support/cases:
-    get: { summary: Support inbox (support.manage), responses: { '200': { description: ok } } }
-    post: { summary: Report an issue — routed to the site operator, responses: { '201': { description: created } } }
+    get: { summary: 'Support inbox (support.manage)', responses: { '200': { description: ok } } }
+    post: { summary: 'Report an issue — routed to the site operator', responses: { '201': { description: created } } }
   /v1/vehicles:
-    get: { summary: Vehicles — scope=mine (owned/assigned) or scope=tenant (vehicles.read). SoC/range are DataPoints gated by active consent. Archived vehicles are not listed; kmPerKwh is null when unknown, parameters: [{ name: scope, in: query, schema: { type: string, enum: [mine, tenant] } }], responses: { '200': { description: ok } } }
+    get: { summary: 'Vehicles — scope=mine (owned/assigned) or scope=tenant (vehicles.read). SoC/range are DataPoints gated by active consent. Archived vehicles are not listed; kmPerKwh is null when unknown', parameters: [{ name: scope, in: query, schema: { type: string, enum: [mine, tenant] } }], responses: { '200': { description: ok } } }
     post:
       summary: The caller registers their own vehicle (personal, no telematics). Fleet vehicles are created in Operations
       requestBody: { required: true, content: { application/json: { schema: { type: object, required: [make, model, plate, batteryKwh, inlet], properties: { make: { type: string }, model: { type: string }, plate: { type: string }, batteryKwh: { type: number }, inlet: { type: string, enum: [CCS2, CCS1, Type 2, CHAdeMO, CHAdeMO+Type2, GBT, NACS] }, kmPerKwh: { type: number, description: optional; unknown is stored as unknown } } } } } }
       responses: { '201': { description: registered }, '400': { description: invalid }, '409': { description: plate_registered } }
   /v1/vehicles/{id}/archive:
-    post: { summary: Remove one of the caller's own vehicles (archived; receipts keep it). Refused while charging or while its data sharing is active, parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: archived }, '404': { description: not found, not yours, or a fleet vehicle }, '409': { description: active_session or consent_active } } }
+    post: { summary: 'Remove one of the caller''s own vehicles (archived; receipts keep it). Refused while charging or while its data sharing is active', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: archived }, '404': { description: not found, not yours, or a fleet vehicle }, '409': { description: active_session or consent_active } } }
   /v1/consents:
-    get: { summary: Caller's consents, responses: { '200': { description: ok } } }
-    post: { summary: Grant vehicle-data consent (scoped), responses: { '201': { description: granted } } }
+    get: { summary: 'Caller''s consents', responses: { '200': { description: ok } } }
+    post: { summary: 'Grant vehicle-data consent (scoped)', responses: { '201': { description: granted } } }
   /v1/consents/{id}/revoke:
-    post: { summary: Revoke consent; erases telemetry collected under it, parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: revoked } } }
+    post: { summary: 'Revoke consent; erases telemetry collected under it', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: revoked } } }
   /v1/energy/sites:
-    post: { summary: Create an energy site (energy.write); portfolio created if new, responses: { '201': { description: created } } }
-    get: { summary: Energy portfolio KPIs for visible sites (energy.read; site grants honoured), parameters: [{ name: from, in: query, schema: { type: string, format: date } }, { name: to, in: query, schema: { type: string, format: date } }], responses: { '200': { description: ok } } }
+    post: { summary: 'Create an energy site (energy.write); portfolio created if new', responses: { '201': { description: created } } }
+    get: { summary: 'Energy portfolio KPIs for visible sites (energy.read; site grants honoured)', parameters: [{ name: from, in: query, schema: { type: string, format: date } }, { name: to, in: query, schema: { type: string, format: date } }], responses: { '200': { description: ok } } }
   /v1/energy/sites/{id}:
-    get: { summary: Site KPIs, time series (bucket=day|hour, America/Grenada), alarms, work orders, integration status, parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: ok }, '404': { description: not found or not shared } } }
+    get: { summary: 'Site KPIs, time series (bucket=day|hour, America/Grenada), alarms, work orders, integration status', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: ok }, '404': { description: not found or not shared } } }
   /v1/energy/sites/{id}/recommendations:
-    get: { summary: Advisory solar→EV charging windows (controlEnabled is always false), parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: ok } } }
+    get: { summary: 'Advisory solar→EV charging windows (controlEnabled is always false)', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: ok } } }
   /v1/energy/sites/{id}/control:
-    post: { summary: Always 403 — equipment control is disabled platform-wide, parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '403': { description: disabled } } }
+    post: { summary: 'Always 403 — equipment control is disabled platform-wide', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '403': { description: disabled } } }
   /v1/work-orders:
     get: { summary: 'Work orders (workorders.read; site grants honoured). Filters: energySiteId, chargerId, assignedTo=me', responses: { '200': { description: ok } } }
     post: { summary: 'Create a work order (workorders.write). alarmId must be an alarm of the same site or charger (else 404)', responses: { '201': { description: created }, '404': { description: asset or alarm not found } } }
   /v1/reports/national:
-    get: { summary: Cross-tenant AGGREGATES only (reports.aggregate); small-cell suppression; no personal identifiers, responses: { '200': { description: ok } } }
+    get: { summary: 'Cross-tenant AGGREGATES only (reports.aggregate); small-cell suppression; no personal identifiers', responses: { '200': { description: ok } } }
   /v1/reports/operator:
-    get: { summary: Revenue/utilisation for the caller's operated or hosted sites (reports.tenant), responses: { '200': { description: ok } } }
+    get: { summary: 'Revenue/utilisation for the caller''s operated or hosted sites (reports.tenant)', responses: { '200': { description: ok } } }
   /v1/audit-events:
-    get: { summary: Tenant-scoped append-only audit log (audit.read), parameters: [{ name: category, in: query, schema: { type: string } }], responses: { '200': { description: ok } } }
+    get: { summary: 'Tenant-scoped append-only audit log (audit.read)', parameters: [{ name: category, in: query, schema: { type: string } }], responses: { '200': { description: ok } } }
   /v1/tenants:
-    get: { summary: Tenants (tenants.manage), responses: { '200': { description: ok } } }
-    post: { summary: Onboard an organisation (platform admin) and issue a single-use invitation for its first administrator, responses: { '201': { description: created }, '409': { description: id exists } } }
+    get: { summary: 'Tenants (tenants.manage)', responses: { '200': { description: ok } } }
+    post: { summary: 'Onboard an organisation (platform admin) and issue a single-use invitation for its first administrator', responses: { '201': { description: created }, '409': { description: id exists } } }
   /v1/users:
-    get: { summary: Users and memberships within administered tenants (users.manage), responses: { '200': { description: ok } } }
+    get: { summary: 'Users and memberships within administered tenants (users.manage)', responses: { '200': { description: ok } } }
   /v1/system/health:
-    get: { summary: Platform health (platform admin), responses: { '200': { description: ok } } }
+    get: { summary: 'Platform health (platform admin)', responses: { '200': { description: ok } } }
 
   # ── Phase 2 (beta readiness) ──────────────────────────────────────────────
   /v1/territories:
-    get: { summary: Territory configuration (currency, timezone, VAT, emission factor) — Grenada first, security: [], responses: { '200': { description: ok } } }
+    get: { summary: 'Territory configuration (currency, timezone, VAT, emission factor) — Grenada first', security: [], responses: { '200': { description: ok } } }
   /v1/auth/logout-all:
-    post: { summary: Sign out everywhere (invalidates all dev tokens via session epoch; OIDC sessions must also be revoked at the IdP), responses: { '200': { description: ok } } }
+    post: { summary: 'Sign out everywhere (invalidates all dev tokens via session epoch; OIDC sessions must also be revoked at the IdP)', responses: { '200': { description: ok } } }
   /v1/invitations:
-    get: { summary: Invitations in administered organisations (users.manage), responses: { '200': { description: ok } } }
-    post: { summary: Invite a user with a role (and optional site scope). Token returned only outside production; only its hash is stored, responses: { '201': { description: created }, '403': { description: role not delegable } } }
+    get: { summary: 'Invitations in administered organisations (users.manage)', responses: { '200': { description: ok } } }
+    post: { summary: 'Invite a user with a role (and optional site scope). Token returned only outside production; only its hash is stored', responses: { '201': { description: created }, '403': { description: role not delegable } } }
   /v1/invitations/{id}/revoke:
-    post: { summary: Revoke a pending invitation, parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: revoked } } }
+    post: { summary: 'Revoke a pending invitation', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: revoked } } }
   /v1/invitations/accept:
-    post: { summary: Accept an invitation (dev - returns a token; OIDC - links the signed-in IdP subject), security: [{}, { bearer: [] }], responses: { '201': { description: user and membership created }, '422': { description: invalid, used, revoked or expired } } }
+    post: { summary: 'Accept an invitation (dev - returns a token; OIDC - links the signed-in IdP subject)', security: [{}, { bearer: [] }], responses: { '201': { description: user and membership created }, '422': { description: invalid, used, revoked or expired } } }
   /v1/memberships:
-    post: { summary: Grant a role in an organisation (no self-changes; org admins cannot grant platform or government roles), responses: { '201': { description: granted } } }
+    post: { summary: 'Grant a role in an organisation (no self-changes; org admins cannot grant platform or government roles)', responses: { '201': { description: granted } } }
   /v1/memberships/revoke:
-    post: { summary: Revoke a role (also ends the user's sessions), responses: { '200': { description: revoked } } }
+    post: { summary: 'Revoke a role (also ends the user''s sessions)', responses: { '200': { description: revoked } } }
   /v1/users/{id}/deactivate:
-    post: { summary: Deactivate an account immediately (caller must administer every organisation the user belongs to), parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: deactivated } } }
+    post: { summary: 'Deactivate an account immediately (caller must administer every organisation the user belongs to)', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: deactivated } } }
   /v1/users/{id}/reactivate:
-    post: { summary: Reactivate an account, parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: reactivated } } }
+    post: { summary: 'Reactivate an account', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: reactivated } } }
   /v1/sites/{id}/chargers:
-    post: { summary: Register a charger and its connectors (lifecycle registered), parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '201': { description: registered }, '409': { description: OCPP id exists } } }
+    post: { summary: 'Register a charger and its connectors (lifecycle registered)', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '201': { description: registered }, '409': { description: OCPP id exists } } }
   /v1/chargers/{id}/commission:
-    post: { summary: Commission a charger (simulated BootNotification + heartbeat; requires a published tariff), parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: live }, '422': { description: no tariff } } }
+    post: { summary: 'Commission a charger (simulated BootNotification + heartbeat; requires a published tariff)', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: live }, '422': { description: no tariff } } }
   /v1/tariffs:
-    get: { summary: Tariff versions (history) for visible sites, parameters: [{ name: siteId, in: query, schema: { type: string } }], responses: { '200': { description: ok } } }
+    get: { summary: 'Tariff versions (history) for visible sites', parameters: [{ name: siteId, in: query, schema: { type: string } }], responses: { '200': { description: ok } } }
   /v1/sites/{id}/tariffs:
     post:
       summary: Publish a new tariff version (closes the previous one; never back-dated; VAT from territory). Driver prices update from effectiveFrom.
@@ -190,155 +190,155 @@ paths:
       requestBody: { required: true, content: { application/json: { schema: { type: object, required: [energyPriceMinorPerKwh, reason], properties: { energyPriceMinorPerKwh: { type: integer }, idleFeeMinorPerMin: { type: integer }, idleGraceMin: { type: integer }, sessionFeeMinor: { type: integer }, effectiveFrom: { type: string, format: date-time }, reason: { type: string } } } } } }
       responses: { '201': { description: created }, '422': { description: back-dated } }
   /v1/payments:
-    get: { summary: Payments with receipt numbers and refunded totals (sessions.read), parameters: [{ name: sessionId, in: query, schema: { type: string } }], responses: { '200': { description: ok } } }
+    get: { summary: 'Payments with receipt numbers and refunded totals (sessions.read)', parameters: [{ name: sessionId, in: query, schema: { type: string } }], responses: { '200': { description: ok } } }
   /v1/sessions/{id}/refund-request:
-    post: { summary: Driver disputes their own completed, paid session (opens a billing case routed to the operator), parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '201': { description: case opened }, '409': { description: already open or not paid } } }
+    post: { summary: 'Driver disputes their own completed, paid session (opens a billing case routed to the operator)', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '201': { description: case opened }, '409': { description: already open or not paid } } }
   /v1/support/cases/mine:
-    get: { summary: The caller's own support cases and decisions, responses: { '200': { description: ok } } }
+    get: { summary: 'The caller''s own support cases and decisions', responses: { '200': { description: ok } } }
   /v1/support/cases/{id}/events:
-    get: { summary: Case thread (reporter or operator), parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: ok } } }
+    get: { summary: 'Case thread (reporter or operator)', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: ok } } }
   /v1/support/cases/{id}/reply:
-    post: { summary: Operator reply (support.manage); optional state change, parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: ok } } }
+    post: { summary: 'Operator reply (support.manage); optional state change', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: ok } } }
   /v1/support/cases/{id}/decision:
-    post: { summary: Decide a dispute — refund (via payment outbox) or decline with a reason (payments.refund), parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: decided }, '409': { description: already decided }, '422': { description: exceeds refundable } } }
+    post: { summary: 'Decide a dispute — refund (via payment outbox) or decline with a reason (payments.refund)', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: decided }, '409': { description: already decided }, '422': { description: exceeds refundable } } }
   /v1/fleet/readiness:
-    get: { summary: Fleet readiness — consented SoC (DataPoint), freshness, assignment requirement, live charging, calculated status; access is audited, responses: { '200': { description: ok } } }
+    get: { summary: 'Fleet readiness — consented SoC (DataPoint), freshness, assignment requirement, live charging, calculated status; access is audited', responses: { '200': { description: ok } } }
   /v1/fleet/assignments:
-    post: { summary: Assign a vehicle to a fleet driver with departure time and required SoC (vehicles.write); the driver sees it in Tropos Driver, responses: { '201': { description: assigned } } }
+    post: { summary: 'Assign a vehicle to a fleet driver with departure time and required SoC (vehicles.write); the driver sees it in Tropos Driver', responses: { '201': { description: assigned } } }
   /v1/fleet/assignments/{vehicleId}/end:
-    post: { summary: End the current assignment, parameters: [{ name: vehicleId, in: path, required: true, schema: { type: string } }], responses: { '200': { description: ended } } }
+    post: { summary: 'End the current assignment', parameters: [{ name: vehicleId, in: path, required: true, schema: { type: string } }], responses: { '200': { description: ended } } }
   /v1/fleet/drivers:
-    get: { summary: Fleet drivers available for assignment, responses: { '200': { description: ok } } }
+    get: { summary: 'Fleet drivers available for assignment', responses: { '200': { description: ok } } }
   /v1/fleet/costs:
-    get: { summary: Energy, cost and cost per km by fleet vehicle for a period, responses: { '200': { description: ok } } }
+    get: { summary: 'Energy, cost and cost per km by fleet vehicle for a period', responses: { '200': { description: ok } } }
   /v1/departments:
-    get: { summary: Departments with budget, spend and over-budget flag (spend via vehicle department), responses: { '200': { description: ok } } }
-    post: { summary: Create a department (organisation administrators of that organisation), responses: { '201': { description: created } } }
+    get: { summary: 'Departments with budget, spend and over-budget flag (spend via vehicle department)', responses: { '200': { description: ok } } }
+    post: { summary: 'Create a department (organisation administrators of that organisation)', responses: { '201': { description: created } } }
   /v1/departments/{id}/budget:
-    post: { summary: Set a department budget (users.manage; audited as money), parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: ok } } }
+    post: { summary: 'Set a department budget (users.manage; audited as money)', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: ok } } }
   /v1/billing/statements:
-    get: { summary: Enterprise statement of fleet-account charging by month and department (not a tax invoice), responses: { '200': { description: ok } } }
+    get: { summary: 'Enterprise statement of fleet-account charging by month and department (not a tax invoice)', responses: { '200': { description: ok } } }
   /v1/reports/host-statement:
-    get: { summary: Site-owner statement — hosted-site revenue and host share under the site agreement (json or csv), parameters: [{ name: format, in: query, schema: { type: string, enum: [json, csv] } }], responses: { '200': { description: ok } } }
+    get: { summary: 'Site-owner statement — hosted-site revenue and host share under the site agreement (json or csv)', parameters: [{ name: format, in: query, schema: { type: string, enum: [json, csv] } }], responses: { '200': { description: ok } } }
   /v1/energy/sites/{id}/update:
-    post: { summary: Update an energy site (energy.write), parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: ok } } }
+    post: { summary: 'Update an energy site (energy.write)', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: ok } } }
   /v1/energy/sites/{id}/devices:
-    post: { summary: Add a device (unique manufacturer + serial; adapter key must exist in the register), parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '201': { description: created } } }
+    post: { summary: 'Add a device (unique manufacturer + serial; adapter key must exist in the register)', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '201': { description: created } } }
   /v1/energy/devices:
     get: { summary: 'Devices with integration status and warranty state. Keyset pages (limit default 500, max 1000); nextCursor when more remain', parameters: [{ name: energySiteId, in: query, schema: { type: string } }, { name: limit, in: query, schema: { type: integer } }, { name: cursor, in: query, schema: { type: string } }], responses: { '200': { description: ok }, '400': { description: invalid limit or cursor } } }
   /v1/energy/devices/{id}/update:
-    post: { summary: Update device status, warranty, model or adapter, parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: ok } } }
+    post: { summary: 'Update device status, warranty, model or adapter', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: ok } } }
   /v1/work-orders/{id}/state:
-    post: { summary: Work order lifecycle; closing requires findings; closing clears the linked alarm and returns the device to service, parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: ok }, '422': { description: findings required } } }
+    post: { summary: 'Work order lifecycle; closing requires findings; closing clears the linked alarm and returns the device to service', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: ok }, '422': { description: findings required } } }
   /v1/documents:
     get: { summary: 'Documents attached to an asset or work order, newest first. Keyset pages (limit default 100, max 500); nextCursor when more remain', parameters: [{ name: ownerType, in: query, schema: { type: string } }, { name: ownerId, in: query, schema: { type: string } }, { name: limit, in: query, schema: { type: integer } }, { name: cursor, in: query, schema: { type: string } }], responses: { '200': { description: ok }, '400': { description: invalid limit or cursor } } }
-    post: { summary: Register a document (inspection report, thermal image, warranty …) by checksum; binary storage not provisioned in sandbox, responses: { '201': { description: registered } } }
+    post: { summary: 'Register a document (inspection report, thermal image, warranty …) by checksum; binary storage not provisioned in sandbox', responses: { '201': { description: registered } } }
   /v1/energy/sites/{id}/report:
     get: { summary: 'Branded client report (performance, annual, maintenance, inspection) — format=html (print to PDF) or csv; KPI provenance, data basis, advisory recommendations; financial lines withheld for roles without reporting rights', parameters: [{ name: id, in: path, required: true, schema: { type: string } }, { name: format, in: query, schema: { type: string, enum: [html, csv] } }, { name: kind, in: query, schema: { type: string, enum: [performance, annual, maintenance, inspection] } }, { name: from, in: query, schema: { type: string, format: date } }, { name: to, in: query, schema: { type: string, format: date } }], responses: { '200': { description: report }, '400': { description: invalid or over-long period } } }
   /v1/energy/sites/{id}/report/acknowledgements:
-    get: { summary: Customer acknowledgements of this site's reports (accepted or disputed) with the report digest, parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: ok }, '404': { description: not visible } } }
+    get: { summary: 'Customer acknowledgements of this site''s reports (accepted or disputed) with the report digest', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: ok }, '404': { description: not visible } } }
     post: { summary: 'Customer accepts or disputes a report. reportSha256 (the x-report-sha256 header of the report viewed) must match the current content; a dispute needs a note and alerts REAP', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '201': { description: recorded }, '409': { description: report changed since viewed }, '422': { description: dispute without a note } } }
   /v1/work-orders/{id}/customer-acknowledgement:
     post: { summary: 'Customer accepts or disputes completed maintenance (once). A dispute needs a note, alerts REAP and does not alter the technician record', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: recorded }, '409': { description: not completed or already acknowledged } } }
   /v1/integrations/adapters:
-    get: { summary: Vendor adapters (all simulated) with data-path description, security: [], responses: { '200': { description: ok } } }
+    get: { summary: 'Vendor adapters (all simulated) with data-path description', security: [], responses: { '200': { description: ok } } }
   /v1/integrations/{adapter}/simulate:
-    post: { summary: Generate a vendor-shaped payload for a site-day and ingest it (raw → normalised → intervals). SIMULATION=on only, parameters: [{ name: adapter, in: path, required: true, schema: { type: string } }], responses: { '201': { description: ingested } } }
+    post: { summary: 'Generate a vendor-shaped payload for a site-day and ingest it (raw → normalised → intervals). SIMULATION=on only', parameters: [{ name: adapter, in: path, required: true, schema: { type: string } }], responses: { '201': { description: ingested } } }
   /v1/integrations/raw:
-    get: { summary: Raw telemetry records with normalisation results (traceability), responses: { '200': { description: ok } } }
+    get: { summary: 'Raw telemetry records with normalisation results (traceability)', responses: { '200': { description: ok } } }
   # ── Phase 3 (closed beta) ────────────────────────────────────────────────
   /v1/auth/session:
-    post: { summary: Exchange an identity-provider token (OIDC; dev token in demo only) for a Tropos session (15-min access token + rotating refresh token). Privileged roles need MFA (amr), security: [{}], responses: { '201': { description: session issued }, '401': { description: token rejected or identity not linked }, '403': { description: mfa_required } } }
+    post: { summary: 'Exchange an identity-provider token (OIDC; dev token in demo only) for a Tropos session (15-min access token + rotating refresh token). Privileged roles need MFA (amr)', security: [{}], responses: { '201': { description: session issued }, '401': { description: token rejected or identity not linked }, '403': { description: mfa_required } } }
   /v1/auth/refresh:
-    post: { summary: Rotate a refresh token. Replaying a rotated token revokes the whole session family, security: [{}], responses: { '200': { description: new tokens }, '401': { description: invalid, expired or reused } } }
+    post: { summary: 'Rotate a refresh token. Replaying a rotated token revokes the whole session family', security: [{}], responses: { '200': { description: new tokens }, '401': { description: invalid, expired or reused } } }
   /v1/auth/logout:
-    post: { summary: Revoke the current session, responses: { '200': { description: signed out } } }
+    post: { summary: 'Revoke the current session', responses: { '200': { description: signed out } } }
   /v1/auth/sessions:
-    get: { summary: The caller's active sessions (current one flagged), responses: { '200': { description: ok } } }
+    get: { summary: 'The caller''s active sessions (current one flagged)', responses: { '200': { description: ok } } }
   /v1/auth/sessions/{id}/revoke:
-    post: { summary: Revoke one of the caller's own sessions, parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: revoked }, '404': { description: not the caller's session } } }
+    post: { summary: 'Revoke one of the caller''s own sessions', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: revoked }, '404': { description: not the caller's session } } }
   /v1/users/{id}/recover:
-    post: { summary: Account recovery - unlink a lost IdP identity, revoke sessions and issue a single-use re-link invitation (administrator of every organisation the user belongs to), parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '201': { description: re-link invitation issued }, '403': { description: not an administrator of all the user's organisations } } }
+    post: { summary: 'Account recovery - unlink a lost IdP identity, revoke sessions and issue a single-use re-link invitation (administrator of every organisation the user belongs to)', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '201': { description: re-link invitation issued }, '403': { description: not an administrator of all the user's organisations } } }
   /v1/system/jobs/{id}/retry:
-    post: { summary: Re-queue a dead background job after its cause is fixed (platform admin; audited), parameters: [{ name: id, in: path, required: true, schema: { type: integer } }], responses: { '200': { description: requeued }, '404': { description: no dead job with that id } } }
+    post: { summary: 'Re-queue a dead background job after its cause is fixed (platform admin; audited)', parameters: [{ name: id, in: path, required: true, schema: { type: integer } }], responses: { '200': { description: requeued }, '404': { description: no dead job with that id } } }
   /v1/me/privacy:
-    get: { summary: The caller's privacy preferences, consents, data requests and the current privacy-notice version (draft pending counsel), responses: { '200': { description: ok } } }
-    post: { summary: Acknowledge the current privacy notice and/or update preferences (product updates, research contact, notification categories). Audited without personal content, responses: { '200': { description: updated }, '400': { description: unknown notice version } } }
+    get: { summary: 'The caller''s privacy preferences, consents, data requests and the current privacy-notice version (draft pending counsel)', responses: { '200': { description: ok } } }
+    post: { summary: 'Acknowledge the current privacy notice and/or update preferences (product updates, research contact, notification categories). Audited without personal content', responses: { '200': { description: updated }, '400': { description: unknown notice version } } }
   /v1/me/profile:
-    post: { summary: Update the caller's display name, phone and locale, responses: { '200': { description: updated } } }
+    post: { summary: 'Update the caller''s display name, phone and locale', responses: { '200': { description: updated } } }
   /v1/me/export:
-    post: { summary: Generate a portable JSON export of everything Tropos holds about the caller (audited as data access), responses: { '200': { description: export bundle (tropos.export.v1) } } }
+    post: { summary: 'Generate a portable JSON export of everything Tropos holds about the caller (audited as data access)', responses: { '200': { description: export bundle (tropos.export.v1) } } }
   /v1/me/erasure:
-    post: { summary: Request account erasure (confirm phrase required). Reviewed by a platform administrator, responses: { '201': { description: pending }, '409': { description: already pending } } }
+    post: { summary: 'Request account erasure (confirm phrase required). Reviewed by a platform administrator', responses: { '201': { description: pending }, '409': { description: already pending } } }
   /v1/privacy/requests:
-    get: { summary: Data-subject requests (platform admin), responses: { '200': { description: ok }, '403': { description: not platform admin } } }
+    get: { summary: 'Data-subject requests (platform admin)', responses: { '200': { description: ok }, '403': { description: not platform admin } } }
   /v1/privacy/requests/{id}/decide:
-    post: { summary: Approve or reject an erasure request. Approval anonymises personal data, revokes sessions and consents, and retains financial and audit records under the pseudonymous id. Refused while a session is active or a wallet balance remains, parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: decided }, '409': { description: already decided }, '422': { description: blocking condition } } }
+    post: { summary: 'Approve or reject an erasure request. Approval anonymises personal data, revokes sessions and consents, and retains financial and audit records under the pseudonymous id. Refused while a session is active or a wallet balance remains', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: decided }, '409': { description: already decided }, '422': { description: blocking condition } } }
   /v1/privacy/retention:
-    get: { summary: Retention policies by data class (proposals pending counsel), responses: { '200': { description: ok } } }
+    get: { summary: 'Retention policies by data class (proposals pending counsel)', responses: { '200': { description: ok } } }
   /v1/privacy/retention/{dataClass}:
-    post: { summary: Change a retention period (not for financial or audit classes; audited), parameters: [{ name: dataClass, in: path, required: true, schema: { type: string } }], responses: { '200': { description: changed }, '422': { description: legal record class } } }
+    post: { summary: 'Change a retention period (not for financial or audit classes; audited)', parameters: [{ name: dataClass, in: path, required: true, schema: { type: string } }], responses: { '200': { description: changed }, '422': { description: legal record class } } }
   /v1/fleet/schedule:
-    get: { summary: Advisory fleet charging schedule (latest start meeting each departure; prefers windows outside the 17-21 h evening peak). Vehicles without battery data are NO DATA, never guessed. controlEnabled is always false, responses: { '200': { description: ok } } }
+    get: { summary: 'Advisory fleet charging schedule (latest start meeting each departure; prefers windows outside the 17-21 h evening peak). Vehicles without battery data are NO DATA, never guessed. controlEnabled is always false', responses: { '200': { description: ok } } }
   /v1/fleet/schedule/accept:
-    post: { summary: Record advisory plans for vehicles (fleet.schedule; audited). Does not start charging, responses: { '201': { description: recorded }, '422': { description: no plan for these vehicles } } }
+    post: { summary: 'Record advisory plans for vehicles (fleet.schedule; audited). Does not start charging', responses: { '201': { description: recorded }, '422': { description: no plan for these vehicles } } }
   /v1/fleet/depots:
-    get: { summary: Depots with vehicles, charging now, load and headroom (null when connection capacity is not recorded), responses: { '200': { description: ok } } }
+    get: { summary: 'Depots with vehicles, charging now, load and headroom (null when connection capacity is not recorded)', responses: { '200': { description: ok } } }
   /v1/fleet/depots/{id}:
-    post: { summary: Record a depot's connection capacity, bays or linked charging site (vehicles.write; audited), parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: updated } } }
+    post: { summary: 'Record a depot''s connection capacity, bays or linked charging site (vehicles.write; audited)', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: updated } } }
   /v1/access/matrix:
-    get: { summary: Roles x data-category access matrix derived from the permission model, with monitoring state from consents and recent data-access events (org admins, fleet managers), responses: { '200': { description: ok }, '403': { description: not permitted } } }
+    get: { summary: 'Roles x data-category access matrix derived from the permission model, with monitoring state from consents and recent data-access events (org admins, fleet managers)', responses: { '200': { description: ok }, '403': { description: not permitted } } }
   /v1/reports/emissions:
-    get: { summary: Decarbonisation report with workings (measured energy; estimated avoided CO2, km, litres; unavailable items null; small groups suppressed). format=csv for workings, responses: { '200': { description: ok } } }
+    get: { summary: 'Decarbonisation report with workings (measured energy; estimated avoided CO2, km, litres; unavailable items null; small groups suppressed). format=csv for workings', responses: { '200': { description: ok } } }
   /v1/reports/grid:
-    get: { summary: Grid impact - measured average charging load by local hour and share in the evening peak. System load and feeder headroom are unavailable (no utility feed), responses: { '200': { description: ok } } }
+    get: { summary: 'Grid impact - measured average charging load by local hour and share in the evening peak. System load and feeder headroom are unavailable (no utility feed)', responses: { '200': { description: ok } } }
   /v1/documents/upload:
-    post: { summary: Upload a document or image (raw body ≤15 MB; PDF, PNG, JPEG, WebP, CSV). The declared type must match the bytes; SHA-256 is computed server-side; the object key is generated; audited. Header x-filename (URL-encoded), parameters: [{ name: ownerType, in: query, required: true, schema: { type: string } }, { name: ownerId, in: query, required: true, schema: { type: string } }, { name: kind, in: query, required: true, schema: { type: string } }], responses: { '201': { description: stored }, '404': { description: owner not found or not writable }, '422': { description: rejected file } } }
+    post: { summary: 'Upload a document or image (raw body ≤15 MB; PDF, PNG, JPEG, WebP, CSV). The declared type must match the bytes; SHA-256 is computed server-side; the object key is generated; audited. Header x-filename (URL-encoded)', parameters: [{ name: ownerType, in: query, required: true, schema: { type: string } }, { name: ownerId, in: query, required: true, schema: { type: string } }, { name: kind, in: query, required: true, schema: { type: string } }], responses: { '201': { description: stored }, '404': { description: owner not found or not writable }, '422': { description: rejected file } } }
   /v1/documents/{id}/content:
-    get: { summary: Download a stored document through the API (authorised; integrity-checked; attachment with sandbox CSP; audited), parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: file }, '404': { description: not found or not permitted } } }
+    get: { summary: 'Download a stored document through the API (authorised; integrity-checked; attachment with sandbox CSP; audited)', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: file }, '404': { description: not found or not permitted } } }
   /v1/documents/{id}/delete:
-    post: { summary: Remove a document from listings (soft delete; audited), parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: deleted } } }
+    post: { summary: 'Remove a document from listings (soft delete; audited)', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: deleted } } }
   /v1/maintenance/plans:
-    get: { summary: Preventive maintenance plans for an energy site, parameters: [{ name: energySiteId, in: query, required: true, schema: { type: string } }], responses: { '200': { description: ok } } }
-    post: { summary: Create a preventive maintenance plan (work orders are generated 7 days ahead of each due date), responses: { '201': { description: created }, '422': { description: assignee not eligible } } }
+    get: { summary: 'Preventive maintenance plans for an energy site', parameters: [{ name: energySiteId, in: query, required: true, schema: { type: string } }], responses: { '200': { description: ok } } }
+    post: { summary: 'Create a preventive maintenance plan (work orders are generated 7 days ahead of each due date)', responses: { '201': { description: created }, '422': { description: assignee not eligible } } }
   /v1/maintenance/plans/{id}/deactivate:
-    post: { summary: Stop generating work orders from a plan, parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: deactivated } } }
+    post: { summary: 'Stop generating work orders from a plan', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: deactivated } } }
   /v1/work-orders/{id}/assignees:
-    get: { summary: People eligible to be assigned this work order (workorders.write membership covering the site), parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: ok } } }
+    get: { summary: 'People eligible to be assigned this work order (workorders.write membership covering the site)', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: ok } } }
   /v1/work-orders/{id}/assign:
-    post: { summary: Assign or unassign a technician (eligible people only; audited), parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: assigned }, '422': { description: not eligible } } }
+    post: { summary: 'Assign or unassign a technician (eligible people only; audited)', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: assigned }, '422': { description: not eligible } } }
   /v1/alarms/{id}/acknowledge:
-    post: { summary: Acknowledge an energy alarm (site maintainers; audited), parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: acknowledged } } }
+    post: { summary: 'Acknowledge an energy alarm (site maintainers; audited)', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: acknowledged } } }
   /v1/energy/devices/{id}/history:
-    get: { summary: Equipment service history - work orders, alarms and documents, newest first, parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: ok } } }
+    get: { summary: 'Equipment service history - work orders, alarms and documents, newest first', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: ok } } }
   /v1/reports/schedules:
-    get: { summary: Scheduled client reports for an energy site, parameters: [{ name: energySiteId, in: query, required: true, schema: { type: string } }], responses: { '200': { description: ok } } }
+    get: { summary: 'Scheduled client reports for an energy site', parameters: [{ name: energySiteId, in: query, required: true, schema: { type: string } }], responses: { '200': { description: ok } } }
     post: { summary: 'Schedule a monthly, quarterly or annual client report of a given kind (prepared by the daily job and stored as a client_report document; delivery is download only, email disabled)', responses: { '201': { description: scheduled } } }
   /v1/notifications:
-    get: { summary: The caller's in-app notifications (latest 100) with unread count, responses: { '200': { description: ok } } }
+    get: { summary: 'The caller''s in-app notifications (latest 100) with unread count', responses: { '200': { description: ok } } }
   /v1/notifications/read:
-    post: { summary: Mark the caller's notifications read (all, or the given ids), responses: { '200': { description: ok } } }
+    post: { summary: 'Mark the caller''s notifications read (all, or the given ids)', responses: { '200': { description: ok } } }
   /v1/me/push-tokens:
-    post: { summary: Register a device push token (Expo). Delivery is in-app only until a push provider is configured, responses: { '201': { description: registered } } }
+    post: { summary: 'Register a device push token (Expo). Delivery is in-app only until a push provider is configured', responses: { '201': { description: registered } } }
   /v1/me/push-tokens/revoke:
-    post: { summary: Stop push delivery to all of the caller's devices, responses: { '200': { description: revoked } } }
+    post: { summary: 'Stop push delivery to all of the caller''s devices', responses: { '200': { description: revoked } } }
   /v1/me/favourites:
-    get: { summary: The caller's favourite charging sites (private to them), responses: { '200': { description: ok } } }
+    get: { summary: 'The caller''s favourite charging sites (private to them)', responses: { '200': { description: ok } } }
     post: { summary: 'Add or remove a favourite ({siteId, favourite}); only sites the caller can see; at most 100', responses: { '200': { description: updated list }, '404': { description: site not found or not visible } } }
   /v1/chargers/resolve:
-    get: { summary: Resolve a scanned charger code (tropos:OCPPID:n, https://…/c/OCPPID/n or EVSE id) to site, charger and connector, with that site's tariff in force (tariff null = not priced, not startable), security: [{}], parameters: [{ name: code, in: query, required: true, schema: { type: string } }], responses: { '200': { description: resolved }, '400': { description: not a Tropos code }, '404': { description: unknown charger } } }
+    get: { summary: 'Resolve a scanned charger code (tropos:OCPPID:n, https://…/c/OCPPID/n or EVSE id) to site, charger and connector, with that site''s tariff in force (tariff null = not priced, not startable)', security: [{}], parameters: [{ name: code, in: query, required: true, schema: { type: string } }], responses: { '200': { description: resolved }, '400': { description: not a Tropos code }, '404': { description: unknown charger } } }
   /v1/sessions/{id}/receipt:
-    get: { summary: Printable receipt for a completed session (payer or operator; audited). Sandbox receipts are not tax invoices, parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: HTML receipt }, '404': { description: not found or not permitted } } }
+    get: { summary: 'Printable receipt for a completed session (payer or operator; audited). Sandbox receipts are not tax invoices', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: HTML receipt }, '404': { description: not found or not permitted } } }
   /v1/client-errors:
-    post: { summary: Crash and error reports from the apps (anonymous allowed; redacted; rate limited), security: [{}, { bearer: [] }], responses: { '202': { description: received } } }
+    post: { summary: 'Crash and error reports from the apps (anonymous allowed; redacted; rate limited)', security: [{}, { bearer: [] }], responses: { '202': { description: received } } }
   /v1/wallet/topups/checkout:
-    post: { summary: Start a hosted-checkout wallet top-up (card details are entered on the provider's page; the wallet is credited only by a signed capture webhook), responses: { '201': { description: checkout created } } }
+    post: { summary: 'Start a hosted-checkout wallet top-up (card details are entered on the provider''s page; the wallet is credited only by a signed capture webhook)', responses: { '201': { description: checkout created } } }
   /v1/payments/{id}/status:
-    get: { summary: Status of the caller's own payment (pending, captured, failed), parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: ok }, '404': { description: not found or not yours } } }
+    get: { summary: 'Status of the caller''s own payment (pending, captured, failed)', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: ok }, '404': { description: not found or not yours } } }
   /v1/payments/webhooks/{provider}:
-    post: { summary: Provider webhook. Authenticated only by HMAC signature (x-tropos-signature t=,v1=) with a 300 s replay window; duplicates are ignored, security: [{}], parameters: [{ name: provider, in: path, required: true, schema: { type: string } }], responses: { '200': { description: received with outcome }, '401': { description: bad signature or stale }, '404': { description: unknown provider } } }
+    post: { summary: 'Provider webhook. Authenticated only by HMAC signature (x-tropos-signature t=,v1=) with a 300 s replay window; duplicates are ignored', security: [{}], parameters: [{ name: provider, in: path, required: true, schema: { type: string } }], responses: { '200': { description: received with outcome }, '401': { description: bad signature or stale }, '404': { description: unknown provider } } }
   /v1/payments/sandbox/complete:
-    post: { summary: SIMULATOR ONLY (refused in production) - complete or fail the caller's hosted checkout via the signed webhook path, responses: { '200': { description: outcome }, '404': { description: not available or not yours } } }
+    post: { summary: 'SIMULATOR ONLY (refused in production) - complete or fail the caller''s hosted checkout via the signed webhook path', responses: { '200': { description: outcome }, '404': { description: not available or not yours } } }
   /v1/payments/unconfirmed:
     get: { summary: 'Payments whose provider outcome is unknown (authorised past the confirmation window) for an organisation, with any open reconciliation case (payments.refund)', parameters: [{ name: tenantId, in: query, required: true, schema: { type: string } }], responses: { '200': { description: ok }, '403': { description: payments.refund required } } }
   /v1/payments/{id}/recon-cases:
@@ -356,22 +356,22 @@ paths:
   /v1/payments/recon-cases/{id}/resolve:
     post: { summary: 'Resolve on matching provider evidence, by someone other than the evidence recorder; applied once (capture with receipt, or failed); never re-captures', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: resolved }, '403': { description: four eyes }, '404': { description: unknown or other organisation }, '409': { description: no evidence, discrepancy, unknown outcome, mismatch or already applied } } }
   /v1/payments/reconciliation:
-    get: { summary: Daily reconciliation of one organisation's payments against the provider settlement report, parameters: [{ name: date, in: query, required: true, schema: { type: string, format: date } }, { name: tenantId, in: query, required: true, schema: { type: string } }], responses: { '200': { description: report }, '403': { description: not an operator of that organisation } } }
+    get: { summary: 'Daily reconciliation of one organisation''s payments against the provider settlement report', parameters: [{ name: date, in: query, required: true, schema: { type: string, format: date } }, { name: tenantId, in: query, required: true, schema: { type: string } }], responses: { '200': { description: report }, '403': { description: not an operator of that organisation } } }
   /v1/energy/connectors:
-    get: { summary: Read-only live vendor connectors available (and whether polling is on in this environment), responses: { '200': { description: ok } } }
+    get: { summary: 'Read-only live vendor connectors available (and whether polling is on in this environment)', responses: { '200': { description: ok } } }
   /v1/energy/connections:
-    get: { summary: Read-only vendor connections for an energy site with polling health; the secret name is shown only to people who can manage it, parameters: [{ name: energySiteId, in: query, required: true, schema: { type: string } }], responses: { '200': { description: ok }, '404': { description: unknown or not permitted } } }
-    post: { summary: Register a read-only vendor connection (disabled; secretRef names a secret, e.g. env://NAME, never the key). Refused for planned facilities, responses: { '201': { description: created }, '409': { description: source already connected }, '422': { description: planned facility } } }
+    get: { summary: 'Read-only vendor connections for an energy site with polling health; the secret name is shown only to people who can manage it', parameters: [{ name: energySiteId, in: query, required: true, schema: { type: string } }], responses: { '200': { description: ok }, '404': { description: unknown or not permitted } } }
+    post: { summary: 'Register a read-only vendor connection (disabled; secretRef names a secret, e.g. env://NAME, never the key). Refused for planned facilities', responses: { '201': { description: created }, '409': { description: source already connected }, '422': { description: planned facility } } }
   /v1/energy/connections/{id}/enable:
-    post: { summary: Enable or disable polling for a connection (audited, reason required), parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: updated } } }
+    post: { summary: 'Enable or disable polling for a connection (audited, reason required)', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: updated } } }
   /v1/energy/connections/{id}/backfill:
     post: { summary: 'Start a historical backfill from a local date (read-only; walks forward one vendor window per poll within the daily quota; audited, reason required; max 3 years)', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: cursor moved; estimate returned }, '400': { description: invalid or out-of-range date }, '403': { description: energy.write required }, '404': { description: unknown or not permitted } } }
   /v1/energy/connections/{id}/poll:
-    post: { summary: Poll a connection now (read-only; refused when ENERGY_CONNECTORS=off), parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: result }, '409': { description: polling switched off } } }
+    post: { summary: 'Poll a connection now (read-only; refused when ENERGY_CONNECTORS=off)', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: result }, '409': { description: polling switched off } } }
   /v1/energy/sites/{id}/onboarding:
     get: { summary: 'Owner onboarding checklist derived from existing records (owner account, location, capacity, equipment serials, warranty, documents, commissioning, data source, first data, freshness, tariffs, maintenance). Read-only, RLS-scoped', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: checklist }, '404': { description: unknown or not permitted } } }
   /v1/energy/sites/{id}/ev-balance:
-    get: { summary: EV charging energy at the linked charging site vs site generation and demand. EV energy measured; solar share calculated; grid import unavailable without a utility feed. Advisory only, parameters: [{ name: id, in: path, required: true, schema: { type: string } }, { name: from, in: query, schema: { type: string, format: date } }, { name: to, in: query, schema: { type: string, format: date } }], responses: { '200': { description: ok }, '404': { description: unknown or not permitted } } }
+    get: { summary: 'EV charging energy at the linked charging site vs site generation and demand. EV energy measured; solar share calculated; grid import unavailable without a utility feed. Advisory only', parameters: [{ name: id, in: path, required: true, schema: { type: string } }, { name: from, in: query, schema: { type: string, format: date } }, { name: to, in: query, schema: { type: string, format: date } }], responses: { '200': { description: ok }, '404': { description: unknown or not permitted } } }
   /v1/transition/me:
     get: { summary: 'Tropos Transition: the caller''s jurisdictions, agencies and roles; methodology register (capability transition_mrv)', responses: { '200': { description: ok }, '403': { description: no Transition access }, '503': { description: capability off } } }
   /v1/transition/jurisdictions/{code}/dashboard:
@@ -422,14 +422,14 @@ paths:
   /v1/platform/integrations:
     get: { summary: 'Platform admin: integration connection health across organisations (states only)', responses: { '200': { description: ok } } }
   /v1/platform/approvals:
-    get: { summary: Approval requests (platform admins; organisation admins see support-access requests for their organisation), responses: { '200': { description: ok } } }
+    get: { summary: 'Approval requests (platform admins; organisation admins see support-access requests for their organisation)', responses: { '200': { description: ok } } }
     post: { summary: 'Request a sensitive operation: support_access (scoped, ≤ 8 h), tenant_suspend, tenant_reactivate, retention_shorten', responses: { '201': { description: requested } } }
   /v1/platform/approvals/{id}/decide:
-    post: { summary: Approve or reject. Two-person rule enforced by the API and the database; support access may be approved by the customer's organisation admin, parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: decided }, '403': { description: requester cannot decide }, '409': { description: already decided or expired } } }
+    post: { summary: 'Approve or reject. Two-person rule enforced by the API and the database; support access may be approved by the customer''s organisation admin', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: decided }, '403': { description: requester cannot decide }, '409': { description: already decided or expired } } }
   /v1/platform/access-grants:
-    get: { summary: Support-access grants (platform admins; organisation admins for their organisation), responses: { '200': { description: ok } } }
+    get: { summary: 'Support-access grants (platform admins; organisation admins for their organisation)', responses: { '200': { description: ok } } }
   /v1/platform/access-grants/{id}/revoke:
-    post: { summary: End a support-access grant early, parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: revoked } } }
+    post: { summary: 'End a support-access grant early', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: revoked } } }
   /v1/platform/incidents:
     get: { summary: 'Platform admin: incidents with timelines', responses: { '200': { description: ok } } }
     post: { summary: 'Platform admin: open an incident (S1/S2 raise an alert)', responses: { '201': { description: opened } } }

@@ -1,3 +1,13 @@
+// Shared building blocks for every API module: dependencies (Deps), request helpers, audit, idempotency and
+// local-time ranges.
+//
+// • `requireAuth` / `body` / `queryParams`: authentication and zod validation; validation failures become 400s with
+//   field paths, never 500s.
+// • `audit`: append-only audit log (who, what, which organisation, correlation id). Called inside the same
+//   transaction as the change it records wherever possible, so a rolled-back change leaves no audit row.
+// • `idempotent`: claim → execute → record, so a retried money or charger request never runs twice (see below).
+// • Local time: reports and "today" are computed in a site's or territory's IANA zone, never the server's; the
+//   default is DEFAULT_TIMEZONE (packages/shared). Values are stored in UTC.
 import type { Context } from 'hono';
 import type { z } from 'zod';
 import { createHash, randomUUID } from 'node:crypto';

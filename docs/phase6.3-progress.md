@@ -26,7 +26,7 @@
 | # | Workstream (brief §) | Status | Checkpoint |
 |---|---|---|---|
 | 1 | Targeted safety fixes from the independent evaluation (§8) | **Done** | WS1 commit |
-| 2 | Source-code documentation of critical modules (§2) | | |
+| 2 | Source-code documentation of critical modules (§2), generated schema and API references | **Done** | WS2 commit |
 | 3 | Developer handbook, diagrams, product guides, generated schema and API references, doc checks (§3–7, §10) | | |
 | 4 | README, setup, demo verification, quality gates, report, PR (§9, §11–12) | | |
 
@@ -69,3 +69,22 @@ That is correct while every live tenant is in Grenada. Before a tenant in anothe
 3. Add tests with `America/Jamaica` (UTC−5) data.
 
 Estimated effort: 6–10 h.
+
+## 2. Source documentation and generated references (§2, §5, §6, §10): done
+
+**Module headers.** Seven critical files had none: `auth/principal.ts`, `http/app.ts`, `modules/common.ts`, `modules/sites.ts`, `modules/charging.ts`, `modules/energy.ts` and the Driver's `state/AppState.tsx`. The new headers explain the model, the order of rules, and the invariants that are easy to miss. Examples:
+- `hasPerm` ignores site narrowing, so `siteAllowed` is also required;
+- the capability gate answers 503 before authentication;
+- a literal path must be registered before a parameterised one that would match it.
+
+The other service files already had good headers and inline comments, so nothing was added for the sake of it.
+
+**SQL comments (migration 0034, comments only).** Every table (88) has a `COMMENT ON TABLE`. Status and unit columns whose meaning is not obvious have column comments, taken from the actual CHECK constraints.
+
+**Generated references, checked for drift by `npm run check`:**
+- `docs/handbook/reference/schema.md` (`scripts/gen-schema-docs.ts`): applies every migration to an empty PGlite and reads the catalog: comments, columns, keys, checks, unique and partial indexes, RLS policies, triggers, and the migration that created each table.
+- `docs/handbook/reference/api.md` (`scripts/gen-api-docs.ts`): every operation in `openapi.yaml`, grouped by area, with the source file that implements it (220 of 220 located), plus the conventions for authentication, errors, idempotency and money.
+- `scripts/check-docs.mjs`: relative links in all Markdown resolve (109 files; none broken).
+- New npm scripts: `npm run docs:generate` and `npm run docs:check`.
+
+**Defect found and fixed: `docs/api/openapi.yaml` was not valid YAML.** 129 unquoted summaries inside flow mappings broke parsing, so standard OpenAPI tools could not load the contract. The contract test only matched lines with regexes and missed it. The summaries are now quoted, and the contract test parses the file and requires a summary and responses for every operation. `yaml` is now a declared dev dependency (it was used only transitively).

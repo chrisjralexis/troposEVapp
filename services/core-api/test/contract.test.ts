@@ -1,10 +1,22 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { parseDocument } from 'yaml';
 import { createApp } from '../src/http/app';
 import { buildDeps } from '../src/server';
 
 // API contract test: docs/api/openapi.yaml and the implemented routes must match exactly.
 describe('OpenAPI contract', () => {
+  it('is valid YAML that standard OpenAPI tools can load (Phase 6.3: 129 unquoted summaries broke parsing)', () => {
+    const doc = parseDocument(readFileSync(new URL('../../../docs/api/openapi.yaml', import.meta.url), 'utf8'));
+    expect(doc.errors.map((e) => e.message.split('\n')[0])).toEqual([]);
+    const spec = doc.toJS() as { openapi: string; paths: Record<string, Record<string, { summary?: string; responses?: object }>> };
+    expect(spec.openapi).toMatch(/^3\.1/);
+    for (const [path, item] of Object.entries(spec.paths)) for (const [m, op] of Object.entries(item)) {
+      expect(op.summary, `${m} ${path} summary`).toBeTruthy();
+      expect(op.responses, `${m} ${path} responses`).toBeTruthy();
+    }
+  });
+
   it('every documented operation is implemented and every route is documented', async () => {
     const spec = readFileSync(new URL('../../../docs/api/openapi.yaml', import.meta.url), 'utf8');
     const documented = new Set<string>();

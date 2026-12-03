@@ -1,3 +1,15 @@
+// Charging, wallet and payment-history API for drivers and operators.
+//
+// Session start (POST /v1/sessions) — rules, in order:
+//   idempotency key (at most one start per key) → site and charger must be live → restricted sites need membership →
+//   one active session per driver → vehicle must be the caller's own or assigned to them, with a compatible inlet →
+//   payment method checks (fleet account only for an assigned fleet vehicle; wallet floor per territory, same
+//   currency). The connector's stored status is NOT pre-checked: the charger is the authority, and its refusal
+//   is recorded as a failed session with the charger's reason.
+// The state machine itself, pricing and capture live in services/charging.ts and run in the background engine,
+// so a session progresses without anyone polling. Ambiguous charger or payment outcomes are never retried
+// automatically: they are recorded as unknown and surfaced for reconciliation (recon-cases.ts, docs/21).
+// Charger commands require `chargers.command` AND site scope; equipment control stays disabled outside the simulator.
 import type { Hono, Context } from 'hono';
 import { z } from 'zod';
 import { localMonthOf, localPeriod, ChargerCommandRequest, isCompatible, idempotencyKey, RefundRequest, StartSessionRequest, freshness, STALE_AFTER_S, type SessionState, type CommandDto, formatMoney, money, type CurrencyCode, DEFAULT_TIMEZONE } from '@tropos/shared';

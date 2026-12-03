@@ -1,3 +1,14 @@
+// Tropos Energy API: solar/storage site summaries, performance, recommendations, EV balance and work orders.
+//
+// • Figures come from stored 15-minute intervals (energy_intervals) aggregated in the SITE's local time zone.
+//   Missing intervals stay missing: a day is "complete" only above MIN_COVERAGE, and KPIs over incomplete data are
+//   marked as such rather than scaled up. Every value carries its source (measured / reported / calculated /
+//   estimated) and freshness (ADR-0008).
+// • Performance ratio and expected generation use the site's DC capacity (kWp) and a reference yield; savings use
+//   confirmed tariffs only (otherwise labelled unconfirmed). Units: kWh, kW, kWp, minor currency units.
+// • Synthetic facilities are excluded from real portfolios outside demo (report-integrity tests).
+// • Remote control (POST …/control) is refused: equipment control stays disabled until an authorised
+//   integration-test plan exists (docs/06).
 import type { Hono } from 'hono';
 import { z } from 'zod';
 import {
