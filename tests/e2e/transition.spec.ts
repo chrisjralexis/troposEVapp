@@ -165,3 +165,17 @@ test('data quality and per-country approvals: overdue data, gaps, synthetic appr
   await expect(row).toContainText('SYNTHETIC');
   await expect(page.getByRole('row').filter({ hasText: 're_supply_share@1.0' }).first()).toContainText('NOT APPROVED');
 });
+
+test('guided submission: template for the country\'s systems, a check that stores nothing, row-level guidance', async ({ page }) => {
+  await as(page, 'transition.contributor@example.invalid', '#/submissions/GD');
+  await page.getByLabel(/^Period/).fill('2026-11');
+  const dl = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download template' }).click();
+  expect((await dl).suggestedFilename()).toBe('tropos-GD-generation-2026-11-template.csv');
+  await expect(page.getByLabel('CSV')).toHaveValue(/GD-CARRIACOU,2026-11,generation_mwh,wind,,,/);
+  await page.getByRole('button', { name: 'Check file' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Not ready' })).toContainText('would be version 1');
+  await expect(page.getByRole('alert')).toContainText('State every row');
+  const r = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
+  expect(r.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical').map((v) => v.id)).toEqual([]);
+});

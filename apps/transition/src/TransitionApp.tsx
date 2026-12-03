@@ -417,41 +417,73 @@ function Ndc({ client, code }: { client: Client; code: string }) {
   );
 }
 
-const TEMPLATES: Record<string, string> = {
-  generation: 'system_id,period,metric,technology,value,data_status,note,coverage\nGD-MAIN,2026,generation_mwh,diesel,,unavailable,,\nGD-MAIN,2026,generation_mwh,wind,,reported,,not_applicable\nGD-MAIN,2026,imports_mwh,all,,reported,,not_applicable\n',
-  capacity: 'system_id,period,metric,technology,value,data_status,note,coverage\nGD-MAIN,2026,capacity_mw_ac,solar_utility,,unavailable,,\n',
-  ev: 'system_id,period,metric,technology,value,data_status,note,coverage\nGD-MAIN,2026,ev_stock,ev_bev,,unavailable,,\n',
-  projects: 'system_id,name,technology,segment,status,ac_mw,dc_mwp,storage_mw,storage_mwh,commissioned_year,data_status\n',
-  ndc: 'ndc_version,code,scope,description,conditionality,baseline_year,target_year,indicator,target_value,unit,responsible_agency,implementation_status,evidence_ref,baseline_value,target_direction\n',
-};
 
+const SCOPES: [string, string, string][] = [['generation', 'generation', 'Generation by technology + diesel fuel'], ['imports_exports', 'generation', 'Imports and exports (generation dataset)'],
+  ['capacity', 'capacity', 'Installed capacity and storage'], ['ev', 'ev', 'Electric vehicle registrations'], ['projects', 'projects', 'Renewable project register'], ['ndc', 'ndc', 'NDC targets']];
+
+/** Guided submission (Phase 6.2 §8): choose → template → file → check (nothing stored) → submit. */
 function Submissions({ client, j, canSubmit, notify }: { client: Client; j: { code: string; agencyId: string; agency: string }; canSubmit: boolean; notify: (m: string, t?: 'ok' | 'warn') => void }) {
   const list = useLoad<any>(() => client.request('GET', `/v1/transition/submissions?jurisdiction=${j.code}`), [j.code]);
-  const [f, setF] = useState({ kind: 'generation', period: String(new Date().getUTCFullYear()), title: '', sourceStatement: '', csv: TEMPLATES.generation!, synthetic: true });
-  const [issues, setIssues] = useState<{ line: number; message: string }[] | null>(null);
+  const [scope, setScope] = useState('generation');
+  const kind = SCOPES.find((x) => x[0] === scope)![1];
+  const [f, setF] = useState({ period: String(new Date().getUTCFullYear() - 1), title: '', sourceStatement: '', csv: '', synthetic: true });
+  const [issues, setIssues] = useState<{ line: number; message: string; guidance?: string | null }[] | null>(null);
+  const [preview, setPreview] = useState<any>(null);
   const [busy, setBusy] = useState(false);
+  const change = (patch: Partial<typeof f>) => { setF({ ...f, ...patch }); setPreview(null); setIssues(null); };
+  const template = async () => {
+    try {
+      const text: any = await client.request('GET', `/v1/transition/jurisdictions/${j.code}/templates/${scope}?period=${f.period}`);
+      const url = URL.createObjectURL(new Blob([String(text)], { type: 'text/csv' })); const a = document.createElement('a'); a.href = url; a.download = `tropos-${j.code}-${scope}-${f.period}-template.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(url), 10_000);
+      if (!f.csv) change({ csv: String(text) });
+    } catch (e) { notify(errText(e), 'warn'); }
+  };
+  const upload = async (file: File | undefined) => { if (file) change({ csv: await file.text() }); };
+  const check = async () => {
+    setBusy(true);
+    try { const r: any = await client.request('POST', '/v1/transition/submissions/preview', { jurisdiction: j.code, kind, period: f.period, csv: f.csv, synthetic: f.synthetic }); setPreview(r); setIssues(r.issues.length ? r.issues : null); }
+    catch (e) { notify(errText(e), 'warn'); } finally { setBusy(false); }
+  };
   const submit = async () => {
     setBusy(true); setIssues(null);
-    try { const r: any = await client.request('POST', '/v1/transition/submissions', { ...f, jurisdiction: j.code, agencyId: j.agencyId }); notify(`Submitted and validated (version ${r.version}, ${r.rows} rows). It now waits for review.`); list.reload(); }
+    try { const r: any = await client.request('POST', '/v1/transition/submissions', { ...f, kind, jurisdiction: j.code, agencyId: j.agencyId }); notify(`Submitted and validated (version ${r.version}, ${r.rows} rows). It now waits for review.`); setPreview(null); list.reload(); }
     catch (e) { if (e instanceof TroposApiError && (e.details as any)?.issues) setIssues((e.details as any).issues); else notify(errText(e), 'warn'); }
     finally { setBusy(false); }
   };
+  const step = (n: number, t: string) => <h3 style={{ fontSize: 14, margin: '14px 0 6px' }}><span className="pill">{n}</span> {t}</h3>;
   return (
     <>
       {canSubmit ? (
         <section className="card" aria-labelledby="sub-h">
           <h2 id="sub-h">New submission · {j.agency}</h2>
-          <p className="sub">Upload a CSV. It is validated before anything is stored. Leave a value empty only with data_status <span className="mono">unavailable</span>: missing data is never zero. Declare every technology for every system: a value, <span className="mono">0</span> (confirmed zero), or coverage <span className="mono">not_applicable</span>. Monthly data goes in a monthly dataset (period YYYY-MM). A correction is a new version.</p>
+          <p className="sub">Nothing is stored until step 5. Declare every row: a value, <span className="mono">0</span> for a confirmed zero, <span className="mono">unavailable</span> (with a reason if you can), or coverage <span className="mono">not_applicable</span> where the technology does not exist in that system. Missing data is never zero, and nothing is marked not applicable for you.</p>
+          {step(1, 'Choose the dataset and period')}
           <div className="row" style={{ alignItems: 'flex-end' }}>
-            <label>Dataset<select value={f.kind} onChange={(e) => setF({ ...f, kind: e.target.value, csv: TEMPLATES[e.target.value]! })}>{Object.keys(TEMPLATES).map((k) => <option key={k}>{k}</option>)}</select></label>
-            <label>Period (YYYY or YYYY-MM)<input value={f.period} onChange={(e) => setF({ ...f, period: e.target.value })} size={8} aria-invalid={!PERIOD_RE.test(f.period)} /></label>
+            <label>Dataset<select value={scope} onChange={(e) => { setScope(e.target.value); change({ csv: '' }); }}>{SCOPES.map(([k, , l]) => <option key={k} value={k}>{l}</option>)}</select></label>
+            <label>Period (YYYY or YYYY-MM)<input value={f.period} onChange={(e) => change({ period: e.target.value })} size={8} aria-invalid={!PERIOD_RE.test(f.period)} /></label>
+          </div>
+          {step(2, 'Get the template for this country\'s electricity systems')}
+          <button onClick={template} disabled={!PERIOD_RE.test(f.period)}>Download template</button> <span className="sub">Lists every system and technology; values and statuses are blank for you to complete.</span>
+          {step(3, 'Fill it in and paste or upload it')}
+          <label>Upload a file<input type="file" accept=".csv,text/csv" onChange={(e) => upload(e.target.files?.[0])} /></label>
+          <label style={{ marginTop: 8 }}>CSV<textarea className="mono" rows={8} value={f.csv} onChange={(e) => change({ csv: e.target.value })} /></label>
+          {step(4, 'Check the file (nothing is stored)')}
+          <button onClick={check} disabled={busy || f.csv.length < 10 || !PERIOD_RE.test(f.period)}>Check file</button>
+          {preview ? (
+            <div role="status" style={{ marginTop: 8 }}>
+              <b>{preview.ok ? 'Ready to submit.' : `Not ready: ${preview.issues.length} issue(s)${preview.provenance ? '; ' + preview.provenance : ''}.`}</b>
+              <div className="sub">This would be version {preview.wouldCreate.version}{preview.wouldCreate.supersedesOnPublication ? `, superseding published version ${preview.wouldCreate.supersedesOnPublication.version} only if it is approved and published` : ''}. {preview.note}</div>
+              {preview.indicatorPreview.length ? <ul className="sub">{preview.indicatorPreview.map((i: any) => <li key={i.indicator}><span className="mono">{i.indicator}</span>: {i.status === 'calculated' ? 'would be calculated' : `${i.status} — ${i.reason}`}</li>)}</ul> : null}
+            </div>) : null}
+          {issues ? <div role="alert" style={{ marginTop: 10 }}><b>Not stored: {issues.length} issue(s)</b>
+            <table><thead><tr><th>Line</th><th>Problem</th><th>How to fix it</th></tr></thead><tbody>{issues.slice(0, 50).map((i, k) => <tr key={k}><td>{i.line}</td><td>{i.message}</td><td className="sub">{i.guidance ?? ''}</td></tr>)}</tbody></table></div> : null}
+          {step(5, 'Describe and submit')}
+          <div className="row" style={{ alignItems: 'flex-end' }}>
             <label style={{ flex: 1, minWidth: 220 }}>Title<input value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} /></label>
           </div>
           <label style={{ marginTop: 10 }}>Source of the data (who produced it, how)<input value={f.sourceStatement} onChange={(e) => setF({ ...f, sourceStatement: e.target.value })} /></label>
-          <label style={{ marginTop: 10 }}>CSV<textarea className="mono" rows={8} value={f.csv} onChange={(e) => setF({ ...f, csv: e.target.value })} /></label>
-          <label style={{ marginTop: 10, display: 'flex', gap: 8, alignItems: 'center' }}><input type="checkbox" checked={f.synthetic} onChange={(e) => setF({ ...f, synthetic: e.target.checked })} /> This is synthetic test data</label>
-          <div className="row" style={{ marginTop: 10 }}><button className="primary" disabled={busy || f.title.length < 5 || f.sourceStatement.length < 10 || !PERIOD_RE.test(f.period)} onClick={submit}>{busy ? 'Validating…' : 'Validate and submit'}</button></div>
-          {issues ? <div role="alert" style={{ marginTop: 10 }}><b>Not stored: {issues.length} issue(s)</b><ul className="sub">{issues.slice(0, 30).map((i, k) => <li key={k}>Line {i.line}: {i.message}</li>)}</ul></div> : null}
+          <label style={{ marginTop: 10, display: 'flex', gap: 8, alignItems: 'center' }}><input type="checkbox" checked={f.synthetic} onChange={(e) => change({ synthetic: e.target.checked })} /> This is synthetic test data</label>
+          <div className="row" style={{ marginTop: 10 }}><button className="primary" disabled={busy || f.title.length < 5 || f.sourceStatement.length < 10 || !PERIOD_RE.test(f.period) || f.csv.length < 10} onClick={submit}>{busy ? 'Validating…' : 'Validate and submit'}</button></div>
         </section>
       ) : null}
       <DatasetTable client={client} rows={list.data?.data ?? []} title="Datasets" loading={list.loading} error={list.error} />

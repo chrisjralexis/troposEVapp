@@ -8,7 +8,7 @@
 import type { Hono } from 'hono';
 import { z } from 'zod';
 import { computeIndicators, CURRENT_METHODS, DATASET_KINDS, deriveAnnual, monthRange, GENERATION_TECH, granularityOf, METHOD_REGISTER_VERSION, ndcProgress, PERIOD_RE, RENEWABLE_TECH, methodFor,
-  TRANSITION_FACTORS, TRANSITION_METHODS, validateSubmission, type CoverageDecl, type DataStatus, type IndicatorValue, type Observation } from '@tropos/shared';
+  TRANSITION_FACTORS, TRANSITION_METHODS, validateSubmission, CSV_HEADERS, type CoverageDecl, type DataStatus, type IndicatorValue, type Observation } from '@tropos/shared';
 import { createHash } from 'node:crypto';
 import { approvalFor, insertObservation, methodApprovals, observations, OBS_KINDS, periodInputs, periodsOf, rangeInputs, reproduce, writeManifest, yearInputs } from '../services/transition-data';
 import type { Deps, Env } from './common';
@@ -454,6 +454,76 @@ export function registerTransition(app: Hono<Env>, deps: Deps) {
     if ('invalid' in out) throw new ApiError('unprocessable', 'the submission did not pass validation; nothing was stored', { issues: out.invalid!.issues.slice(0, 200), rows: out.invalid!.rowCount });
     await deps.db.sys((q) => audit(q, c, { tenantId: null, action: 'transition.submission.created', category: 'data_access', targetType: 'transition_dataset', targetId: out.id, detail: { jurisdiction: req.jurisdiction, kind: req.kind, period: req.period, version: out.version } }));
     return c.json({ id: out.id, state: 'validated', version: out.version, rows: out.rows }, 201);
+  });
+
+  // ── submission templates and preview (Phase 6.2 §8) ──
+  // A template lists EVERY system × technology the dataset needs, with value, data_status and coverage left BLANK:
+  // the submitter must state each one (a value, 0, unavailable with a reason, or not_applicable). Nothing is
+  // pre-declared not applicable; where the last published release declared a technology not applicable, the note
+  // column says so as a hint only.
+  const TEMPLATE_SCOPES = ['generation', 'imports_exports', 'capacity', 'ev', 'projects', 'ndc'] as const;
+  app.get('/v1/transition/jurisdictions/:code/templates/:scope', async (c) => {
+    const p = requireAuth(c);
+    const code = CODE.parse(c.req.param('code'));
+    await rolesIn(p, code);
+    const scope = z.enum(TEMPLATE_SCOPES).parse(c.req.param('scope'));
+    const period = PERIOD.parse(c.req.query('period') ?? String(deps.now().getUTCFullYear() - 1));
+    const r = await tx(p, async (q) => {
+      const systems = (await q.query<Row>('SELECT id, name FROM transition_systems WHERE jurisdiction=$1 ORDER BY id', [code])).rows;
+      const pub = await published(q, code);
+      const kind = scope === 'imports_exports' ? 'generation' : scope;
+      const last = pub.used.filter((d) => d.kind === kind && String(d.period_label).length === period.length).at(-1);
+      const prevNa = last ? (await observations(q, [last.id as string])).filter((o) => o.coverage === 'not_applicable').map((o) => `${o.systemId}|${o.metric}|${o.technology}`) : [];
+      return { systems, last, prevNa };
+    });
+    const kind = scope === 'imports_exports' ? 'generation' : scope;
+    const header = CSV_HEADERS[kind as keyof typeof CSV_HEADERS];
+    const rows: string[][] = [];
+    const add = (sys: string, metric: string, tech: string) => {
+      const hint = r.prevNa.includes(`${sys}|${metric}|${tech}`) ? `hint: declared not_applicable in ${r.last!.period_label}; confirm or report a value` : '';
+      rows.push([sys, period, metric, tech, '', '', hint, ...Array(header.length - 7).fill('')]);
+    };
+    for (const s of r.systems.map((x) => x.id as string)) {
+      if (scope === 'generation') { for (const t of [...GENERATION_TECH, 'battery']) add(s, 'generation_mwh', t); add(s, 'diesel_litres', 'diesel'); }
+      if (scope === 'imports_exports') { add(s, 'imports_mwh', 'all'); add(s, 'exports_mwh', 'all'); }
+      if (scope === 'capacity') { for (const t of GENERATION_TECH) add(s, 'capacity_mw_ac', t); add(s, 'storage_mw', 'battery'); add(s, 'storage_mwh', 'battery'); }
+      if (scope === 'ev') { add(s, 'ev_stock', 'ev_bev'); add(s, 'ev_stock', 'ev_phev'); }
+    }
+    if (scope === 'ev') { rows.push(['', period, 'ev_stock', 'ev_bev', '', '', 'national registry total (leave out if you report by island only)', ...Array(header.length - 7).fill('')]); }
+    const esc = (v: string) => (/[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
+    const csv = [header.join(','), ...rows.map((x) => x.map(esc).join(','))].join('\n') + '\n';
+    return c.body(csv, 200, { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': `attachment; filename="tropos-transition-${code}-${scope}-${period}-template.csv"` });
+  });
+
+  // Validate without storing: row-level issues with correction guidance, the version this would create, and what the
+  // indicators would look like (coverage) if this file were published alone for its period.
+  const Preview = z.object({ jurisdiction: CODE, kind: z.enum(DATASET_KINDS), period: PERIOD, csv: z.string().min(10).max(2_000_000), synthetic: z.boolean() });
+  app.post('/v1/transition/submissions/preview', async (c) => {
+    const p = requireAuth(c);
+    const req = await body(c, Preview);
+    need(await rolesIn(p, req.jurisdiction), 'contributor');
+    const r = await tx(p, async (q) => ({
+      systems: (await q.query<Row>('SELECT id FROM transition_systems WHERE jurisdiction=$1 ORDER BY id', [req.jurisdiction])).rows.map((x) => x.id as string),
+      prev: (await q.query<Row>('SELECT max(version) v FROM transition_datasets WHERE series_key=$1', [`${req.jurisdiction}|${req.kind}|${req.period}`])).rows[0],
+      publishedPrev: (await q.query<Row>(`SELECT id, version FROM transition_datasets WHERE series_key=$1 AND state='published'`, [`${req.jurisdiction}|${req.kind}|${req.period}`])).rows[0] ?? null,
+      demo: !!(await q.query<Row>('SELECT demonstration FROM transition_jurisdictions WHERE code=$1', [req.jurisdiction])).rows[0]?.demonstration,
+    }));
+    const v = validateSubmission(req.kind, req.csv, { systems: r.systems, period: req.period, synthetic: req.synthetic });
+    const guidance = (m: string) => /duplicate row/.test(m) ? 'Keep one row per system, period, metric and technology. If a utility and a developer both report the same plant, agree which source is authoritative and submit only that row.'
+      : /missing is never zero|data_status must be one of/.test(m) ? 'State every row. If the quantity is unknown, set data_status to unavailable (optionally with missing_reason). If it is truly zero, enter 0. If the technology does not exist in the system, set coverage to not_applicable.'
+      : /not applicable/.test(m) ? 'A not_applicable declaration has no value. Use 0 for a confirmed zero.'
+      : /period .* must equal/.test(m) ? 'Monthly figures go in a monthly dataset (period YYYY-MM); annual figures in an annual dataset (YYYY).'
+      : /unknown electricity system/.test(m) ? `Use one of: ${r.systems.join(', ')}.` : null;
+    const issues = v.issues.slice(0, 500).map((i) => ({ ...i, guidance: guidance(i.message) }));
+    const coverage = v.ok && v.parsed?.kind === 'observations' ? computeIndicators(v.parsed.rows, r.systems, { allSystems: r.systems }).map((i) => ({ indicator: i.indicator, status: i.status, coverage: i.coverage.level, reason: i.reason })) : [];
+    const blankStatus = (req.csv.split('\n').slice(1).filter((l) => l.trim() && l.split(',')[5]?.trim() === '').length);
+    return c.json({
+      ok: v.ok && r.demo === req.synthetic, rows: v.rowCount, issues,
+      provenance: r.demo === req.synthetic ? null : (r.demo ? 'This is a demonstration jurisdiction: the submission must be marked synthetic.' : 'Synthetic data cannot be submitted to a real jurisdiction.'),
+      wouldCreate: { version: num(r.prev?.v) + 1, supersedesOnPublication: r.publishedPrev ? { id: r.publishedPrev.id, version: num(r.publishedPrev.version) } : null },
+      blankRows: blankStatus, indicatorPreview: coverage,
+      note: 'Nothing was stored. The preview shows this file alone; on the dashboard it is combined with the other published datasets for the period.',
+    });
   });
 
   app.get('/v1/transition/submissions', async (c) => {

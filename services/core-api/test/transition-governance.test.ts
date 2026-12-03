@@ -103,3 +103,42 @@ describe('national data-quality dashboard', () => {
     expect((await h.req('GET', '/v1/transition/jurisdictions/GD/quality', { as: E.xa })).status).toBe(404);
   });
 });
+
+describe('Phase 6.2 §8: templates and preview', () => {
+  it('a generation template lists every system and technology with nothing pre-declared; previous N/A only as a hint', async () => {
+    const t = await h.req('GET', '/v1/transition/jurisdictions/GD/templates/generation?period=2026-11', { as: E.c });
+    expect(t.status).toBe(200);
+    expect(t.headers.get('content-type')).toMatch(/text\/csv/);
+    const lines = (t.json as string).trim().split('\n');
+    expect(lines[0]).toMatch(/^system_id,period,metric,technology,value,data_status,note,coverage,lower,upper/);
+    const rows = lines.slice(1).map((l) => l.split(','));
+    expect(rows).toHaveLength(3 * 12);
+    expect(new Set(rows.map((r) => r[0]))).toEqual(new Set(['GD-MAIN', 'GD-CARRIACOU', 'GD-PM']));
+    expect(rows.every((r) => r[4] === '' && r[5] === '' && r[7] === '')).toBe(true);           // value, status and coverage blank
+    expect(lines.filter((l) => /hint: declared not_applicable in 2026-10/.test(l)).length).toBeGreaterThan(0);
+    const imp = (await h.req('GET', '/v1/transition/jurisdictions/GD/templates/imports_exports?period=2026', { as: E.c })).json as string;
+    expect(imp.trim().split('\n')).toHaveLength(1 + 3 * 2);
+    expect((await h.req('GET', '/v1/transition/jurisdictions/GD/templates/generation', { as: E.xa })).status).toBe(404);
+  });
+
+  it('preview validates without storing, with guidance per row, the version it would create and an indicator preview', async () => {
+    const count = async () => (await h.deps.db.sys((q) => q.query<any>(`SELECT count(*)::int n FROM transition_datasets`))).rows[0].n;
+    const before = await count();
+    const tpl = ((await h.req('GET', '/v1/transition/jurisdictions/GD/templates/generation?period=2026-11', { as: E.c })).json as string).trim();
+    const blank = await h.req('POST', '/v1/transition/submissions/preview', { as: E.c, body: { jurisdiction: 'GD', kind: 'generation', period: '2026-11', synthetic: true, csv: tpl } });
+    expect(blank.json.ok).toBe(false);
+    expect(blank.json.issues[0].guidance).toMatch(/State every row/);
+    // Fill the template: diesel and solar values, everything else not_applicable, then duplicate one row.
+    const filled = tpl.split('\n').map((l, i) => { if (i === 0) return l; const f = l.split(','); f[6] = '';
+      if (['diesel', 'solar_utility'].includes(f[3]!)) { f[4] = f[2] === 'diesel_litres' ? '1000' : '10'; f[5] = 'reported'; } else { f[5] = 'reported'; f[7] = 'not_applicable'; } return f.join(','); });
+    const ok = await h.req('POST', '/v1/transition/submissions/preview', { as: E.c, body: { jurisdiction: 'GD', kind: 'generation', period: '2026-11', synthetic: true, csv: filled.join('\n') } });
+    expect(ok.json).toMatchObject({ ok: true, wouldCreate: { version: 1, supersedesOnPublication: null } });
+    expect(ok.json.indicatorPreview.find((i: any) => i.indicator === 're_generation_share').status).toBe('calculated');
+    const dup = await h.req('POST', '/v1/transition/submissions/preview', { as: E.c, body: { jurisdiction: 'GD', kind: 'generation', period: '2026-11', synthetic: true, csv: [...filled, filled[1]].join('\n') } });
+    expect(dup.json.issues.find((i: any) => /duplicate/.test(i.message)).guidance).toMatch(/authoritative/);
+    const real = await h.req('POST', '/v1/transition/submissions/preview', { as: E.c, body: { jurisdiction: 'GD', kind: 'generation', period: '2026-11', synthetic: false, csv: filled.join('\n') } });
+    expect(real.json).toMatchObject({ ok: false, provenance: expect.stringMatching(/demonstration jurisdiction/) });
+    expect(await count()).toBe(before);
+    expect((await h.req('POST', '/v1/transition/submissions/preview', { as: E.v, body: { jurisdiction: 'GD', kind: 'generation', period: '2026-11', synthetic: true, csv: tpl } })).status).toBe(403);
+  });
+});

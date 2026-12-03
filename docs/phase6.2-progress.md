@@ -15,8 +15,8 @@
 |---|---|---|---|---|
 | 1 | Release-manifest integrity (§3) | Findings reproduced as the app role; every new release has exactly one database-verified manifest; legacy handled explicitly | **Done** | `99dab17` |
 | 2 | Monthly analytics (§4) | Series API and charts; complete / YTD / partial distinguished; gaps never zero; stocks never summed | **Done** | `b15ab1c` |
-| 3 | Methodology governance and uncertainty, data-quality dashboard (§6–7) | Per-jurisdiction approvals, append-only, separation of duties; uncertainty fields with documented propagation | **Done** | WS3 commit |
-| 4 | Submission templates and wizard (§8) | Per-jurisdiction templates; preview; workshop package | | |
+| 3 | Methodology governance and uncertainty, data-quality dashboard (§6–7) | Per-jurisdiction approvals, append-only, separation of duties; uncertainty fields with documented propagation | **Done** | `6b84e22` |
+| 4 | Submission templates and wizard (§8) | Per-jurisdiction templates; preview; workshop package | **Done** | WS4 commit |
 | 5 | NDC and project intelligence (§5, §9) | Milestones, actions, policies; project stages and pipeline | | |
 | 6 | Operations finance and reconciliation (§11) | Typed view models; reconciliation case workflow with an immutable history | | |
 | 7 | Reports, Energy and Driver regressions, release docs, advisories (§10, §12–15) | | | |
@@ -159,3 +159,26 @@ Where approvals show:
 - 50 Transition tests on PostgreSQL 16;
 - an e2e test for data quality and approvals (with axe).
 - `privileged-paths.json` is updated for the 2 new audit writes.
+
+## 4. Submission templates and wizard (§8): done
+
+**Templates.** `GET /jurisdictions/:code/templates/:scope` provides `generation`, `imports_exports`, `capacity`, `ev`, `projects` and `ndc` templates.
+- Each lists **every** system × technology for that jurisdiction; for Grenada that is mainland, Carriacou and Petite Martinique.
+- Value, `data_status` and `coverage` are left **blank**, so nothing is pre-declared not applicable.
+- A previous release's not-applicable declaration appears only as a hint in the note column.
+- The EV template offers a national-total row, with a warning not to also report by island.
+
+**Preview.** `POST /submissions/preview` validates without storing anything. It returns:
+- row-level issues, each with correction guidance (blank rows, duplicates, value versus zero versus not applicable, granularity, unknown systems);
+- the version the submission would create, and the release it would supersede on publication;
+- a provenance check (demonstration jurisdiction versus real);
+- an indicator coverage preview.
+
+**Wizard.** The app's submission screen is now five numbered steps: choose → template → paste or upload → check → submit.
+
+**Workshop package.** docs/71 covers who submits what, illustrative deadlines, the coverage rules, the uncertainty fields, the workshop questions, and what Tropos does not do.
+
+**Evidence:**
+- `transition-governance` (+2 tests: template shape, nothing pre-declared, template → preview round trip, duplicate guidance, nothing stored, roles);
+- a wizard e2e test (template download, check, guidance, axe);
+- the Transition spec passes 11/11.
