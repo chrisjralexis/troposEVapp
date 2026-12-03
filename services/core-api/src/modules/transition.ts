@@ -175,18 +175,28 @@ export function registerTransition(app: Hono<Env>, deps: Deps) {
     // Synthetic data may only be submitted where synthetic data is allowed in reports (demo/test).
     if (req.synthetic && !includeSynthetic()) throw new ApiError('conflict', 'synthetic datasets are not accepted in this environment');
     const out = await tx(p, async (q) => {
-      const agency = (await q.query<Row>('SELECT 1 FROM transition_members WHERE user_id=$1 AND jurisdiction=$2 AND agency_id=$3', [p.userId, req.jurisdiction, req.agencyId])).rows[0];
+      const agency = (await q.query<Row>('SELECT 1 FROM transition_members WHERE user_id=$1 AND jurisdiction=$2 AND agency_id=$3 AND role=$4', [p.userId, req.jurisdiction, req.agencyId, 'contributor'])).rows[0];
       if (!agency) throw new ApiError('forbidden', 'you can submit only on behalf of your own agency');
+      const j = (await q.query<Row>('SELECT demonstration FROM transition_jurisdictions WHERE code=$1', [req.jurisdiction])).rows[0]!;
+      if (!!j.demonstration !== req.synthetic) throw new ApiError('conflict', j.demonstration
+        ? 'this is a demonstration jurisdiction: it holds only synthetic data, so the submission must be marked synthetic'
+        : 'synthetic data cannot be submitted to a real jurisdiction (demonstration jurisdictions only)');
       const systems = (await q.query<Row>('SELECT id FROM transition_systems WHERE jurisdiction=$1', [req.jurisdiction])).rows.map((x) => x.id as string);
-      const v = validateSubmission(req.kind, req.csv, { systems, period: req.period });
+      const v = validateSubmission(req.kind, req.csv, { systems, period: req.period, synthetic: req.synthetic });
       if (!v.ok || !v.parsed) return { invalid: v };
       const series = `${req.jurisdiction}|${req.kind}|${req.period}`;
       const prev = (await q.query<Row>('SELECT max(version) v FROM transition_datasets WHERE series_key=$1', [series])).rows[0];
       const id = newId('tds');
+      const version = num(prev?.v) + 1;
+      const now = deps.now().toISOString();
+      const record = (from: string | null, to: string, role: string, note: string | null) =>
+        q.query(`INSERT INTO transition_reviews (dataset_id,jurisdiction,from_state,to_state,actor_user_id,actor_role,note,at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`, [id, req.jurisdiction, from, to, p.userId, role, note, now]);
+      // State machine enforced by the database (0028): insert as submitted, write rows, then validated.
       await q.query(`INSERT INTO transition_datasets (id,jurisdiction,agency_id,kind,title,period_label,methodology_version,series_key,version,state,synthetic,source_statement,evidence_ref,validation,submitted_by,created_at)
-        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'validated',$10,$11,$12,$13,$14,$15)`,
-        [id, req.jurisdiction, req.agencyId, req.kind, req.title, req.period, methodFor('re_generation_share')!.version, series, num(prev?.v) + 1, req.synthetic, req.sourceStatement, req.evidenceRef ?? null,
-          JSON.stringify({ ok: true, rows: v.rowCount, issues: [] }), p.userId, deps.now().toISOString()]);
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'submitted',$10,$11,$12,$13,$14,$15)`,
+        [id, req.jurisdiction, req.agencyId, req.kind, req.title, req.period, methodFor('re_generation_share')!.version, series, version, req.synthetic, req.sourceStatement, req.evidenceRef ?? null,
+          JSON.stringify({ ok: true, rows: v.rowCount, issues: [] }), p.userId, now]);
+      await record(null, 'submitted', 'contributor', null);
       const P = v.parsed;
       if (P.kind === 'observations') for (const o of P.rows) await q.query(`INSERT INTO transition_observations (dataset_id,jurisdiction,system_id,period_label,metric,technology,value,data_status) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
         [id, req.jurisdiction, o.systemId, o.period, o.metric, o.technology, o.value, o.dataStatus]);
@@ -194,10 +204,10 @@ export function registerTransition(app: Hono<Env>, deps: Deps) {
         [id, req.jurisdiction, o.systemId, o.name, o.technology, o.segment, o.status, o.acMw, o.dcMwp, o.storageMw, o.storageMwh, o.commissionedYear, o.dataStatus]);
       if (P.kind === 'ndc') for (const o of P.rows) await q.query(`INSERT INTO transition_ndc_targets (dataset_id,jurisdiction,ndc_version,code,scope,description,conditionality,baseline_year,target_year,indicator,target_value,unit,responsible_agency,implementation_status,evidence_ref) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
         [id, req.jurisdiction, o.ndcVersion, o.code, o.scope, o.description, o.conditionality, o.baselineYear, o.targetYear, o.indicator, o.targetValue, o.unit, o.responsibleAgency, o.implementationStatus, o.evidenceRef]);
-      for (const [from, to, role, note] of [[null, 'submitted', 'contributor', null], ['submitted', 'validated', 'system', `automatic validation passed (${v.rowCount} rows)`]] as const)
-        await q.query(`INSERT INTO transition_reviews (dataset_id,jurisdiction,from_state,to_state,actor_user_id,actor_role,note,at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`, [id, req.jurisdiction, from, to, p.userId, role, note, deps.now().toISOString()]);
-      return { id, version: num(prev?.v) + 1, rows: v.rowCount };
-    });
+      await q.query(`UPDATE transition_datasets SET state='validated' WHERE id=$1`, [id]);
+      await record('submitted', 'validated', 'system', `automatic validation passed (${v.rowCount} rows)`);
+      return { id, version, rows: v.rowCount };
+    }).catch(dbRule);
     if ('invalid' in out) throw new ApiError('unprocessable', 'the submission did not pass validation; nothing was stored', { issues: out.invalid!.issues.slice(0, 200), rows: out.invalid!.rowCount });
     await deps.db.sys((q) => audit(q, c, { tenantId: null, action: 'transition.submission.created', category: 'data_access', targetType: 'transition_dataset', targetId: out.id, detail: { jurisdiction: req.jurisdiction, kind: req.kind, period: req.period, version: out.version } }));
     return c.json({ id: out.id, state: 'validated', version: out.version, rows: out.rows }, 201);
@@ -240,6 +250,10 @@ export function registerTransition(app: Hono<Env>, deps: Deps) {
       if (!seen) throw notFound('submission');
       const roles = await rolesIn(p, seen.jurisdiction as string, q);
       // Lock only after the role check: FOR UPDATE needs the UPDATE policy (reviewers and publishers).
+      // Publication locks the whole series first, in version order, so that competing publications serialise
+      // without deadlocking (locking the dataset row first, then the series, deadlocked under PostgreSQL).
+      if (req.action === 'publish' && roles.has('publisher'))
+        await q.query('SELECT id FROM transition_datasets WHERE series_key=(SELECT series_key FROM transition_datasets WHERE id=$1) ORDER BY version FOR UPDATE', [c.req.param('id')]);
       const d = roles.has('reviewer') || roles.has('publisher') ? (await q.query<Row>('SELECT * FROM transition_datasets WHERE id=$1 FOR UPDATE', [c.req.param('id')])).rows[0] : seen;
       if (!d) throw notFound('submission');
       const rule = RULES[req.action];
@@ -249,16 +263,24 @@ export function registerTransition(app: Hono<Env>, deps: Deps) {
       if (!rule.from.includes(d.state as string)) throw new ApiError('conflict', `cannot ${req.action} a dataset that is ${d.state}`);
       if (req.action === 'return' && !req.note) throw new ApiError('bad_request', 'a returned dataset needs a note for the contributor');
       if (req.action === 'publish' && d.synthetic && !includeSynthetic()) throw new ApiError('conflict', 'synthetic data can never be published in this environment');
+      if (req.action === 'approve' && (await q.query<Row>(`SELECT 1 FROM transition_reviews WHERE dataset_id=$1 AND to_state='reviewed' AND actor_user_id=$2`, [d.id, p.userId])).rows.length)
+        throw new ApiError('forbidden', 'separation of duties: the reviewer of a dataset cannot also approve it');
+      let supersedes: string | null = null;
       if (req.action === 'publish') {
+        // Lock the whole series so that competing publications serialise; then refuse a stale version.
+        const series = (await q.query<Row>('SELECT id, version, state FROM transition_datasets WHERE series_key=$1 ORDER BY version FOR UPDATE', [d.series_key])).rows;
+        if (series.some((x) => num(x.version) > num(d.version) && (x.state === 'published' || x.state === 'superseded')))
+          throw new ApiError('conflict', 'a newer version of this release has already been published; this version is stale and cannot be published');
+        if ((series.find((x) => x.id === d.id)?.state ?? d.state) !== 'approved') throw new ApiError('conflict', 'this dataset is no longer awaiting publication');
         // Never overwrite: the release it replaces is superseded, and stays readable.
         const old = (await q.query<Row>(`UPDATE transition_datasets SET state='superseded' WHERE series_key=$1 AND state='published' RETURNING id`, [d.series_key])).rows;
         for (const o of old) await q.query(`INSERT INTO transition_reviews (dataset_id,jurisdiction,from_state,to_state,actor_user_id,actor_role,note,at) VALUES ($1,$2,'published','superseded',$3,'publisher',$4,$5)`, [o.id, d.jurisdiction, p.userId, `superseded by ${d.id}`, deps.now().toISOString()]);
-        if (old.length) await q.query('UPDATE transition_datasets SET supersedes_id=$2 WHERE id=$1', [d.id, old[0]!.id]);
+        supersedes = (old[0]?.id as string) ?? null;
       }
-      await q.query('UPDATE transition_datasets SET state=$2 WHERE id=$1', [d.id, rule.to]);
+      await q.query('UPDATE transition_datasets SET state=$2, supersedes_id=coalesce($3, supersedes_id) WHERE id=$1', [d.id, rule.to, supersedes]);
       await q.query(`INSERT INTO transition_reviews (dataset_id,jurisdiction,from_state,to_state,actor_user_id,actor_role,note,at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`, [d.id, d.jurisdiction, d.state, rule.to, p.userId, role, req.note ?? null, deps.now().toISOString()]);
       return { id: d.id as string, jurisdiction: d.jurisdiction as string, from: d.state as string, to: rule.to };
-    });
+    }).catch(dbRule);
     await deps.db.sys((q) => audit(q, c, { tenantId: null, action: `transition.dataset.${req.action}`, category: 'data_access', targetType: 'transition_dataset', targetId: out.id, detail: { jurisdiction: out.jurisdiction, from: out.from, to: out.to } }));
     return c.json({ id: out.id, state: out.to });
   });
@@ -339,6 +361,17 @@ export function registerTransition(app: Hono<Env>, deps: Deps) {
     }
     return c.json(report);
   });
+}
+
+/** A database integrity rule (migration 0028 triggers) refused the change: report it as a conflict or a refusal,
+ *  never as a server error. Concurrent submissions racing for the same version surface as a conflict too. */
+function dbRule(e: unknown): never {
+  const code = (e as { code?: string }).code;
+  const msg = (e as Error).message;
+  if (code === '42501') throw new ApiError('forbidden', msg);
+  if (code === '23514') throw new ApiError('conflict', msg);
+  if (code === '23505') throw new ApiError('conflict', 'another submission or decision for this release happened at the same time; reload and try again');
+  throw e;
 }
 
 function dsDto(d: Row) {

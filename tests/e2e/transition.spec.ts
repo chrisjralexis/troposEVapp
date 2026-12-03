@@ -10,7 +10,8 @@ const as = async (page: Page, email: string, hash = '') => {
 
 test('country dashboard: published, labelled synthetic, with numerator and denominator; no serious accessibility violations', async ({ page }) => {
   await as(page, 'transition.viewer@example.invalid', '#/dashboard/GD');
-  await expect(page.getByRole('note').filter({ hasText: 'Synthetic demonstration data' })).toBeVisible();
+  // The page-wide banner specifically: once data loads, the data-basis note also mentions synthetic data (CI flake on f627591).
+  await expect(page.locator('.banner[role=note]').filter({ hasText: 'Synthetic demonstration data' })).toBeVisible();
   const share = page.locator('.tile').filter({ hasText: 'Renewable generation share' });
   await expect(share).toContainText('8.4 %');
   await expect(share).toContainText('of 228,760');

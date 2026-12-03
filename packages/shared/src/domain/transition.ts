@@ -163,7 +163,7 @@ function splitCsv(text: string): string[][] {
 const numOrNull = (s: string | undefined): number | null | 'bad' => { const t = (s ?? '').trim(); if (t === '') return null; const n = Number(t); return Number.isFinite(n) && n >= 0 ? n : 'bad'; };
 
 /** Parse and validate a submission. `period` is the dataset's period label (YYYY or YYYY-MM); rows must fall in it. */
-export function validateSubmission(kind: DatasetKind, csv: string, ctx: { systems: string[]; period: string }): { ok: boolean; issues: ValidationIssue[]; parsed: ParsedRows | null; rowCount: number } {
+export function validateSubmission(kind: DatasetKind, csv: string, ctx: { systems: string[]; period: string; synthetic?: boolean }): { ok: boolean; issues: ValidationIssue[]; parsed: ParsedRows | null; rowCount: number } {
   const lines = splitCsv(csv);
   const issues: ValidationIssue[] = [];
   if (lines.length < 2) return { ok: false, issues: [{ line: 1, message: 'the file needs a header row and at least one data row' }], parsed: null, rowCount: 0 };
@@ -172,7 +172,12 @@ export function validateSubmission(kind: DatasetKind, csv: string, ctx: { system
   if (want.some((h, i) => header[i] !== h)) return { ok: false, issues: [{ line: 1, message: `header must be: ${want.join(',')}` }], parsed: null, rowCount: 0 };
   const body = lines.slice(1).map((cells, i) => ({ line: i + 2, get: (k: string) => (cells[want.indexOf(k)] ?? '').trim() }));
   if (body.length > 5000) issues.push({ line: 1, message: 'at most 5,000 rows per submission' });
-  const status = (l: number, v: string): DataStatus | null => { if ((DATA_STATUSES as readonly string[]).includes(v)) return v as DataStatus; issues.push({ line: l, message: `data_status must be one of ${DATA_STATUSES.join(', ')}` }); return null; };
+  const status = (l: number, v: string): DataStatus | null => {
+    if (!(DATA_STATUSES as readonly string[]).includes(v)) { issues.push({ line: l, message: `data_status must be one of ${DATA_STATUSES.join(', ')}` }); return null; }
+    // Provenance must be consistent: a dataset declared real cannot carry simulated rows (the database refuses it too).
+    if (v === 'simulated' && ctx.synthetic === false) issues.push({ line: l, message: 'a dataset that is not marked synthetic cannot contain simulated rows' });
+    return v as DataStatus;
+  };
 
   if (kind === 'generation' || kind === 'capacity' || kind === 'ev') {
     const rows: Observation[] = [];

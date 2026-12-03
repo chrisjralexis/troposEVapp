@@ -32,6 +32,10 @@ export const TRANSITION_AGENCIES = [
 
 export const TRANSITION_USERS = [
   { id: 'usr_tr_contrib', email: 'transition.contributor@example.invalid', displayName: 'Utility data officer (synthetic)', jurisdiction: 'GD', agency: 'tag_gd_utility', roles: ['contributor'] },
+  // One contributor per submitting agency: a dataset is always submitted by a contributor of its own agency.
+  { id: 'usr_tr_contrib_reg', email: 'transition.regulator-data@example.invalid', displayName: 'Regulator data officer (synthetic)', jurisdiction: 'GD', agency: 'tag_gd_regulator', roles: ['contributor'] },
+  { id: 'usr_tr_contrib_stats', email: 'transition.stats-data@example.invalid', displayName: 'Statistics data officer (synthetic)', jurisdiction: 'GD', agency: 'tag_gd_stats', roles: ['contributor'] },
+  { id: 'usr_tr_contrib_min', email: 'transition.ministry-data@example.invalid', displayName: 'Ministry data officer (synthetic)', jurisdiction: 'GD', agency: 'tag_gd_ministry', roles: ['contributor'] },
   { id: 'usr_tr_review', email: 'transition.reviewer@example.invalid', displayName: 'Regulator analyst (synthetic)', jurisdiction: 'GD', agency: 'tag_gd_regulator', roles: ['reviewer'] },
   { id: 'usr_tr_publish', email: 'transition.publisher@example.invalid', displayName: 'Ministry energy director (synthetic)', jurisdiction: 'GD', agency: 'tag_gd_ministry', roles: ['publisher'] },
   { id: 'usr_tr_viewer', email: 'transition.viewer@example.invalid', displayName: 'Statistics officer (synthetic)', jurisdiction: 'GD', agency: 'tag_gd_stats', roles: ['viewer'] },
@@ -58,11 +62,11 @@ export const TRANSITION_DATASETS: TransitionDatasetFixture[] = [
     csv: `${G}\n${gen('GD-MAIN', '2024', 205000, 3100, 5200, 2600, 48500000)}\n${gen('GD-CARRIACOU', '2024', 9800, 450, 300, 0, 2400000)}\n${gen('GD-PM', '2024', 1300, 0, 60, 0, 330000)}` },
   { id: 'tds_gd_gen_2025', jurisdiction: 'GD', agency: 'tag_gd_utility', kind: 'generation', title: 'Electricity generation 2025 (synthetic)', period: '2025', version: 1, state: 'published', submittedBy: 'usr_tr_contrib',
     csv: `${G}\n${gen('GD-MAIN', '2025', 199000, 6400, 7900, 3500, 47000000, 1800)}\n${gen('GD-CARRIACOU', '2025', 9300, 900, 420, 0, 2280000, 150)}\n${gen('GD-PM', '2025', 1250, 0, 90, 0, 316000)}` },
-  { id: 'tds_gd_cap_2025', jurisdiction: 'GD', agency: 'tag_gd_regulator', kind: 'capacity', title: 'Installed capacity at end of 2025 (synthetic)', period: '2025', version: 1, state: 'published', submittedBy: 'usr_tr_contrib',
+  { id: 'tds_gd_cap_2025', jurisdiction: 'GD', agency: 'tag_gd_regulator', kind: 'capacity', title: 'Installed capacity at end of 2025 (synthetic)', period: '2025', version: 1, state: 'published', submittedBy: 'usr_tr_contrib_reg',
     csv: `${G}\n${cap('GD-MAIN', '2025', 52, 4.5, 6.8, 2.9, 2, 4)}\n${cap('GD-CARRIACOU', '2025', 3.2, 0.7, 0.35, 0, 0.5, 1)}\n${cap('GD-PM', '2025', 0.6, 0, 0.08, 0)}` },
-  { id: 'tds_gd_ev_2025', jurisdiction: 'GD', agency: 'tag_gd_stats', kind: 'ev', title: 'Electric vehicles registered, end of 2025 (synthetic)', period: '2025', version: 1, state: 'published', submittedBy: 'usr_tr_contrib',
+  { id: 'tds_gd_ev_2025', jurisdiction: 'GD', agency: 'tag_gd_stats', kind: 'ev', title: 'Electric vehicles registered, end of 2025 (synthetic)', period: '2025', version: 1, state: 'published', submittedBy: 'usr_tr_contrib_stats',
     csv: `${G}\nGD-MAIN,2025,ev_stock,ev_bev,212,reported,\nGD-MAIN,2025,ev_stock,ev_phev,48,reported,\nGD-CARRIACOU,2025,ev_stock,ev_bev,6,reported,\nGD-PM,2025,ev_stock,ev_bev,0,reported,` },
-  { id: 'tds_gd_proj_2025', jurisdiction: 'GD', agency: 'tag_gd_regulator', kind: 'projects', title: 'Renewable energy project register 2025 (synthetic)', period: '2025', version: 1, state: 'published', submittedBy: 'usr_tr_contrib',
+  { id: 'tds_gd_proj_2025', jurisdiction: 'GD', agency: 'tag_gd_regulator', kind: 'projects', title: 'Renewable energy project register 2025 (synthetic)', period: '2025', version: 1, state: 'published', submittedBy: 'usr_tr_contrib_reg',
     csv: `system_id,name,technology,segment,status,ac_mw,dc_mwp,storage_mw,storage_mwh,commissioned_year,data_status
 GD-MAIN,Synthetic utility PV 1,solar_utility,utility_scale,operational,2.5,3.0,,,2023,reported
 GD-MAIN,Synthetic utility PV 2,solar_utility,utility_scale,operational,2.0,2.4,,,2025,reported
@@ -72,7 +76,7 @@ GD-MAIN,Synthetic grid battery,battery,utility_scale,operational,,,2,4,2025,repo
 GD-MAIN,Synthetic solar park (pipeline),solar_utility,utility_scale,planned,10,12,,,,projected
 GD-MAIN,Synthetic geothermal exploration,geothermal,utility_scale,planned,15,,,,,projected
 GD-CARRIACOU,Synthetic hybrid PV + BESS,solar_utility,utility_scale,under_construction,1.2,1.4,,,,reported` },
-  { id: 'tds_gd_ndc_2025', jurisdiction: 'GD', agency: 'tag_gd_ministry', kind: 'ndc', title: 'NDC tracker (illustrative example — not Grenada\'s NDC)', period: '2025', version: 1, state: 'published', submittedBy: 'usr_tr_contrib',
+  { id: 'tds_gd_ndc_2025', jurisdiction: 'GD', agency: 'tag_gd_ministry', kind: 'ndc', title: 'NDC tracker (illustrative example — not Grenada\'s NDC)', period: '2025', version: 1, state: 'published', submittedBy: 'usr_tr_contrib_min',
     csv: `ndc_version,code,scope,description,conditionality,baseline_year,target_year,indicator,target_value,unit,responsible_agency,implementation_status,evidence_ref
 Illustrative example (synthetic),E-1,electricity,Raise renewable electricity generation share,conditional,2010,2030,re_generation_share,50,%,Ministry responsible for energy,in_progress,synthetic
 Illustrative example (synthetic),E-2,electricity,Raise renewable installed capacity share,unconditional,2010,2030,re_capacity_share,60,%,Ministry responsible for energy,in_progress,synthetic
