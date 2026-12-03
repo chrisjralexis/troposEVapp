@@ -194,7 +194,7 @@ export function EnergyApp() {
   const operating = sites.filter((s) => s.lifecycle !== 'planned');
   const money = sites.some((s) => s.estimatedSavings != null) || sites.length === 0;
   const portfolioTiles = pf ? [
-    tile('GENERATION', fmtKwh(pf.generationKwh), weakestSrc(operating.map((x) => x.provenance?.generation)), `${pf.generationSitesReporting} of ${pf.sites} sites reporting; missing intervals are not counted as zero`),
+    tile('GENERATION', fmtKwh(pf.generationKwh), weakestSrc(operating.map((x) => x.provenance?.generation)), `${pf.generationSitesReporting} of ${pf.sites} sites reporting${pf.excludedSyntheticSites ? ` (${pf.excludedSyntheticSites} synthetic excluded)` : ""}; missing intervals are not counted as zero`),
     tile('AVOIDED CO₂', pf.avoidedKgCo2 == null ? '—' : (pf.avoidedKgCo2 / 1000).toFixed(1) + ' t', pf.avoidedKgCo2 == null ? 'unavailable' : 'estimated',
       pf.avoidedKgCo2 == null ? 'No site has generation data and a configured emission factor for this period'
         : `${pf.avoidedSitesReporting} of ${pf.sites} sites; territory grid factor ${[...new Set(operating.map((x) => x.emissionFactorId).filter(Boolean))].join(', ') || '—'}, to verify`),

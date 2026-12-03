@@ -155,18 +155,22 @@ export function registerEnergy(app: Hono<Env>, deps: Deps) {
     });
     const money0 = canSeeMoney(p);
     if (!money0) for (const d of data) d.estimatedSavings = null;
+    // Outside demo/test, synthetic (fictional) facilities are listed but never added to a real portfolio's totals
+    // (Phase 6.1 §11, the same rule as institutional reports); the exclusion is counted.
+    const totalled = deps.cfg.REPORTS_INCLUDE_SYNTHETIC === 'on' ? data : data.filter((s) => s.recordKind !== 'synthetic');
     const portfolio = {
       sites: data.length, dcKwp: data.reduce((a, s) => a + s.dcKwp, 0),
+      excludedSyntheticSites: data.length - totalled.length,
       // Totals cover only sites with data, and say how many: a site without data is never counted as zero.
-      generationKwh: data.some((s) => s.generationKwh != null) ? data.reduce((a, s) => a + (s.generationKwh ?? 0), 0) : null,
-      generationSitesReporting: data.filter((s) => s.generationKwh != null).length,
-      avoidedKgCo2: data.some((s) => s.avoidedKgCo2 != null) ? data.reduce((a, s) => a + (s.avoidedKgCo2 ?? 0), 0) : null,
-      avoidedSitesReporting: data.filter((s) => s.avoidedKgCo2 != null).length,
+      generationKwh: totalled.some((s) => s.generationKwh != null) ? totalled.reduce((a, s) => a + (s.generationKwh ?? 0), 0) : null,
+      generationSitesReporting: totalled.filter((s) => s.generationKwh != null).length,
+      avoidedKgCo2: totalled.some((s) => s.avoidedKgCo2 != null) ? totalled.reduce((a, s) => a + (s.avoidedKgCo2 ?? 0), 0) : null,
+      avoidedSitesReporting: totalled.filter((s) => s.avoidedKgCo2 != null).length,
       openAlarms: data.reduce((a, s) => a + s.openAlarms, 0),
       // Portfolio total only when every site reports in one currency — never sum across currencies.
       estimatedSavings: (() => {
-        const cur = [...new Set(data.map((s) => s.estimatedSavings?.currency ?? null))];
-        return money0 && cur.length === 1 && cur[0] ? money(data.reduce((a, s) => a + (s.estimatedSavings?.amountMinor ?? 0), 0), cur[0]) : null;
+        const cur = [...new Set(totalled.map((s) => s.estimatedSavings?.currency ?? null))];
+        return money0 && cur.length === 1 && cur[0] ? money(totalled.reduce((a, s) => a + (s.estimatedSavings?.amountMinor ?? 0), 0), cur[0]) : null;
       })(),
     };
     return c.json({ data, portfolio, period: { from: per.fromDate, to: per.toDate, timeZone: per.timeZone, basis: 'Calendar dates resolved in timeZone; each site is summed over those dates in its own time zone ("timezone"), as on its site page. "to" is exclusive.' },

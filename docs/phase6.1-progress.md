@@ -17,11 +17,11 @@
 | # | Workstream (brief §) | Completion criteria | Status | Checkpoint |
 |---|---|---|---|---|
 | 1 | Transition database integrity (§3) | Each defect reproduced as a failing test under the app role, then fixed in a new migration. PostgreSQL 16 and PGlite green | **Done** | `14f4c05` |
-| 2 | Indicator coverage and methodology register (§4–5) | The 10 mandatory scenarios are tests; a coverage structure for every indicator; supply share separate from generation share; draft/approved/retired versions | **Done** | WS2–4 commit |
-| 3 | Periods, NDC, release manifest (§6–8) | Strict periods; stock vs flow; NDC validation and progress; reproducible manifest; concurrency tests | **Done** | WS2–4 commit |
-| 4 | Transition UI hardening (§9) | No stale responses; authentication fails closed; coverage and version shown | **Done** | WS2–4 commit |
-| 5 | Operations extraction (§10) | Session and charger view models extracted, with tests | | |
-| 6 | Energy, Core and Driver regressions (§11–12) | Targeted regressions run and recorded | | |
+| 2 | Indicator coverage and methodology register (§4–5) | The 10 mandatory scenarios are tests; a coverage structure for every indicator; supply share separate from generation share; draft/approved/retired versions | **Done** | `2bf31db` |
+| 3 | Periods, NDC, release manifest (§6–8) | Strict periods; stock vs flow; NDC validation and progress; reproducible manifest; concurrency tests | **Done** | `2bf31db` |
+| 4 | Transition UI hardening (§9) | No stale responses; authentication fails closed; coverage and version shown | **Done** | `2bf31db` |
+| 5 | Operations extraction (§10) | Session and charger view models extracted, with tests | **Done** (first extraction) | WS5–6 commit |
+| 6 | Energy, Core and Driver regressions (§11–12) | Targeted regressions run and recorded | **Done** | WS5–6 commit |
 | 7 | Experience Centre, screenshots, acceptance, report, PR (§13–16) | | | |
 
 ## 1. Transition database integrity (§3): done
@@ -224,3 +224,53 @@
   - NDC comparability;
   - supersession with a manifest.
 - Six consecutive clean runs after the loading-state fix.
+
+## 5. Operations extraction (§10): first extraction done
+
+- **`apps/operations/src/model/sessions.ts`** (typed `OperatorSession`):
+  - `paymentLabel`, which shows PAID only when the payment is captured; an unconfirmed card outcome stays AUTHORISED;
+  - `sessionRow`, which keeps the cost with its own currency;
+  - `todayTotals`, `revenueByDay` and `sessionCounts`.
+- **`apps/operations/src/model/chargers.ts`** (typed `OperatorCharger`): `chargerStatus`, `statusFamily`, `fleetCounts` (utilisation is null rather than 0) and `maxPowerKw`.
+- **`commandPhaseAfterError`.** A definite 4xx refusal shows as **rejected**. A timeout, network error or 5xx shows as **unknown**, never resent.
+- `live.ts` uses these modules for the operator KPIs, charger table, command modal and sessions table. Roles, screens, routes and permissions are unchanged; finance and reconciliation were not started.
+
+**Defects fixed by the extraction:**
+- **REVENUE TODAY and the 14-day revenue bars added sessions across currencies.** This was the same class of defect as R-29, which Phase 6 fixed only for month-to-date. Now one currency is used per figure, and mixed totals show "—" with a note.
+- **A refused command (for example 403) showed as "timeout".** It now shows as rejected. Real timeouts show as unknown, with a "not resent" note.
+
+**Evidence:** `apps/operations/tests/view-models.test.ts` (8); Operations e2e (full suite).
+
+## 6. Energy, Core and Driver regressions (§11–12): done
+
+**Energy** (each check is mapped to a test):
+
+| Check | Test |
+|---|---|
+| Portfolio and site totals reconcile over the same dates | `report-integrity` (other-time-zone site) |
+| Missing measurements stay unavailable | `report-integrity` (site without data), `energy-integrity` |
+| Planned projects show no telemetry | `energy-pilot`, `energy-integrity` (planned facility) |
+| Backfill keeps interval integrity | `energy-pilot` (contiguous windows, outage stays missing) |
+| Mixed currencies stay separate | `regional-money`, Operations `format` and `view-models` |
+| Avoided emissions keep factor provenance | `report-integrity` (unknown territory factor, "verify" factor) |
+| **Synthetic facilities are not totalled in a real client portfolio** | **New, `report-integrity` §11** |
+
+The synthetic-facilities check was a **confirmed defect**. With `REPORTS_INCLUDE_SYNTHETIC=off` (a non-demo deployment), the Energy portfolio added synthetic facilities' simulated output to the portfolio totals. Now synthetic sites are listed but excluded from totals outside demo/test, and `excludedSyntheticSites` counts them; the Energy tile shows the count.
+
+**Remaining code-side blockers for the four-week Energy pilot:** none that block starting with CSV imports. The blockers are accounts, agreements and the Huawei verification (docs/68).
+
+**Core and Driver:**
+- Targeted runs of `ambiguous-outcomes`, `payments`, `financial-integrity` and `accounting` all pass.
+- **Confirmed gap, fixed:** a payment whose provider outcome is unknown (left `authorised`, no receipt) **did not appear in the daily reconciliation at all**, so nothing surfaced it for review. `reconcile()` now lists it under `unconfirmed`, with the action to take. The day is not balanced while any remain, and nothing is retried.
+- Still true:
+  - duplicate captures stay prevented;
+  - a provider timeout never produces a receipt;
+  - unknown charger outcomes show as unknown;
+  - live charging and payments stay off;
+  - `verify-native-config` passes in `npm run check`.
+- **Needs a real provider, so not verifiable here:**
+  - matching an unconfirmed payment to the provider's record by our reference (the sandbox settlement has no merchant reference);
+  - applying the provider's late webhook when the provider reference was lost;
+  - a "resolved by operator" decision endpoint.
+
+  These are documented for Phase 6.2 together with the provider choice.

@@ -72,6 +72,16 @@ describe('card-paid session: capture done at the provider, answer lost', () => {
       expect(s.state).toBe('completed');
       const pays = await sys('SELECT status, receipt_number FROM payments WHERE session_id=$1', [start.json.id]);
       expect(pays).toEqual([{ status: 'authorised', receipt_number: null }]); // unconfirmed: no receipt, routed to review
+      // Phase 6.1 §12: the daily reconciliation lists it for review (it previously did not appear at all), and the
+      // provider's settled capture that Tropos cannot match is listed beside it. Nothing is retried or settled.
+      const { reconcile } = await import('../src/modules/payments');
+      const day = h.deps.now().toISOString().slice(0, 10);
+      const rec = await reconcile(h.deps, day);
+      expect(rec.unconfirmed.map((u) => u.sessionId)).toContain(start.json.id);
+      expect(rec.unconfirmed.find((u) => u.sessionId === start.json.id)).toMatchObject({ status: 'outcome_unknown', action: expect.stringMatching(/never retried/) });
+      expect(rec.missingInTropos.length).toBeGreaterThan(0);
+      expect(rec.balanced).toBe(false);
+      expect(calls.n).toBe(1);
     } finally { calls.restore(); }
   });
 });
