@@ -28,7 +28,7 @@
 | 1 | Targeted safety fixes from the independent evaluation (§8) | **Done** | WS1 commit |
 | 2 | Source-code documentation of critical modules (§2), generated schema and API references | **Done** | WS2 commit |
 | 3 | Developer handbook, diagrams, product guides, client → API map, documentation quality control (§3–7, §9–10) | **Done** | WS3 commit |
-| 4 | README, setup, demo verification, quality gates, report, PR (§9, §11–12) | | |
+| 4 | README, setup, demo verification, quality gates, report, PR (§9, §11–12) | **Done** | WS4 commit |
 
 ## 1. Targeted safety fixes (§8): done
 
@@ -111,3 +111,16 @@ The other service files already had good headers and inline comments, so nothing
   - the capability gate returns 503, not 404/403.
 
 **CI gap fixed.** The CI checks job ran individual steps instead of `npm run check`, so the generated-reference drift checks (including the existing one for `docs/57`) never ran in CI. A step now runs `npm run docs:check`.
+
+## 4. Verification, quality gates and report (§9, §11–12): done
+
+- **Documented commands are checked.** `scripts/check-docs.mjs` now fails if an `npm run` command in the handbook or a README names a script that does not exist (it found none after the fixes).
+- **Quality gates, all passing:**
+  - PostgreSQL 470/470; Playwright 92/92;
+  - upgrade drill from Phase 6.2 to 0034; backup drill;
+  - production-profile, staging and demo smoke tests;
+  - Mermaid 11/11; `npm audit` (no high or critical).
+- **Sources of truth updated:** docs 63, 64, 65 and 66.
+- **Report:** `docs/phase6.3-completion-report.md`.
+
+**Next task, if resuming:** none in this phase. See §14 of the completion report (Phase 6.4).

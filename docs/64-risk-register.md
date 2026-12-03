@@ -107,3 +107,20 @@ This register replaces the scattered risk notes in the phase reports.
 | R-52 | **Synthetic method approvals mistaken for real ones** | L | H | Eng | Labelled SYNTHETIC everywhere. The database refuses non-synthetic decisions in a demonstration jurisdiction |
 | R-53 | **The sandbox provider lookup is a simulation** | M | H | REAP, Eng | No real settlement resolution until a verified provider API and an authorised integration-test plan exist |
 | R-54 | **Moderate advisories in Expo build tooling** (minimatch) | L | L | Eng | Build-time only. No compatible fix as of 3 Dec 2026 (docs/66 §4). Revisit on the next Expo 57 patch |
+
+## Phase 6.3 update (3 Dec 2026)
+
+**Closed or mitigated:**
+
+| ID | Risk | Now | Evidence |
+|---|---|---|---|
+| R-55 | Operations showed design samples as if they were data when Tropos Core was unreachable (live mode) | **Closed** | `live-state.test.ts`, e2e |
+| R-56 | Stale data from the previous organisation after switching (slow or failed loads) | **Closed** | `live-state.test.ts` |
+| R-57 | Reconciliation evidence about another transaction, or conflicting evidence, could resolve a case | **Closed** | `recon-cases` |
+| R-58 | The OpenAPI contract was not valid YAML; generated documentation drift was never checked in CI | **Closed** | `contract.test.ts`; CI `docs:check` step |
+| R-59 | Knowledge spread over 88 documents written phase by phase (onboarding cost, wrong instructions followed) | **Mitigated** | `docs/handbook`; historical banners |
+| R-34 | Large frontend modules | **Open, with a plan** | `docs/handbook/11-technical-debt.md` §11.1 |
+
+**Open:**
+- R-49 (top-up reconciliation role) is unchanged; see proposal P-1.
+- New **R-60:** client display time zone fixed to Grenada (L before a second territory, M after; owner Eng and REAP; proposal P-2).
