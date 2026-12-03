@@ -30,6 +30,7 @@ import { registerIntegrations } from '../modules/integrations';
 import { registerPlatform } from '../modules/platform';
 import { registerEnergyServices } from '../modules/energy-services';
 import { registerEnergyOnboarding } from '../modules/energy-onboarding';
+import { registerTransition } from '../modules/transition';
 import { registerRegional } from '../modules/regional';
 import { registerCsms } from '../modules/csms';
 import { registerAccounting } from '../modules/accounting';
@@ -149,6 +150,7 @@ export function createApp(deps: Deps, svc: ChargingService = createChargingServi
   registerIdentity(app, deps);
   registerAssets(app, deps);
   registerEnergyOnboarding(app, deps);
+  registerTransition(app, deps);
   registerHostReports(app, deps);
   registerVehicles(app, deps);
   registerEnergy(app, deps);

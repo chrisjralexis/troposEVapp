@@ -42,6 +42,7 @@ Defaults per `DEPLOYMENT_PROFILE`; each can be narrowed with `CAP_<NAME>`. `live
 | Notifications (`notifications`) | live | live | live | live | live | live |
 | Reporting (`reporting`) | live | live | live | live | live | live |
 | Platform administration (`platform_admin`) | live | live | live | live | live | live |
+| Tropos Transition (energy-transition MRV) (`transition_mrv`) | live | live | off | off | off | off |
 
 ## 3 · Integration verification register
 
