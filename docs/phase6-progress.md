@@ -11,7 +11,7 @@
 | # | Workstream | Completion criteria | Status |
 |---|---|---|---|
 | 1 | Release consolidation | Ancestry and CI verified; migration preflight script tested on real data; rollback compatibility documented; dependency advisories triaged; RC checklist (docs/66) | **Done** |
-| 2 | Infrastructure and deployment readiness | Provider decision matrix; staging and `energy_production` env templates; safe verification scripts for real-account services; fail-safe config tests; deploy and rollback workflow | Pending |
+| 2 | Infrastructure and deployment readiness | Provider decision matrix; staging and `energy_production` env templates; safe verification scripts for real-account services; fail-safe config tests; deploy and rollback workflow | **Done** (in code; nothing provisioned) |
 | 3 | Data-integrity findings | Each finding reproduced by a failing test before the fix; institutional reports exclude synthetic data; no hard-coded provenance; no silent factor fallback; missing never zero; ambiguous money and charger outcomes never auto-retried | **Done** |
 | 4 | Energy pilot | Owner onboarding workflow end to end; warranty records; revision history; monthly client report; acknowledgement and dispute; 4-week pilot programme document | Pending |
 | 5 | REAP St Andrew facility and Huawei | Facility recorded as planned (not commissioned), separate from synthetic assets; connector review (quota, backfill, rotation, failure monitoring); 14-day ±2 % validation plan; SmartLogger alternative | Pending |
@@ -38,6 +38,32 @@
 - the migration failed and rolled back completely;
 - after the duplicate was resolved, the preflight passed and the upgrade applied 0021–0025;
 - the preflight then reported the check as enforced (SKIP).
+
+## 2 · Infrastructure and deployment readiness: done in code (nothing provisioned)
+
+**Delivered:**
+- **`cli.mjs verify` (`services/core-api/src/ops/verify-env.ts`):** runs inside the deployed image, using the environment's own settings, and never prints secrets. Checks:
+  - database: PostgreSQL ≥ 16, application role not superuser or BYPASSRLS, TLS, RLS tables, no pending migrations;
+  - OIDC: discovery issuer match, JWKS keys; MFA enrolment flagged for manual IdP confirmation, never claimed;
+  - S3: one probe object written, read back and deleted;
+  - ClamAV: the EICAR test string is detected and clean data passes;
+  - error-reporting and alert destinations (`--send-test-alert` sends one alert);
+  - public URL: `/healthz`, `/readyz`, HTTPS, HSTS, certificate expiry.
+
+  Staging and production treat gaps as FAIL (exit 1); demo only warns.
+- **`deploy/staging.env.example`:** private staging template. It uses the `AWS_*` key names the API actually reads; the compose file had masked that.
+- **`deploy/deploy-workflow.example.yml`:** manual, approval-gated sequence (backup → preflight → migrate → roll out → verify). Deliberately **not** in `.github/workflows`.
+- **`docs/67-deployment-runbook.md`:** topology, cloud-provider decision matrix (cost, region and residency, complexity, Caribbean expansion), required services with how each fails safely, first and repeat deployment, rollback, backup schedule and drills.
+
+**Evidence:**
+- `test/verify-env.test.ts` (4) passes on PGlite and PostgreSQL;
+- the bundled `node dist/cli.mjs verify` ran against local PostgreSQL 16: role, RLS on 53 tables, 25 migrations and storage round-trip all PASS.
+
+**Not done (needs REAP accounts):**
+- provisioning;
+- a real IdP, bucket, ClamAV, alert channel or TLS certificate;
+- the provider restore drill;
+- running `verify` against a real environment.
 
 ## 3 · Data-integrity findings: done
 
@@ -83,4 +109,4 @@ Every finding was reproduced by a failing test before the fix: 12 in `test/repor
 - Gate: `git add -A && npm run check`.
 - Core on PostgreSQL: `cd services/core-api && TEST_DATABASE_URL=postgres://tropos_owner:devpass@127.0.0.1:55432/tropos_test npx vitest run --no-file-parallelism`.
 - Browser tests: `npm run e2e:prepare && npx playwright test --trace off`.
-- **Next action:** workstream 2, infrastructure: provider decision matrix, env templates, safe verification scripts for real-account services.
+- **Next action:** workstreams 4 and 5 (Energy pilot; REAP St Andrew facility and Huawei). Audit the existing onboarding, revision, warranty, inspection, report and acknowledgement features against the brief, fill the gaps behind tests, record the facility as planned, and write the 4-week pilot programme. Then workstream 8 (Tropos Transition).
