@@ -19,7 +19,7 @@
 | 7 | Driver preparation | Native readiness review; TestFlight and Android internal-testing procedure | **Done** (procedure; no build possible without REAP accounts) |
 | 8 | Tropos Transition MVP | `transition_mrv` capability (off by default); `/v1/transition` API (country dashboard, register, NDC targets, CSV submissions, review → publish workflow, approved reports); jurisdiction isolation with negative tests; `apps/transition` | **Done** (MVP on synthetic data) |
 | 9 | Experience Centre | Four platforms plus Core administration; five guided journeys; `npm run demo` and demo smoke pass | **Done in code** (smoke run in the acceptance pass) |
-| 10 | Handover, report, PR | Architecture, costs, risks, Transition specification, Grenada pilot concept, CARICOM roadmap; completion report; CI green | Pending |
+| 10 | Handover, report, PR | Architecture, costs, risks, Transition specification, Grenada pilot concept, CARICOM roadmap; completion report; CI green | **Done** (CI on PR #11) |
 
 ## 1 · Release consolidation: done
 
@@ -180,6 +180,19 @@ Every finding was reproduced by a failing test before the fix: 12 in `test/repor
 - `npm run check` pass: Core 381 + 2 PostgreSQL-only;
 - the 14 changed or related suites pass on PostgreSQL 16 (99 tests).
 
+## 10 · Acceptance run and handover (3 Dec 2026)
+
+- **Core:** 409/409 on PostgreSQL 16; the Transition file 15/15 after the last test was added. PGlite: 408 + 2 PostgreSQL-only.
+- **Browser:** Playwright 80/80.
+- **Upgrade and drills:**
+  - upgrade from RC-1 to 0026–0027, with the preflight;
+  - backup drill (60 RLS tables);
+  - production-profile and staging smoke;
+  - demo smoke (5 apps, Transition personas).
+- **Screenshots:** `docs/screenshots/phase6/`.
+- **Documents:** handover (62), readiness (63), risks (64), roadmap and costs (65), demo guide, and `docs/phase6-completion-report.md`.
+- **Known after upgrade:** a demo database upgraded from RC-1 keeps the old placeholder facility as `client`. Reseed demo databases.
+
 ## External dependencies (cannot be completed in code)
 
 - REAP accounts: hosting, managed PostgreSQL, object storage, IdP, secret manager, alerting, error reporting, Apple and Google developer accounts.
@@ -199,4 +212,4 @@ Every finding was reproduced by a failing test before the fix: 12 in `test/repor
 - Gate: `git add -A && npm run check`.
 - Core on PostgreSQL: `cd services/core-api && TEST_DATABASE_URL=postgres://tropos_owner:devpass@127.0.0.1:55432/tropos_test npx vitest run --no-file-parallelism`.
 - Browser tests: `npm run e2e:prepare && npx playwright test --trace off`.
-- **Next action:** workstream 10. Run the full acceptance pass (Core on PostgreSQL, Playwright, upgrade 0025 → 0027 with preflight, backup drill, profile and staging smoke, demo smoke); capture screenshots; update handover, readiness, risks and costs; write `docs/phase6-completion-report.md`; update PR #11; wait for CI.
+- **Next action:** WS6 continued: extract session and charger view models from `apps/operations/src/OpsApp.tsx` and `live.ts` behind tests. Then Transition monthly series and uncertainty. Run `cli.mjs verify` once staging exists.

@@ -16,6 +16,7 @@ Open **http://localhost:3000/start.html**, the Experience Centre (development on
 |---|---|---|
 | Tropos Operations | http://localhost:3000 | Desktop |
 | Tropos Energy | http://localhost:5174 | Desktop or tablet |
+| Tropos Transition | http://localhost:5176 | Desktop (institutional demonstrations) |
 | Tropos Driver (web build of the mobile app) | http://localhost:8081 | Browser at phone width (DevTools device mode, 390 × 844) |
 | Core API | http://localhost:4000 | — |
 
@@ -44,6 +45,21 @@ Open **http://localhost:3000/start.html**, the Experience Centre (development on
 | 8 | Organisation and user administration | Ecosystem → *Organisations, users and ecosystem reporting*; Guided → *Platform administrator* | Inventory without customer usage; roles; deactivation is immediate |
 | 9 | Ecosystem reporting | Ecosystem → *Organisations…*; Guided → *Government energy analyst* | Operator revenue per currency, decarbonisation estimates with method, privacy suppression |
 
+## Phase 6 guided journeys (the five requested)
+
+| # | Journey | Where | What it proves |
+|---|---|---|---|
+| 1 | Solar plant onboarding and generation reporting | Energy → REAP St Andrew facility → Overview (Onboarding card); Ecosystem → *Solar site onboarding and data import* | The facility is a planned project record (no invented figures); 12-step owner checklist derived from records; CSV import, provenance and local-time reporting |
+| 2 | EV charging and Operations reconciliation | Driver → *Simulated charging and payment*; Guided → *Charging network operator* | Receipt = payment = debit; an unconfirmed card outcome is never re-captured; revenue never mixes currencies |
+| 3 | Energy alarm through maintenance closure | Ecosystem → *Fault detection and maintenance response* | Alarm → work order → technician → closure with findings → client confirms |
+| 4 | Government data submission through verification and approved reporting | Energy transition → *Government data submission to approved report* | CSV validated before storage; reviewer, then publisher (never on your own submission); a revision supersedes, never overwrites; the report card cites approvals |
+| 5 | National transition progress compared with synthetic countries | Energy transition → *National progress and regional comparison* | Generation share ≠ capacity share, each with numerator and denominator; NDC economy-wide progress never inferred; only opted-in, published countries in the regional view |
+
+**What to say about Tropos Transition:**
+- All data is synthetic. Islands A and B are fictional.
+- Nothing is official or supplied by any government.
+- The product does not satisfy UNFCCC reporting obligations by itself.
+
 ## Resilience demonstrations (Driver)
 
 - **Lost connection:** start a session, then switch the browser offline (DevTools → Network → Offline). The session shows "Reconnecting" with the last update, and Stop stays reachable. Back online, it recovers.
@@ -52,5 +68,6 @@ Open **http://localhost:3000/start.html**, the Experience Centre (development on
 
 ## Screenshots
 
+- Phase 6: `docs/screenshots/phase6/`.
 - Phase 5.5: `docs/screenshots/phase5.5/`.
 - Earlier phases: `docs/screenshots/phase5.1` to `phase5.4`.

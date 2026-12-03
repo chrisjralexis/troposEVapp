@@ -164,3 +164,31 @@ Live charging and live payments stay **off** until Stage C's entry criteria are 
 | Analysing logs and incidents and proposing fixes | **Independent** penetration testing (it cannot be done by the party that wrote the code) |
 | Preparing reconciliation reports for review | Legal, privacy, tax and accounting judgements; authorising live charging and live payments |
 | Load-test scripts and their analysis | Senior engineering review of the full stack before production (R-21); on-call and incident command |
+
+## Update at the end of the Phase 6 session (3 Dec 2026)
+
+**Done in code:**
+- WS1 (release consolidation and preflight);
+- WS2 (`cli.mjs verify`, runbook, provider matrix);
+- WS3 (data-integrity fixes);
+- WS4–5 (owner onboarding, REAP facility record, backfill, pilot programme);
+- WS7 (Driver testing procedure);
+- the WS8 MVP (Tropos Transition on synthetic data);
+- first WS6 steps (Operations extraction, HIL verifier).
+
+**Effect on the Stage A estimate:** bring-up and pilot preparation are smaller.
+- Verification tooling, templates, onboarding and the pilot programme now exist.
+- **Revised Stage A: 140–320 h (US$7.0k–26.1k; XCD 19.0k–70.4k)**, down from 176–372 h. The packages:
+  - bring-up 40–110 h (was 60–140);
+  - pilot support 80–160 h (unchanged);
+  - Energy follow-ups 4–18 h (was 20–40);
+  - Huawei verification 16–32 h specialist (unchanged).
+
+**Added stage: 6T · Tropos Transition, Grenada institutional pilot:**
+- 300–580 h (US$13.5k–43.5k; XCD 36.5k–117.5k), from docs/69 §7;
+- excludes institutional time, legal agreements and any in-country hosting.
+
+**Revised total for A + B + C + 6T (without optional items):**
+- **1,240–2,380 h (≈ 31–60 person-weeks);**
+- **US$63.7k–201.4k; XCD 172.0k–543.7k.**
+- Assumptions as above: general US$45–75/h, specialist US$90–140/h, ±40 %.

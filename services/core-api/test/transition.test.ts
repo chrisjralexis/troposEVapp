@@ -164,6 +164,11 @@ describe('synthetic data and the capability switch outside demo', () => {
     } finally { await off.close(); }
   });
 
+  it('transition_mrv is never enabled automatically outside demo and sandbox', async () => {
+    const { PROFILE_DEFAULTS } = await import('@tropos/shared');
+    for (const p of ['beta_staging', 'energy_production', 'operations_production', 'full_production'] as const) expect(PROFILE_DEFAULTS[p].transition_mrv, p).toBe('off');
+  });
+
   it('the transition_mrv capability gates every route', async () => {
     const off = await harness({ CAP_TRANSITION_MRV: 'off' });
     try {

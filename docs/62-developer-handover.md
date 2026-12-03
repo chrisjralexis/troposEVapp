@@ -1,12 +1,13 @@
-# 62 · Developer handover index (authoritative, Phase 5.5, 3 Dec 2026)
+# 62 · Developer handover index (authoritative; updated Phase 6, 3 Dec 2026)
 
 **Start here.** This page is the single entry point to the codebase. It names one authoritative document per topic and states the current facts. Older phase reports remain as history. Where they disagree with this page, this page and the documents it links are current. Documents superseded for status carry a banner saying so.
 
-**What Tropos is:** one platform with three applications on a shared Core API.
+**What Tropos is:** one platform with four applications on a shared Core API.
 
 - **Tropos Driver:** EV drivers, mobile.
 - **Tropos Operations:** charge-point operators, fleets, government and platform administration, web.
 - **Tropos Energy:** solar and storage owners, managers and technicians, web.
+- **Tropos Transition** (Phase 6): energy-transition and climate intelligence for governments, utilities, regulators and regional institutions, web. Capability `transition_mrv`, off outside demo. See [69](69-tropos-transition.md).
 
 Everything runs on synthetic data. Chargers, payments and vehicle telemetry are simulated. Live charging, live payments and equipment control are **disabled**.
 
@@ -16,11 +17,11 @@ Everything runs on synthetic data. Chargers, payments and vehicle telemetry are 
 |---|---|---|
 | Architecture | [02-architecture.md](02-architecture.md), [adr/](adr/) (ADR-0001 to ADR-0008) | Modular monolith: one Core API (Hono, Node 22+) with PostgreSQL 16 and row-level security. Three front ends. Adapters and simulators for every external system (ADR-0005). Provenance on every reading (ADR-0008) |
 | Repository structure | This page §2 | npm-workspaces monorepo |
-| Data model and schema | [03-data-model.md](03-data-model.md), `database/migrations/` | 25 forward-only migrations (0001–0025). Never edit an applied migration; add a new one |
+| Data model and schema | [03-data-model.md](03-data-model.md), `database/migrations/` | 27 forward-only migrations (0001–0027; 0026 energy record kinds, 0027 Tropos Transition). Never edit an applied migration; add a new one. Run `npm run db:preflight` before upgrading |
 | Migration history | [18-merge-sequence.md](18-merge-sequence.md) (which PR added which) | 0021 transaction integrity · 0022 vehicle privacy · 0023 payer read · 0024 per-channel provenance · 0025 driver favourites (Phase 5.5) |
-| API | `docs/api/openapi.yaml` (contract-tested), [04-api.md](04-api.md) | 166 paths. `test/contract.test.ts` fails if a route is missing from the spec |
+| API | `docs/api/openapi.yaml` (contract-tested), [04-api.md](04-api.md) | 178 paths. `test/contract.test.ts` fails if a route is missing from the spec |
 | Authentication and sessions | [20-environments.md](20-environments.md), [05-security-privacy.md](05-security-privacy.md) | OIDC (managed IdP, not provisioned), Tropos BFF cookie sessions, refresh rotation with reuse detection, MFA required for privileged roles. Dev sign-in exists only in demo and test |
-| Roles and permissions | [57-reference.md](57-reference.md) §1 (generated from code; `npm run check` fails if stale) | 12 roles. Enforced twice: `hasPerm`/`siteAllowed` in the API, and PostgreSQL RLS (53 tables). Platform administrators never see customer data without a time-limited, approved support grant |
+| Roles and permissions | [57-reference.md](57-reference.md) §1 (generated from code; `npm run check` fails if stale) | 12 roles. Enforced twice: `hasPerm`/`siteAllowed` in the API, and PostgreSQL RLS (60 tables; Tropos Transition isolates by jurisdiction membership, not tenant). Platform administrators never see customer data without a time-limited, approved support grant |
 | Privileged database paths | `docs/security/privileged-paths.json` (test-enforced) | Every `db.sys(` (RLS bypass) is counted per file. A new one fails CI until it is reviewed and recorded |
 
 ## 2 · Repository map
@@ -30,6 +31,7 @@ apps/driver        Expo SDK 57 (React Native + web). Demo mode (design samples) 
 apps/operations    React + Vite console; /prototype/ holds the original design (hidden in staging/production)
                    public/start.html is the Experience Centre (demo profile only)
 apps/energy        React + Vite Energy application
+apps/transition    React + Vite Tropos Transition application (port 5176)
 services/core-api  Hono API, engine (session simulator tick), CSMS ingest, jobs worker
   src/modules/     one file per domain (charging, energy, fleet, support, …) · common.ts: idempotency, audit, local periods
   src/services/    charging lifecycle, CSMS ingest, energy connectors, jobs
@@ -113,6 +115,12 @@ Rule: no real equipment or payment connection without an authorised integration-
 | Risk register | [64-risk-register.md](64-risk-register.md) |
 | Technical debt | [63-feature-readiness.md](63-feature-readiness.md) §Debt |
 | Phase 6 roadmap (stages, skills, hours, costs) | [65-phase6-roadmap.md](65-phase6-roadmap.md) |
+| Phase 6 progress and completion report | [phase6-progress.md](phase6-progress.md), [phase6-completion-report.md](phase6-completion-report.md) |
+| Release candidate RC-1, upgrade preflight, reviewer checklist | [66-release-candidate.md](66-release-candidate.md) |
+| Deployment on REAP accounts (`cli.mjs verify`, provider matrix) | [67-deployment-runbook.md](67-deployment-runbook.md) |
+| Energy pilot programme (4 weeks) | [68-energy-pilot-programme.md](68-energy-pilot-programme.md) |
+| Tropos Transition specification, Grenada pilot concept, CARICOM roadmap | [69-tropos-transition.md](69-tropos-transition.md) |
+| Driver native testing (TestFlight, Android internal track) | [70-driver-native-testing.md](70-driver-native-testing.md) |
 | Phase 5.5 completion report | [phase5.5-completion-report.md](phase5.5-completion-report.md) |
 | Merge sequence | [18-merge-sequence.md](18-merge-sequence.md) |
 
