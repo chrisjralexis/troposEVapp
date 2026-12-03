@@ -15,10 +15,10 @@
 | 3 | Data-integrity findings | Each finding reproduced by a failing test before the fix; institutional reports exclude synthetic data; no hard-coded provenance; no silent factor fallback; missing never zero; ambiguous money and charger outcomes never auto-retried | **Done** |
 | 4 | Energy pilot | Owner onboarding workflow end to end; warranty records; revision history; monthly client report; acknowledgement and dispute; 4-week pilot programme document | **Done** |
 | 5 | REAP St Andrew facility and Huawei | Facility recorded as planned (not commissioned), separate from synthetic assets; connector review (quota, backfill, rotation, failure monitoring); 14-day ±2 % validation plan; SmartLogger alternative | **Done** (in code; nothing connected) |
-| 6 | Operations architecture | First extractions from `OpsApp.tsx` behind tests; CitrineOS hardware-in-the-loop suite prepared (not run) | Pending |
-| 7 | Driver preparation | Native readiness review; TestFlight and Android internal-testing procedure | Pending |
-| 8 | Tropos Transition MVP | `transition_mrv` capability (off by default); `/v1/transition` API (country dashboard, register, NDC targets, CSV submissions, review → publish workflow, approved reports); jurisdiction isolation with negative tests; `apps/transition` | Pending |
-| 9 | Experience Centre | Four platforms plus Core administration; five guided journeys; `npm run demo` and demo smoke pass | Pending |
+| 6 | Operations architecture | First extractions from `OpsApp.tsx` behind tests; CitrineOS hardware-in-the-loop suite prepared (not run) | **Started** (first extraction + HIL verifier; refactor continues) |
+| 7 | Driver preparation | Native readiness review; TestFlight and Android internal-testing procedure | **Done** (procedure; no build possible without REAP accounts) |
+| 8 | Tropos Transition MVP | `transition_mrv` capability (off by default); `/v1/transition` API (country dashboard, register, NDC targets, CSV submissions, review → publish workflow, approved reports); jurisdiction isolation with negative tests; `apps/transition` | **Done** (MVP on synthetic data) |
+| 9 | Experience Centre | Four platforms plus Core administration; five guided journeys; `npm run demo` and demo smoke pass | **Done in code** (smoke run in the acceptance pass) |
 | 10 | Handover, report, PR | Architecture, costs, risks, Transition specification, Grenada pilot concept, CARICOM roadmap; completion report; CI green | Pending |
 
 ## 1 · Release consolidation: done
@@ -103,6 +103,58 @@ The 14-day ±2 % parallel validation and the SmartLogger gateway alternative wer
 - Energy e2e 16/16;
 - 9 Energy-related suites on PostgreSQL: 63/63.
 
+## 6 · Operations architecture: started
+
+- **First extraction behind tests:** pure view-model helpers moved from `live.ts` to `apps/operations/src/model/format.ts`, with unit tests (`tests/format.test.ts`, run by `tsx --test` in the Operations test script).
+- **Defect found during extraction:**
+  - the operator dashboard's **Revenue MTD** and the revenue waterfall summed site amounts with a helper that turned a missing (mixed-currency) amount into 0;
+  - totals were silently understated and shown under one currency.
+
+  New `sumMoney()` never adds across currencies or counts a missing amount. An incomplete total shows "—" with the reason.
+- **`OpsApp.tsx` (1,455 lines)** is not yet split. The next extractions, each behind component or unit tests, are:
+  1. session and charger view models;
+  2. finance and reconciliation;
+  3. support;
+  4. platform administration.
+- **CitrineOS hardware-in-the-loop:** the protocol (docs/48 §5) now has an executable **verifier**, `scripts/hil-verify.mjs`:
+  - it is read-only and never sends a command;
+  - it requires `HIL_AUTHORISATION_REF` and refuses production;
+  - it checks each phase's pass criteria from the records (frames applied, no energy mismatch, priced once, recovered sessions, commands settled) and writes evidence to `docs/evidence/hil/`.
+
+  Run locally against synthetic data, it correctly reports the phases with no evidence as FAIL. **No physical charger has been tested.**
+- OCPP 1.6J and 2.0.1 support is unchanged (CitrineOS adapter); no new charging backend was introduced.
+
+## 7 · Driver preparation: done (procedure)
+
+- `docs/70-driver-native-testing.md`:
+  - readiness review across 11 areas, with evidence;
+  - prerequisites (Apple, Google and Expo accounts owned by REAP);
+  - build and distribution commands;
+  - device matrix and an 8-step script;
+  - exit criteria for the closed beta.
+- **Fixed:** the EAS `development` profile pointed the emulator at the CitrineOS lab port (8787) instead of Core (4000).
+- **Not done:** native builds and device tests. They need REAP's accounts. Location and push stay off.
+
+## 8 · Tropos Transition MVP: done (synthetic data)
+
+**Part 1 (Core):**
+- migration 0027;
+- the `transition_mrv` capability;
+- the shared methodology register, indicators and validation;
+- `/v1/transition` (11 routes);
+- tests: shared 9, API 14, on PGlite and PostgreSQL.
+
+**Part 2 (app):**
+- `apps/transition` (port 5176), with the dashboard, register, NDC, submissions, review queue, methodology, reports and regional sections;
+- a production server with a strict CSP, built in the image and in CI;
+- demo and smoke integration;
+- Experience Centre card and journeys;
+- e2e: 3 tests, including axe.
+
+**Specification, Grenada pilot concept, CARICOM roadmap and interoperability assessment:** `docs/69-tropos-transition.md`.
+
+**Bug found while testing:** a nested transaction in the decision handler deadlocked on PGlite's single connection. The handler now reuses the open transaction. A related issue: `FOR UPDATE` needs the UPDATE policy, so roles are checked before the row is locked.
+
 ## 3 · Data-integrity findings: done
 
 Every finding was reproduced by a failing test before the fix: 12 in `test/report-integrity.test.ts` and 3 in `test/ambiguous-outcomes.test.ts`.
@@ -147,8 +199,4 @@ Every finding was reproduced by a failing test before the fix: 12 in `test/repor
 - Gate: `git add -A && npm run check`.
 - Core on PostgreSQL: `cd services/core-api && TEST_DATABASE_URL=postgres://tropos_owner:devpass@127.0.0.1:55432/tropos_test npx vitest run --no-file-parallelism`.
 - Browser tests: `npm run e2e:prepare && npx playwright test --trace off`.
-- **Next action:** workstream 8 (Tropos Transition MVP):
-  1. migration 0027 (jurisdictions, agencies, Transition memberships, indicators, methodologies, datasets, submissions with revisions, review decisions, publications);
-  2. `transition_mrv` capability, off in every commercial profile;
-  3. `/v1/transition` API with jurisdiction isolation and negative tests (cross-country, unauthorised publication, unreleased leakage);
-  4. `apps/transition`.
+- **Next action:** workstream 10. Run the full acceptance pass (Core on PostgreSQL, Playwright, upgrade 0025 → 0027 with preflight, backup drill, profile and staging smoke, demo smoke); capture screenshots; update handover, readiness, risks and costs; write `docs/phase6-completion-report.md`; update PR #11; wait for CI.

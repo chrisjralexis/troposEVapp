@@ -1,0 +1,144 @@
+# 69 · Tropos Transition: product specification, Grenada institutional pilot concept and CARICOM roadmap (Phase 6T)
+
+**Subtitle:** Energy Transition & Climate Intelligence.
+
+**Status:**
+- **Functional MVP on synthetic data.** No government, utility, regulator or regional institution has supplied data, and none has an agreement with REAP.
+- **Not official:** nothing in Tropos Transition is an official statistic. It does **not** by itself satisfy any UNFCCC reporting obligation.
+
+## 1 · What it is, and for whom
+
+A fourth Tropos product, separate from Driver, Operations and Energy. It serves:
+- governments (ministries responsible for energy and climate);
+- utilities;
+- regulators;
+- statistics offices;
+- approved renewable-energy developers;
+- regional institutions.
+
+It measures, reports and supports verification of energy-transition progress: first for Grenada (including Carriacou and Petite Martinique), then across CARICOM.
+
+It reuses Tropos Core: identity and MFA, audit, RLS, deployment and design tokens. **Its data is not commercial tenant data:**
+- isolation is by jurisdiction;
+- access is per agency, through roles (viewer, contributor, reviewer, publisher; regional analyst);
+- no Transition query reads Driver, wallet, vehicle, payment or private Energy-client records.
+
+## 2 · MVP scope (built)
+
+| Module | Built | Notes |
+|---|---|---|
+| A · National energy dashboard | Yes | Renewable **generation** share, renewable **capacity** share (separate indicators), fossil-fuel dependency, electricity supply, battery storage (MW and MWh), power-sector CO₂ estimate, EVs. System scoping (Grenada main grid, Carriacou, Petite Martinique). Generation mix and annual trend; reporting status per dataset |
+| B · National renewable energy register | Yes | Residential distributed, C&I and utility-scale; planned, under construction and operational. Commissioned totals and pipeline never added together. AC, DC, storage power and storage energy separate |
+| C · NDC tracker | Yes (energy-linked targets) | Versioned targets with conditionality, baseline and target years, responsible institution, implementation status and evidence. Progress shown only where an energy indicator is linked. **Economy-wide targets are never assessed from energy data** |
+| D · Energy MRV and emissions | Partial | Methodology register (versioned, draft status); power-sector CO₂ from diesel (default factor, status *verify*). No economy-wide inventory and no carbon-credit registry (out of scope) |
+| E · Data submissions | Yes (CSV) | Utility, regulator, ministry, statistics office and approved developers, per agency. Validated **before** storage, with line-level reasons. Missing values must be marked unavailable (never zero). A correction is a new version. API integrations: future |
+| F · Review and verification | Yes | Submitted → Validated (automatic) → Reviewed → Approved → Published → Superseded, or Returned with a note. Distinct roles; nobody decides on their own submission. Approved and published data is immutable (database trigger). Each release records its source, methodology version, approvals and period |
+| G · CARICOM regional intelligence | Yes (architecture and comparison) | Only **published** data of countries that **opted in** (a country-owned decision by its publisher), with harmonised methodology versions. Countries not shared are listed as excluded, with the reason |
+| H · Reports and exports | Yes (report card JSON and CSV) | Indicators, datasets and approval records (evidence package), methodology register, data basis, disclaimer. Formula-safe CSV |
+
+**Data standards:**
+- Every value carries one of: measured, reported, independently verified, estimated, projected, simulated, unavailable.
+- A computed indicator takes the weakest status of its inputs.
+- The renewable generation share has:
+  - **numerator:** net renewable generation;
+  - **denominator:** total net generation plus imports;
+  - an explicit **period** and **system boundary**.
+- Battery discharge is excluded from generation.
+- Distributed solar is counted once.
+- An "all technologies" total is never mixed with per-technology rows.
+- A missing system or value makes the national figure **unavailable**. It is never partial or zero-filled.
+
+**Synthetic data:**
+- The MVP uses synthetic data, labelled on every page: Grenada figures are invented, and Islands A and B (codes XA and XB) are fictional.
+- With `REPORTS_INCLUDE_SYNTHETIC=off` (the default outside demo), synthetic datasets are excluded and **cannot be submitted or published**.
+- The capability `transition_mrv` is **off** in staging and every production profile. It must be enabled explicitly (`CAP_TRANSITION_MRV=live`) after its own approval.
+
+**Security (tested):**
+- cross-country access refused (404);
+- commercial users have no access;
+- unreleased submissions invisible to viewers at API **and** database level;
+- unauthorised publication refused;
+- separation of duties enforced;
+- regional view limited to published, opted-in data;
+- every read and decision audited.
+
+Evidence: `services/core-api/test/transition.test.ts` (14, PGlite and PostgreSQL 16), `packages/shared/test/transition.test.ts` (9), `tests/e2e/transition.spec.ts` (3, including axe).
+
+## 3 · Not built (identified as future)
+
+- Direct API ingestion from a utility or SCADA.
+- Monthly series beyond the annual MVP.
+- Uncertainty ranges.
+- Avoided-emissions methodology approved by an authority.
+- An energy-efficiency indicator set.
+- Translations.
+- Public (unauthenticated) publication pages.
+- Configurable small-count suppression for Transition (the MVP shows only national aggregates).
+- Hosting in-country.
+- Exports formatted to a specific external platform's template.
+
+## 4 · Interoperability (to assess with the institutions; nothing integrated)
+
+Tropos should **feed**, not duplicate, existing institutional platforms. Before any build, confirm each system's current scope, data model and data-sharing terms with its owner.
+
+| System | Likely relationship | What to confirm |
+|---|---|---|
+| CCREEE CARICOM Energy Knowledge Hub | Tropos as a source of approved, harmonised national energy indicators for regional knowledge products | Indicator definitions, submission format, licence and attribution |
+| UNDP-supported national climate transparency platforms | Tropos as the energy-sector MRV input; the national platform remains the reporting system of record | Whether Grenada operates one; sector scope; import format |
+| ICAT (Initiative for Climate Action Transparency) | Methodological alignment (e.g. renewable-energy and transport impact assessment guidance) | Which guidance Grenada has applied; whether Tropos methods should cite it |
+| UNFCCC Enhanced Transparency Framework (BTR) | Tropos can provide supporting energy data and evidence packages; it **does not** produce a BTR or satisfy reporting obligations | The national inventory team's needs and formats |
+
+## 5 · Grenada institutional pilot concept (proposal; nothing agreed)
+
+**Purpose:** prove, with one country, that approved energy-transition data can be submitted, reviewed, approved and published with full traceability, and that the indicators are defined well enough to be trusted.
+
+**Participants** (to be invited by REAP; illustrative roles only):
+- the ministry responsible for energy (publisher);
+- the utilities regulator (reviewer);
+- the electricity utility (contributor);
+- the statistics office (contributor and viewer);
+- optionally, a regional institution (regional analyst, read-only, opt-in only).
+
+**Scope:**
+- two to three years of annual generation and capacity data;
+- the renewable project register;
+- energy-linked NDC targets.
+
+**Duration:** about 12 weeks.
+
+**Prerequisites:**
+- a data-sharing agreement or MoU;
+- a decision on hosting and retention (possibly in-country, see docs/67);
+- named users with MFA;
+- the methodology register reviewed and approved by the ministry;
+- the capability enabled in a dedicated environment.
+
+**Exit:**
+- one published release per dataset, with approval records;
+- the ministry confirms the indicators and their definitions;
+- a decision on regional opt-in.
+
+## 6 · CARICOM expansion roadmap (indicative)
+
+1. **Grenada pilot** (above). Methodology v1 approved nationally.
+2. **Harmonise:**
+   - align indicator definitions with regional practice (CCREEE);
+   - version the methodology (v2) where needed;
+   - keep v1 releases unchanged.
+3. **Second and third countries:** per-country onboarding, with that country's own agencies, roles, hosting decision and sharing decision. Regional comparisons include a country only after it opts in.
+4. **Regional institution access:** read-only, opted-in, published data only; regional report exports.
+5. **Integrations:**
+   - API submissions from utilities;
+   - exports to the regional knowledge hub and to national transparency platforms in their formats.
+
+## 7 · Effort to take the MVP to a Grenada pilot (indicative; human-engineer hours)
+
+| Package | Hours |
+|---|---|
+| Hardening: monthly series, uncertainty fields, small-count rules, translations if needed, public release pages (if wanted) | 120–200 |
+| Institution onboarding: methodology workshops, data-template support, user set-up | 60–120 |
+| Hosting variant (if in-country or dedicated) and security review | 40–100 |
+| Pilot support (12 weeks) | 80–160 |
+| **Total** | **300–580 h** (US$13.5k–43.5k at US$45–75/h; XCD 36.5k–117.5k) |
+
+**Excluded:** institutional time; legal agreements; any in-country hosting costs.
