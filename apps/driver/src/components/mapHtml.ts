@@ -63,7 +63,7 @@ export function buildHtml() {
     border-radius:9px;box-shadow:0 5px 14px rgba(20,21,26,.18);
     font:600 12px/1 'JetBrains Mono',ui-monospace,monospace;color:#F6F5F2;}
   .tcluster .n{font-size:12px;}
-  .tcluster .s{font:500 8.5px/1 'JetBrains Mono',ui-monospace,monospace;opacity:.75;letter-spacing:.06em;}
+  .tcluster .s{font:500 8.5px/1 'JetBrains Mono',ui-monospace,monospace;letter-spacing:.06em;}
   .leaflet-popup-content-wrapper{border-radius:14px;box-shadow:0 10px 34px rgba(20,21,26,.22);}
   .leaflet-popup-content{margin:14px 15px;width:232px!important;font-family:Archivo,system-ui,sans-serif;}
   .pop-h{display:flex;align-items:center;gap:6px;}
@@ -152,7 +152,8 @@ export function buildHtml() {
     var nets = {}, n = children.length;
     children.forEach(function (m) { if (m.__net) nets[m.__net] = 1; });
     var keys = Object.keys(nets);
-    var bg = keys.length === 1 ? NETWORKS[keys[0]].color : '#0E2E30';
+    // The network's deep shade: its light text meets WCAG AA contrast (the base green did not at this size).
+    var bg = keys.length === 1 ? (NETWORKS[keys[0]].deep || NETWORKS[keys[0]].color) : '#0E2E30';
     var w = 46 + String(n).length * 7;
     return L.divIcon({
       className: '',

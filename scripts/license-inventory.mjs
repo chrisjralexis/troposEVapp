@@ -11,7 +11,7 @@ const by = new Map();
 for (const c of comps) by.set(c.license, (by.get(c.license) ?? 0) + 1);
 const REVIEW = /GPL|AGPL|LGPL|SSPL|BUSL|CC-BY-NC|UNKNOWN|UNLICENSED|SEE LICENSE/i;
 // Tropos's own workspace packages are proprietary (UNLICENSED, owned by REAP) — listed separately, not flagged.
-const own = new Set(['tropos', 'driver', 'energy', 'operations', 'api-client', 'design-tokens', 'shared', 'core-api', 'tropos-driver', 'tropos-operations']);
+const own = new Set(['tropos', 'driver', 'energy', 'transition', 'operations', 'api-client', 'design-tokens', 'shared', 'core-api', 'tropos-driver', 'tropos-operations']);
 const firstOption = (l) => l.replace(/[()]/g, '').split(' OR ')[0]?.trim() ?? '';
 const flagged = comps.filter((c) => !own.has(c.name) && REVIEW.test(c.license) && !/^(MIT|Apache|BSD|ISC|0BSD)/.test(firstOption(c.license)));
 const md = [

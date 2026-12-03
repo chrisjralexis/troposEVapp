@@ -329,7 +329,14 @@ export function registerCharging(app: Hono<Env>, deps: Deps, svc: ChargingServic
       await deps.db.tx(ctx, (q) => q.query(`INSERT INTO charger_commands (id,tenant_id,charger_id,connector_no,command,state,requested_by,reason) VALUES ($1,$2,$3,$4,$5,'submitted',$6,$7)`,
         [id, ch.tenant_id, ch.id, req.connectorNo ?? null, req.command, p.userId, req.reason ?? null]));
       const ref = await deps.db.sys((q) => chargerRef(q, ch.id as string, req.connectorNo ?? 1));
-      const r = await deps.charging.command(ref, req.command, { commandId: id });
+      let r: Awaited<ReturnType<typeof deps.charging.command>>;
+      try {
+        r = await deps.charging.command(ref, req.command, { commandId: id });
+      } catch (err) {
+        // The command may have reached the charger: record "timeout" (outcome unknown) and complete the request, so a
+        // retry with the same key replays this answer instead of acting twice on hardware (Phase 6 WS3).
+        r = { state: 'timeout', detail: `dispatch did not confirm (${(err as Error).message}); outcome unknown — not retried automatically`, awaitingStation: false } as typeof r;
+      }
       // A CSMS adapter only confirms dispatch; the station's answer arrives on the callback and settles the command.
       let final: CommandDto['state'] = r.awaitingStation ? 'submitted' : r.state;
       await deps.db.tx(ctx, async (q) => {
@@ -381,18 +388,33 @@ export function registerCharging(app: Hono<Env>, deps: Deps, svc: ChargingServic
     const req = await body(c, Topup);
     const out = await idempotent(deps, p, 'POST /v1/wallet/topups', req.idempotencyKey, req, async () => {
       const cur = await walletCurrency(deps, p.userId);
-      // Test hook: method card_sandbox_decline forces a decline (sandbox only).
-      const r = await deps.payments.capture({ amountMinor: req.method === 'card_sandbox_decline' ? 13 : req.amountMinor, currency: cur, reference: `topup:${p.userId}`, method: 'card_sandbox' });
+      // Record the attempt BEFORE calling the provider (Phase 6 WS3). If the provider's answer is lost, the row stays
+      // 'authorised' (outcome unknown) for reconciliation, the wallet is not credited, and the same key never
+      // captures again. The payment id is the provider reference, so settlement lines can be matched to it.
+      const payId = newId('pay');
+      await deps.db.sys((q) => q.query(`INSERT INTO payments (id,tenant_id,user_id,provider,provider_ref,amount_minor,currency,status,created_at) VALUES ($1,'ten_public',$2,$3,NULL,$4,$5,'authorised',$6)`,
+        [payId, p.userId, deps.payments.key, req.amountMinor, cur, deps.now().toISOString()]));
+      let r: Awaited<ReturnType<typeof deps.payments.capture>>;
+      try {
+        // Test hook: method card_sandbox_decline forces a decline (sandbox only).
+        r = await deps.payments.capture({ amountMinor: req.method === 'card_sandbox_decline' ? 13 : req.amountMinor, currency: cur, reference: payId, method: 'card_sandbox' });
+      } catch (err) {
+        await deps.db.sys((q) => audit(q, c, { tenantId: 'ten_public', action: 'wallet.topup.outcome_unknown', category: 'money', targetType: 'payment', targetId: payId, detail: { amountMinor: req.amountMinor } }));
+        deps.alerts.alert(`payments.outcome_unknown.${payId}`, `Top-up ${payId} (${cur} ${req.amountMinor}): provider did not confirm (${(err as Error).message}). Reconcile with the provider; never retried automatically.`);
+        throw new ApiError('outcome_unknown', 'the payment provider did not confirm this top-up; it will not be retried. Check your statement or contact support', { reason: 'outcome_unknown', paymentId: payId });
+      }
       if (r.status !== 'captured') {
-        await deps.db.sys((q) => audit(q, c, { tenantId: 'ten_public', action: 'wallet.topup.declined', category: 'money', targetType: 'wallet', targetId: p.userId }));
+        await deps.db.sys(async (q) => {
+          await q.query(`UPDATE payments SET status=$2, provider_ref=$3 WHERE id=$1 AND status='authorised'`, [payId, r.status === 'failed' ? 'failed' : 'declined', r.providerRef || null]);
+          await audit(q, c, { tenantId: 'ten_public', action: 'wallet.topup.declined', category: 'money', targetType: 'wallet', targetId: p.userId });
+        });
         return { status: 422, body: { error: { code: 'unprocessable', message: 'payment_declined: ' + r.detail, correlationId: c.get('cid'), details: { reason: 'card_declined' } } } as unknown };
       }
       await deps.db.sys(async (q) => {
         await q.query(`INSERT INTO wallets (user_id, tenant_id, currency, balance_minor) VALUES ($1,'ten_public',$2,0) ON CONFLICT DO NOTHING`, [p.userId, cur]);
         await q.query('UPDATE wallets SET balance_minor = balance_minor + $2 WHERE user_id=$1', [p.userId, req.amountMinor]);
-        const payId = newId('pay');
         const receipt = await allocateReceipt(q, 'ten_public', deps.now());
-        await q.query(`INSERT INTO payments (id,tenant_id,user_id,provider,provider_ref,amount_minor,currency,status,receipt_number,created_at) VALUES ($1,'ten_public',$2,$3,$4,$5,$8,'captured',$6,$7)`, [payId, p.userId, deps.payments.key, r.providerRef, req.amountMinor, receipt, deps.now().toISOString(), cur]);
+        await q.query(`UPDATE payments SET status='captured', provider_ref=$2, receipt_number=$3 WHERE id=$1 AND status='authorised'`, [payId, r.providerRef, receipt]);
         await q.query(`INSERT INTO ledger_entries (tenant_id,user_id,kind,amount_minor,currency,payment_id) VALUES ('ten_public',$1,'topup',$2,$4,$3)`, [p.userId, req.amountMinor, payId, cur]);
         await audit(q, c, { tenantId: 'ten_public', action: 'wallet.topup', category: 'money', targetType: 'wallet', targetId: p.userId, detail: { amountMinor: req.amountMinor, receipt } });
       });

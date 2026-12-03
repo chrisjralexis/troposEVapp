@@ -70,7 +70,10 @@ describe('government: decarbonisation and grid impact', () => {
   it('emissions report gives measured/estimated rows with methodology and leaves unknowns null; CSV is formula-safe', async () => {
     const r = await h.req('GET', '/v1/reports/emissions?from=2026-09-01&to=2026-11-21', { as: U.ministry });
     expect(r.status).toBe(200);
-    expect(r.json.rows.find((x: any) => x.key === 'energy').source).toBe('measured');
+    // Phase 6 WS3: every seeded session is simulated, so the row is labelled 'simulated' (it said 'measured', which
+    // was the defect), and the report states that it contains synthetic data and is not official.
+    expect(r.json.rows.find((x: any) => x.key === 'energy').source).toBe('simulated');
+    expect(r.json.dataBasis).toMatchObject({ containsSynthetic: true, official: false });
     expect(r.json.rows.find((x: any) => x.key === 'renewable_share').value).toBeNull();
     expect(r.json.rows.find((x: any) => x.key === 'fuel_cost').value).toBeNull();
     expect(r.json.methodology.status).toMatch(/sign-off/);

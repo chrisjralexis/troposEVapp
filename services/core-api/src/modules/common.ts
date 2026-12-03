@@ -133,7 +133,11 @@ export async function idempotent<T>(deps: Deps, p: Principal, route: string, key
   try {
     out = await fn();
   } catch (e) {
-    await deps.db.tx(ctx, (q) => q.query(`UPDATE idempotency_keys SET state='failed', updated_at=now() WHERE user_id=$1 AND route=$2 AND key=$3 AND state='pending'`, [p.userId, route, key])).catch(() => { /* original error wins */ });
+    // An external side effect whose outcome is unknown keeps the claim: the same key must never run it again
+    // (the client gets request_in_progress, then previous_attempt_unknown). Any other failure releases the key.
+    if (!(e instanceof ApiError && e.code === 'outcome_unknown')) {
+      await deps.db.tx(ctx, (q) => q.query(`UPDATE idempotency_keys SET state='failed', updated_at=now() WHERE user_id=$1 AND route=$2 AND key=$3 AND state='pending'`, [p.userId, route, key])).catch(() => { /* original error wins */ });
+    }
     throw e;
   }
   await deps.db.tx(ctx, (q) => q.query(

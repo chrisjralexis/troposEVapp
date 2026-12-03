@@ -24,6 +24,7 @@ export const CONNECTED_VIEWS = new Set(['op-overview', 'chargers', 'sessions', '
   'portfolio', 'departments', 'access', 'national', 'host-site', 'admin', 'health', 'audit', 'driver', 'energy',
   'schedule', 'depot', 'fleet-access', 'notice', 'emissions', 'grid', 'approvals', 'incidents', 'integrations', 'territories', 'reconciliation', 'subscriptions', 'csms-review']);
 
+import { ago, dayHm, dur, hm, kwhS, major, monthToDate, pct, sumMoney } from './model/format';
 const API = (import.meta.env.VITE_TROPOS_API_URL as string | undefined) ?? '/api';
 const tokens = new Map<string, string>();
 try { const raw = sessionStorage.getItem('tropos.ops.tokens'); if (raw) for (const [k, v] of Object.entries(JSON.parse(raw))) tokens.set(k, v as string); } catch { /* storage unavailable */ }
@@ -165,24 +166,7 @@ const ST = {
   ready: ['#E6F4F0', '#0E8F6E', '#0A6E55'], charging: ['#EEF1FE', '#2B54D8', '#2B54D8'], waiting: ['#F1F0EC', '#9A9DA8', '#5F6270'],
   attention: ['#FDF6E7', '#B4700A', '#7A4E06'], offline: ['#FDF1EF', '#C13B2E', '#8E2B20'],
 } as const;
-const hm = (iso: string | null) => (iso ? new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Grenada' }) : '—');
-const dayHm = (iso: string | null) => (iso ? new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'America/Grenada' }) : '—');
-const ago = (iso: string | null) => {
-  if (!iso) return 'never';
-  const s = Math.max(0, (Date.now() - Date.parse(iso)) / 1000);
-  return s < 90 ? `${Math.round(s)} s` : s < 5400 ? `${Math.round(s / 60)} m` : s < 172_800 ? `${Math.round(s / 3600)} h` : `${Math.round(s / 86400)} d`;
-};
-const dur = (a: string | null, b: string | null) => {
-  if (!a) return '—';
-  const sec = Math.max(0, Math.round(((b ? Date.parse(b) : Date.now()) - Date.parse(a)) / 1000));
-  const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
-  return (h ? `${h}:${String(m).padStart(2, '0')}` : String(m).padStart(2, '0')) + ':' + String(s).padStart(2, '0');
-};
-const kwhS = (v: number) => `${Math.round(v).toLocaleString('en-GB').replace(/,/g, ' ')} kWh`;
-const pct = (v: number | null) => (v == null ? '—' : `${(v * 100).toFixed(1)}%`);
-/** "December 2026 to date" for a period starting on the 1st (the data's own period, never a fixed month). */
-const monthToDate = (fromIso: string) => `${new Date(`${fromIso.slice(0, 10)}T12:00:00Z`).toLocaleString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' })} to date`;
-const xcd = (m: { amountMinor: number } | null | undefined) => (m ? m.amountMinor / 100 : 0);
+const xcd = major; // absent amounts count as 0 ONLY where absence means none (session or refund rows); report totals use sumMoney
 
 /** Values the template binds to in addition to the design's own. */
 export interface LiveExtras {
@@ -221,7 +205,7 @@ export function applyLive(out: any, live: Live, h: Helpers): any {
     const online = chargers.filter((c) => c.lifecycle === 'live' && c.freshness === 'live');
     const offline = chargers.filter((c) => c.lifecycle === 'live' && c.freshness !== 'live');
     const faulted = chargers.filter((c) => c.connectors.some((k: any) => k.status === 'faulted'));
-    const mtdGross = (d.report?.sites ?? []).reduce((a: number, r: any) => a + xcd(r.gross), 0);
+    const mtd = sumMoney((d.report?.sites ?? []).map((r: any) => r.gross));
     const util = chargers.filter((c) => c.utilisation30d != null);
     o.opKpis = [
       { label: 'CHARGERS ONLINE', value: String(online.length), note: `of ${chargers.filter((c) => c.lifecycle === 'live').length} live`, color: '#14151A' },
@@ -229,7 +213,7 @@ export function applyLive(out: any, live: Live, h: Helpers): any {
       { label: 'ACTIVE SESSIONS', value: String(active.length), note: `across ${new Set(active.map((x) => x.siteId)).size} sites`, color: '#2B54D8' },
       { label: 'ENERGY TODAY', value: kwhS(today.reduce((a, x) => a + (x.energyKwh ?? 0), 0)), note: `${today.length} completed sessions`, color: '#14151A' },
       { label: 'REVENUE TODAY', value: cur + ' ' + money(today.reduce((a, x) => a + xcd(x.gross), 0)), note: 'gross, VAT-inclusive', color: '#14151A' },
-      { label: 'REVENUE MTD', value: cur + ' ' + money(mtdGross), note: 'gross, VAT-inclusive', color: '#14151A' },
+      { label: 'REVENUE MTD', value: mtd.total == null ? '—' : (mtd.currency ?? cur) + ' ' + money(mtd.total), note: mtd.mixed ? 'sites report different currencies: not added together' : mtd.missing ? `gross, VAT-inclusive · excludes ${mtd.missing} site(s) with mixed currencies` : 'gross, VAT-inclusive', color: '#14151A' },
       { label: 'UTILISATION', value: pct(util.length ? util.reduce((a, c) => a + c.utilisation30d, 0) / util.length : null), note: '30-day average', color: '#14151A' },
     ].slice(0, out.opKpis.length);
     o.opAlerts = [
@@ -371,18 +355,22 @@ export function applyLive(out: any, live: Live, h: Helpers): any {
 
     // Revenue: from priced sessions (no invented costs).
     const sites = (d.report?.sites ?? []) as any[];
-    const gross = sites.reduce((a, r) => a + xcd(r.gross), 0), net = sites.reduce((a, r) => a + xcd(r.net), 0), tax = sites.reduce((a, r) => a + xcd(r.tax), 0);
+    // Never add across currencies, never count a missing amount as zero: an incomplete total shows "—" (Phase 6 WS6).
+    const G = sumMoney(sites.map((r) => r.gross)), N = sumMoney(sites.map((r) => r.net)), X = sumMoney(sites.map((r) => r.tax));
+    const complete = !G.mixed && !G.missing && G.total != null;
+    const gross = G.total ?? 0, net = N.total ?? 0, tax = X.total ?? 0;
+    const m = (v: number) => (complete ? money(v) : '—');
     const kwh = sites.reduce((a, r) => a + r.energyKwh, 0);
     const refunded = (d.payments as any[]).reduce((a, p) => a + xcd(p.refunded), 0);
     const L = (label: string, note: string, value: string, strong = false, color = '#C9C6BE') => ({ label, note, value, color, font: strong ? '600 14px Archivo,sans-serif' : '500 13.5px Archivo,sans-serif', valueFont: (strong ? '600 15px' : '500 14px') + " 'JetBrains Mono',monospace", valueColor: strong ? '#14151A' : '#5F6270' });
     // Reporting period of the data on screen (month to date), never a fixed month.
     o.periodLabel = d.report?.period?.from ? monthToDate(String(d.report.period.from).slice(0, 10)) : 'Month to date';
     o.waterfall = [
-      L('Gross charging revenue', `${kwhS(kwh)} delivered · month to date`, money(gross), true, '#174C4F'),
-      L('VAT collected', 'Payable to the Inland Revenue Division', '−' + money(tax)),
+      L('Gross charging revenue', complete ? `${kwhS(kwh)} delivered · month to date` : 'Not totalled: sites report different currencies or a site has no single-currency amount', m(gross), true, '#174C4F'),
+      L('VAT collected', 'Payable to the Inland Revenue Division', complete ? '−' + m(tax) : '—'),
       L('Refunds processed', 'Disputes decided this period', '−' + money(refunded)),
       L('Energy cost, card fees, host share', 'Not yet recorded in Tropos Core — add supplier and settlement data', '—'),
-      L('Net charging revenue (ex-VAT, after refunds)', 'Calculated from priced sessions', money(net - refunded), true, '#E3E52C'),
+      L('Net charging revenue (ex-VAT, after refunds)', 'Calculated from priced sessions', m(net - refunded), true, '#E3E52C'),
     ];
     o.refunds = money(refunded, 2);
   }
@@ -673,7 +661,7 @@ export function applyLive(out: any, live: Live, h: Helpers): any {
       o.generateReport = async () => {
         try { await dl(); h.setState({ genReportsLive: [{ name: `${titles[per]} · decarbonisation workings`, meta: `Generated ${dayHm(new Date().toISOString())} · draft methodology · not submitted (needs ministry sign-off)`, state: 'DRAFT', bg: '#FDF6E7', fg: '#7A4E06' }, ...(s.genReportsLive ?? [])] }); h.toast('Draft report generated. Submission requires ministry sign-off of the methodology.'); } catch (e) { fail(e); }
       };
-      o.emissionMethod = `Avoided emissions use grid factor ${r.methodology.emissionFactorId} (status: ${r.methodology.factorStatus}) and a displaced petrol baseline of ${r.methodology.iceLitresPer100km} l/100 km. Energy is metered at the charge point. Kilometres use ${r.methodology.evKmPerKwh} km/kWh. Groups under ${r.methodology.minimumGroup} sessions are suppressed. ${r.methodology.status}`;
+      o.emissionMethod = `Avoided emissions use grid factor ${r.methodology.emissionFactorId ?? 'none configured'} (status: ${r.methodology.factorStatus ?? '—'}) and a displaced petrol baseline of ${r.methodology.iceLitresPer100km} l/100 km. Energy is metered at the charge point. Kilometres use ${r.methodology.evKmPerKwh} km/kWh. Groups under ${r.methodology.minimumGroup} sessions are suppressed. ${r.methodology.status}${r.dataBasis ? (r.dataBasis.official ? '' : ` Not an official statistic: ${(r.dataBasis.reasons as string[]).join(' ')}`) : ''}`;
       o.reports = s.genReportsLive ?? [{ name: 'No reports submitted from Tropos yet', meta: 'Generated drafts appear here for this session', state: 'NONE', bg: '#F2F0EB', fg: '#54576A' }];
     }
   }

@@ -8,7 +8,7 @@
       "developmentClient": false,
       "distribution": "internal",
       "env": {
-        "EXPO_PUBLIC_TROPOS_API_URL": "http://10.0.2.2:8787"
+        "EXPO_PUBLIC_TROPOS_API_URL": "http://10.0.2.2:4000"
       },
       "android": {
         "buildType": "apk"

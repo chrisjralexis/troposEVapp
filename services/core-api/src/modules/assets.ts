@@ -80,6 +80,7 @@ export function registerAssets(app: Hono<Env>, deps: Deps) {
     segment: z.enum(['residential', 'commercial', 'industrial', 'utility']), parish: z.enum(GRENADA_PARISHES),
     lat: z.number().min(11.9).max(12.6), lng: z.number().min(-61.85).max(-61.3),
     dcKwp: z.number().positive().max(100_000), commissionedOn: z.iso.date().optional(), refYieldPerDay: z.number().min(2).max(7).default(4.4),
+    acKw: z.number().positive().max(100_000).optional(), locationPrecision: z.enum(['surveyed', 'approximate']).default('surveyed'),
   });
   app.post('/v1/energy/sites', async (c) => {
     const p = requireAuth(c);
@@ -90,14 +91,16 @@ export function registerAssets(app: Hono<Env>, deps: Deps) {
       await assertWithinLimit(deps, q, req.tenantId, 'site');
       let pf = (await q.query<Row>('SELECT id FROM portfolios WHERE tenant_id=$1 AND name=$2', [req.tenantId, req.portfolio])).rows[0]?.id as string | undefined;
       if (!pf) { pf = newId('pf'); await q.query('INSERT INTO portfolios (id,tenant_id,name) VALUES ($1,$2,$3)', [pf, req.tenantId, req.portfolio]); }
-      await q.query(`INSERT INTO energy_sites (id,tenant_id,portfolio_id,name,segment,parish,lat,lng,dc_kwp,commissioned_on,ref_yield_kwh_per_kwp_day) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
-        [req.id, req.tenantId, pf, req.name, req.segment, req.parish, req.lat, req.lng, req.dcKwp, req.commissionedOn ?? null, req.refYieldPerDay]);
+      // Sites created through the API are real client records (record_kind defaults to 'client'); never synthetic.
+      await q.query(`INSERT INTO energy_sites (id,tenant_id,portfolio_id,name,segment,parish,lat,lng,dc_kwp,commissioned_on,ref_yield_kwh_per_kwp_day,ac_kw,location_precision) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
+        [req.id, req.tenantId, pf, req.name, req.segment, req.parish, req.lat, req.lng, req.dcKwp, req.commissionedOn ?? null, req.refYieldPerDay, req.acKw ?? null, req.locationPrecision]);
       await audit(q, c, { tenantId: req.tenantId, action: 'energy.site.created', category: 'energy', targetType: 'energy_site', targetId: req.id });
     });
     return c.json({ id: req.id }, 201);
   });
 
   const SitePatch = z.object({ name: z.string().min(3).max(120).optional(), dcKwp: z.number().positive().max(100_000).optional(), refYieldPerDay: z.number().min(2).max(7).optional(),
+    acKw: z.number().positive().max(100_000).optional(), lat: z.number().min(11.9).max(12.6).optional(), lng: z.number().min(-61.85).max(-61.3).optional(), commissionedOn: z.iso.date().optional(),
     importTariffMinorPerKwh: z.number().int().min(0).max(1000).optional(), exportCreditMinorPerKwh: z.number().int().min(0).max(1000).optional() });
   app.post('/v1/energy/sites/:id/update', async (c) => {
     const p = requireAuth(c);
@@ -105,8 +108,12 @@ export function registerAssets(app: Hono<Env>, deps: Deps) {
     const s = await writable(p, c.req.param('id'));
     await deps.db.tx({ tenantIds: [s.tenant_id as string], userId: p.userId }, async (q) => {
       await q.query(`UPDATE energy_sites SET name=coalesce($2,name), dc_kwp=coalesce($3,dc_kwp), ref_yield_kwh_per_kwp_day=coalesce($4,ref_yield_kwh_per_kwp_day),
-        import_tariff_minor_per_kwh=coalesce($5,import_tariff_minor_per_kwh), export_credit_minor_per_kwh=coalesce($6,export_credit_minor_per_kwh) WHERE id=$1`,
-        [s.id, req.name ?? null, req.dcKwp ?? null, req.refYieldPerDay ?? null, req.importTariffMinorPerKwh ?? null, req.exportCreditMinorPerKwh ?? null]);
+        import_tariff_minor_per_kwh=coalesce($5,import_tariff_minor_per_kwh), export_credit_minor_per_kwh=coalesce($6,export_credit_minor_per_kwh),
+        ac_kw=coalesce($7,ac_kw), commissioned_on=coalesce($10::date,commissioned_on),
+        -- Surveyed coordinates replace approximate ones (both must be given).
+        lat=CASE WHEN $8::float8 IS NOT NULL AND $9::float8 IS NOT NULL THEN $8 ELSE lat END, lng=CASE WHEN $8::float8 IS NOT NULL AND $9::float8 IS NOT NULL THEN $9 ELSE lng END,
+        location_precision=CASE WHEN $8::float8 IS NOT NULL AND $9::float8 IS NOT NULL THEN 'surveyed' ELSE location_precision END WHERE id=$1`,
+        [s.id, req.name ?? null, req.dcKwp ?? null, req.refYieldPerDay ?? null, req.importTariffMinorPerKwh ?? null, req.exportCreditMinorPerKwh ?? null, req.acKw ?? null, req.lat ?? null, req.lng ?? null, req.commissionedOn ?? null]);
       await audit(q, c, { tenantId: s.tenant_id as string, action: 'energy.site.updated', category: 'energy', targetType: 'energy_site', targetId: s.id as string, detail: Object.keys(req) as unknown as Record<string, unknown> });
     });
     return c.json({ id: s.id, updated: Object.keys(req) });

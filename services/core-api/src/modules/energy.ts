@@ -2,7 +2,7 @@ import type { Hono } from 'hono';
 import { z } from 'zod';
 import {
   isCurrency,
-  avoidedSolarKg, emissionFactor, estimatedSavingsMinor, expectedGenerationKwh, money, performanceRatio, selfConsumption, selfSufficiency,
+  avoidedSolarKg, estimatedSavingsMinor, expectedGenerationKwh, money, performanceRatio, selfConsumption, selfSufficiency,
   specificYield, underperformance, vendor, type EnergySiteSummaryDto, type EnergyTotals,
   MIN_COVERAGE,
 } from '@tropos/shared';
@@ -11,6 +11,7 @@ import { localRange, audit, body, iso, newId, num, queryParams, requireAuth } fr
 import { ctxFor, hasPerm, siteAllowed, type Principal } from '../auth/principal';
 import { ApiError, notFound } from '../http/errors';
 import type { Queryable } from '../db/db';
+import { territoryFactor } from '../services/aggregate';
 
 type Row = Record<string, unknown>;
 const Period = z.object({ from: z.iso.date().optional(), to: z.iso.date().optional() });
@@ -64,7 +65,7 @@ export async function summarise(q: Queryable, sites: Row[], from: Date, to: Date
   const integ = (await q.query<Row>('SELECT adapter, status FROM integration_connections WHERE tenant_id = ANY($1)', [[...new Set(sites.map((s) => s.tenant_id))]])).rows;
   return sites.map((s) => {
     // Territory configuration decides currency and grid factor (A-17); unknown territory → GD defaults are NOT assumed for money.
-    const factor = (() => { try { return emissionFactor((s.territory_factor as string) ?? undefined); } catch { return emissionFactor(); } })();
+    const factor = territoryFactor(s.territory_factor as string | null); // never another territory's factor (Phase 6 WS3)
     const currency = isCurrency(s.territory_currency) ? s.territory_currency : null;
     const a = agg.find((x) => x.energy_site_id === s.id);
     const expectedIntervals = Math.round(days * 96);
@@ -78,20 +79,24 @@ export async function summarise(q: Queryable, sites: Row[], from: Date, to: Date
     // Expected-yield model only covers days with data, so missing days don't masquerade as underperformance.
     const coveredDays = t.intervals / 96;
     const expected = expectedGenerationKwh(kwp, num(s.ref_yield_kwh_per_kwp_day) * coveredDays);
-    const pr = performanceRatio(t.generationKwh, kwp, t.poaIrradiationKwhM2);
+    // No generation data → no yield, PR, underperformance or avoided emissions: missing is never zero (Phase 6 WS3).
+    const hasGen = a?.gen != null;
+    const pr = hasGen ? performanceRatio(t.generationKwh, kwp, t.poaIrradiationKwhM2) : null;
+    const prov = { generation: (a?.src_gen ?? 'unavailable') as Provenance, consumption: (a?.src_cons ?? 'unavailable') as Provenance, gridImport: (a?.src_imp ?? 'unavailable') as Provenance, gridExport: (a?.src_exp ?? 'unavailable') as Provenance };
     return {
       id: s.id as string, tenantId: s.tenant_id as string, name: s.name as string, portfolio: s.portfolio as string, segment: s.segment as string, dcKwp: kwp, parish: s.parish as string,
       commissionedOn: s.commissioned_on ? (s.commissioned_on instanceof Date ? s.commissioned_on.toISOString().slice(0, 10) : String(s.commissioned_on).slice(0, 10)) : null,
       // Planned until commissioned on or before the end of the reporting period.
       lifecycle: s.commissioned_on && (s.commissioned_on instanceof Date ? s.commissioned_on.getTime() : Date.parse(String(s.commissioned_on))) <= to.getTime() ? 'operating' : 'planned',
       chargingSiteId: (s.charging_site_id as string) ?? null,
+      recordKind: (s.record_kind as 'client' | 'project' | 'synthetic') ?? 'client', acKw: s.ac_kw == null ? null : num(s.ac_kw), locationPrecision: (s.location_precision as 'surveyed' | 'approximate') ?? 'surveyed',
       period: { from: from.toISOString(), to: to.toISOString() },
       generationKwh: orNull(a?.gen), consumptionKwh: orNull(a?.cons), gridImportKwh: orNull(a?.imp), gridExportKwh: orNull(a?.exp),
-      provenance: { generation: (a?.src_gen ?? 'unavailable') as 'measured', consumption: (a?.src_cons ?? 'unavailable') as 'measured', gridImport: (a?.src_imp ?? 'unavailable') as 'measured', gridExport: (a?.src_exp ?? 'unavailable') as 'measured' },
+      provenance: prov as Record<keyof typeof prov, 'measured'>,
       timezone: String(s.timezone ?? 'UTC'),
-      selfConsumption: pairedGE ? selfConsumption(pairedGE) : null, selfSufficiency: pairedCI ? selfSufficiency(pairedCI) : null, specificYield: specificYield(t.generationKwh, kwp), performanceRatio: pr,
-      expectedKwh: expected, underperformance: underperformance(t.generationKwh, expected, pr),
-      avoidedKgCo2: avoidedSolarKg(t.generationKwh, factor), emissionFactorId: factor.id,
+      selfConsumption: pairedGE ? selfConsumption(pairedGE) : null, selfSufficiency: pairedCI ? selfSufficiency(pairedCI) : null, specificYield: hasGen ? specificYield(t.generationKwh, kwp) : null, performanceRatio: pr,
+      expectedKwh: expected, underperformance: hasGen ? underperformance(t.generationKwh, expected, pr) : null,
+      avoidedKgCo2: hasGen && factor ? avoidedSolarKg(t.generationKwh, factor) : null, emissionFactorId: factor?.id ?? null,
       estimatedSavings: currency && pairedGE ? money(estimatedSavingsMinor(pairedGE, num(s.import_tariff_minor_per_kwh), num(s.export_credit_minor_per_kwh)), currency) : null,
       tariffsConfirmed: !!s.tariffs_confirmed,
       dataCompleteness: expectedIntervals ? Math.min(1, (t.intervals - t.incompleteIntervals) / expectedIntervals) : 0,
@@ -104,9 +109,17 @@ export async function summarise(q: Queryable, sites: Row[], from: Date, to: Date
         id: d.id as string, kind: d.kind as string, manufacturer: d.manufacturer as string, model: d.model as string, adapter: d.adapter as string,
         integrationStatus: d.adapter === 'none' ? 'no_telemetry' : (integ.find((i) => i.adapter === d.adapter)?.status as string) ?? 'not_connected',
       })),
-      source: 'measured',
+      // The summary's overall source is its weakest channel (was hard-coded 'measured').
+      source: weakest(Object.values(prov)) as 'measured',
     };
   });
+}
+
+type Provenance = 'simulated' | 'estimated' | 'calculated' | 'reported' | 'measured' | 'unavailable';
+const ORDER: Provenance[] = ['simulated', 'estimated', 'calculated', 'reported', 'measured'];
+/** Weakest provenance among channels that have data; 'unavailable' when none has. */
+export function weakest(list: Provenance[]): Provenance {
+  return ORDER.find((p) => list.includes(p)) ?? 'unavailable';
 }
 
 export const SITE_SQL = `SELECT e.*, pf.name AS portfolio, (SELECT s.id FROM sites s WHERE s.energy_site_id=e.id LIMIT 1) AS charging_site_id,
@@ -127,22 +140,37 @@ export function registerEnergy(app: Hono<Env>, deps: Deps) {
   app.get('/v1/energy/sites', async (c) => {
     const p = requireAuth(c); guard(p);
     const per = period(deps, queryParams(c, Period), false, queryParams(c, Zone).timeZone ?? DEFAULT_REPORT_ZONE);
+    // The portfolio's zone resolves the calendar dates; each site is then summed over those same dates in ITS OWN
+    // zone, exactly as on its site page, so a site's figure is identical in both views (Phase 6 WS3).
     const data = await deps.db.tx(ctxFor(p, 'energy.read'), async (q) => {
       const sites = (await q.query<Row>(`${SITE_SQL} ORDER BY e.id`)).rows.filter((s) => visibleSite(p, s));
-      return summarise(q, sites, per.from, per.to, per.days);
+      const byZone = new Map<string, Row[]>();
+      for (const s of sites) { const z = String(s.timezone ?? DEFAULT_REPORT_ZONE); byZone.set(z, [...(byZone.get(z) ?? []), s]); }
+      const out: EnergySiteSummaryDto[] = [];
+      for (const [zone, group] of byZone) {
+        const zp = period(deps, { from: per.fromDate, to: per.toDate }, false, zone);
+        out.push(...await summarise(q, group, zp.from, zp.to, zp.days));
+      }
+      return out.sort((x, y) => x.id.localeCompare(y.id));
     });
     const money0 = canSeeMoney(p);
     if (!money0) for (const d of data) d.estimatedSavings = null;
     const portfolio = {
-      sites: data.length, dcKwp: data.reduce((a, s) => a + s.dcKwp, 0), generationKwh: data.some((s) => s.generationKwh != null) ? data.reduce((a, s) => a + (s.generationKwh ?? 0), 0) : null,
-      avoidedKgCo2: data.reduce((a, s) => a + s.avoidedKgCo2, 0), openAlarms: data.reduce((a, s) => a + s.openAlarms, 0),
+      sites: data.length, dcKwp: data.reduce((a, s) => a + s.dcKwp, 0),
+      // Totals cover only sites with data, and say how many: a site without data is never counted as zero.
+      generationKwh: data.some((s) => s.generationKwh != null) ? data.reduce((a, s) => a + (s.generationKwh ?? 0), 0) : null,
+      generationSitesReporting: data.filter((s) => s.generationKwh != null).length,
+      avoidedKgCo2: data.some((s) => s.avoidedKgCo2 != null) ? data.reduce((a, s) => a + (s.avoidedKgCo2 ?? 0), 0) : null,
+      avoidedSitesReporting: data.filter((s) => s.avoidedKgCo2 != null).length,
+      openAlarms: data.reduce((a, s) => a + s.openAlarms, 0),
       // Portfolio total only when every site reports in one currency — never sum across currencies.
       estimatedSavings: (() => {
         const cur = [...new Set(data.map((s) => s.estimatedSavings?.currency ?? null))];
         return money0 && cur.length === 1 && cur[0] ? money(data.reduce((a, s) => a + (s.estimatedSavings?.amountMinor ?? 0), 0), cur[0]) : null;
       })(),
     };
-    return c.json({ data, portfolio, period: { from: per.fromDate, to: per.toDate, timeZone: per.timeZone, basis: 'Local calendar days in timeZone; "to" is exclusive. Sites in another zone show their own zone in "timezone".' }, simulated: true });
+    return c.json({ data, portfolio, period: { from: per.fromDate, to: per.toDate, timeZone: per.timeZone, basis: 'Calendar dates resolved in timeZone; each site is summed over those dates in its own time zone ("timezone"), as on its site page. "to" is exclusive.' },
+      simulated: data.some((s) => Object.values(s.provenance).includes('simulated' as never)) });
   });
 
   app.get('/v1/energy/sites/:id', async (c) => {

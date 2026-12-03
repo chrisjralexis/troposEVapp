@@ -34,7 +34,7 @@ components:
         error:
           type: object
           properties:
-            code: { type: string, enum: [bad_request, unauthenticated, forbidden, not_found, conflict, unprocessable, rate_limited, upstream_unavailable, internal] }
+            code: { type: string, enum: [bad_request, unauthenticated, forbidden, not_found, conflict, unprocessable, rate_limited, upstream_unavailable, outcome_unknown, internal] }
             message: { type: string }
             correlationId: { type: string }
             details: {}
@@ -348,10 +348,35 @@ paths:
     post: { summary: Register a read-only vendor connection (disabled; secretRef names a secret, e.g. env://NAME, never the key). Refused for planned facilities, responses: { '201': { description: created }, '409': { description: source already connected }, '422': { description: planned facility } } }
   /v1/energy/connections/{id}/enable:
     post: { summary: Enable or disable polling for a connection (audited, reason required), parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: updated } } }
+  /v1/energy/connections/{id}/backfill:
+    post: { summary: 'Start a historical backfill from a local date (read-only; walks forward one vendor window per poll within the daily quota; audited, reason required; max 3 years)', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: cursor moved; estimate returned }, '400': { description: invalid or out-of-range date }, '403': { description: energy.write required }, '404': { description: unknown or not permitted } } }
   /v1/energy/connections/{id}/poll:
     post: { summary: Poll a connection now (read-only; refused when ENERGY_CONNECTORS=off), parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: result }, '409': { description: polling switched off } } }
+  /v1/energy/sites/{id}/onboarding:
+    get: { summary: 'Owner onboarding checklist derived from existing records (owner account, location, capacity, equipment serials, warranty, documents, commissioning, data source, first data, freshness, tariffs, maintenance). Read-only, RLS-scoped', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: checklist }, '404': { description: unknown or not permitted } } }
   /v1/energy/sites/{id}/ev-balance:
     get: { summary: EV charging energy at the linked charging site vs site generation and demand. EV energy measured; solar share calculated; grid import unavailable without a utility feed. Advisory only, parameters: [{ name: id, in: path, required: true, schema: { type: string } }, { name: from, in: query, schema: { type: string, format: date } }, { name: to, in: query, schema: { type: string, format: date } }], responses: { '200': { description: ok }, '404': { description: unknown or not permitted } } }
+  /v1/transition/me:
+    get: { summary: 'Tropos Transition: the caller''s jurisdictions, agencies and roles; methodology register (capability transition_mrv)', responses: { '200': { description: ok }, '403': { description: no Transition access }, '503': { description: capability off } } }
+  /v1/transition/jurisdictions/{code}/dashboard:
+    get: { summary: 'Country dashboard from PUBLISHED data: indicators with numerator, denominator, boundary and method; trend; reporting status; data basis', parameters: [{ name: code, in: path, required: true, schema: { type: string, pattern: '^[A-Z]{2}$' } }, { name: period, in: query, schema: { type: string } }, { name: systems, in: query, schema: { type: string } }], responses: { '200': { description: ok }, '400': { description: unknown system }, '404': { description: not a member of this jurisdiction } } }
+  /v1/transition/jurisdictions/{code}/register:
+    get: { summary: 'National renewable energy register (published): commissioned vs pipeline; AC, DC, storage power and energy kept apart', parameters: [{ name: code, in: path, required: true, schema: { type: string, pattern: '^[A-Z]{2}$' } }], responses: { '200': { description: ok }, '404': { description: not a member } } }
+  /v1/transition/jurisdictions/{code}/ndc:
+    get: { summary: 'NDC tracker (published targets); progress only where an energy indicator is linked; economy-wide targets never inferred from energy data', parameters: [{ name: code, in: path, required: true, schema: { type: string, pattern: '^[A-Z]{2}$' } }], responses: { '200': { description: ok }, '404': { description: not a member } } }
+  /v1/transition/jurisdictions/{code}/report:
+    get: { summary: 'Annual report card and machine-readable export (JSON or CSV): indicators, datasets with approval records, methodology register, data basis, disclaimer', parameters: [{ name: code, in: path, required: true, schema: { type: string, pattern: '^[A-Z]{2}$' } }, { name: period, in: query, required: true, schema: { type: string } }, { name: format, in: query, schema: { type: string, enum: [json, csv] } }], responses: { '200': { description: ok }, '404': { description: not a member } } }
+  /v1/transition/jurisdictions/{code}/sharing:
+    post: { summary: 'Country-owned regional sharing decision (publisher role; audited)', parameters: [{ name: code, in: path, required: true, schema: { type: string, pattern: '^[A-Z]{2}$' } }], responses: { '200': { description: updated }, '403': { description: publisher role required }, '404': { description: not a member } } }
+  /v1/transition/submissions:
+    get: { summary: 'Datasets of a jurisdiction (viewers see published and superseded only; RLS)', parameters: [{ name: jurisdiction, in: query, required: true, schema: { type: string } }], responses: { '200': { description: ok }, '404': { description: not a member } } }
+    post: { summary: 'Submit a CSV dataset (contributor of the agency); validated before anything is stored; a correction is a new version', responses: { '201': { description: validated }, '403': { description: contributor of this agency required }, '409': { description: synthetic data not accepted here }, '422': { description: validation issues; nothing stored } } }
+  /v1/transition/submissions/{id}:
+    get: { summary: 'A dataset with its rows and full decision history', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: ok }, '404': { description: unknown or not visible } } }
+  /v1/transition/submissions/{id}/decision:
+    post: { summary: 'Review, return, approve or publish (distinct roles; never on your own submission); publishing supersedes the previous release, which stays readable', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: new state }, '403': { description: role or separation of duties }, '409': { description: invalid transition } } }
+  /v1/transition/regional:
+    get: { summary: 'CARICOM comparison from PUBLISHED data of jurisdictions that opted in; others listed as excluded with the reason', parameters: [{ name: period, in: query, required: true, schema: { type: string } }], responses: { '200': { description: ok }, '403': { description: no Transition access } } }
   /v1/platform/overview:
     get: { summary: 'Platform admin: organisations with counts and states, health, jobs, open incidents, pending approvals (no customer records)', responses: { '200': { description: ok }, '403': { description: platform administrators only } } }
   /v1/platform/users:

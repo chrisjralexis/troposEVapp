@@ -1,5 +1,5 @@
 // npm run demo — the whole Tropos ecosystem on synthetic data with one command (local or private Replit preview).
-//   Core API :4000 · Operations :3000 (Experience Centre at /start.html) · Energy :5174 · Driver (web) :8081
+//   Core API :4000 · Operations :3000 (Experience Centre at /start.html) · Energy :5174 · Transition :5176 · Driver (web) :8081
 // Flags:
 //   --rebuild   re-export the Driver web build even if it looks current
 //   --smoke     start everything, verify health and every Experience Centre link, shut down, exit 0/1
@@ -22,6 +22,7 @@ const APPS = [
   { key: 'api', name: 'Core API', port: 4000, health: '/readyz' },
   { key: 'ops', name: 'Operations', port: 3000, health: '/healthz' },
   { key: 'energy', name: 'Energy', port: 5174, health: '/' },
+  { key: 'transition', name: 'Transition', port: 5176, health: '/healthz' },
   { key: 'driver', name: 'Driver (web)', port: 8081, health: '/' },
 ];
 
@@ -50,6 +51,7 @@ const run = (label, cmdArgs, extraEnv = {}) => {
 const newest = (dir) => { let m = 0; for (const e of readdirSync(dir, { withFileTypes: true })) { if (e.name === 'node_modules' || e.name.startsWith('.')) continue; const p = path.join(dir, e.name); m = Math.max(m, e.isDirectory() ? newest(p) : statSync(p).mtimeMs); } return m; };
 run('Building Operations', ['run', 'build', '-w', 'tropos-operations']);
 run('Building Energy', ['run', 'build', '-w', '@tropos/energy']);
+run('Building Transition', ['run', 'build', '-w', '@tropos/transition']);
 const driverDir = 'apps/driver/dist-demo-live';
 const driverStale = !existsSync(`${driverDir}/index.html`) || Math.max(newest('apps/driver/src'), newest('packages/shared/src')) > statSync(`${driverDir}/index.html`).mtimeMs;
 if (args.has('--rebuild') || driverStale) run('Exporting Tropos Driver for the web (about a minute)', ['run', 'export:web', '-w', 'tropos-driver', '--', '--clear', '--output-dir', 'dist-demo-live'], { EXPO_PUBLIC_TROPOS_API_URL: '/api' });
@@ -61,6 +63,7 @@ const cmds = {
   api: ['npm', ['run', 'start', '-w', '@tropos/core-api'], { PORT: '4000' }],
   ops: ['npm', ['run', 'start', '-w', 'tropos-operations'], { PORT: '3000' }],
   energy: ['npm', ['run', 'start', '-w', '@tropos/energy'], { PORT: '5174' }],
+  transition: ['npm', ['run', 'start', '-w', '@tropos/transition'], { PORT: '5176' }],
   driver: ['node', ['scripts/driver-server.mjs', driverDir, '8081'], {}],
 };
 const kids = new Map();
@@ -113,8 +116,17 @@ if (SMOKE && !stopping) {
     const r = await fetch('http://127.0.0.1:5174/api/v1/auth/dev-login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email }) });
     if (!r.ok) fails.push(`Energy persona ${email} → ${r.status}`);
   }
+  // Tropos Transition: the app, its API proxy and every Transition persona (separate accounts; no commercial tenancy).
+  const trLinks = [...html.matchAll(/data-tr-as="([^"]+)"/g)].map((m) => m[1]);
+  for (const p of ['/', '/healthz']) { const r = await fetch(`http://127.0.0.1:5176${p}`); if (!r.ok) fails.push(`Transition ${p} → ${r.status}`); }
+  for (const email of [...new Set(trLinks)]) {
+    const t = await fetch('http://127.0.0.1:5176/api/v1/auth/dev-login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email }) });
+    const me = t.ok ? await fetch('http://127.0.0.1:5176/api/v1/transition/me', { headers: { authorization: `Bearer ${(await t.json()).token}` } }) : null;
+    if (!me?.ok) fails.push(`Transition persona ${email} → ${me?.status ?? t.status}`);
+  }
+  if (!trLinks.length) fails.push('Experience Centre has no Transition persona links');
   for (const p of ['/', '/api/v1/sites']) { const r = await fetch(`http://127.0.0.1:8081${p}`); if (!r.ok) fails.push(`Driver ${p} → ${r.status}`); }
   if ((await fetch('http://127.0.0.1:8081/..%2f..%2fpackage.json')).status === 200 && (await (await fetch('http://127.0.0.1:8081/..%2f..%2fpackage.json')).text()).includes('"workspaces"')) fails.push('Driver server served a file outside its build directory');
-  console.log(`\n  Experience Centre links checked: ${ops.length} Operations roles, ${new Set(asLinks).size} Energy and Driver personas, ${apiLinks.length} API, Driver`);
+  console.log(`\n  Experience Centre links checked: ${ops.length} Operations roles, ${new Set(asLinks).size} Energy and Driver personas, ${new Set(trLinks).size} Transition personas, ${apiLinks.length} API, Driver`);
   if (fails.length) { console.error('  ✗ ' + fails.join('\n  ✗ ')); stop(1); } else { console.log('  ✓ all links resolve; shutting down\n'); stop(0); }
 }

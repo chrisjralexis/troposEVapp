@@ -33,7 +33,9 @@ describe('Tropos Energy API', () => {
     const planned = r.json.data.find((s: any) => s.id === 'esite_reap_200kwac');
     expect(planned.generationKwh).toBeNull(); // Phase 5.2: no data is null, never 0 (was toBe(0), which encoded the defect)
     expect(planned.lifecycle).toBe('planned');
-    expect(planned.commissionedOn).toBe('2027-06-30');
+    // Phase 6 WS5: the fixture had an invented date (2027-06-30); the facility is planned with no commissioning date known.
+    expect(planned.commissionedOn).toBeNull();
+    expect(planned.recordKind).toBe('project');
     expect(r.json.data.find((s: any) => s.id === 'esite_coral_resort').lifecycle).toBe('operating');
     expect(planned.dataCompleteness).toBe(0);
     expect(planned.performanceRatio).toBeNull();

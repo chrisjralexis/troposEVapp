@@ -24,8 +24,9 @@ async function endOpenSessions(request: APIRequestContext, email: string) {
   }
 }
 
+// Each violation names its rule and the offending element(s), so a CI failure is diagnosable from the log alone.
 const serious = async (page: Page) => (await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze()).violations
-  .filter((v) => v.impact === 'serious' || v.impact === 'critical').map((v) => v.id);
+  .filter((v) => v.impact === 'serious' || v.impact === 'critical').map((v) => `${v.id} [${v.nodes.slice(0, 3).map((n) => n.target.join(' ')).join(' | ')}]`);
 
 test('tabs have recognisable names and announce the current screen', async ({ page }) => {
   await signIn(page);
@@ -74,6 +75,20 @@ test('no serious accessibility violations on the main Driver screens at 320 × 5
   const found: string[] = [];
   found.push(...(await serious(page)).map((v) => `home:${v}`));
   await page.getByText('Map', { exact: true }).last().click();
+  // Audit the settled screen. The station pop-up fades in (Leaflet opacity transition); auditing mid-fade measured
+  // partial-opacity text as low contrast (a CI run failed intermittently). Wait until it is fully opaque.
+  await expect(page.getByText(/\d+ CHARGERS · \d+ PUBLIC/)).toBeVisible();
+  // Markers and clusters fade in the same way (Leaflet.markercluster): every overlay must be fully opaque first.
+  const overlays = page.frameLocator('iframe').locator('.leaflet-popup, .leaflet-marker-icon');
+  // The map can re-cluster shortly after loading (new icons fade in again), so require the same fully opaque
+  // marker layer on two consecutive checks before auditing. axe itself runs once; nothing is retried until it passes.
+  let last = '';
+  await expect.poll(async () => {
+    const snap = await overlays.evaluateAll((els) => (els.every((el) => getComputedStyle(el).opacity === '1') ? els.map((el) => el.outerHTML).join('') : 'animating'));
+    const stable = snap !== 'animating' && snap === last;
+    last = snap;
+    return stable;
+  }, { timeout: 10_000, intervals: [400] }).toBe(true);
   found.push(...(await serious(page)).map((v) => `map:${v}`));
   await page.getByText('Account', { exact: true }).click();
   found.push(...(await serious(page)).map((v) => `account:${v}`));

@@ -42,6 +42,7 @@ Defaults per `DEPLOYMENT_PROFILE`; each can be narrowed with `CAP_<NAME>`. `live
 | Notifications (`notifications`) | live | live | live | live | live | live |
 | Reporting (`reporting`) | live | live | live | live | live | live |
 | Platform administration (`platform_admin`) | live | live | live | live | live | live |
+| Tropos Transition (energy-transition MRV) (`transition_mrv`) | live | live | off | off | off | off |
 
 ## 3 · Integration verification register
 
@@ -105,6 +106,7 @@ From the configuration schema (`services/core-api/src/config.ts`). Production re
 | `S3_REGION` | `z.string().optional()` |
 | `PAYMENT_WEBHOOK_SECRET` | `z.string().default(<development only>)` |
 | `UPLOAD_SCANNER` | `z.enum(['none', 'clamav']).default('none')` |
+| `REPORTS_INCLUDE_SYNTHETIC` | `z.enum(['on', 'off']).optional()` |
 | `CLAMAV_HOST` | `z.string().default('127.0.0.1')` |
 | `CLAMAV_PORT` | `z.coerce.number().int().default(3310)` |
 | `ENERGY_CONNECTORS` | `z.enum(['off', 'on']).default('off')` |

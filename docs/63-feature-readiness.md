@@ -107,3 +107,27 @@ Test paths:
 | Demo mode shows design samples | Labelled "DEMO DATA"; intentional | Keep |
 | Replit path unverified since Phase 3 | Developer convenience only | Verify or remove from docs |
 | No real clamd, bucket, IdP or CSMS in CI | Integration risk | Staging environment (Phase 6 A) |
+
+## Phase 6 additions (3 Dec 2026)
+
+| Function | Status | Evidence |
+|---|---|---|
+| Institutional reports exclude synthetic data outside demo; every report states its data basis and why it is not official | IT | `report-integrity` (12); `config` guard (production refuses `REPORTS_INCLUDE_SYNTHETIC=on`) |
+| Energy portfolio and site page use the same local calendar per site; missing data never shown as 0 | IT | `report-integrity` |
+| Card capture and top-up never repeated after an unconfirmed provider outcome; charger commands never resent after a timeout | IT | `ambiguous-outcomes` (3) |
+| Upgrade preflight for unique-constraint migrations | IT (manual run) | `scripts/upgrade-preflight.mjs`; RC-1 → Phase 6 upgrade on 3 Dec 2026 |
+| Deployment verification on real accounts (`cli.mjs verify`) | IT / EXT | `verify-env` (4); real services not yet provisioned |
+| Owner onboarding checklist; record kinds (synthetic, project, client) | IT | `energy-pilot`; Energy e2e |
+| REAP St Andrew facility as a planned project record | IT / OWN | `energy-pilot`; facts to be confirmed by REAP (docs/56 §1) |
+| Vendor backfill and outage recovery | IT / EXT | `energy-pilot` (contiguous windows); no real vendor connected |
+| Operations revenue never mixes currencies or zero-fills | IT | `apps/operations/tests/format.test.ts` |
+| Hardware-in-the-loop verifier | IU / EXT | `scripts/hil-verify.mjs` (run on synthetic data only) |
+| Driver native builds and device tests | OUT / OWN | Procedure in docs/70; needs REAP's Apple, Google and Expo accounts |
+| **Tropos Transition:** dashboard, register, NDC tracker, CSV submissions, review → publish with separation of duties, immutability, regional opt-in, report card | IT / SIM | `transition` (15), shared `transition` (9), e2e `transition` (3, axe); **synthetic data only** |
+| Tropos Transition with real institutions | OWN / EXT | Needs data agreements, approved methodology, hosting decision (docs/69 §5) |
+| Tropos Transition monthly series, uncertainty, API ingestion, public release pages | OUT | docs/69 §3 |
+
+**Debt added or changed:**
+- `OpsApp.tsx` is still large (first extraction done; next steps in the progress doc §6).
+- Transition is annual-only.
+- Upgraded demo databases should be reseeded so that the REAP facility becomes a `project` record.

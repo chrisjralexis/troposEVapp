@@ -65,14 +65,19 @@ async function pollOne(deps: Deps, c: Row, env: NodeJS.ProcessEnv, fetchImpl: ty
     await set(`poll_state='auth_failed', last_error=$2, last_attempt_at=$3`, ['credential not configured for this environment', now.toISOString()]);
     return { id, outcome: 'no_credential' };
   }
-  const from = new Date(Math.max(
-    c.cursor_at ? new Date(c.cursor_at as string).getTime() - 3_600_000 : now.getTime() - 86_400_000,
-    now.getTime() - conn.maxWindowDays * 86_400_000));
+  // Window: from the cursor (1-hour overlap) for at most maxWindowDays. Before Phase 6 the start was clamped to
+  // now − maxWindowDays, so an outage longer than one window left a permanent gap. Now a connection that is behind
+  // walks forward one window per poll (within the daily quota) until it reaches the present: backfill and outage
+  // recovery are the same mechanism. A historical backfill is started by moving the cursor back (…/backfill).
+  const start = c.cursor_at ? new Date(c.cursor_at as string).getTime() - 3_600_000 : now.getTime() - 86_400_000;
+  const from = new Date(start);
+  const to = new Date(Math.min(start + conn.maxWindowDays * 86_400_000, now.getTime()));
+  const behind = to.getTime() < now.getTime(); // this window is wholly in the past
   let requests = 0;
   // The site's own time zone (vendors take a fixed offset per request; computed for this window).
   const siteRow = (await deps.db.sys((q) => q.query<Row>('SELECT dc_kwp, timezone FROM energy_sites WHERE id=$1', [c.energy_site_id]))).rows[0];
   const TZ = zoneOffsetHours(String(siteRow?.timezone ?? 'UTC'), from);
-  const attempt = async (credential: string) => { requests++; return conn.fetchWindow({ sourceRef: c.scope_ref as string, from, to: now, credential, tzOffsetH: TZ, baseUrl: conn.key === 'huawei.fusionsolar' ? deps.cfg.HUAWEI_BASE_URL : deps.cfg.SOLAREDGE_BASE_URL }, fetchImpl); };
+  const attempt = async (credential: string) => { requests++; return conn.fetchWindow({ sourceRef: c.scope_ref as string, from, to, credential, tzOffsetH: TZ, baseUrl: conn.key === 'huawei.fusionsolar' ? deps.cfg.HUAWEI_BASE_URL : deps.cfg.SOLAREDGE_BASE_URL }, fetchImpl); };
 
   let payload: unknown;
   let rotated = false;
@@ -131,8 +136,13 @@ async function pollOne(deps: Deps, c: Row, env: NodeJS.ProcessEnv, fetchImpl: ty
     return { duplicate: false, stored };
   });
   const lastData = [...rows].reverse().find((r) => r.quality !== 'missing')?.intervalStart ?? null;
+  // A past window that parsed is settled: the cursor moves to its end even if it held no data (night, outage), so an
+  // empty window never stalls the walk. Its missing intervals stay missing (never zero). An unparseable window is
+  // NOT skipped: the cursor stays and the raw payload is kept for review. While behind, poll again soon.
+  const nextCursor = behind && !normaliseError ? to.toISOString() : lastData;
+  const nextAt = new Date(now.getTime() + (behind && !normaliseError ? Math.min(interval, 120) : interval) * 1000);
   await set(`poll_state=$2, last_error=$3, last_attempt_at=$4, last_success_at=$4, next_attempt_at=$5, consecutive_failures=0, cursor_at=coalesce($6::timestamptz, cursor_at), requests_day=$7, requests_count=$8`,
-    [normaliseError ? 'failing' : 'ok', normaliseError, now.toISOString(), new Date(now.getTime() + interval * 1000).toISOString(), lastData, today, used + requests]);
+    [normaliseError ? 'failing' : 'ok', normaliseError, now.toISOString(), nextAt.toISOString(), nextCursor, today, used + requests]);
   if (normaliseError) deps.alerts.alert(`energy.connection.payload.${id}`, `${conn.vendor} payload for ${id} could not be normalised (raw kept): ${normaliseError}`);
   return { id, outcome: res.duplicate ? 'duplicate' : normaliseError ? 'failed' : 'ok', rows: res.stored, ...(normaliseError ? { error: normaliseError } : {}) };
 }

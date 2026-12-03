@@ -1,11 +1,11 @@
 import type { Hono } from 'hono';
 import { z } from 'zod';
-import { avoidedTransportKg, CURRENCY_MINOR_DIGITS, emissionFactor, fromMinor, MIN_AGGREGATE_GROUP, money, type CurrencyCode, type Money } from '@tropos/shared';
+import { avoidedTransportKg, CURRENCY_MINOR_DIGITS, fromMinor, MIN_AGGREGATE_GROUP, money, type CurrencyCode, type Money } from '@tropos/shared';
 import type { Deps, Env } from './common';
 import { audit, num, queryParams, requireAuth, localStart, localMonthStart } from './common';
 import { ctxFor, hasPerm } from '../auth/principal';
 import { ApiError } from '../http/errors';
-import { suppressGroups, territoryScope } from '../services/aggregate';
+import { dataBasis, reportBasis, sourceOf, suppressGroups, territoryFactor, territoryScope } from '../services/aggregate';
 
 type Row = Record<string, unknown>;
 const Q = z.object({ from: z.iso.date().optional(), to: z.iso.date().optional() });
@@ -42,7 +42,9 @@ export function registerReports(app: Hono<Env>, deps: Deps) {
     const { from, to } = period(queryParams(c, Q));
     const terr = await territoryScope(deps, p, c.req.query('territory'));
     const args = [from.toISOString(), to.toISOString(), terr.code];
-    const inTerr = `cs.state='completed' AND cs.ended_at >= $1 AND cs.ended_at < $2 AND s.territory = $3`;
+    const b = reportBasis(deps);
+    const inTerrAll = `cs.state='completed' AND cs.ended_at >= $1 AND cs.ended_at < $2 AND s.territory = $3`;
+    const inTerr = `${inTerrAll} AND ${b.sessions('cs')}`;
     const r = await deps.db.sys(async (q) => ({
       totals: (await q.query<Row>(`SELECT count(*) n, sum(cs.meter_stop_wh - cs.meter_start_wh)/1000.0 kwh, bool_or(cs.simulated) sim FROM charging_sessions cs JOIN sites s ON s.id=cs.site_id WHERE ${inTerr}`, args)).rows[0]!,
       parish: (await q.query<Row>(`SELECT s.parish, count(*) n, sum(cs.meter_stop_wh - cs.meter_start_wh)/1000.0 kwh FROM charging_sessions cs JOIN sites s ON s.id=cs.site_id WHERE ${inTerr} GROUP BY 1 ORDER BY 1`, args)).rows,
@@ -54,12 +56,17 @@ export function registerReports(app: Hono<Env>, deps: Deps) {
         sum(k.power_kw) FILTER (WHERE s.lifecycle='live') installed_kw
         FROM sites s LEFT JOIN chargers c ON c.site_id=s.id LEFT JOIN connectors k ON k.charger_id=c.id WHERE s.territory = $1`, [terr.code])).rows[0]!,
       vehicles: (await q.query<Row>(`SELECT count(*) n FROM vehicles v JOIN tenants t ON t.id=v.tenant_id WHERE t.territory = $1`, [terr.code])).rows[0]!,
-      solarGen: (await q.query<Row>(`SELECT sum(i.generation_kwh) FILTER (WHERE i.quality NOT IN ('missing','suspect')) kwh, count(DISTINCT i.energy_site_id) n, bool_and(i.quality='simulated') sim
-        FROM energy_intervals i JOIN energy_sites e ON e.id=i.energy_site_id WHERE i.interval_start >= $1 AND i.interval_start < $2 AND e.territory = $3`, args)).rows[0]!,
+      // Any simulated interval makes the total simulated (bool_or: a mix is never "reported").
+      solarGen: (await q.query<Row>(`SELECT sum(i.generation_kwh) FILTER (WHERE i.quality NOT IN ('missing','suspect')) kwh, count(DISTINCT i.energy_site_id) n, bool_or(i.quality='simulated') sim
+        FROM energy_intervals i JOIN energy_sites e ON e.id=i.energy_site_id WHERE i.interval_start >= $1 AND i.interval_start < $2 AND e.territory = $3 AND ${b.intervals('i')}`, args)).rows[0]!,
+      excluded: b.includeSynthetic ? null : (await q.query<Row>(`SELECT
+          (SELECT count(*) FROM charging_sessions cs JOIN sites s ON s.id=cs.site_id WHERE ${inTerrAll} AND cs.simulated) sessions,
+          (SELECT count(*) FROM energy_intervals i JOIN energy_sites e ON e.id=i.energy_site_id WHERE i.interval_start >= $1 AND i.interval_start < $2 AND e.territory = $3 AND i.quality='simulated') intervals`, args)).rows[0]!,
     }));
     await deps.db.sys((q) => audit(q, c, { tenantId: p.memberships[0]?.tenantId ?? null, action: 'report.national.generated', category: 'data_access', detail: { from: from.toISOString(), to: to.toISOString(), territory: terr.code } }));
-    const factor = (() => { try { return emissionFactor(terr.emissionFactorId ?? undefined); } catch { return emissionFactor(); } })();
+    const factor = territoryFactor(terr.emissionFactorId);
     const days = (to.getTime() - from.getTime()) / 86_400_000;
+    const simSessions = !!r.totals.sim, simSolar = !!r.solarGen.sim;
     const sessions = num(r.totals.n);
     const totalSuppressed = sessions > 0 && sessions < MIN_AGGREGATE_GROUP;
     const groups = (rows: Row[], key: string) => suppressGroups(rows.map((x) => ({ key: x[key], n: num(x.n), kwh: num(x.kwh) })))
@@ -73,8 +80,8 @@ export function registerReports(app: Hono<Env>, deps: Deps) {
       disclosure: { minGroupSize: MIN_AGGREGATE_GROUP, secondarySuppression: true, personalData: 'none',
         scope: `Tropos-connected chargers in ${terr.name} only — not a census of all chargers, and not national utility or grid data` },
       infrastructure: { liveSites: num(r.infra.live_sites), plannedSites: num(r.infra.planned_sites), connectors: num(r.infra.connectors), dcConnectors: num(r.infra.dc_connectors), installedKw: num(r.infra.installed_kw), source: 'reported' },
-      utilisation: totalSuppressed ? { sessions: null, energyKwh: null, suppressed: true, source: 'measured', simulated: !!r.totals.sim }
-        : { sessions, energyKwh: Math.round(kwh * 10) / 10, suppressed: false, source: 'measured', simulated: !!r.totals.sim },
+      utilisation: totalSuppressed ? { sessions: null, energyKwh: null, suppressed: true, source: sourceOf(simSessions, 'measured'), simulated: simSessions }
+        : { sessions, energyKwh: Math.round(kwh * 10) / 10, suppressed: false, source: sourceOf(simSessions, 'measured'), simulated: simSessions },
       byParish: groups(r.parish, 'parish'),
       byNetwork: groups(r.network, 'network'),
       loadProfile: {
@@ -82,16 +89,18 @@ export function registerReports(app: Hono<Env>, deps: Deps) {
         methodology: 'session energy attributed to local start hour, averaged per day (upper-bound proxy for charging peak); hours with fewer than the minimum group are withheld',
         hours: hours.map((h) => ({ hour: h.hour, avgKw: h.suppressed || totalSuppressed ? null : Math.round((h.kwh / days) * 10) / 10, suppressed: h.suppressed || totalSuppressed })),
       },
-      emissions: totalSuppressed ? { avoidedKgCo2: null, suppressed: true, source: 'estimated', emissionFactorId: factor.id, factorStatus: factor.status } : {
-        avoidedKgCo2: Math.round(avoidedTransportKg(kwh, FLEET_KM_PER_KWH, ICE_L_PER_100KM, factor)), source: 'estimated', emissionFactorId: factor.id, factorStatus: factor.status,
+      emissions: !factor ? { avoidedKgCo2: null, suppressed: totalSuppressed, source: 'unavailable', emissionFactorId: null, factorStatus: null, note: `No emission factor is configured for ${terr.name}; no other territory's factor is substituted.` }
+        : totalSuppressed ? { avoidedKgCo2: null, suppressed: true, source: 'estimated', emissionFactorId: factor.id, factorStatus: factor.status } : {
+        avoidedKgCo2: Math.round(avoidedTransportKg(kwh, FLEET_KM_PER_KWH, ICE_L_PER_100KM, factor)), source: 'estimated', inputSource: sourceOf(simSessions, 'measured'), emissionFactorId: factor.id, factorStatus: factor.status,
         assumptions: { kmPerKwh: FLEET_KM_PER_KWH, iceLitresPer100km: ICE_L_PER_100KM, gridKgCo2PerKwh: factor.gridKgCo2PerKwh },
       },
       adoption: { tropoRegisteredEvs: num(r.vehicles.n), source: 'reported', note: 'Vehicles registered on Tropos — not the national vehicle registry' },
       renewables: solarN === 0 ? { suppressed: false, monitoredSites: 0, generationKwh: null, avoidedKgCo2: null, source: 'unavailable', note: 'No Tropos-monitored installations in this territory and period' }
         : solarN < MIN_AGGREGATE_GROUP
           ? { suppressed: true, note: `Fewer than ${MIN_AGGREGATE_GROUP} monitored sites — figures withheld to protect individual clients` }
-          : { suppressed: false, monitoredSites: solarN, generationKwh: r.solarGen.kwh == null ? null : Math.round(num(r.solarGen.kwh)), avoidedKgCo2: r.solarGen.kwh == null ? null : Math.round(num(r.solarGen.kwh) * factor.gridKgCo2PerKwh),
-              source: r.solarGen.sim ? 'simulated' : 'reported', emissionSource: 'estimated', note: 'Tropos-monitored installations only, not national generation' },
+          : { suppressed: false, monitoredSites: solarN, generationKwh: r.solarGen.kwh == null ? null : Math.round(num(r.solarGen.kwh)), avoidedKgCo2: r.solarGen.kwh == null || !factor ? null : Math.round(num(r.solarGen.kwh) * factor.gridKgCo2PerKwh),
+              source: sourceOf(simSolar, 'reported'), emissionSource: factor ? 'estimated' : 'unavailable', note: 'Tropos-monitored installations only, not national generation' },
+      dataBasis: dataBasis(b, { containsSynthetic: simSessions || simSolar, excludedSyntheticSessions: num(r.excluded?.sessions), excludedSyntheticIntervals: num(r.excluded?.intervals), factor }),
     });
   });
 

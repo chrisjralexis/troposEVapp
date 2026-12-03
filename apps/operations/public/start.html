@@ -96,6 +96,18 @@
       </ul>
     </article>
     <article class="card">
+      <div class="head"><span class="kicker">WEB · GOVERNMENT &amp; REGIONAL</span></div>
+      <h2>Tropos Transition</h2>
+      <p>Energy transition and climate intelligence: national dashboard, project register, NDC tracker, data submissions with review and approval, and regional comparison. Synthetic data only.</p>
+      <ul class="roles">
+        <li><a data-app="transition" data-as="transition.publisher@example.invalid" data-tr-as="transition.publisher@example.invalid" href="#">Ministry energy director <small>Grenada · publisher</small></a></li>
+        <li><a data-app="transition" data-as="transition.reviewer@example.invalid" data-tr-as="transition.reviewer@example.invalid" href="#">Regulator analyst <small>Grenada · reviewer</small></a></li>
+        <li><a data-app="transition" data-as="transition.contributor@example.invalid" data-tr-as="transition.contributor@example.invalid" href="#">Utility data officer <small>Grenada · contributor</small></a></li>
+        <li><a data-app="transition" data-as="transition.viewer@example.invalid" data-tr-as="transition.viewer@example.invalid" href="#">Statistics officer <small>Grenada · viewer</small></a></li>
+        <li><a data-app="transition" data-as="transition.regional@example.invalid" data-tr-as="transition.regional@example.invalid" href="#">Regional analyst <small>CARICOM comparison</small></a></li>
+      </ul>
+    </article>
+    <article class="card">
       <div class="head"><span class="kicker">WEB · PLATFORM</span></div>
       <h2>Platform administration</h2>
       <p>Organisations, subscriptions, integrations and their verification level, territories, approvals and incidents.</p>
@@ -105,6 +117,20 @@
         <li><a data-app="api" data-path="/v1/capabilities" href="#">Deployment capabilities <small>JSON</small></a></li>
       </ul>
     </article>
+  </section>
+
+  <h3>ENERGY TRANSITION JOURNEYS</h3>
+  <p class="lede">Tropos Transition for governments, utilities, regulators and regional institutions. <strong>All data is synthetic</strong>: Grenada figures are invented, and Islands A and B are fictional. Nothing implies official or government-supplied data.</p>
+  <section class="flows">
+    <div><h4>Government data submission to approved report</h4><ol>
+      <li><a data-app="transition" data-as="transition.contributor@example.invalid" data-tr-as="transition.contributor@example.invalid" data-hash="#/submissions/GD" href="#">Utility data officer</a> → Data submissions: submit a generation CSV; it is validated before anything is stored (try an empty value marked "reported")</li>
+      <li><a data-app="transition" data-as="transition.reviewer@example.invalid" data-tr-as="transition.reviewer@example.invalid" data-hash="#/review/GD" href="#">Regulator analyst</a> → Review queue: mark it reviewed (or return it with a note)</li>
+      <li><a data-app="transition" data-as="transition.publisher@example.invalid" data-tr-as="transition.publisher@example.invalid" data-hash="#/review/GD" href="#">Ministry energy director</a>: approve, then publish. The earlier release is superseded, not overwritten</li>
+      <li><a data-app="transition" data-as="transition.viewer@example.invalid" data-tr-as="transition.viewer@example.invalid" data-hash="#/reports/GD" href="#">Statistics officer</a> → Reports: the annual report card with datasets, approvals and methods; download CSV</li></ol></div>
+    <div><h4>National progress and regional comparison</h4><ol>
+      <li><a data-app="transition" data-as="transition.viewer@example.invalid" data-tr-as="transition.viewer@example.invalid" data-hash="#/dashboard/GD" href="#">Country dashboard</a>: renewable generation share vs capacity share, each with numerator, denominator and method</li>
+      <li><a data-app="transition" data-as="transition.viewer@example.invalid" data-tr-as="transition.viewer@example.invalid" data-hash="#/ndc/GD" href="#">NDC tracker</a>: energy targets against indicators; economy-wide progress is never inferred</li>
+      <li><a data-app="transition" data-as="transition.regional@example.invalid" data-tr-as="transition.regional@example.invalid" data-hash="#/regional" href="#">Regional analyst</a>: only published data from countries that opted in (Island B has not, so it is excluded)</li></ol></div>
   </section>
 
   <h3>ECOSYSTEM JOURNEYS</h3>

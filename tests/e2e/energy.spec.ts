@@ -31,7 +31,10 @@ test('asset manager sees the portfolio with provenance and opens a site', async 
 test('planned facility shows no data rather than invented figures', async ({ page }) => {
   await signIn(page, 'REAP asset manager');
   await page.getByRole('button', { name: /200 kWac/ }).click();
-  await expect(page.getByText(/target commissioning 2027-06-30/)).toBeVisible();
+  // Phase 6 WS5: REAP's St Andrew facility as a project record; no commissioning date is known (the old fixture invented one).
+  await expect(page.getByText(/223\.2 kWp \/ 200 kW AC · REAP project record/)).toBeVisible();
+  await expect(page.getByText(/planned, not yet commissioned/)).toBeVisible();
+  await expect(page.getByRole('heading', { name: /^Onboarding · \d+ of \d+ steps complete$/ })).toBeVisible();
   await expect(page.getByText('Planned facility — no telemetry until commissioning')).toBeVisible();
   await expect(page.getByText('Add equipment')).toHaveCount(0);
 });

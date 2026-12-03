@@ -3,6 +3,8 @@ import type { ErrorCode } from '@tropos/shared';
 const STATUS: Record<ErrorCode, number> = {
   bad_request: 400, unauthenticated: 401, forbidden: 403, not_found: 404, conflict: 409,
   unprocessable: 422, rate_limited: 429, upstream_unavailable: 503, internal: 500,
+  // An external side effect may have happened but was not confirmed: never retry automatically (Phase 6 WS3).
+  outcome_unknown: 502,
 };
 
 export class ApiError extends Error {

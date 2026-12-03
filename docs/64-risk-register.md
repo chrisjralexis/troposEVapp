@@ -37,3 +37,26 @@ This register replaces the scattered risk notes in the phase reports.
 | R-21 | **Key-person dependency:** most code written in AI-assisted sessions with one owner reviewing | M | H | REAP | Human senior engineer review of the stack before production, using this handover package |
 | R-22 | **Map, routing and push providers not licensed** | M | L | REAP | Choose providers; configuration already supports them |
 | R-23 | **ClamAV and object storage never run for real** (protocol and signing tested with fakes only) | L | M | Eng | Exercise both in staging (Phase 6 A) |
+
+## Phase 6 update (3 Dec 2026)
+
+**Closed or mitigated in Phase 6:**
+
+| ID | Risk | Now | Evidence |
+|---|---|---|---|
+| R-24 | Card capture repeated after a provider timeout (reproduced: 9 captures for one session); top-up or command retried after an unconfirmed outcome | **Closed:** intent recorded first; capture outside the transaction; `outcome_unknown` keeps the idempotency claim; commands recorded as timeout | `ambiguous-outcomes` |
+| R-25 | Synthetic data and mislabelled provenance in institutional reports | **Closed** | `report-integrity` |
+| R-26 | Silent emission-factor fallback to another territory | **Closed** (unavailable instead) | `report-integrity` |
+| R-27 | Portfolio and site figures disagree for a site in another time zone | **Closed** | `report-integrity` |
+| R-28 | Vendor outage longer than one window leaves permanent gaps | **Closed** (walk-forward and backfill) | `energy-pilot` |
+| R-29 | Mixed-currency revenue understated in Operations | **Closed** | Operations `format.test` |
+
+**New open risks:**
+
+| ID | Risk | L | I | Owner | Mitigation, next step |
+|---|---|---|---|---|---|
+| R-30 | **Tropos Transition presented or perceived as official government data** | M | H | REAP | Synthetic labels on every page; a not-official statement with reasons; capability off outside demo. Real use only under a data agreement and after ministry approval of the methodology |
+| R-31 | **Government data governance:** hosting location, retention and sovereignty not decided | M | H | REAP, partner governments | Decide per country before any real data (docs/67 §2, docs/69 §5). In-country hosting may be required |
+| R-32 | **Indicator definitions not yet agreed** with national or regional bodies (CCREEE) | M | M | REAP, institutions | Methodology register at status draft; versioned, so v1 releases are never rewritten |
+| R-33 | **Facility facts unconfirmed:** St Andrew coordinates, serials, meter, commissioning date | M | M | REAP | Onboarding checklist lists each item; the site stays planned until confirmed |
+| R-34 | **`OpsApp.tsx` size slows safe change** (supersedes R-18) | M | M | Eng | Continue the extractions behind tests (progress doc §6) |
