@@ -13,8 +13,8 @@
 
 | # | Workstream (brief §) | Completion criteria | Status | Checkpoint |
 |---|---|---|---|---|
-| 1 | Release-manifest integrity (§3) | Findings reproduced as the app role; every new release has exactly one database-verified manifest; legacy handled explicitly | **Done** | WS1 commit |
-| 2 | Monthly analytics (§4) | Series API and charts; complete / YTD / partial distinguished; gaps never zero; stocks never summed | Next | |
+| 1 | Release-manifest integrity (§3) | Findings reproduced as the app role; every new release has exactly one database-verified manifest; legacy handled explicitly | **Done** | `99dab17` |
+| 2 | Monthly analytics (§4) | Series API and charts; complete / YTD / partial distinguished; gaps never zero; stocks never summed | **Done** | WS2 commit |
 | 3 | Methodology governance and uncertainty, data-quality dashboard (§6–7) | Per-jurisdiction approvals, append-only, separation of duties; uncertainty fields with documented propagation | | |
 | 4 | Submission templates and wizard (§8) | Per-jurisdiction templates; preview; workshop package | | |
 | 5 | NDC and project intelligence (§5, §9) | Milestones, actions, policies; project stages and pipeline | | |
@@ -63,3 +63,43 @@ The seed now writes real manifests for its published fixtures.
 **Evidence:**
 - `transition-release` (7 tests) passes on PGlite and PostgreSQL 16; `transition` and `transition-integrity` still pass.
 - **Upgrade drill:** a database built and seeded by `1366353` passed preflight, then 0030 registered its 10 published releases as legacy and created no manifests.
+
+## 2. Monthly analytics (§4): done
+
+**Shared** (`packages/shared/src/domain/transition.ts`):
+- `derivePeriod(monthly, year, throughMonth)` covers January to the given month. Flows are summed only when every month is present; stocks take the last month's level and are never summed.
+- `deriveAnnual` is the twelve-month case of `derivePeriod`.
+- `monthRange` lists the months between two labels.
+
+**API:** `GET /v1/transition/jurisdictions/:code/series?granularity=monthly|annual&from&to&systems&bySystem=1`.
+- **Monthly view.** Each month is computed from that month's published datasets.
+  - A month without data has `hasData: false`, a reason, and every indicator `null`.
+  - Points also carry same-month-previous-year values and a per-system renewable share.
+- **Annual view.** Each year has a `basis`:
+  - `annual_dataset` or `derived_12_months` (a complete year);
+  - `year_to_date`, which runs through the **last month whose coverage is complete**. Later incomplete months are named in the notes. The year is compared only with the same months of the previous year (`ytdComparison`).
+- Every point carries each indicator's value, unit, status, coverage, method, input status and reason.
+- **Dashboard.** It now defaults to the latest *complete* year; previously it would have defaulted to 2026, a part-year. The annual trend never plots a year-to-date figure as a year.
+
+**Synthetic monthly fixtures** (`TRANSITION_MONTHLY_DATASETS`):
+- Grenada, January 2025 to October 2026. The 2025 months sum exactly to the published 2025 annual figures.
+- **October 2026 is deliberately incomplete:** Petite Martinique did not report.
+- Capacity is reported at quarter ends only. The months in between are gaps and are never carried forward.
+
+**App: "Monthly analytics":**
+- Filters: monthly or annual view, from/to, and boundary (national or a single system).
+- Six charts, each with a table view and gaps drawn as hatched markers, never zero:
+  - renewable share;
+  - generation by source;
+  - electricity supplied;
+  - capacity level;
+  - storage level;
+  - diesel CO₂ (factor unverified).
+- A year-on-year and per-system table.
+- An annual table labelling complete years versus year to date.
+
+**Outdated text fixed:** the dashboard's annual trend still described the generation share as "% of net generation plus imports", which was the retired 1.0 definition.
+
+**Evidence:**
+- `transition` grew to 20 tests (4 new: gaps, monthly sum equals annual, levels never summed, year-to-date and dashboard default, year-on-year and by-system, plus negatives). They pass on PGlite and PostgreSQL.
+- The Transition e2e spec has 9 tests (new: analytics, with axe).

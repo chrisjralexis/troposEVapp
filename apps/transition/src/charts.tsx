@@ -43,12 +43,13 @@ export function MixChart({ mix, period }: { mix: { technology: string; renewable
   );
 }
 
-export function TrendChart({ trend }: { trend: { period: string; reGenerationShare: number | null; reCapacityShare: number | null }[] }) {
+export function TrendChart({ trend: all }: { trend: { period: string; reGenerationShare: number | null; reCapacityShare: number | null; basis?: string }[] }) {
   const [table, setTable] = useState(false);
+  const trend = all.filter((t) => t.basis !== 'year_to_date');
   return (
     <section className="card" aria-labelledby="trend-h">
       <div className="row" style={{ justifyContent: 'space-between' }}>
-        <div><h2 id="trend-h">Renewable generation share by year</h2><div className="sub">% of net generation plus imports, from published data only.</div></div>
+        <div><h2 id="trend-h">Renewable generation share by year</h2><div className="sub">% of net generation (generation only; imports excluded), complete years from published data. A year to date is shown in Monthly analytics, not here.</div></div>
         <button onClick={() => setTable((x) => !x)} aria-pressed={table}>{table ? 'Show chart' : 'Show table'}</button>
       </div>
       {table || trend.length === 0 ? (

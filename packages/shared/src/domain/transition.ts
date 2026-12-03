@@ -297,7 +297,18 @@ export function computeIndicators(obs: Observation[], systems: string[], opts: {
  * summed. Anything less is unavailable for the year.
  */
 export function deriveAnnual(monthly: Observation[], year: string): { rows: Observation[]; notes: string[] } {
-  const months = Array.from({ length: 12 }, (_, i) => `${year}-${String(i + 1).padStart(2, '0')}`);
+  const r = derivePeriod(monthly, year, 12);
+  return { rows: r.rows, notes: r.complete ? ['Annual figures derived from twelve monthly datasets (flows summed; stocks at December).'] : r.notes };
+}
+
+/**
+ * Derive figures for January..`throughMonth` of `year` from monthly observations (year-to-date; 12 = full year).
+ * Flows are summed only when every month in the range is present for the same system, metric and technology;
+ * stocks take the level at `throughMonth` and are never summed. Anything less is unavailable — never interpolated.
+ */
+export function derivePeriod(monthly: Observation[], year: string, throughMonth: number): { rows: Observation[]; notes: string[]; complete: boolean } {
+  const months = Array.from({ length: throughMonth }, (_, i) => `${year}-${String(i + 1).padStart(2, '0')}`);
+  const last = months.at(-1)!;
   const inYear = monthly.filter((o) => months.includes(o.period));
   const keys = [...new Set(inYear.map((o) => `${o.systemId ?? ''}|${o.metric}|${o.technology}`))];
   const rows: Observation[] = []; const incomplete: string[] = [];
@@ -307,18 +318,27 @@ export function deriveAnnual(monthly: Observation[], year: string): { rows: Obse
     const base = { systemId: sys || null, period: year, metric, technology };
     if (isFlow(metric)) {
       const byMonth = months.map((m) => series.filter((o) => o.period === m));
-      if (byMonth.some((x) => x.length !== 1)) { incomplete.push(`${k} (${byMonth.filter((x) => x.length === 1).length}/12 months)`); rows.push({ ...base, value: null, dataStatus: 'unavailable', coverage: 'complete' }); continue; }
+      if (byMonth.some((x) => x.length !== 1)) { incomplete.push(`${k} (${byMonth.filter((x) => x.length === 1).length}/${throughMonth} months)`); rows.push({ ...base, value: null, dataStatus: 'unavailable', coverage: 'complete' }); continue; }
       const xs = byMonth.map((x) => x[0]!);
       if (xs.every((o) => declOf(o) === 'not_applicable')) { rows.push({ ...base, value: null, dataStatus: 'reported', coverage: 'not_applicable' }); continue; }
       if (xs.some((o) => o.value == null && declOf(o) !== 'not_applicable')) { rows.push({ ...base, value: null, dataStatus: 'unavailable', coverage: 'complete' }); continue; }
       rows.push({ ...base, value: sum(xs), dataStatus: weakest(xs.filter((o) => o.value != null).map((o) => o.dataStatus)) ?? 'reported', coverage: xs.some((o) => declOf(o) === 'partial') ? 'partial' : 'complete' });
     } else {
-      const dec = series.filter((o) => o.period === `${year}-12`);
-      if (dec.length !== 1) { incomplete.push(`${k} (no December level)`); rows.push({ ...base, value: null, dataStatus: 'unavailable', coverage: 'complete' }); continue; }
-      rows.push({ ...dec[0]!, period: year });
+      const end = series.filter((o) => o.period === last);
+      if (end.length !== 1) { incomplete.push(`${k} (no ${last} level)`); rows.push({ ...base, value: null, dataStatus: 'unavailable', coverage: 'complete' }); continue; }
+      rows.push({ ...end[0]!, period: year });
     }
   }
-  return { rows, notes: incomplete.length ? [`Annual figures derived from months are unavailable where months are missing: ${incomplete.slice(0, 6).join(', ')}${incomplete.length > 6 ? '…' : ''}.`] : ['Annual figures derived from twelve monthly datasets (flows summed; stocks at December).'] };
+  const label = throughMonth === 12 ? 'Annual figures derived from months' : `Year-to-date figures (January–${last})`;
+  return { rows, complete: incomplete.length === 0, notes: incomplete.length ? [`${label} are unavailable where months are missing: ${incomplete.slice(0, 6).join(', ')}${incomplete.length > 6 ? '…' : ''}.`] : [`${label}: flows summed over ${throughMonth} month(s); stocks at ${last}.`] };
+}
+
+/** Months between two YYYY-MM labels inclusive (max 120). */
+export function monthRange(from: string, to: string): string[] {
+  const out: string[] = []; let [y, m] = from.split('-').map(Number) as [number, number];
+  const [ty, tm] = to.split('-').map(Number) as [number, number];
+  while ((y < ty || (y === ty && m <= tm)) && out.length < 120) { out.push(`${y}-${String(m).padStart(2, '0')}`); m++; if (m > 12) { m = 1; y++; } }
+  return out;
 }
 
 // ── Submission CSV validation ──

@@ -131,3 +131,22 @@ test('a corrected dataset supersedes the earlier release, which stays readable; 
   await page.goto(`${BASE}/#/reports/GD`);
   await expect(page.getByText(/release manifest [0-9a-f]{12}…/)).toBeVisible();
 });
+
+// ── Phase 6.2 ──
+
+test('monthly analytics: an incomplete month is a gap, not zero; a part year is labelled year to date; accessible', async ({ page }) => {
+  await as(page, 'transition.viewer@example.invalid', '#/analytics/GD');
+  await expect(page.getByRole('heading', { name: 'Monthly and annual analytics' })).toBeVisible();
+  await page.getByRole('button', { name: 'Show table' }).first().click();
+  const oct = page.getByRole('row').filter({ hasText: '2026-10' }).first();
+  await expect(oct).toContainText('—');
+  await expect(oct).not.toContainText(/\b0\.0\b/);
+  await expect(page.getByRole('row').filter({ hasText: '2026-09' }).first()).toContainText(/\d+\.\d/);
+  const r = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
+  expect(r.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical').map((v) => v.id)).toEqual([]);
+  await page.getByLabel('View').selectOption('annual');
+  await expect(page.getByRole('row').filter({ hasText: /^2026/ }).last()).toContainText('Year to date (January–09)');
+  await expect(page.getByRole('row').filter({ hasText: /^2025/ }).last()).toContainText('Complete year');
+  await page.getByLabel('Boundary').selectOption({ label: 'Carriacou' });
+  await expect(page.getByText(/to 2026/).first()).toBeVisible();
+});

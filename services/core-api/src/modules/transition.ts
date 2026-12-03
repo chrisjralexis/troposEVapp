@@ -7,10 +7,10 @@
 // contributor, reviewer and publisher roles; published data is immutable (migration 0027 trigger).
 import type { Hono } from 'hono';
 import { z } from 'zod';
-import { computeIndicators, CURRENT_METHODS, DATASET_KINDS, deriveAnnual, GENERATION_TECH, granularityOf, METHOD_REGISTER_VERSION, ndcProgress, PERIOD_RE, RENEWABLE_TECH, methodFor,
+import { computeIndicators, CURRENT_METHODS, DATASET_KINDS, deriveAnnual, monthRange, GENERATION_TECH, granularityOf, METHOD_REGISTER_VERSION, ndcProgress, PERIOD_RE, RENEWABLE_TECH, methodFor,
   TRANSITION_FACTORS, TRANSITION_METHODS, validateSubmission, type CoverageDecl, type DataStatus, type IndicatorValue, type Observation } from '@tropos/shared';
 import { createHash } from 'node:crypto';
-import { observations, OBS_KINDS, periodInputs, periodsOf, reproduce, writeManifest } from '../services/transition-data';
+import { observations, OBS_KINDS, periodInputs, periodsOf, rangeInputs, reproduce, writeManifest, yearInputs } from '../services/transition-data';
 import type { Deps, Env } from './common';
 import { audit, body, iso, newId, num, requireAuth } from './common';
 import { ApiError, notFound } from '../http/errors';
@@ -94,7 +94,10 @@ export function registerTransition(app: Hono<Env>, deps: Deps) {
       const pub = await published(q, code);
       const avail = periodsOf(pub.used);
       const periods = avail.annual;
-      const period = periodQ ? PERIOD.parse(periodQ) : periods.at(-1) ?? null;
+      // Default: the latest COMPLETE year (annual dataset or twelve months), never a part-year.
+      const complete = [];
+      for (const y of periods) { const b = (await yearInputs(q, pub.used, y)).basis; if (b === 'annual_dataset' || b === 'derived_12_months') complete.push(y); }
+      const period = periodQ ? PERIOD.parse(periodQ) : complete.at(-1) ?? periods.at(-1) ?? null;
       const want = (c.req.query('systems') ?? '').split(',').filter(Boolean);
       const sel = want.length ? want.filter((s) => systems.some((x) => x.id === s)) : systems.map((x) => x.id as string);
       if (want.length && sel.length !== want.length) throw new ApiError('bad_request', 'unknown electricity system for this jurisdiction');
@@ -109,9 +112,12 @@ export function registerTransition(app: Hono<Env>, deps: Deps) {
       }).filter((m) => m.reported);
       const trend = [];
       for (const per of periods) {
-        const ind = computeIndicators((await periodInputs(q, pub.used, per)).obs, sel as string[], { allSystems: all });
-        const g = ind.find((x) => x.indicator === 're_generation_share')!, k = ind.find((x) => x.indicator === 're_capacity_share')!;
-        trend.push({ period: per, reGenerationShare: g.value, reCapacityShare: k.value, coverage: { generation: g.coverage.level, capacity: k.coverage.level } });
+        const yi = await yearInputs(q, pub.used, per, sel as string[]);
+        // A year-to-date figure is never plotted as a year: the annual trend shows complete years only.
+        const ind = yi.basis === 'year_to_date' ? null : computeIndicators(yi.obs, sel as string[], { allSystems: all });
+        const g = ind?.find((x) => x.indicator === 're_generation_share'), k = ind?.find((x) => x.indicator === 're_capacity_share');
+        trend.push({ period: per, basis: yi.basis, through: yi.through, reGenerationShare: g?.value ?? null, reCapacityShare: k?.value ?? null,
+          coverage: { generation: g?.coverage.level ?? 'unavailable', capacity: k?.coverage.level ?? 'unavailable' } });
       }
       const status = DATASET_KINDS.map((k) => { const d = pub.used.filter((x) => x.kind === k).at(-1); return { kind: k, latestPublishedPeriod: (d?.period_label as string) ?? null, version: d ? num(d.version) : null, synthetic: d ? !!d.synthetic : null }; });
       return { systems, period, sel, indicators, trend, status, pub, mix, inputs, avail };
@@ -122,6 +128,81 @@ export function registerTransition(app: Hono<Env>, deps: Deps) {
       periods: r.avail, granularity: r.period ? granularityOf(r.period) : null,
       indicators: r.indicators, generationMix: r.mix, trend: r.trend, reportingStatus: r.status, periodNotes: r.inputs.notes,
       datasetsUsed: r.inputs.datasets.map(dsRef), dataBasis: basis(r.inputs.datasets.length ? r.inputs.datasets : r.pub.used, r.pub.excludedSynthetic), disclaimer: DISCLAIMER,
+    });
+  });
+
+  // ── monthly and annual analytics (Phase 6.2 §4) ──
+  // Each point is computed from published data for exactly that period, with its coverage, method and provenance.
+  // Missing months are gaps (value null with a reason), never zero and never interpolated. Stocks (capacity, storage,
+  // vehicles) are levels at the period end and are never summed across months.
+  const SERIES_KEYS = ['re_generation_share', 're_supply_share', 'fossil_generation_share', 'electricity_supplied', 're_capacity_share', 'storage_capacity', 'diesel_generation_co2', 'power_sector_co2', 'ev_stock'];
+  const Series = z.object({ granularity: z.enum(['monthly', 'annual']).default('monthly'), from: z.string().optional(), to: z.string().optional(), systems: z.string().optional(), bySystem: z.enum(['0', '1']).optional() });
+  app.get('/v1/transition/jurisdictions/:code/series', async (c) => {
+    const p = requireAuth(c);
+    const code = CODE.parse(c.req.param('code'));
+    await rolesIn(p, code);
+    const rq = Series.parse(Object.fromEntries(new URL(c.req.url).searchParams));
+    const M = /^\d{4}-(0[1-9]|1[0-2])$/, Y = /^\d{4}$/;
+    const r = await tx(p, async (q) => {
+      const systems = (await q.query<Row>('SELECT id, name FROM transition_systems WHERE jurisdiction=$1 ORDER BY id', [code])).rows;
+      const all = systems.map((x) => x.id as string);
+      const want = (rq.systems ?? '').split(',').filter(Boolean);
+      if (want.some((w) => !all.includes(w))) throw new ApiError('bad_request', 'unknown electricity system for this jurisdiction');
+      const sel = want.length ? want : all;
+      const pub = await published(q, code);
+      const avail = periodsOf(pub.used);
+      const point = (period: string, ind: IndicatorValue[], obs: Observation[], extra: object) => ({
+        period, ...extra,
+        indicators: Object.fromEntries(SERIES_KEYS.map((k) => { const i = ind.find((x) => x.indicator === k); return [k, i ? { value: i.value, unit: i.unit, status: i.status, coverage: i.coverage.level, method: i.method, inputStatus: i.inputStatus,
+          numerator: i.numerator, denominator: i.denominator, reason: i.reason, secondary: i.secondary ?? null } : null]; })),
+        mix: (GENERATION_TECH as readonly string[]).map((t) => { const rows = obs.filter((o) => o.metric === 'generation_mwh' && o.technology === t && o.coverage !== 'not_applicable' && o.systemId != null && sel.includes(o.systemId));
+          return { technology: t, renewable: (RENEWABLE_TECH as readonly string[]).includes(t), mwh: rows.length && rows.every((o) => o.value != null) ? Math.round(rows.reduce((a, o) => a + o.value!, 0)) : null, reported: rows.length > 0 }; }).filter((m) => m.reported),
+      });
+      if (rq.granularity === 'monthly') {
+        const months = avail.monthly;
+        const to = rq.to && M.test(rq.to) ? rq.to : months.at(-1);
+        if (!to) return { granularity: 'monthly', points: [], systems, sel, pub, months };
+        const from = rq.from && M.test(rq.from) ? rq.from : monthRange(`${Number(to.slice(0, 4)) - 1}-${to.slice(5)}`, to)[1] ?? to;
+        if (from > to) throw new ApiError('bad_request', 'from must not be after to');
+        const points = [];
+        for (const m of monthRange(from, to)) {
+          const has = pub.used.some((d) => d.period_label === m && OBS_KINDS.includes(d.kind as string));
+          const inp = has ? await periodInputs(q, pub.used, m) : { obs: [], notes: [], datasets: [] };
+          const ind = has ? computeIndicators(inp.obs, sel, { allSystems: all }) : [];
+          const prev = `${Number(m.slice(0, 4)) - 1}-${m.slice(5)}`;
+          const prevHas = pub.used.some((d) => d.period_label === prev && d.kind === 'generation');
+          const prevInd = prevHas ? computeIndicators((await periodInputs(q, pub.used, prev)).obs, sel, { allSystems: all }) : [];
+          const pv = (k: string) => prevInd.find((x) => x.indicator === k);
+          const bySys = rq.bySystem === '1' && has ? Object.fromEntries(sel.map((s) => { const x = computeIndicators(inp.obs, [s], { allSystems: all }).find((i) => i.indicator === 're_generation_share')!; return [s, { value: x.value, coverage: x.coverage.level, reason: x.reason }]; })) : null;
+          points.push(point(m, ind, inp.obs, { hasData: has, reason: has ? null : 'no published dataset for this month', datasets: inp.datasets.map(dsRef), notes: inp.notes, bySystem: bySys,
+            previousYear: { period: prev, reGenerationShare: pv('re_generation_share')?.status === 'calculated' ? pv('re_generation_share')!.value : null,
+              electricitySupplied: pv('electricity_supplied')?.status === 'calculated' ? pv('electricity_supplied')!.value : null } }));
+        }
+        return { granularity: 'monthly', from, to, points, systems, sel, pub, months };
+      }
+      const years = avail.annual;
+      const fromY = rq.from && Y.test(rq.from) ? rq.from : years[0], toY = rq.to && Y.test(rq.to) ? rq.to : years.at(-1);
+      const points = [];
+      for (const y of years.filter((x) => (!fromY || x >= fromY) && (!toY || x <= toY))) {
+        const yi = await yearInputs(q, pub.used, y, sel);
+        const ind = computeIndicators(yi.obs, sel, { allSystems: all });
+        let ytdComparison = null;
+        if (yi.basis === 'year_to_date' && yi.through) {
+          // Same months of the previous year, from its monthly datasets only (comparable year-to-date).
+          const prev = await rangeInputs(q, pub.used, String(Number(y) - 1), Number(yi.through.slice(5)));
+          const pind = prev.datasets.length ? computeIndicators(prev.obs, sel, { allSystems: all }) : [];
+          ytdComparison = { period: `${Number(y) - 1} January–${yi.through.slice(5)}`, indicators: Object.fromEntries(SERIES_KEYS.map((k) => { const i = pind.find((x) => x.indicator === k); return [k, i ? { value: i.value, status: i.status, coverage: i.coverage.level } : null]; })), notes: prev.notes };
+        }
+        points.push(point(y, ind, yi.obs, { basis: yi.basis, through: yi.through, notes: yi.notes, datasets: yi.datasets.map(dsRef), ytdComparison }));
+      }
+      return { granularity: 'annual', from: fromY, to: toY, points, systems, sel, pub, months: avail.monthly };
+    });
+    return c.json({
+      jurisdiction: code, granularity: r.granularity, from: r.from ?? null, to: r.to ?? null, systems: r.systems.map((s) => ({ id: s.id, name: s.name, selected: r.sel.includes(s.id as string) })),
+      availableMonths: r.months, points: r.points,
+      rules: ['Missing months are gaps, never zero or interpolated.', 'Capacity, storage and vehicles are end-of-period levels and are never summed across months.', 'A year-to-date figure covers January to the stated month and is not a full year.',
+        'Annual figures come from the annual dataset, or from twelve monthly datasets only when every month is present.'],
+      dataBasis: basis(r.pub.used, r.pub.excludedSynthetic), disclaimer: DISCLAIMER,
     });
   });
 

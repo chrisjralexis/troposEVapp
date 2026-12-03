@@ -114,3 +114,44 @@ export async function reproduce(q: Queryable, manifest: any) {
   const diffs = (manifest.outputs as any[]).filter((o) => { const x = again.find((a) => a.indicator === o.indicator); return !x || x.value !== o.value || x.status !== o.status; }).map((o) => o.indicator);
   return diffs.length ? { status: 'differs' as const, detail: `recalculated values differ for ${diffs.join(', ')}` } : { status: 'reproduced' as const, detail: 'all outputs recalculated identically from the recorded inputs' };
 }
+
+/**
+ * How an annual figure is obtained (Phase 6.2 §4): from the annual dataset; derived from twelve months; or a
+ * YEAR-TO-DATE figure through the latest reported month (never presented as a full year).
+ */
+export async function yearInputs(q: Queryable, used: Row[], year: string, systems?: string[]) {
+  const annual = used.some((d) => OBS_KINDS.includes(d.kind as string) && d.period_label === year);
+  const months = [...new Set(used.filter((d) => OBS_KINDS.includes(d.kind as string) && (d.period_label as string).startsWith(`${year}-`)).map((d) => d.period_label as string))].sort();
+  const fullMonths = months.filter((m) => used.some((d) => d.kind === 'generation' && d.period_label === m)).length;
+  if (annual || fullMonths === 12) {
+    const inp = await periodInputs(q, used, year);
+    return { ...inp, basis: (annual ? 'annual_dataset' : 'derived_12_months') as 'annual_dataset' | 'derived_12_months', through: `${year}-12` };
+  }
+  if (!months.length) return { obs: [] as Observation[], notes: [`No published data for ${year}.`], datasets: [] as Row[], basis: 'none' as const, through: null };
+  // Year to date runs through the latest month whose generation coverage is complete for the given systems; later,
+  // incomplete months are named, not silently dropped.
+  const last = Number(months.at(-1)!.slice(5));
+  for (let m = last; m >= 1; m--) {
+    const r = await rangeInputs(q, used, year, m);
+    const ok = !systems || computeIndicators(r.obs, systems, { allSystems: systems }).find((i) => i.indicator === 're_generation_share')!.status === 'calculated';
+    if (ok || m === 1) {
+      const skipped = m < last ? [`Year to date stops at ${year}-${String(m).padStart(2, '0')}: ${months.filter((x) => Number(x.slice(5)) > m).join(', ')} ${last - m === 1 ? 'is' : 'are'} incomplete for the selected systems.`] : [];
+      return { ...r, notes: [...skipped, ...r.notes], basis: 'year_to_date' as const, through: `${year}-${String(m).padStart(2, '0')}` };
+    }
+  }
+  return { obs: [] as Observation[], notes: [], datasets: [] as Row[], basis: 'none' as const, through: null };
+}
+
+/** January..throughMonth of a year from monthly datasets (flows summed only when every month is present; stocks at the last month). */
+export async function rangeInputs(q: Queryable, used: Row[], year: string, through: number) {
+  const { derivePeriod } = await import('@tropos/shared');
+  const notes: string[] = []; const obs: Observation[] = []; const datasets: Row[] = [];
+  for (const kind of OBS_KINDS) {
+    const ms = used.filter((d) => d.kind === kind && (d.period_label as string).startsWith(`${year}-`) && Number((d.period_label as string).slice(5)) <= through);
+    if (!ms.length) continue;
+    datasets.push(...ms);
+    const der = derivePeriod(await observations(q, ms.map((d) => d.id as string)), year, through);
+    obs.push(...der.rows); notes.push(`${kind}: ${der.notes.join(' ')}`);
+  }
+  return { obs, notes, datasets };
+}

@@ -102,3 +102,35 @@ Illustrative example (synthetic),X-1,economy_wide,Economy-wide greenhouse gas re
   { id: 'tds_xb_gen_2025', jurisdiction: 'XB', agency: 'tag_xb_ministry', kind: 'generation', title: 'Island B generation 2025 (fictional)', period: '2025', version: 1, state: 'published', submittedBy: 'usr_tr_xb',
     csv: `${G}\n${gen('XB-MAIN', '2025', 80000, 2000, 1500, 500, 19000000)}` },
 ];
+
+// ── Monthly series (Phase 6.2): SYNTHETIC. 2025 months sum exactly to the published 2025 annual figures; 2026 runs
+// January–October with October deliberately INCOMPLETE (Petite Martinique did not report), so the latest month is a
+// gap and year-to-date figures stop at September. Capacity is a stock: reported at quarter ends only (other months
+// are gaps, never carried forward).
+const SOLAR_W = [0.075, 0.082, 0.093, 0.092, 0.088, 0.080, 0.083, 0.084, 0.077, 0.079, 0.081, 0.086];
+const LOAD_W = [0.080, 0.075, 0.083, 0.082, 0.086, 0.085, 0.088, 0.089, 0.084, 0.085, 0.082, 0.081];
+const split = (total: number, w: number[]) => { const t = w.reduce((a, b) => a + b, 0); const v = w.map((x) => Math.round((total * x) / t)); v[11]! += total - v.reduce((a, b) => a + b, 0); return v; };
+type Annual = { d: number; su: number; sd: number; sci: number; l: number; b: number };
+const SYS_2025: Record<string, Annual> = {
+  'GD-MAIN': { d: 199000, su: 6400, sd: 7900, sci: 3500, l: 47000000, b: 1800 }, 'GD-CARRIACOU': { d: 9300, su: 900, sd: 420, sci: 0, l: 2280000, b: 150 }, 'GD-PM': { d: 1250, su: 0, sd: 90, sci: 0, l: 316000, b: 0 },
+};
+const grow = (a: Annual): Annual => ({ d: Math.round(a.d * 0.97), su: Math.round(a.su * 1.3), sd: Math.round(a.sd * 1.2), sci: Math.round(a.sci * 1.15), l: Math.round(a.l * 0.97), b: Math.round(a.b * 1.1) });
+const mm = (y: number, m: number) => `${y}-${String(m + 1).padStart(2, '0')}`;
+function monthlyGeneration(y: number, months: number, missing: { month: number; system: string } | null): TransitionDatasetFixture[] {
+  const out: TransitionDatasetFixture[] = [];
+  const per = Object.fromEntries(Object.entries(SYS_2025).map(([k, a]) => { const x = y === 2025 ? a : grow(a); return [k, { d: split(x.d, LOAD_W), su: split(x.su, SOLAR_W), sd: split(x.sd, SOLAR_W), sci: split(x.sci, SOLAR_W), l: split(x.l, LOAD_W), b: split(x.b, LOAD_W) }]; }));
+  for (let m = 0; m < months; m++) {
+    const p = mm(y, m);
+    const rows = Object.entries(per).filter(([k]) => !(missing && missing.month === m && missing.system === k)).map(([k, v]) => gen(k, p, v.d[m]!, v.su[m]!, v.sd[m]!, v.sci[m]!, v.l[m]!, v.b[m]!));
+    out.push({ id: `tds_gd_gen_m_${p.replace('-', '_')}`, jurisdiction: 'GD', agency: 'tag_gd_utility', kind: 'generation', title: `Electricity generation ${p} (synthetic, monthly${missing && missing.month === m ? ', incomplete' : ''})`,
+      period: p, version: 1, state: 'published', submittedBy: 'usr_tr_contrib', csv: `${G}\n${rows.join('\n')}` });
+  }
+  return out;
+}
+const quarterCapacity = (p: string, suMain: number, bMw: number, bMwh: number): TransitionDatasetFixture => ({
+  id: `tds_gd_cap_m_${p.replace('-', '_')}`, jurisdiction: 'GD', agency: 'tag_gd_regulator', kind: 'capacity', title: `Installed capacity at end of ${p} (synthetic, quarterly)`, period: p, version: 1, state: 'published', submittedBy: 'usr_tr_contrib_reg',
+  csv: `${G}\n${cap('GD-MAIN', p, 52, suMain, 6.8, 2.9, bMw, bMwh)}\n${cap('GD-CARRIACOU', p, 3.2, 0.7, 0.35, 0, 0.5, 1)}\n${cap('GD-PM', p, 0.6, 0, 0.08, 0)}` });
+export const TRANSITION_MONTHLY_DATASETS: TransitionDatasetFixture[] = [
+  ...monthlyGeneration(2025, 12, null), ...monthlyGeneration(2026, 10, { month: 9, system: 'GD-PM' }),
+  quarterCapacity('2025-12', 4.5, 2, 4), quarterCapacity('2026-03', 4.5, 2, 4), quarterCapacity('2026-06', 6.0, 2, 4), quarterCapacity('2026-09', 6.0, 4, 8),
+];

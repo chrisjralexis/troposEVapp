@@ -20,7 +20,7 @@ describe('country dashboard and indicators', () => {
     expect(ind(r, 're_generation_share')).toMatchObject({ value: 8.4, numerator: 19210, denominator: 228760, inputStatus: 'estimated', status: 'calculated' });
     expect(ind(r, 're_capacity_share').value).not.toBe(ind(r, 're_generation_share').value);
     expect(r.json.dataBasis).toMatchObject({ synthetic: true, official: false });
-    expect(r.json.trend.map((t: any) => t.period)).toEqual(['2023', '2024', '2025']);
+    expect(r.json.trend.map((t: any) => t.period)).toEqual(['2023', '2024', '2025', '2026']);
     // 2023 is published but incomplete (Petite Martinique missing): unavailable, never an understated share.
     expect(r.json.trend[0]).toMatchObject({ reGenerationShare: null, coverage: { generation: 'unavailable' } });
   });
@@ -229,5 +229,63 @@ describe('synthetic data and the capability switch outside demo', () => {
       expect((await off.req('GET', '/v1/transition/me', { as: T.viewer })).status).toBe(503);
       expect((await off.req('GET', '/v1/transition/jurisdictions/GD/dashboard', { as: T.viewer })).status).toBe(503);
     } finally { await off.close(); }
+  });
+});
+
+describe('Phase 6.2 §4: monthly and annual analytics', () => {
+  // Own database: earlier tests in this file publish a 2026 annual dataset and the 2025 revision.
+  let h: Awaited<ReturnType<typeof harness>>;
+  beforeAll(async () => { h = await harness(); });
+  afterAll(async () => { await h.close(); });
+  const series = (qs: string) => h.req('GET', `/v1/transition/jurisdictions/GD/series?${qs}`, { as: T.viewer });
+  const pt = (r: any, p: string) => r.json.points.find((x: any) => x.period === p);
+  it('monthly points: gaps for months without data, never zero; an incomplete month is unavailable nationally but not for a complete system', async () => {
+    const r = await series('granularity=monthly&from=2024-11&to=2026-10');
+    expect(r.status).toBe(200);
+    expect(r.json.points).toHaveLength(24);
+    expect(pt(r, '2024-11')).toMatchObject({ hasData: false, reason: expect.stringMatching(/no published dataset/) });
+    expect(pt(r, '2024-11').indicators.re_generation_share).toBeNull();
+    expect(pt(r, '2026-10').indicators.re_generation_share).toMatchObject({ value: null, coverage: 'unavailable' });
+    expect(pt(r, '2026-09').indicators.re_generation_share.status).toBe('calculated');
+    const main = await series('granularity=monthly&from=2026-10&to=2026-10&systems=GD-MAIN');
+    expect(pt(main, '2026-10').indicators.re_generation_share.status).toBe('calculated');
+  });
+
+  it('twelve 2025 months add up to the published annual flow; stocks are levels at quarter ends, never carried forward or summed', async () => {
+    const r = await series('granularity=monthly&from=2025-01&to=2025-12');
+    const sum = r.json.points.reduce((a: number, p: any) => a + p.indicators.electricity_supplied.value, 0);
+    const annual = await series('granularity=annual&from=2025&to=2025');
+    expect(Math.round(sum)).toBe(Math.round(pt(annual, '2025').indicators.electricity_supplied.value));
+    expect(pt(annual, '2025').basis).toBe('annual_dataset');
+    const q = await series('granularity=monthly&from=2026-03&to=2026-04');
+    expect(pt(q, '2026-03').indicators.re_capacity_share.status).toBe('calculated');
+    expect(pt(q, '2026-04').indicators.re_capacity_share.value).toBeNull();          // no level reported in April: a gap
+    const q3 = await series('granularity=monthly&from=2026-09&to=2026-09');
+    expect(pt(q3, '2026-09').indicators.storage_capacity).toMatchObject({ value: 4.5, secondary: { value: 9 } }); // 4 + 0.5 MW, a level, not a sum
+  });
+
+  it('a part year is year-to-date through the last complete month, compared with the same months of the previous year', async () => {
+    const r = await series('granularity=annual');
+    const y26 = pt(r, '2026');
+    expect(y26).toMatchObject({ basis: 'year_to_date', through: '2026-09' });
+    expect(y26.notes.join(' ')).toMatch(/stops at 2026-09: 2026-10 is incomplete/);
+    expect(y26.indicators.re_generation_share.status).toBe('calculated');
+    expect(y26.ytdComparison.period).toBe('2025 January–09');
+    expect(y26.ytdComparison.indicators.re_generation_share.status).toBe('calculated');
+    expect(y26.ytdComparison.indicators.re_generation_share.value).toBeLessThan(y26.indicators.re_generation_share.value);
+    // The dashboard defaults to the latest COMPLETE year and never plots a part year as a year.
+    const d = await h.req('GET', '/v1/transition/jurisdictions/GD/dashboard', { as: T.viewer });
+    expect(d.json.period).toBe('2025');
+    expect(d.json.trend.find((t: any) => t.period === '2026')).toMatchObject({ basis: 'year_to_date', reGenerationShare: null });
+  });
+
+  it('year-on-year values and per-system breakdown; unknown systems refused; other countries cannot read the series', async () => {
+    const r = await series('granularity=monthly&from=2026-03&to=2026-03&bySystem=1');
+    const p = pt(r, '2026-03');
+    expect(p.previousYear.period).toBe('2025-03');
+    expect(p.previousYear.reGenerationShare).not.toBeNull();
+    expect(Object.keys(p.bySystem)).toEqual(['GD-CARRIACOU', 'GD-MAIN', 'GD-PM']);
+    expect((await series('systems=XA-MAIN')).status).toBe(400);
+    expect((await h.req('GET', '/v1/transition/jurisdictions/GD/series', { as: T.xa })).status).toBe(404);
   });
 });
