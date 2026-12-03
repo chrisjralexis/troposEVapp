@@ -4,7 +4,7 @@
 //  • Small groups: a group with fewer than MIN_AGGREGATE_GROUP sessions is withheld (primary suppression).
 //    If exactly one group in a dimension is withheld while the total is published, the smallest other group
 //    is withheld too (secondary suppression), so the hidden value cannot be recovered by subtraction.
-import { MIN_AGGREGATE_GROUP } from '@tropos/shared';
+import { EMISSION_FACTORS, MIN_AGGREGATE_GROUP, type EmissionFactor } from '@tropos/shared';
 import type { Principal } from '../auth/principal';
 import type { Deps } from '../modules/common';
 import { ApiError } from '../http/errors';
@@ -32,4 +32,48 @@ export function suppressGroups<T extends { n: number }>(groups: T[], min = MIN_A
     if (next) next.suppressed = true;
   }
   return out;
+}
+
+// ── Data basis of institutional reports (Phase 6 WS3) ──
+// Synthetic (simulated) records are labelled everywhere and never make a report official. Whether they are counted
+// at all is a deployment setting: REPORTS_INCLUDE_SYNTHETIC (on in demo/test, off elsewhere; production refuses on).
+// When excluded they are counted separately, so a reader sees how much was left out.
+/** The territory's configured emission factor, or null. Another territory's factor is never substituted. */
+export function territoryFactor(id: string | null | undefined): EmissionFactor | null {
+  return id ? EMISSION_FACTORS.find((f) => f.id === id) ?? null : null;
+}
+
+export interface ReportBasis {
+  includeSynthetic: boolean;
+  /** SQL predicate on a charging_sessions alias. */
+  sessions: (alias: string) => string;
+  /** SQL predicate on an energy_intervals alias. */
+  intervals: (alias: string) => string;
+}
+export function reportBasis(deps: Deps): ReportBasis {
+  const inc = deps.cfg.REPORTS_INCLUDE_SYNTHETIC === 'on';
+  return {
+    includeSynthetic: inc,
+    sessions: (a) => (inc ? 'true' : `NOT ${a}.simulated`),
+    intervals: (a) => (inc ? 'true' : `${a}.quality <> 'simulated'`),
+  };
+}
+
+/** Label a figure by its weakest input: any synthetic input makes it "simulated". */
+export const sourceOf = (containsSynthetic: boolean, base: string) => (containsSynthetic ? 'simulated' : base);
+
+/** The statement every institutional report carries about its data and whether it may be treated as official. */
+export function dataBasis(b: ReportBasis, o: { containsSynthetic: boolean; excludedSyntheticSessions?: number; excludedSyntheticIntervals?: number; factor?: EmissionFactor | null; methodologyApproved?: boolean }) {
+  const reasons: string[] = [];
+  if (o.containsSynthetic) reasons.push('Contains synthetic (simulated) data.');
+  if (o.factor === null) reasons.push('No emission factor is configured for this territory: avoided emissions are unavailable.');
+  else if (o.factor && o.factor.status !== 'approved') reasons.push(`The emission factor ${o.factor.id} is not approved (status: ${o.factor.status}).`);
+  if (!o.methodologyApproved) reasons.push('The reporting methodology is a draft awaiting the responsible ministry\'s sign-off (GOV-01).');
+  return {
+    synthetic: b.includeSynthetic ? 'included' as const : 'excluded' as const,
+    containsSynthetic: o.containsSynthetic,
+    ...(b.includeSynthetic ? {} : { excludedSyntheticSessions: o.excludedSyntheticSessions ?? 0, excludedSyntheticIntervals: o.excludedSyntheticIntervals ?? 0 }),
+    official: reasons.length === 0,
+    reasons,
+  };
 }

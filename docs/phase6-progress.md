@@ -12,7 +12,7 @@
 |---|---|---|---|
 | 1 | Release consolidation | Ancestry and CI verified; migration preflight script tested on real data; rollback compatibility documented; dependency advisories triaged; RC checklist (docs/66) | **Done** |
 | 2 | Infrastructure and deployment readiness | Provider decision matrix; staging and `energy_production` env templates; safe verification scripts for real-account services; fail-safe config tests; deploy and rollback workflow | Pending |
-| 3 | Data-integrity findings | Each finding reproduced by a failing test before the fix; institutional reports exclude synthetic data; no hard-coded provenance; no silent factor fallback; missing never zero; ambiguous money and charger outcomes never auto-retried | Pending |
+| 3 | Data-integrity findings | Each finding reproduced by a failing test before the fix; institutional reports exclude synthetic data; no hard-coded provenance; no silent factor fallback; missing never zero; ambiguous money and charger outcomes never auto-retried | **Done** |
 | 4 | Energy pilot | Owner onboarding workflow end to end; warranty records; revision history; monthly client report; acknowledgement and dispute; 4-week pilot programme document | Pending |
 | 5 | REAP St Andrew facility and Huawei | Facility recorded as planned (not commissioned), separate from synthetic assets; connector review (quota, backfill, rotation, failure monitoring); 14-day ±2 % validation plan; SmartLogger alternative | Pending |
 | 6 | Operations architecture | First extractions from `OpsApp.tsx` behind tests; CitrineOS hardware-in-the-loop suite prepared (not run) | Pending |
@@ -39,6 +39,31 @@
 - after the duplicate was resolved, the preflight passed and the upgrade applied 0021–0025;
 - the preflight then reported the check as enforced (SKIP).
 
+## 3 · Data-integrity findings: done
+
+Every finding was reproduced by a failing test before the fix: 12 in `test/report-integrity.test.ts` and 3 in `test/ambiguous-outcomes.test.ts`.
+
+| # | Finding (independent evaluation) | Reproduced | Fix |
+|---|---|---|---|
+| 1 | Portfolio vs site reporting periods | Same site, same dates: **1,442.5 kWh in the portfolio vs 1,548.0 kWh on its page** (site in another zone) | Each site is summed over the requested dates in its own zone in both views. `period` still states the dates and the zone that resolved them |
+| 2 | Mixed simulated and measured data shown as reported or measured in institutional reports | National: `utilisation.source='measured'` for all-simulated sessions. Solar: `bool_and` labelled a mix "reported". Emissions report: `energy` "measured", `renewable` "reported" | Weakest-input labelling (`sourceOf`). Any synthetic input → `simulated` |
+| 3 | Synthetic data in official reports | Simulated records were counted in every profile | `REPORTS_INCLUDE_SYNTHETIC`: on only in demo/test; off by default in staging and production; **production refuses on**. When off, synthetic records are excluded and counted (`excludedSyntheticSessions`/`Intervals`). Every institutional report carries `dataBasis { synthetic, containsSynthetic, official, reasons[] }` |
+| 4 | Hard-coded provenance labels | `simulated: true` on every portfolio response; `source: 'measured'` on every site; "simulated chargers in this build" in emissions and grid text | All derived from the data |
+| 5 | Fallback emission factors | Unknown territory factor → Grenada's factor used silently | `territoryFactor()` returns null; avoided emissions become `unavailable` with the reason. A factor still at status `verify` makes the report non-official, with the reason stated |
+| 6 | Missing data as zero | Site without data: `avoidedKgCo2: 0`, specific yield 0; PR and underperformance computed on 0; the portfolio summed missing as 0 | Null when there is no generation; portfolio totals over reporting sites only, with `generationSitesReporting` / `avoidedSitesReporting`. Shared DTO made nullable; Energy tiles show "—" and "n of m sites reporting" |
+| 7 | Financial idempotency across external side effects | **Card-paid session captured 9 times** after a provider timeout (capture ran inside the DB transaction; each tick retried). Top-up: a timeout released the idempotency key, so the same key could capture again | Payment intent recorded **before** the provider call. Session capture moved **outside** the transaction. Unknown outcome → payment stays `authorised` (no receipt, no wallet credit), alert, never re-captured. New error `outcome_unknown` (HTTP 502) keeps the idempotency claim, so the same key is never re-executed |
+| 8 | Uncertain charger command outcomes | A dispatch exception released the key; a same-key retry sent a second `hard_reset` | Exception → command recorded `timeout` ("outcome unknown — not retried"), request completed, retry replays. Unanswered `submitted` commands were already timed out by the `commands.timeout` job (unchanged) |
+
+**Assertion corrected (not weakened):** `planning.test.ts` asserted the emissions `energy` row is `'measured'` while every seeded session is simulated. That assertion encoded defect 2. It now asserts `'simulated'` plus `dataBasis { containsSynthetic: true, official: false }`.
+
+**Privileged paths:**
+- `modules/charging.ts` 13 → 15 (top-up attempt record, unknown-outcome audit; the caller's own payment);
+- `services/charging.ts` 4 → 5 (card capture intent).
+
+**Results:**
+- `npm run check` pass: Core 381 + 2 PostgreSQL-only;
+- the 14 changed or related suites pass on PostgreSQL 16 (99 tests).
+
 ## External dependencies (cannot be completed in code)
 
 - REAP accounts: hosting, managed PostgreSQL, object storage, IdP, secret manager, alerting, error reporting, Apple and Google developer accounts.
@@ -58,9 +83,4 @@
 - Gate: `git add -A && npm run check`.
 - Core on PostgreSQL: `cd services/core-api && TEST_DATABASE_URL=postgres://tropos_owner:devpass@127.0.0.1:55432/tropos_test npx vitest run --no-file-parallelism`.
 - Browser tests: `npm run e2e:prepare && npx playwright test --trace off`.
-- **Next action:** workstream 3. Write failing tests in `services/core-api/test/report-integrity.test.ts` for:
-  - simulated data labelled `measured` or `reported` in `/v1/reports/national` and `/v1/reports/emissions`;
-  - the hard-coded `simulated: true` and `source: 'measured'` in `/v1/energy/sites`;
-  - `avoidedKgCo2` and specific yield of 0 for a site without data;
-  - the silent emission-factor fallback;
-  - portfolio vs site periods for a site in another zone.
+- **Next action:** workstream 2, infrastructure: provider decision matrix, env templates, safe verification scripts for real-account services.

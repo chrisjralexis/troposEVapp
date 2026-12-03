@@ -16,6 +16,8 @@ export const ACTIVE_STATES: SessionState[] = ['requested', 'authorising', 'hands
 export const DRIVER_BUSY_STATES: SessionState[] = ['requested', 'authorising', 'handshake', 'charging', 'suspended'];
 /** How long a start reservation may wait for its dispatch outcome before it is failed as unconfirmed. */
 export const START_UNCONFIRMED_MS = 2 * 60_000;
+/** A card capture intent older than this with no recorded outcome is treated as "outcome unknown": never re-captured. */
+export const CAPTURE_UNCONFIRMED_MS = 2 * 60_000;
 
 export async function chargerRef(q: Queryable, chargerId: string, connectorNo: number): Promise<ChargerRef & { tenantId: string; siteId: string; standard: string; lifecycle: string }> {
   const r = (await q.query<Row>(`SELECT c.id, c.ocpp_id, c.last_seen_at, c.tenant_id, c.site_id, c.lifecycle, k.status, k.power_kw, k.mode, k.standard
@@ -72,17 +74,51 @@ export function createChargingService(deps: Deps) {
   /** Price, capture and close a session. Exactly-once: guarded by state='finishing' under row lock. */
   async function finalise(s: Row, actor: Actor): Promise<Row> {
     if (s.meter_stop_wh == null) return s;
+    // Card payments (Phase 6 WS3): the provider is never called inside the database transaction. An intent row is
+    // recorded first (one per session: payments_one_per_session), the capture runs outside any transaction, and its
+    // outcome is settled below. An intent found with no outcome is never captured again: it is settled as unknown
+    // once older than CAPTURE_UNCONFIRMED_MS (left alone before that, in case another worker is mid-capture).
+    let card: { payId: string; outcome: 'captured' | 'declined' | 'unknown'; providerRef: string | null } | null = null;
+    if (s.payment_method === 'card_sandbox') {
+      const intent = await deps.db.sys(async (q) => {
+        const cur = (await q.query<Row>('SELECT * FROM charging_sessions WHERE id=$1 FOR UPDATE', [s.id])).rows[0]!;
+        if (cur.state !== 'finishing') return { done: cur };
+        const existing = (await q.query<Row>('SELECT * FROM payments WHERE session_id=$1', [cur.id])).rows[0];
+        if (existing) return { existing };
+        const t = tariffOf((await q.query<Row>('SELECT * FROM tariff_versions WHERE id=$1', [cur.tariff_version_id])).rows[0]!);
+        const p = priceSession(t, num(cur.meter_start_wh), num(cur.meter_stop_wh), 0);
+        const payId = newId('pay');
+        await q.query(`INSERT INTO payments (id,tenant_id,session_id,user_id,provider,provider_ref,amount_minor,currency,status,created_at) VALUES ($1,$2,$3,$4,$5,NULL,$6,$7,'authorised',$8)`,
+          [payId, cur.tenant_id, cur.id, cur.user_id, deps.payments.key, p.gross.amountMinor, p.gross.currency, deps.now().toISOString()]);
+        return { created: { payId, amountMinor: p.gross.amountMinor, currency: p.gross.currency } };
+      });
+      if ('done' in intent) return intent.done!;
+      if ('existing' in intent) {
+        const e = intent.existing!;
+        if (e.status === 'authorised' && deps.now().getTime() - new Date(e.created_at as string).getTime() < CAPTURE_UNCONFIRMED_MS) return s; // maybe in flight elsewhere
+        card = { payId: e.id as string, outcome: e.status === 'captured' ? 'captured' : e.status === 'authorised' ? 'unknown' : 'declined', providerRef: (e.provider_ref as string) ?? null };
+      } else {
+        const c0 = intent.created!;
+        try {
+          const r = await deps.payments.capture({ amountMinor: c0.amountMinor, currency: c0.currency, reference: s.id as string, method: 'card_sandbox' });
+          card = { payId: c0.payId, outcome: r.status === 'captured' ? 'captured' : 'declined', providerRef: r.providerRef };
+        } catch {
+          card = { payId: c0.payId, outcome: 'unknown', providerRef: null };
+        }
+      }
+    }
     const box: { done: { currency: CurrencyCode; userId: string; tenantId: string; id: string; kwh: number; grossMinor: number; receipt: string | null; status: string } | null } = { done: null };
     const result = await deps.db.sys(async (q) => {
       const cur = (await q.query<Row>('SELECT * FROM charging_sessions WHERE id=$1 FOR UPDATE', [s.id])).rows[0]!;
       if (cur.state !== 'finishing') return cur; // already finalised by another worker
       const t = tariffOf((await q.query<Row>('SELECT * FROM tariff_versions WHERE id=$1', [cur.tariff_version_id])).rows[0]!);
       const p = priceSession(t, num(cur.meter_start_wh), num(cur.meter_stop_wh), 0);
-      let status: 'captured' | 'failed' | 'declined' = 'captured';
+      let status: 'captured' | 'failed' | 'declined' | 'authorised' = 'captured';
       let provider = 'wallet', providerRef: string | null = null;
-      if (cur.payment_method === 'card_sandbox') {
-        const r = await deps.payments.capture({ amountMinor: p.gross.amountMinor, currency: p.gross.currency, reference: cur.id as string, method: 'card_sandbox' });
-        status = r.status === 'captured' ? 'captured' : 'declined'; provider = deps.payments.key; providerRef = r.providerRef;
+      if (card) {
+        // Outcome of the capture made outside this transaction; 'unknown' stays 'authorised' (no receipt, review).
+        status = card.outcome === 'captured' ? 'captured' : card.outcome === 'declined' ? 'declined' : 'authorised';
+        provider = deps.payments.key; providerRef = card.providerRef;
       } else if (cur.payment_method === 'fleet_account') {
         provider = 'fleet_invoice';
       } else {
@@ -94,18 +130,22 @@ export function createChargingService(deps: Deps) {
           await q.query(`INSERT INTO ledger_entries (tenant_id,user_id,kind,amount_minor,currency,session_id) VALUES ('ten_public',$1,'charge',$2,$3,$4)`, [cur.user_id, -p.gross.amountMinor, p.gross.currency, cur.id]);
         }
       }
-      const payId = newId('pay');
       const receipt = status === 'captured' ? await allocateReceipt(q, cur.tenant_id as string, deps.now()) : null;
       await q.query(`UPDATE charging_sessions SET state='completed', gross_minor=$2, net_minor=$3, tax_minor=$4, currency=$5 WHERE id=$1`, [cur.id, p.gross.amountMinor, p.net.amountMinor, p.tax.amountMinor, p.gross.currency]);
-      await q.query(`INSERT INTO payments (id,tenant_id,session_id,user_id,provider,provider_ref,amount_minor,currency,status,receipt_number,created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
-        [payId, cur.tenant_id, cur.id, cur.user_id, provider, providerRef, p.gross.amountMinor, p.gross.currency, status, receipt, deps.now().toISOString()]);
+      if (card) {
+        await q.query(`UPDATE payments SET status=$2, provider_ref=coalesce($3, provider_ref), receipt_number=$4 WHERE id=$1 AND status='authorised'`, [card.payId, status, providerRef, receipt]);
+      } else {
+        await q.query(`INSERT INTO payments (id,tenant_id,session_id,user_id,provider,provider_ref,amount_minor,currency,status,receipt_number,created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+          [newId('pay'), cur.tenant_id, cur.id, cur.user_id, provider, providerRef, p.gross.amountMinor, p.gross.currency, status, receipt, deps.now().toISOString()]);
+      }
       await q.query(`UPDATE connectors SET status='available', status_observed_at=$3 WHERE charger_id=$1 AND connector_no=$2 AND status='inuse'`, [cur.charger_id, cur.connector_no, deps.now().toISOString()]);
       await audit(q, actor, { tenantId: cur.tenant_id as string, action: `session.completed.payment_${status}`, category: 'money', targetType: 'session', targetId: cur.id as string, detail: { grossMinor: p.gross.amountMinor, tariff: t.id, receipt } });
       box.done = { currency: p.gross.currency, userId: cur.user_id as string, tenantId: cur.tenant_id as string, id: cur.id as string, kwh: (num(cur.meter_stop_wh) - num(cur.meter_start_wh)) / 1000, grossMinor: p.gross.amountMinor, receipt, status };
       return (await q.query<Row>('SELECT * FROM charging_sessions WHERE id=$1', [cur.id])).rows[0]!;
     });
     const done = box.done;
-    if (done && done.status !== 'captured') deps.alerts.alert(`payments.session_unpaid.${done.id}`, `Session ${done.id} completed without a captured payment (${done.status}); review required`, { session: done.id });
+    if (done && done.status === 'authorised') deps.alerts.alert(`payments.outcome_unknown.${done.id}`, `Session ${done.id}: the card capture was not confirmed by the provider (outcome unknown). Reconcile with the provider; never retried automatically.`, { session: done.id });
+    else if (done && done.status !== 'captured') deps.alerts.alert(`payments.session_unpaid.${done.id}`, `Session ${done.id} completed without a captured payment (${done.status}); review required`, { session: done.id });
     if (done) await notify(deps, { userId: done.userId, tenantId: done.tenantId, kind: 'session', title: done.status === 'captured' ? 'Charging complete' : 'Charging complete — payment needs attention',
       body: `${done.kwh.toFixed(1)} kWh · ${formatMoney(money(done.grossMinor, done.currency))}${done.receipt ? ' · receipt ' + done.receipt : ''}`, refType: 'session', refId: done.id });
     return result;

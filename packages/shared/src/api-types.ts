@@ -5,7 +5,7 @@ import type { SessionState, CommandState, CommandType, PriceBreakdown } from './
 import type { Role } from './rbac';
 
 export interface ApiError { error: { code: ErrorCode; message: string; correlationId: string; details?: unknown } }
-export type ErrorCode = 'bad_request' | 'unauthenticated' | 'forbidden' | 'not_found' | 'conflict' | 'rate_limited' | 'unprocessable' | 'upstream_unavailable' | 'internal';
+export type ErrorCode = 'bad_request' | 'unauthenticated' | 'forbidden' | 'not_found' | 'conflict' | 'rate_limited' | 'unprocessable' | 'upstream_unavailable' | 'outcome_unknown' | 'internal';
 
 export interface Me {
   user: { id: string; email: string; displayName: string };
@@ -94,7 +94,7 @@ export interface EnergySiteSummaryDto {
   timezone: string;
   selfConsumption: number | null; selfSufficiency: number | null; specificYield: number | null; performanceRatio: number | null;
   expectedKwh: number; underperformance: { ratio: number; severity: string; basis: string } | null;
-  avoidedKgCo2: number; emissionFactorId: string;
+  avoidedKgCo2: number | null; emissionFactorId: string | null;
   /** null when the caller's role may not see financial figures (e.g. O&M technician). */
   estimatedSavings: Money | null;
   dataCompleteness: number;

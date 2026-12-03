@@ -38,8 +38,8 @@
       "pattern": "sign-in, refresh, logout audit; caller's own sessions"
     },
     "src/modules/charging.ts": {
-      "count": 13,
-      "pattern": "charger/tariff lookups for the caller's own session; wallet of the caller; refund after payments.refund check on the payment's tenant; walletCurrency() reads the caller's own wallet currency or the public tenant's configured currency (Phase 5)"
+      "count": 15,
+      "pattern": "charger/tariff lookups for the caller's own session; wallet of the caller; refund after payments.refund check on the payment's tenant; walletCurrency() reads the caller's own wallet currency or the public tenant's configured currency (Phase 5); wallet top-up records its payment attempt before the provider call and audits an unconfirmed outcome (caller's own payment, Phase 6)"
     },
     "src/modules/csms.ts": {
       "count": 2,
@@ -122,8 +122,8 @@
       "pattern": "CitrineOS adapter lookups (charger protocol, CSMS transaction id) by internal ids; no user input"
     },
     "src/services/charging.ts": {
-      "count": 4,
-      "pattern": "engine: fail start reservations never confirmed by a charger (no data returned); engine (system actor): session finalisation, pricing, payments"
+      "count": 5,
+      "pattern": "engine: fail start reservations never confirmed by a charger (no data returned); engine (system actor): session finalisation, pricing, payments; card capture intent recorded before the provider call, outside the settlement transaction (Phase 6)"
     },
     "src/services/csms.ts": {
       "count": 5,

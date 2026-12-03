@@ -8,7 +8,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { beginSignIn, completeSignIn, createBffSessionHolder, createTroposClient, TroposApiError, type EnergySiteDetail, type KeyValueStore, type OidcSettings, type Recommendations } from '@tropos/api-client';
 import { AlarmActions, DocumentsCard, EnergyDataCard, ReportAcknowledgementCard, HistoryCard, MaintenanceCard, PeriodChips, ScheduleReport, SiteForm, Stack } from './EnergyExtras';
 import { InspectionsCard, WarrantyCard } from './Inspections';
-import type { EnergySiteSummaryDto } from '@tropos/shared';
+import { formatMoney, type EnergySiteSummaryDto } from '@tropos/shared';
 import { Template } from './Template';
 
 const API = (import.meta.env.VITE_TROPOS_API_URL as string | undefined) ?? '/api';
@@ -193,9 +193,11 @@ export function EnergyApp() {
   const operating = sites.filter((s) => s.lifecycle !== 'planned');
   const money = sites.some((s) => s.estimatedSavings != null) || sites.length === 0;
   const portfolioTiles = pf ? [
-    tile('GENERATION', fmtKwh(pf.generationKwh), weakestSrc(operating.map((x) => x.provenance?.generation)), 'Across operating sites; missing intervals are not counted as zero'),
-    tile('AVOIDED CO₂', (pf.avoidedKgCo2 / 1000).toFixed(1) + ' t', 'estimated', `Each site's territory grid factor (${[...new Set(operating.map((x) => x.emissionFactorId))].join(', ') || '—'}), to verify`),
-    money && pf.estimatedSavings ? tile('EST. SAVINGS', 'EC$ ' + Math.round(pf.estimatedSavings.amountMinor / 100).toLocaleString('en-GB').replace(/,/g, ' '), 'estimated', 'Placeholder tariffs')
+    tile('GENERATION', fmtKwh(pf.generationKwh), weakestSrc(operating.map((x) => x.provenance?.generation)), `${pf.generationSitesReporting} of ${pf.sites} sites reporting; missing intervals are not counted as zero`),
+    tile('AVOIDED CO₂', pf.avoidedKgCo2 == null ? '—' : (pf.avoidedKgCo2 / 1000).toFixed(1) + ' t', pf.avoidedKgCo2 == null ? 'unavailable' : 'estimated',
+      pf.avoidedKgCo2 == null ? 'No site has generation data and a configured emission factor for this period'
+        : `${pf.avoidedSitesReporting} of ${pf.sites} sites; territory grid factor ${[...new Set(operating.map((x) => x.emissionFactorId).filter(Boolean))].join(', ') || '—'}, to verify`),
+    money && pf.estimatedSavings ? tile('EST. SAVINGS', formatMoney(pf.estimatedSavings), 'estimated', 'Placeholder tariffs')
       : tile('EST. SAVINGS', '—', 'unavailable', 'Financial figures are not shared with your role'),
     tile('OPEN ALARMS', String(pf.openAlarms), 'reported', pf.openAlarms ? 'Across your sites' : 'None open'),
   ] : [];

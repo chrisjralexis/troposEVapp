@@ -64,6 +64,9 @@ const Env = z.object({
   PAYMENT_WEBHOOK_SECRET: z.string().default('dev-only-webhook-secret-change-me-0000'),
   /** Upload malware scanning: none (documents marked not_scanned) | clamav (clamd INSTREAM). Required in production. */
   UPLOAD_SCANNER: z.enum(['none', 'clamav']).default('none'),
+  /** Institutional (aggregate) reports: include synthetic (simulated) records, labelled and never official?
+   *  Default: on in demo/test only, off elsewhere. Production refuses on (Phase 6 WS3). */
+  REPORTS_INCLUDE_SYNTHETIC: z.enum(['on', 'off']).optional(),
   CLAMAV_HOST: z.string().default('127.0.0.1'),
   CLAMAV_PORT: z.coerce.number().int().default(3310),
   /** Read-only energy vendor polling. Off by default everywhere; turn on per environment once a
@@ -95,8 +98,9 @@ const Env = z.object({
 });
 
 type RawConfig = z.infer<typeof Env>;
-export type Config = Omit<RawConfig, 'SIMULATION' | 'DEPLOYMENT_PROFILE' | 'ENTITLEMENT_MODE'> & {
+export type Config = Omit<RawConfig, 'SIMULATION' | 'DEPLOYMENT_PROFILE' | 'ENTITLEMENT_MODE' | 'REPORTS_INCLUDE_SYNTHETIC'> & {
   ENTITLEMENT_MODE: 'enforce' | 'report';
+  REPORTS_INCLUDE_SYNTHETIC: 'on' | 'off';
   SIMULATION: 'on' | 'off';
   DEPLOYMENT_PROFILE: DeploymentProfile;
   /** Resolved mode of every subsystem (profile defaults + CAP_<NAME> overrides), validated. */
@@ -142,7 +146,8 @@ const weak = (s: string) => s.length < 32 || s.startsWith('dev-only');
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const raw = Env.parse(env);
   const r = resolveCapabilities(env, raw);
-  const c: Config = { ...raw, SIMULATION: r.simulation, DEPLOYMENT_PROFILE: r.profile, CAPS: r.caps, ENTITLEMENT_MODE: raw.ENTITLEMENT_MODE ?? (raw.TROPOS_ENV === 'production' ? 'enforce' : 'report') };
+  const c: Config = { ...raw, SIMULATION: r.simulation, DEPLOYMENT_PROFILE: r.profile, CAPS: r.caps, ENTITLEMENT_MODE: raw.ENTITLEMENT_MODE ?? (raw.TROPOS_ENV === 'production' ? 'enforce' : 'report'),
+    REPORTS_INCLUDE_SYNTHETIC: raw.REPORTS_INCLUDE_SYNTHETIC ?? (profileOf(raw) === 'demo' ? 'on' : 'off') };
   const profile = profileOf(c);
   if (profile !== 'demo') {
     // Development sign-in, automatic demo accounts and role switching are demo-only.
@@ -159,6 +164,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     if (c.SIMULATION === 'on') throw new Error('SIMULATION=on is not allowed in production');
     if (c.ALLOW_UNVERIFIED_CONNECTORS === 'on') throw new Error('ALLOW_UNVERIFIED_CONNECTORS is not allowed in production');
     if (c.ALLOW_UNVERIFIED_CSMS === 'on') throw new Error('ALLOW_UNVERIFIED_CSMS is not allowed in production');
+    if (c.REPORTS_INCLUDE_SYNTHETIC === 'on') throw new Error('REPORTS_INCLUDE_SYNTHETIC=on is not allowed in production (synthetic data must never enter an official report)');
     if (c.UPLOAD_SCANNER === 'none') throw new Error('UPLOAD_SCANNER=clamav is required in production (uploads must be malware-scanned)');
     if (c.AUTO_SEED === 'on') throw new Error('AUTO_SEED=on is not allowed in production');
     if (c.CAPS.payments !== 'off' && weak(c.PAYMENT_WEBHOOK_SECRET)) throw new Error('Set PAYMENT_WEBHOOK_SECRET in production');

@@ -673,7 +673,7 @@ export function applyLive(out: any, live: Live, h: Helpers): any {
       o.generateReport = async () => {
         try { await dl(); h.setState({ genReportsLive: [{ name: `${titles[per]} · decarbonisation workings`, meta: `Generated ${dayHm(new Date().toISOString())} · draft methodology · not submitted (needs ministry sign-off)`, state: 'DRAFT', bg: '#FDF6E7', fg: '#7A4E06' }, ...(s.genReportsLive ?? [])] }); h.toast('Draft report generated. Submission requires ministry sign-off of the methodology.'); } catch (e) { fail(e); }
       };
-      o.emissionMethod = `Avoided emissions use grid factor ${r.methodology.emissionFactorId} (status: ${r.methodology.factorStatus}) and a displaced petrol baseline of ${r.methodology.iceLitresPer100km} l/100 km. Energy is metered at the charge point. Kilometres use ${r.methodology.evKmPerKwh} km/kWh. Groups under ${r.methodology.minimumGroup} sessions are suppressed. ${r.methodology.status}`;
+      o.emissionMethod = `Avoided emissions use grid factor ${r.methodology.emissionFactorId ?? 'none configured'} (status: ${r.methodology.factorStatus ?? '—'}) and a displaced petrol baseline of ${r.methodology.iceLitresPer100km} l/100 km. Energy is metered at the charge point. Kilometres use ${r.methodology.evKmPerKwh} km/kWh. Groups under ${r.methodology.minimumGroup} sessions are suppressed. ${r.methodology.status}${r.dataBasis ? (r.dataBasis.official ? '' : ` Not an official statistic: ${(r.dataBasis.reasons as string[]).join(' ')}`) : ''}`;
       o.reports = s.genReportsLive ?? [{ name: 'No reports submitted from Tropos yet', meta: 'Generated drafts appear here for this session', state: 'NONE', bg: '#F2F0EB', fg: '#54576A' }];
     }
   }

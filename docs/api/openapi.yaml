@@ -34,7 +34,7 @@ components:
         error:
           type: object
           properties:
-            code: { type: string, enum: [bad_request, unauthenticated, forbidden, not_found, conflict, unprocessable, rate_limited, upstream_unavailable, internal] }
+            code: { type: string, enum: [bad_request, unauthenticated, forbidden, not_found, conflict, unprocessable, rate_limited, upstream_unavailable, outcome_unknown, internal] }
             message: { type: string }
             correlationId: { type: string }
             details: {}
