@@ -23,4 +23,14 @@ describe('local reporting periods', () => {
     expect(localPeriod('2026-02-30', 'America/Grenada')).toBeNull();
     expect(localPeriod('2026-12', 'Mars/Olympus')).toBeNull();
   });
+  it('cached formatters never mix zones (alternating calls give each zone its own answer)', () => {
+    const at = new Date('2026-07-01T02:30:00Z');
+    for (let i = 0; i < 3; i++) {
+      expect(localDate(at, 'America/Grenada')).toBe('2026-06-30');
+      expect(localDate(at, 'Europe/London')).toBe('2026-07-01');
+      expect(zoneOffsetMinutes('America/Grenada', at)).toBe(-240);
+      expect(zoneOffsetMinutes('Europe/London', at)).toBe(60);
+    }
+    expect(localPeriod('2026-12', 'Mars/Olympus')).toBeNull(); // an invalid zone still fails after valid ones are cached
+  });
 });

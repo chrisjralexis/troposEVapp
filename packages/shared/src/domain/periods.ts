@@ -2,9 +2,19 @@
 // period in the site's (or territory's) IANA time zone. These helpers convert local calendar boundaries into UTC
 // instants, so SQL filters use [from, to) in UTC and every report states the zone it used.
 
+// Intl formatters are expensive to construct (hundreds of µs each) and are immutable, so one per zone is cached.
+// The zone set is small (site zones plus the reporting default); invalid zones throw and are never cached.
+const partsFmt = new Map<string, Intl.DateTimeFormat>();
+const dateFmt = new Map<string, Intl.DateTimeFormat>();
+function cached(m: Map<string, Intl.DateTimeFormat>, timeZone: string, make: () => Intl.DateTimeFormat): Intl.DateTimeFormat {
+  let f = m.get(timeZone);
+  if (!f) { f = make(); if (m.size < 500) m.set(timeZone, f); }
+  return f;
+}
+
 /** Minutes the zone is ahead of UTC at the given instant (e.g. America/Grenada → −240). */
 export function zoneOffsetMinutes(timeZone: string, at: Date): number {
-  const parts = new Intl.DateTimeFormat('en-US', { timeZone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' })
+  const parts = cached(partsFmt, timeZone, () => new Intl.DateTimeFormat('en-US', { timeZone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' }))
     .formatToParts(at).reduce<Record<string, number>>((a, p) => { if (p.type !== 'literal') a[p.type] = Number(p.value); return a; }, {});
   const asUtc = Date.UTC(parts.year!, parts.month! - 1, parts.day!, parts.hour! % 24, parts.minute!, parts.second!);
   return Math.round((asUtc - Math.floor(at.getTime() / 1000) * 1000) / 60_000);
@@ -20,12 +30,12 @@ export function localMidnightUtc(year: number, month: number, day: number, timeZ
 
 /** Local calendar date (YYYY-MM-DD) of an instant in a zone. */
 export function localDate(at: Date, timeZone: string): string {
-  return at.toLocaleDateString('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' });
+  return cached(dateFmt, timeZone, () => new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' })).format(at);
 }
 
 export interface LocalPeriod { kind: 'day' | 'month' | 'year'; label: string; timeZone: string; from: string; to: string }
 
-const isValidZone = (tz: string) => { try { new Intl.DateTimeFormat('en-US', { timeZone: tz }); return true; } catch { return false; } };
+const isValidZone = (tz: string) => { try { cached(dateFmt, tz, () => new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' })); return true; } catch { return false; } };
 
 /** Parse 'YYYY-MM-DD' | 'YYYY-MM' | 'YYYY' into a local period with UTC bounds [from, to). Null when invalid. */
 export function localPeriod(label: string, timeZone: string): LocalPeriod | null {

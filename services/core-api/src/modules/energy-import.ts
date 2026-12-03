@@ -18,6 +18,7 @@ import type { Deps, Env } from './common';
 import { audit, iso, num, queryParams, requireAuth, localStart } from './common';
 import { hasPerm, siteAllowed, ctxFor } from '../auth/principal';
 import { ApiError, notFound } from '../http/errors';
+import { zoneOffsetMinutes } from '@tropos/shared';
 
 type Row = Record<string, unknown>;
 const METRICS = ['generation', 'consumption', 'grid_import', 'grid_export', 'battery_charge', 'battery_discharge'] as const;
@@ -42,19 +43,13 @@ export function parseCsv(text: string): string[][] {
   return out.filter((r) => r.some((x) => x.trim() !== ''));
 }
 
-/** Offset (minutes east of UTC) of an IANA zone at an instant. */
-function zoneOffsetMin(zone: string, at: number): number {
-  const parts = new Intl.DateTimeFormat('en-US', { timeZone: zone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' }).formatToParts(new Date(at));
-  const g = (t: string) => Number(parts.find((p) => p.type === t)!.value);
-  return Math.round((Date.UTC(g('year'), g('month') - 1, g('day'), g('hour'), g('minute'), g('second')) - at) / 60_000);
-}
 export function parseTimestamp(s: string, zone: string): number | null {
   const v = s.trim();
   if (/[zZ]$|[+-]\d{2}:?\d{2}$/.test(v)) { const t = Date.parse(v); return Number.isFinite(t) ? t : null; }
   const m = v.match(/^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2}))?$/);
   if (!m) return null;
   const naive = Date.UTC(+m[1]!, +m[2]! - 1, +m[3]!, +m[4]!, +m[5]!, +(m[6] ?? 0));
-  return naive - zoneOffsetMin(zone, naive) * 60_000; // local wall time in the site's zone → UTC
+  return naive - zoneOffsetMinutes(zone, new Date(naive)) * 60_000; // local wall time in the site's zone → UTC
 }
 
 export function parseEnergyCsv(text: string, opts: { zone: string; intervalMinutes: 15 | 60; mode: 'interval' | 'cumulative' }): { intervals: ParsedInterval[]; report: ImportReport } {

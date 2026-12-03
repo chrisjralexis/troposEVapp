@@ -14,8 +14,8 @@
 | 5 | P1 Cross-platform workflow tests (session → Operations, receipt ↔ ledger, alarm → work order → technician, assignments, access changes) | **Done** |
 | 6 | P2 UX polish: Driver favourites, notification navigation, history paging (**done in 3**); Operations and Energy targeted fixes | **Done** |
 | 7 | Experience Centre and demonstrations | **Done** |
-| 8 | Acceptance run: all suites, Docker, backup and restore, load baseline | Next |
-| 9 | Developer handover index, readiness matrix, merge sequence, risk register | Pending |
+| 8 | Acceptance run: all suites, Docker, backup and restore, load baseline | **Done** (Docker via CI) |
+| 9 | Developer handover index, readiness matrix, merge sequence, risk register | Next |
 | 10 | Phase 6 roadmap; completion report; PR | Pending |
 
 ## 1 · Charging and transaction integrity (P0)
@@ -227,6 +227,62 @@ New `test/cross-platform.test.ts` (7), all through the API the apps use:
   - Driver Home month summary, History, Map favourites filter.
 - **Found while capturing:** Driver "Last charged yesterday" counted 24-hour blocks. A session at 23:56 on 30 Nov (Grenada) showed "yesterday" on 2 Dec. It now uses local calendar days (unit test).
 - **Tests:** Experience Centre link tests (Operations e2e) pass. The demo smoke test runs in workstream 8.
+
+## 8 · Acceptance run (3 Dec 2026, this sandbox)
+
+All runs used this branch, local PostgreSQL 16 (port 55432) and synthetic data. Nothing contacted a charger, payment provider or inverter portal.
+
+| Check | Command | Result |
+|---|---|---|
+| Repository gate | `npm run check` | Pass. Core 364 + 2 skipped (PostgreSQL-only), Driver 45, shared 28, API client 4; typecheck, lint, openapi contract, privileged-path inventory |
+| Core on real PostgreSQL (RLS, two instances) | `TEST_DATABASE_URL=… npx vitest run --no-file-parallelism` | **366/366** (49 files, 95 s), including the CSMS multi-instance tests |
+| Browser (Operations, Energy, Driver demo and live) | `npm run e2e:prepare && npx playwright test --trace off` | **77/77** (2.8 min) |
+| Upgrade migration | Phase 5.4 commit `e3576ae`: `db:migrate` + seed (0001–0020, 420 sessions, 420 payments, 13,440 intervals); then this branch's `db:migrate` | 0021–0025 applied; row counts unchanged; the four new unique indexes exist; existing idempotency rows became `completed`; `channel_provenance` is `{}` on existing rows; a second run reports "schema up to date" |
+| Backup and restore drill | `node scripts/backup-drill.mjs <upgraded db> <empty db>` | Pass. Database and uploaded files restored; counts and money totals match; 53 RLS tables; application-role grants intact; 3/3 documents verified by checksum |
+| Production-profile start-up | `node scripts/profile-smoke.mjs <empty db>` | Pass. Nothing simulated; charging, payments and wallets off (503); Energy live; dev sign-in absent |
+| Staging profile | `STAGING_SMOKE_DATABASE_URL=… node scripts/staging-smoke.mjs` | Pass. Config guards, migrations, admin bootstrap → invitation → OIDC sign-in with MFA (mock IdP), synthetic data absent, dev routes hidden |
+| Demo | `npm run demo:smoke` | Pass. 4 apps up; all Experience Centre links resolve (39 Operations roles, 7 personas) |
+| Native configuration | `node scripts/verify-native-config.mjs` | Pass. 4 Android permissions (camera, internet, notifications, vibrate), 0 prebuild warnings; generation only, no APK/IPA built |
+
+### Load test against the previous baseline
+
+The command was `node scripts/load-test.mjs http://127.0.0.1:4000 30 25`, with one local API instance on the upgraded PostgreSQL database. The per-account rate limits were raised for the run (`RATE_LIMIT_PER_MIN`, `RATE_LIMIT_PER_USER_PER_MIN`). With the default limits, the single test accounts receive 429s within seconds, which is the intended abuse protection. Phase 5.4 code was run on the same machine and database for a like-for-like baseline. The documented 377 req/s came from a different session and machine.
+
+| Run | Throughput | Errors | p95 `/v1/sites` | p95 energy portfolio |
+|---|---|---|---|---|
+| Phase 5.4 (`e3576ae`), same machine and database | 358 req/s | 0 | 68 ms | 183 ms |
+| Phase 5.5 before fix (two runs) | 314 / 311 req/s | 0 | 76 ms | 204–208 ms |
+| **Phase 5.5 after fix** | **338 req/s** | **0** | **73 ms** | **204 ms** |
+
+- **Regression found and fixed.** The new local-period helpers (`packages/shared/src/domain/periods.ts`) built new `Intl.DateTimeFormat` objects on every call, about 320 µs per period calculation. Because the server is single-threaded, every endpoint slowed. Formatters are now cached per zone (≤ 500 zones), about 30 µs per call (11×). The CSV importer's private copy of the offset calculation, about 300 µs per row, now uses the shared cached helper; this also removes a duplicate.
+- **Remaining ~6%** is in the Energy aggregations: per-channel provenance (0024) adds a JSONB lookup per row and channel. This is the measured cost of reporting each channel's source honestly. If it matters at scale, a follow-up can materialise it in the hourly rollups.
+- **Not a capacity claim.** This is one process on a shared sandbox. Production capacity has to be measured on the target infrastructure (`docs/50-performance.md` §3).
+
+### Upgrade note for operators (migration 0021)
+
+0021 creates unique indexes:
+
+- one active session per driver;
+- one payment per session;
+- one charge debit per session;
+- one top-up credit per payment.
+
+If an existing database already violates one of these (possible only through the pre-5.5 races this phase fixed), the migration fails and rolls back; nothing is half-applied. Run this before upgrading; each query must return no rows:
+
+```sql
+SELECT user_id FROM charging_sessions WHERE state IN ('requested','authorising','handshake','charging','suspended') GROUP BY 1 HAVING count(*) > 1;
+SELECT session_id FROM payments WHERE session_id IS NOT NULL GROUP BY 1 HAVING count(*) > 1;
+SELECT session_id FROM ledger_entries WHERE kind = 'charge' AND session_id IS NOT NULL GROUP BY 1 HAVING count(*) > 1;
+SELECT payment_id FROM ledger_entries WHERE kind = 'topup' AND payment_id IS NOT NULL GROUP BY 1 HAVING count(*) > 1;
+```
+
+Any rows found need a finance or support decision (which record stands) before the upgrade. They are not deleted automatically.
+
+### Not executed here (and why)
+
+- **Docker image build and container smoke:** the Docker daemon is not available in this sandbox (`/var/run/docker.sock` absent). The CI job "Docker image build + container smoke test" is the evidence; see the PR checks.
+- **Clean install:** a fresh clone with `npm ci` is reported in the next update of this section.
+- **Staging on real hosting, an independent penetration test, device builds (EAS), and load tests on target infrastructure** need owner-provisioned services and are outside this sandbox.
 
 ## How to resume
 - Local PostgreSQL 16 for RLS tests:
