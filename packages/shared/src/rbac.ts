@@ -16,6 +16,7 @@ export const ROLES = [
   'energy_manager', //    REAP asset manager / O&M lead
   'om_technician', //     field technician — work orders on granted sites
   'platform_admin', //    Tropos/REAP staff
+  'finance_reconciler', // Phase 6.4 (proposal P-1): payment reconciliation ONLY; held by no one until REAP decides
 ] as const;
 export type Role = (typeof ROLES)[number];
 
@@ -29,6 +30,7 @@ export const PERMISSIONS = [
   'sessions.read',
   'sessions.start',
   'payments.refund',
+  'payments.reconcile', // Phase 6.4: view unconfirmed payments and run reconciliation cases; NOT refunds
   'tariffs.write',
   'vehicles.read_own',
   'vehicles.read',
@@ -65,7 +67,7 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
   driver: P('sites.read_public', 'sessions.read_own', 'sessions.start', 'vehicles.read_own', 'consents.manage_own'),
   fleet_driver: P('sites.read_public', 'sessions.read_own', 'sessions.start', 'vehicles.read_own', 'consents.manage_own'),
   fleet_manager: P('sites.read_public', 'sites.read', 'sessions.read', 'vehicles.read', 'vehicles.write', 'telemetry.vehicle.read', 'fleet.schedule', 'reports.tenant'),
-  charge_operator: P('sites.read_public', 'sites.read', 'sites.write', 'chargers.read', 'chargers.command', 'sessions.read', 'payments.refund', 'tariffs.write', 'reports.tenant', 'support.manage', 'audit.read', 'workorders.read', 'workorders.write'),
+  charge_operator: P('sites.read_public', 'sites.read', 'sites.write', 'chargers.read', 'chargers.command', 'sessions.read', 'payments.refund', 'payments.reconcile', 'tariffs.write', 'reports.tenant', 'support.manage', 'audit.read', 'workorders.read', 'workorders.write'),
   site_owner: P('sites.read', 'chargers.read', 'sessions.read', 'energy.read', 'reports.tenant'),
   org_admin: P('sites.read', 'sessions.read', 'vehicles.read', 'users.manage', 'reports.tenant', 'audit.read'),
   gov_analyst: P('sites.read_public', 'reports.aggregate'),
@@ -74,6 +76,11 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
   energy_manager: P('sites.read', 'energy.read', 'energy.write', 'workorders.read', 'workorders.write', 'reports.tenant', 'audit.read'),
   om_technician: P('sites.read', 'energy.read', 'workorders.read', 'workorders.write'),
   platform_admin: P(...PERMISSIONS.filter((p) => p !== 'energy.control')),
+  // Least privilege for finance staff (P-1, R-49): reconciliation of payments with an unknown outcome and the daily
+  // reconciliation, in the organisations where the role is held. No refunds, sessions, vehicles, driver profiles or
+  // wallet changes beyond what a provider-evidenced, second-person resolution applies. Granting it (for example on
+  // the consumer organisation ten_public, where wallet top-ups live) is REAP's decision.
+  finance_reconciler: P('payments.reconcile'),
 };
 
 /**

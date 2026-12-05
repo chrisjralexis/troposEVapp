@@ -22,7 +22,8 @@
 | A | Public repository security and IP | **Done** | WS-A commit |
 | B | Operations data reliability | **Done** | WS-B commit |
 | I | Flaky Driver finalisation test, regression stability | **Done** | WS-I commit |
-| C, D, E, F, G, H | Finance, time zones, maintainability, Transition, OpenAPI, Experience Centre | | |
+| C | Financial integrity | **Done** | WS-C commit |
+| D, E, F, G, H | Time zones, maintainability, Transition, OpenAPI, Experience Centre | | |
 | J | Release documentation, verification suite, report, PR | | |
 
 ## A. Public repository security and IP: done
@@ -95,3 +96,38 @@
 - The finalisation test passed 30/30 single-worker before the change; the race did not reproduce locally.
 - After the change: the finalisation and unpaid-completion tests passed 30/30 repeated runs, and the three affected specs passed 29/29.
 - A 4-worker repeat run produced unrelated failures from parallel sessions on one shared synthetic account. The suite runs with one worker by design (`workers: 1`).
+
+## C. Financial integrity: done
+
+The reconciliation and webhook paths were reviewed against every scenario in the brief:
+
+| Scenario | Result |
+|---|---|
+| Incorrect provider reference | Discrepancy; blocks resolution (6.3) |
+| Conflicting evidence | Blocks resolution until escalation (6.3) |
+| Currency or amount mismatch | Discrepancy (6.2); webhooks hold `amount_mismatch` |
+| Duplicate provider events | Webhooks de-duplicated by event id; a different event for an already-applied capture changes nothing |
+| **Delayed callback after a decision** | **Defect, fixed (below)** |
+| Ambiguous capture or refund outcome | Unknown outcomes stay `authorised` and go to reconciliation; refund failures are alerted; nothing is retried automatically |
+| Concurrent decisions | Case and payment rows are locked; **new test:** two permitted people racing, exactly one applies (PostgreSQL, real concurrency) |
+| State changes between investigation and approval | **New test:** a capture that arrives after the evidence makes the later "not captured" approval fail with 409, so nothing is overwritten |
+
+**Defect fixed.** A signed `payment.captured` arriving for a payment Tropos had recorded as failed or declined was ignored as `already_applied`. This happens, for example, after a case resolved "not captured", and it is the direction in which the provider may hold the customer's money. Now:
+- the payment is **not** applied automatically;
+- the event returns `needs_review` and raises an alert;
+- it is audited, and recorded as a discrepancy on the payment's reconciliation case.
+
+The earlier test that asserted `already_applied` for this case now asserts `needs_review`. It still asserts that nothing is credited.
+
+**P-1 and R-49: least-privilege reconciliation.** Implemented and tested, but **granted to nobody**:
+- a new permission `payments.reconcile` and role `finance_reconciler`, which holds only that permission;
+- reconciliation cases and the daily reconciliation now require `payments.reconcile` (charge operators keep it);
+- refunds still require `payments.refund`.
+
+The test grants the role on `ten_public` to two synthetic people. They reconcile a wallet top-up with second-person approval, and they cannot:
+- refund, read sessions, users or vehicles;
+- reach another organisation's payments.
+
+The seed grants it to no one. Who holds it is REAP's decision (D-5). The matrix is regenerated in docs/57.
+
+Real payment processing stays disabled (sandbox provider only).

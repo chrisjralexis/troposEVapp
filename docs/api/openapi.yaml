@@ -340,11 +340,11 @@ paths:
   /v1/payments/sandbox/complete:
     post: { summary: 'SIMULATOR ONLY (refused in production) - complete or fail the caller''s hosted checkout via the signed webhook path', responses: { '200': { description: outcome }, '404': { description: not available or not yours } } }
   /v1/payments/unconfirmed:
-    get: { summary: 'Payments whose provider outcome is unknown (authorised past the confirmation window) for an organisation, with any open reconciliation case (payments.refund)', parameters: [{ name: tenantId, in: query, required: true, schema: { type: string } }], responses: { '200': { description: ok }, '403': { description: payments.refund required } } }
+    get: { summary: 'Payments whose provider outcome is unknown (authorised past the confirmation window) for an organisation, with any open reconciliation case (payments.reconcile)', parameters: [{ name: tenantId, in: query, required: true, schema: { type: string } }], responses: { '200': { description: ok }, '403': { description: payments.reconcile required } } }
   /v1/payments/{id}/recon-cases:
     post: { summary: 'Open a reconciliation case for a payment with an unknown outcome (one open case per payment)', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '201': { description: opened }, '404': { description: unknown or other organisation }, '409': { description: not an unknown outcome, or a case is already open } } }
   /v1/payments/recon-cases:
-    get: { summary: 'Reconciliation cases of an organisation (payments.refund; RLS)', parameters: [{ name: tenantId, in: query, required: true, schema: { type: string } }], responses: { '200': { description: ok }, '403': { description: payments.refund required } } }
+    get: { summary: 'Reconciliation cases of an organisation (payments.reconcile; RLS)', parameters: [{ name: tenantId, in: query, required: true, schema: { type: string } }], responses: { '200': { description: ok }, '403': { description: payments.reconcile required } } }
   /v1/payments/recon-cases/{id}:
     get: { summary: 'A reconciliation case with its append-only history', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: ok }, '404': { description: unknown or other organisation } } }
   /v1/payments/recon-cases/{id}/lookup:

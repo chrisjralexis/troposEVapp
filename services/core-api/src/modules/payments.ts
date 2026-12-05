@@ -49,6 +49,18 @@ export async function applyWebhook(deps: Deps, provider: string, e: WebhookEvent
           deps.alerts.alert(`payments.reversal.${pay.id}`, `Provider reports failure for captured payment ${pay.id}; manual review required`);
           return done('needs_review', pay.id as string);
         }
+        // The dangerous direction (Phase 6.4): the provider says it TOOK the money for a payment Tropos recorded as
+        // failed or declined (for example after a reconciliation case resolved "not captured"). Never re-apply a capture
+        // automatically (no receipt, no wallet credit); alert, and record it on the payment's reconciliation case.
+        if (e.type === 'payment.captured' && (pay.status === 'failed' || pay.status === 'declined')) {
+          deps.alerts.alert(`payments.contradiction.${pay.id}`, `Provider reports capture for ${pay.status} payment ${pay.id}; manual review required`);
+          const k = (await q.query<Row>('SELECT id, tenant_id FROM payment_recon_cases WHERE payment_id=$1 ORDER BY opened_at DESC LIMIT 1', [pay.id])).rows[0];
+          if (k) await q.query(`INSERT INTO payment_recon_events (case_id, tenant_id, kind, actor_user_id, at, detail) SELECT $1, $2, 'discrepancy', u.id, $3, $4 FROM users u WHERE u.id = (SELECT resolved_by FROM payment_recon_cases WHERE id=$1) OR u.id = (SELECT opened_by FROM payment_recon_cases WHERE id=$1) LIMIT 1`,
+            [k.id, k.tenant_id, deps.now().toISOString(), JSON.stringify({ source: 'signed_webhook', providerStatus: 'captured', providerRef: e.providerRef, eventId: e.id, amountMinor: e.amountMinor, currency: e.currency,
+              differences: [`provider reported a capture after the case was resolved; Tropos records the payment as ${pay.status}. Not applied: review with the provider`] })]);
+          await audit(q, actor, { tenantId: pay.tenant_id as string, action: 'payment.contradiction', category: 'money', targetType: 'payment', targetId: pay.id as string, detail: { provider, eventId: e.id, recordedStatus: pay.status } });
+          return done('needs_review', pay.id as string);
+        }
         return done('already_applied', pay.id as string);
       }
       if (e.type === 'payment.failed') {
@@ -228,7 +240,7 @@ export function registerPayments(app: Hono<Env>, deps: Deps) {
     const p = requireAuth(c);
     const q = Recon.safeParse({ date: c.req.query('date'), tenantId: c.req.query('tenantId') });
     if (!q.success) throw new ApiError('bad_request', 'date (YYYY-MM-DD) and tenantId are required');
-    if (!hasPerm(p, 'payments.refund', q.data.tenantId)) throw new ApiError('forbidden', 'payments.refund required for this organisation');
+    if (!hasPerm(p, 'payments.reconcile', q.data.tenantId)) throw new ApiError('forbidden', 'payments.reconcile required for this organisation');
     return c.json(await reconcile(deps, q.data.date, q.data.tenantId));
   });
 }
