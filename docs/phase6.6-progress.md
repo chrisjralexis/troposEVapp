@@ -29,10 +29,21 @@ Test baseline (Phase 6.5 final run, same commit):
 | A | Driver payment status consistency (`under_review`, receipts, top-up) | **Done** (D66-01…04) |
 | B | Operations quiet refreshes vs sensitive actions | **Done** (D66-05); server-side claims verified: a concurrent second decision gets 409 |
 | C | Provider lookup: multiple disagreeing records | **Done** (D66-06) |
-| D | Energy regression tests missing from Phase 6.5 | |
+| D | Energy regression tests missing from Phase 6.5 | **Done**. See below |
 | E | Operations export coverage (10 screens) and formula injection | |
 | F | Time zones and regional formatting | |
 | G | Debt: CI action deprecations, advisories, types | |
 | — | Screen inventory (docs/qa/screen-coverage.md) and exploratory browser run with console/network capture | |
 | — | Failure injection (HTTP codes, slow, offline, double submit) | |
 | — | Cross-application workflows | |
+
+## D. Energy regression coverage for the Phase 6.5 fixes
+
+| Phase 6.5 fix | Test (e2e `energy.spec.ts`, "Phase 6.6") | Fails on pre-6.5 code? |
+|---|---|---|
+| Values typed for one site carrying to another | "a value typed for one site (ingestion day) …" | **Yes.** Forms reset when opened, so the reachable carry-over was the Data tab's ingestion day: a simulated ingest could be sent for the new site with the old site's date |
+| Temporary account-request failure signing the person out | "a temporary failure of the account request …" (a 503 on `/v1/me`, then a reload) | **Yes** |
+| Late report-acknowledgement answer | "a late report-acknowledgement answer for the previous site …" | **No.** The card remounts per site, so React already discards the late answer; kept as a guard. The 6.5 cancellation is defence in depth |
+| Wrong-site mutation guard | Covered by the Phase 6.5 "late answer for the previous site" test (data on screen always matches the selected site) | The guard is defence in depth and cannot be triggered from the interface |
+
+Energy browser suite: 22/22.

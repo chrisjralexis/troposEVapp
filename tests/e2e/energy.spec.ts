@@ -316,3 +316,43 @@ test('Phase 6.5: if Tropos Core metadata cannot be read, no demonstration sign-i
   await page.getByRole('button', { name: /Tropos Core cannot be reached/ }).click();
   await expect(page.getByRole('button', { name: /REAP asset manager/ })).toBeVisible();
 });
+
+// ── Phase 6.6: regression coverage for the Phase 6.5 Energy fixes ──
+test('Phase 6.6: a value typed for one site (ingestion day) does not carry over to another site', async ({ page }) => {
+  // Forms reset when opened; the ingestion day on the Data tab is not a form and used to carry across sites, so a
+  // simulated ingest could be sent for the new site with the old site's date.
+  await signIn(page, 'REAP asset manager');
+  await page.evaluate(() => { location.hash = '#/site/esite_harbour_cold/data'; });
+  const day = page.getByLabel('Day', { exact: true });
+  await expect(day).toBeVisible();
+  const initial = await day.inputValue();
+  await day.fill('2026-01-15');
+  await page.evaluate(() => { location.hash = '#/site/esite_coral_resort/data'; });
+  await expect(page.getByRole('heading', { name: /Coral Cove/ }).first()).toBeVisible();
+  await expect(page.getByLabel('Day', { exact: true })).toHaveValue(initial);
+});
+
+test("Phase 6.6: a late report-acknowledgement answer for the previous site is not shown on the next site", async ({ page }) => {
+  await signIn(page, 'REAP asset manager');
+  let release!: () => void; const held = new Promise<void>((ok) => { release = ok; });
+  // The previous site's answer is held, then arrives with a recognisable record.
+  await page.route(/\/v1\/energy\/sites\/esite_harbour_cold\/report\/acknowledgements/, async (r) => { await held;
+    await r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: [{ id: 'ack_x', from: '2020-01-01', to: '2020-01-31', kind: 'performance', status: 'accepted', note: 'HARBOUR-ONLY-ACK' }] }) }); });
+  await page.evaluate(() => { location.hash = '#/site/esite_harbour_cold/reports'; });
+  await expect(page.getByRole('heading', { name: /Harbour Foods/ }).first()).toBeVisible();
+  await page.evaluate(() => { location.hash = '#/site/esite_coral_resort/reports'; });
+  await expect(page.getByRole('heading', { name: /Coral Cove/ }).first()).toBeVisible();
+  release();
+  await page.waitForTimeout(1000);
+  await expect(page.getByText(/HARBOUR-ONLY-ACK/)).toHaveCount(0);
+});
+
+test('Phase 6.6: a temporary failure of the account request does not sign the person out', async ({ page }) => {
+  await signIn(page, 'REAP asset manager');
+  let failures = 0;
+  await page.route(/\/v1\/me$/, (r) => (failures++ < 1 ? r.fulfill({ status: 503, contentType: 'application/json', body: '{"error":{"code":"upstream_unavailable","message":"busy"}}' }) : r.continue()));
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Portfolio' })).toBeVisible();
+  await expect(page.getByRole('button', { name: /REAP asset manager/ })).toHaveCount(0);   // not back at sign-in
+  expect(failures).toBeGreaterThan(0);
+});
