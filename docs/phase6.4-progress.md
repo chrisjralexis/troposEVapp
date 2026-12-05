@@ -21,7 +21,7 @@
 |---|---|---|---|
 | A | Public repository security and IP | **Done** | WS-A commit |
 | B | Operations data reliability | **Done** | WS-B commit |
-| I | Flaky Driver finalisation test, regression stability | | |
+| I | Flaky Driver finalisation test, regression stability | **Done** | WS-I commit |
 | C, D, E, F, G, H | Finance, time zones, maintainability, Transition, OpenAPI, Experience Centre | | |
 | J | Release documentation, verification suite, report, PR | | |
 
@@ -80,3 +80,18 @@
 - browser (`operations.spec.ts`, Phase 6.4): partial outage, expired access, slow response, Energy site;
 - the existing tariff test now picks its site explicitly;
 - Operations suite: 29/29.
+
+## I. Flaky Driver finalisation test: done
+
+**Root cause.** Several tests intercept the Driver's session polling and, inside the handler, fetch the real response (`route.fetch()` then `res.json()`).
+- The app keeps polling. The `afterEach` hook ended open sessions, and Playwright then closed the page, while such a handler could still be waiting.
+- That handler then threw "response has been disposed". Whether it happened depended on poll timing, so it showed up in CI and not locally.
+
+**Fix: teardown order, not timing.** Every affected spec removes its interceptors first, ignoring handlers still in flight (`page.unrouteAll({ behavior: 'ignoreErrors' })`), before ending sessions. This covers `driver-charging`, `driver-discovery` and `transition`. No waits or sleeps were added.
+
+**Flaky tests now fail CI.** CI keeps one retry so that flakiness is detected, and `failOnFlakyTests` fails the run when a test passes only on retry (`playwright.config.ts`).
+
+**Evidence.**
+- The finalisation test passed 30/30 single-worker before the change; the race did not reproduce locally.
+- After the change: the finalisation and unpaid-completion tests passed 30/30 repeated runs, and the three affected specs passed 29/29.
+- A 4-worker repeat run produced unrelated failures from parallel sessions on one shared synthetic account. The suite runs with one worker by design (`workers: 1`).

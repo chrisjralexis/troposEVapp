@@ -69,7 +69,7 @@ test('a connector whose charger stopped reporting is never shown as available', 
 
 test.describe('offline during a session', () => {
   test.beforeEach(async ({ request }) => { await endOpenSessions(request); });
-  test.afterEach(async ({ request }) => { await endOpenSessions(request); });
+  test.afterEach(async ({ page, request }) => { await page.unrouteAll({ behavior: 'ignoreErrors' }); await endOpenSessions(request); });   // see driver-charging.spec.ts
 
   test('the session shows "reconnecting" with the last update, keeps Stop uncovered, and recovers', async ({ page, context }) => {
     await signIn(page);

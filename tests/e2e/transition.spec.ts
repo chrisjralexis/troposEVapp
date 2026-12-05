@@ -3,6 +3,8 @@ import { test, expect, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 
 const BASE = 'http://127.0.0.1:5176';
+// Interceptors that fetch the real response must not outlive the test (see driver-charging.spec.ts).
+test.afterEach(async ({ page }) => { await page.unrouteAll({ behavior: 'ignoreErrors' }); });
 const as = async (page: Page, email: string, hash = '') => {
   await page.goto(`${BASE}/?as=${encodeURIComponent(email)}${hash}`);
   await expect(page.getByText('Energy Transition & Climate Intelligence').first()).toBeVisible();

@@ -36,7 +36,9 @@ async function startAtSelected(page: Page) {
 }
 
 test.beforeEach(async ({ request }) => { await endOpenSessions(request); });
-test.afterEach(async ({ request }) => { await endOpenSessions(request); });
+// Remove interceptors BEFORE ending sessions: the app keeps polling, and a handler still awaiting route.fetch() when
+// the page closes throws "response has been disposed" (the intermittent Phase 6 CI failure). Phase 6.4.
+test.afterEach(async ({ page, request }) => { await page.unrouteAll({ behavior: 'ignoreErrors' }); await endOpenSessions(request); });
 
 test('a timed-out stop keeps the driver on the session; nothing claims completion', async ({ page }) => {
   await signIn(page);
