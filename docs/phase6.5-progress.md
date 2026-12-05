@@ -235,3 +235,16 @@ Values are never printed.
   - `refreshOrExpire` (Driver).
 
   `OpsApp.tsx`, `AppState.tsx` and `transition.ts` remain large (handbook §11.1).
+
+## Verification on the final code (executed)
+
+| Check | Result |
+|---|---|
+| PostgreSQL 16 full API suite (RLS) | 498/498 |
+| Browser, CI mode | 104/104, none flaky |
+| `npm run check` (PGlite) | 496 + 2 skipped; shared 60; scripts 10 |
+| Upgrade 0034 → 0035 with existing rows | Pass; constraint enforced |
+| Backup drill; profile and staging smokes; native config; history scan | Pass; 144 commits, no new finding |
+| Docker build and container smoke | CI only |
+
+**Phase 6.5 is complete.** The resume point for the next phase is the completion report, §19.
