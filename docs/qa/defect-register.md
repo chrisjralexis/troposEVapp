@@ -1,0 +1,22 @@
+# Defect register (Phase 6.6 onwards)
+
+**Severity scale:**
+- **P0:** security, financial integrity, data exposure or destructive corruption.
+- **P1:** broken critical workflows, misleading live data, crashes.
+- **P2:** usability, accessibility, consistency, non-critical function.
+- **P3:** minor visual or documentation issues.
+
+**Status:** Open · Fixed (with the regression test named) · Accepted (with the reason).
+
+**Recording a new defect:** add a row with:
+1. reproduction steps;
+2. expected and actual behaviour;
+3. root cause;
+4. the fix commit and the test.
+
+| ID | Sev | Area | Defect | Reproduction | Expected / actual | Root cause | Fix · test | Status |
+|---|---|---|---|---|---|---|---|---|
+| D66-01 | P1 | Core / Driver | A payment held as `needs_review` (a capture reported after failure) showed **"failed"** on the session, session list, support case and Driver completion screen | Card session; resolve its case "not captured"; send a signed `payment.captured` webhook; GET `/v1/sessions/{id}` | Expected `under_review`; actual `failed` | Views read `payments.status`; the dispute state lived only in `payment_webhooks`, which the application role cannot read | Migration 0036 `payments.under_review_since`; `effectivePaymentStatusSql` in every view · `recon-cases` "Phase 6.6" | Fixed |
+| D66-02 | P1 | Core | **A receipt was issued for an unconfirmed, failed or disputed payment**: the receipt endpoint checked only that the session was completed and priced | Card session whose capture outcome is unknown; GET `/v1/sessions/{id}/receipt` | Expected 409; actual 200 with a receipt | No payment-status check on the receipt | Receipt requires a receipt number (allocated only at capture) and no review · `recon-cases` "no receipt" | Fixed |
+| D66-03 | P1 | Driver | Under review, the completion screen offered **"Top up wallet"**, implying a second payment, and said "the payment was not taken" | As D66-01, Driver completion screen | Expected: under-review explanation, no top-up; actual: the "unpaid" path | No `under_review` settlement; Top up keyed on the warning tone | `under_review` settlement; `suggestTopup`; `receiptAvailable` gates the receipt download · `charging-flow.test` | Fixed |
+| D66-04 | P2 | Core | The exception-case rule compared the late event's time with the last resolution (strictly later), so it failed when both had the same instant | Late webhook in the same clock tick as the resolution | Expected: exception case can open; actual: 409 | Timestamp comparison | The payment flag (0036) is the single source of truth · `recon-cases` | Fixed |

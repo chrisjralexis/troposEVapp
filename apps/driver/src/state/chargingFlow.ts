@@ -53,13 +53,15 @@ export const PHASE_LABEL: Record<ChargingPhase, string> = {
 };
 
 /** What happened to the money for a session that has ended. */
-export type Settlement = 'settled' | 'fleet_account' | 'payment_failed' | 'pending' | 'not_charged';
+export type Settlement = 'settled' | 'fleet_account' | 'payment_failed' | 'under_review' | 'pending' | 'not_charged';
 
 export function settlementOf(s: Pick<SessionView, 'state'> & { paymentStatus?: string | null; paymentMethod?: string | null; price?: SessionView['price'] }): Settlement {
   if (s.state === 'failed') return 'not_charged';
   if (s.state !== 'completed') return 'pending';
   if (s.paymentMethod === 'fleet_account' || s.paymentStatus === 'fleet_invoice') return 'fleet_account';
   if (s.paymentStatus === 'captured' || s.paymentStatus === 'partially_refunded' || s.paymentStatus === 'refunded') return 'settled';
+  // Phase 6.6: the provider reported a capture after Tropos recorded a failure; a person is checking it with the provider.
+  if (s.paymentStatus === 'under_review') return 'under_review';
   if (s.paymentStatus === 'failed' || s.paymentStatus === 'declined') return 'payment_failed';
   return 'pending';
 }
@@ -68,18 +70,20 @@ export const SETTLEMENT_HEADLINE: Record<Settlement, string> = {
   settled: 'SESSION COMPLETE · PAID',
   fleet_account: 'SESSION COMPLETE · BILLED TO FLEET ACCOUNT',
   payment_failed: 'SESSION COMPLETE · PAYMENT NOT TAKEN',
+  under_review: 'SESSION COMPLETE · PAYMENT UNDER REVIEW',
   pending: 'SESSION COMPLETE · PAYMENT PENDING',
   not_charged: 'SESSION ENDED · NOTHING CHARGED',
 };
 
-export function paymentLine(s: { paymentMethod?: string | null; paymentStatus?: string | null; state: string }): { text: string; tag: string; tone: 'ok' | 'warn' | 'muted' } {
+export function paymentLine(s: { paymentMethod?: string | null; paymentStatus?: string | null; state: string }): { text: string; tag: string; tone: 'ok' | 'warn' | 'muted'; suggestTopup: boolean } {
   const st = settlementOf(s as never);
   const via = s.paymentMethod === 'card_sandbox' ? 'sandbox card' : s.paymentMethod === 'fleet_account' ? 'fleet account' : 'Tropos wallet (sandbox)';
-  if (st === 'settled') return { text: s.paymentMethod === 'card_sandbox' ? 'Paid by sandbox card' : `Paid from ${via}`, tag: s.paymentStatus === 'refunded' ? 'REFUNDED' : s.paymentStatus === 'partially_refunded' ? 'PART REFUNDED' : 'SETTLED', tone: 'ok' };
-  if (st === 'fleet_account') return { text: 'Billed to your fleet account', tag: 'INVOICED', tone: 'muted' };
-  if (st === 'payment_failed') return { text: `Payment from ${via} was not taken. REAP operations will contact you; you can also top up and report the issue.`, tag: 'UNPAID', tone: 'warn' };
-  if (st === 'not_charged') return { text: 'The session did not start, so nothing was charged.', tag: 'NO CHARGE', tone: 'muted' };
-  return { text: 'Payment is being confirmed.', tag: 'PENDING', tone: 'muted' };
+  if (st === 'settled') return { text: s.paymentMethod === 'card_sandbox' ? 'Paid by sandbox card' : `Paid from ${via}`, tag: s.paymentStatus === 'refunded' ? 'REFUNDED' : s.paymentStatus === 'partially_refunded' ? 'PART REFUNDED' : 'SETTLED', tone: 'ok', suggestTopup: false };
+  if (st === 'fleet_account') return { text: 'Billed to your fleet account', tag: 'INVOICED', tone: 'muted', suggestTopup: false };
+  if (st === 'under_review') return { text: 'Your payment is under review: the provider reported it after it was recorded as not taken. REAP is checking with the provider. Do not pay again; you will not be charged twice. We will notify you of the outcome.', tag: 'UNDER REVIEW', tone: 'warn', suggestTopup: false };
+  if (st === 'payment_failed') return { text: `Payment from ${via} was not taken. REAP operations will contact you; you can also top up and report the issue.`, tag: 'UNPAID', tone: 'warn', suggestTopup: true };
+  if (st === 'not_charged') return { text: 'The session did not start, so nothing was charged.', tag: 'NO CHARGE', tone: 'muted', suggestTopup: false };
+  return { text: 'Payment is being confirmed.', tag: 'PENDING', tone: 'muted', suggestTopup: false };
 }
 
 /** Currency shown with an amount: the transaction's own currency. Never converted. */
@@ -134,3 +138,7 @@ export function estimateMinor(kwh: number | null, t: SessionView['tariff'] | nul
   if (kwh == null || !t) return null;
   return Math.round(kwh * t.energyPriceMinorPerKwh) + (t.sessionFeeMinor ?? 0);
 }
+
+/** Phase 6.6: a receipt states that money was taken. Offer it only for a CONFIRMED payment with a receipt number. */
+export const receiptAvailable = (r: { paymentStatus?: string | null; receiptNumber?: string | null }) =>
+  !!r.receiptNumber && (r.paymentStatus === 'captured' || r.paymentStatus === 'refunded' || r.paymentStatus === 'partially_refunded');

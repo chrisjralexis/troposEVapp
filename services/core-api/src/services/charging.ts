@@ -2,6 +2,7 @@
 // Shared by HTTP handlers and the background engine, so session progress no
 // longer depends on someone polling (the engine ticks active sessions).
 
+import { effectivePaymentStatusSql } from './payments';
 import { assertTransition, freshness, priceSession, STALE_AFTER_S, type SessionDto, type SessionState, type TariffVersion, formatMoney, money, type CurrencyCode } from '@tropos/shared';
 import type { Queryable } from '../db/db';
 import type { Actor, Deps } from '../modules/common';
@@ -201,8 +202,8 @@ export function createChargingService(deps: Deps) {
 
   /** Load a session row joined with its payment (for DTOs). */
   async function loadWithPayment(q: Queryable, id: string): Promise<Row | undefined> {
-    return (await q.query<Row>(`SELECT s.*, p.id AS payment_id, p.receipt_number, p.status AS payment_status FROM charging_sessions s
-      LEFT JOIN LATERAL (SELECT id, receipt_number, status FROM payments WHERE session_id=s.id ORDER BY created_at DESC LIMIT 1) p ON true WHERE s.id=$1`, [id])).rows[0];
+    return (await q.query<Row>(`SELECT s.*, p.id AS payment_id, p.receipt_number, ${effectivePaymentStatusSql('p')} AS payment_status FROM charging_sessions s
+      LEFT JOIN LATERAL (SELECT id, receipt_number, status, under_review_since FROM payments WHERE session_id=s.id ORDER BY created_at DESC LIMIT 1) p ON true WHERE s.id=$1`, [id])).rows[0];
   }
 
   return { applyEvents, finalise, advance, tick, failUnconfirmedStarts, loadWithPayment, sysFor };

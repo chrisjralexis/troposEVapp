@@ -56,13 +56,14 @@ export function registerReconCases(app: Hono<Env>, deps: Deps) {
    * latest such event, or null.
    */
   const lateCapture = async (q: Queryable, pay: Row): Promise<{ eventId: string; receivedAt: string } | null> => {
-    if (pay.status !== 'failed' && pay.status !== 'declined') return null;
-    const w = (await q.query<Row>(`SELECT w.event_id, w.received_at FROM payment_webhooks w
-       WHERE w.provider=$1 AND w.payload->>'providerRef' = $2 AND w.event_type='payment.captured' AND w.outcome='needs_review'
-         AND w.received_at > coalesce((SELECT max(resolved_at) FROM payment_recon_cases WHERE payment_id=$3 AND state='resolved'), '-infinity'::timestamptz)
-       ORDER BY w.received_at DESC LIMIT 1`, [pay.provider, pay.provider_ref, pay.id])).rows[0];
-    return w ? { eventId: w.event_id as string, receivedAt: iso(w.received_at)! } : null;
+    // Phase 6.6: the payment's own flag (migration 0036) is the single source of truth; it is set by the webhook
+    // handler and cleared when an exception case settles it. (6.5 compared timestamps, which failed when the late
+    // event and the earlier resolution carried the same instant.) The latest held event is returned for the record.
+    if ((pay.status !== 'failed' && pay.status !== 'declined') || !pay.under_review_since) return null;
+    const w = (await q.query<Row>(`SELECT event_id, received_at FROM payment_webhooks WHERE provider=$1 AND payload->>'providerRef' = $2 AND event_type='payment.captured' AND outcome='needs_review' ORDER BY received_at DESC LIMIT 1`, [pay.provider, pay.provider_ref])).rows[0];
+    return { eventId: (w?.event_id as string) ?? 'unknown', receivedAt: iso(w?.received_at ?? pay.under_review_since)! };
   };
+
 
   // Payments whose provider outcome is unknown, with any open case.
   app.get('/v1/payments/unconfirmed', async (c) => {
@@ -74,10 +75,9 @@ export function registerReconCases(app: Hono<Env>, deps: Deps) {
       WHERE p.tenant_id=$1 AND p.status='authorised' AND p.created_at < $2 ORDER BY p.created_at`, [tenantId, cutoff()]))).rows;
     // Phase 6.5: plus payments recorded failed/declined that have an unresolved late capture (exception cases).
     const exceptions = await deps.db.sys(async (q) => {
-      const cands = (await q.query<Row>(`SELECT DISTINCT p.*, k.id case_id, k.state case_state FROM payments p
-         JOIN payment_webhooks w ON w.provider=p.provider AND w.payload->>'providerRef' = p.provider_ref AND w.event_type='payment.captured' AND w.outcome='needs_review'
+      const cands = (await q.query<Row>(`SELECT p.*, k.id case_id, k.state case_state FROM payments p
          LEFT JOIN payment_recon_cases k ON k.payment_id=p.id AND k.state <> 'resolved'
-         WHERE p.tenant_id=$1 AND p.status IN ('failed','declined')`, [tenantId])).rows;
+         WHERE p.tenant_id=$1 AND p.status IN ('failed','declined') AND p.under_review_since IS NOT NULL ORDER BY p.under_review_since`, [tenantId])).rows;
       const out: Row[] = [];
       for (const x of cands) { const lc = await lateCapture(q, x); if (lc) out.push({ ...x, late: lc }); }
       return out;
@@ -234,6 +234,7 @@ export function registerReconCases(app: Hono<Env>, deps: Deps) {
         await q.query(`UPDATE payments SET status='failed' WHERE id=$1 AND status='authorised'`, [pay.id]);
       } // exception + not captured: the payment stays as recorded (failed/declined); the contradiction is closed.
       await q.query(`UPDATE payment_recon_cases SET state='resolved', resolution=$2, resolved_by=$3, resolved_at=$4 WHERE id=$1`, [k.id, req.resolution, p.userId, deps.now().toISOString()]);
+      if (exception) await q.query(`UPDATE payments SET under_review_since = NULL WHERE id=$1`, [pay.id]);   // settled either way (0036)
       await event(q, k, 'resolved', p.userId, { resolution: req.resolution, note: req.note, basedOnEvidenceId: Number(ev.id), receiptNumber: receipt });
       await audit(q, c, { tenantId: k.tenant_id as string, action: `payment.recon_case.${req.resolution}`, category: 'money', targetType: 'payment', targetId: pay.id as string, detail: { caseId: k.id, receipt } });
       const correction = exception && req.resolution === 'capture_confirmed' ? { from: pay.status as string, to: 'captured' } : null;

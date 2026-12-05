@@ -1,6 +1,7 @@
 // Support, disputes and driver refund requests.
 // A dispute is a support case linked to a session/payment. Operators decide
 // (refund | decline) with a reason; refunds go through the payment outbox.
+import { effectivePaymentStatusSql } from '../services/payments';
 import { notify } from './driver';
 import type { Context, Hono } from 'hono';
 import { z } from 'zod';
@@ -76,7 +77,7 @@ export function registerSupport(app: Hono<Env>, deps: Deps) {
     const kind = c.req.query('kind'); // 'disputes' → billing cases with money attached
     const rows = (await deps.db.tx(ctxFor(p, 'support.manage'), (q) => q.query<Row>(
       `SELECT sc.*, st.name AS site_name, cs.meter_start_wh, cs.meter_stop_wh, cs.gross_minor, cs.state AS session_state, cs.failure_reason,
-         pay.amount_minor AS paid_minor, pay.status AS payment_status, pay.receipt_number,
+         pay.amount_minor AS paid_minor, ${effectivePaymentStatusSql('pay')} AS payment_status, pay.receipt_number,
          (SELECT coalesce(sum(amount_minor),0) FROM refunds r WHERE r.payment_id=pay.id AND r.state IN ('approved','processed')) AS refunded_minor
        FROM support_cases sc LEFT JOIN sites st ON st.id=sc.site_id LEFT JOIN charging_sessions cs ON cs.id=sc.session_id
        LEFT JOIN payments pay ON pay.id = coalesce(sc.payment_id, (SELECT id FROM payments WHERE session_id=sc.session_id ORDER BY created_at DESC LIMIT 1))

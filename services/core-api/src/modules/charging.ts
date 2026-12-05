@@ -10,6 +10,7 @@
 // so a session progresses without anyone polling. Ambiguous charger or payment outcomes are never retried
 // automatically: they are recorded as unknown and surfaced for reconciliation (recon-cases.ts, docs/21).
 // Charger commands require `chargers.command` AND site scope; equipment control stays disabled outside the simulator.
+import { effectivePaymentStatusSql } from '../services/payments';
 import type { Hono, Context } from 'hono';
 import { z } from 'zod';
 import { localMonthOf, localPeriod, ChargerCommandRequest, isCompatible, idempotencyKey, RefundRequest, StartSessionRequest, freshness, STALE_AFTER_S, type SessionState, type CommandDto, formatMoney, money, type CurrencyCode, DEFAULT_TIMEZONE } from '@tropos/shared';
@@ -185,9 +186,9 @@ export function registerCharging(app: Hono<Env>, deps: Deps, svc: ChargingServic
     if (before) { args.push(before); where.push(`s.requested_at < $${args.length}`); }
     args.push(limit + 1); // one extra row tells whether another page exists
     const rows = (await deps.db.tx(ctxFor(p, scope === 'tenant' ? 'sessions.read' : undefined), (q) => q.query<Row>(
-      `SELECT s.*, st.name AS site_name, c.ocpp_id, v.plate, pay.id AS payment_id, pay.status AS payment_status, pay.receipt_number, pay.provider
+      `SELECT s.*, st.name AS site_name, c.ocpp_id, v.plate, pay.id AS payment_id, ${effectivePaymentStatusSql('pay')} AS payment_status, pay.receipt_number, pay.provider
        FROM charging_sessions s JOIN sites st ON st.id=s.site_id JOIN chargers c ON c.id=s.charger_id LEFT JOIN vehicles v ON v.id=s.vehicle_id
-       LEFT JOIN LATERAL (SELECT id, status, receipt_number, provider FROM payments WHERE session_id=s.id ORDER BY created_at DESC LIMIT 1) pay ON true
+       LEFT JOIN LATERAL (SELECT id, status, receipt_number, provider, under_review_since FROM payments WHERE session_id=s.id ORDER BY created_at DESC LIMIT 1) pay ON true
        ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY s.requested_at DESC LIMIT $${args.length}`, args))).rows;
     const more = rows.length > limit;
     const page = more ? rows.slice(0, limit) : rows;

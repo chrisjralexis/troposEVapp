@@ -63,7 +63,7 @@ function LiveComplete() {
               <Text style={styles.actionBtnText}>View receipt</Text>
             </Pressable>
           ) : null}
-          {v.payment.tone === 'warn' ? (
+          {v.payment.suggestTopup ? (
             <Pressable style={styles.actionBtn} onPress={goTopup} accessibilityRole="button">
               <Text style={styles.actionBtnText}>Top up wallet</Text>
             </Pressable>

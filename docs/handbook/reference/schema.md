@@ -7,7 +7,7 @@
 
 **Row-level security (RLS):** every request transaction switches to the non-owner role `tropos_app` (`SET LOCAL ROLE`) with the caller's tenant list and user id set (services/core-api/src/db/db.ts); the owner role is used for migrations and the reviewed `db.sys()` paths. "RLS" below lists each table's policies; tables without RLS hold no customer data or are reachable only through reviewed privileged paths (docs/security/privileged-paths.json).
 
-**Tables:** 88. **Migrations:** 35.
+**Tables:** 88. **Migrations:** 36.
 
 ## Contents
 
@@ -518,6 +518,7 @@ Created in `0002_charging` · RLS: payments_payer_read (SELECT), tenant_isolatio
 | `status` | text |  |  | authorised = provider outcome not yet confirmed (never shown as paid); captured = confirmed by the provider; declined; failed; refunded; partially_refunded. |
 | `created_at` | timestamp with time zone |  | `now()` |  |
 | `receipt_number` | text | yes |  |  |
+| `under_review_since` | timestamp with time zone | yes |  | Set while a provider-reported capture contradicts a failed/declined status and no exception case has settled it (Phase 6.6). |
 
 **Keys:** FK FOREIGN KEY (session_id) REFERENCES charging_sessions(id); FK FOREIGN KEY (tenant_id) REFERENCES tenants(id); FK FOREIGN KEY (user_id) REFERENCES users(id); PK PRIMARY KEY (id); unique UNIQUE (receipt_number); unique index payments_one_per_session (partial: (session_id IS NOT NULL)); unique index payments_receipt_number_key
 

@@ -213,7 +213,7 @@ export interface LiveCompleteView {
   headline: string; ended: boolean; failed: boolean; failureReason: string | null;
   kwh: string; elapsed: string; window: string; siteName: string;
   tariffLine: string; idle: string | null; sessionFee: string | null; net: string; tax: string; taxLabel: string; total: string; currency: string;
-  payment: { text: string; tag: string; tone: 'ok' | 'warn' | 'muted' };
+  payment: { text: string; tag: string; tone: 'ok' | 'warn' | 'muted'; suggestTopup: boolean };
   receiptLine: string; receipt: HistorySession | null;
 }
 
@@ -683,7 +683,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         net: p ? amount(p.net.amountMinor) : '0.00', tax: p ? amount(p.tax.amountMinor) : '0.00',
         taxLabel: taxLabel(ls.tariff?.taxRate, ls.territory), total: p ? amount(p.gross.amountMinor) : '0.00', currency: sessCur,
         payment: paymentLine(ls),
-        receiptLine: receiptNo ? `Sandbox receipt ${receiptNo} · tariff ${p?.tariffVersionId ?? ls.tariff?.id ?? '—'} · not a tax invoice` : st === 'not_charged' ? 'No receipt: nothing was charged.' : 'No receipt yet: the payment was not taken.',
+        receiptLine: receiptNo ? `Sandbox receipt ${receiptNo} · tariff ${p?.tariffVersionId ?? ls.tariff?.id ?? '—'} · not a tax invoice` : st === 'not_charged' ? 'No receipt: nothing was charged.' : st === 'under_review' ? 'No receipt yet: the payment is under review with the provider.' : st === 'pending' ? 'No receipt yet: the payment is being confirmed.' : 'No receipt yet: the payment was not taken.',
         receipt: p ? { id: receiptNo ?? ls.id, site: ls.siteName ?? ls.siteId, date: `${at(ls.endedAt, { day: 'numeric', month: 'short', year: 'numeric' })} · ${at(ls.startedAt, { hour: '2-digit', minute: '2-digit' })}`,
           vehicle: ls.vehicleLabel ?? '—', kwh: p.energyKwh.toFixed(1), costXcd: p.gross.amountMinor / 100, sessionId: ls.id, siteId: ls.siteId,
           receiptNumber: receiptNo, paymentStatus: ls.paymentStatus ?? null, currency: p.gross.currency, grossMinor: p.gross.amountMinor } : null,
