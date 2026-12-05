@@ -5,6 +5,8 @@ on:
   push:
     branches: [main, 'feature/**']
 
+# Least privilege: read-only token; no secrets are used, so pull requests from forks run with nothing to steal.
+# Third-party actions are pinned to full commit SHAs (tag in the comment); update them deliberately.
 permissions:
   contents: read
 
@@ -18,11 +20,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with: { node-version: 22, cache: npm }
       - run: npm ci
       - run: npm run check:secrets
+      - run: npm run test:scripts
       - name: Documentation links and generated references are current (docs/handbook/reference, docs/57)
         run: node apps/driver/scripts/vendor-leaflet.mjs --check && npm run docs:check
       - run: npm run typecheck
@@ -35,7 +39,7 @@ jobs:
         run: |
           npm sbom --sbom-format cyclonedx --omit dev > sbom.cdx.json
           node scripts/license-inventory.mjs --check
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with: { name: sbom, path: sbom.cdx.json, retention-days: 30 }
       - name: Dependency audit (high and critical)
         run: npm audit --omit=dev --audit-level=high
@@ -52,8 +56,9 @@ jobs:
         options: >-
           --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with: { node-version: 22, cache: npm }
       - run: npm ci
       - name: Create non-superuser owner (so row-level security is enforced)
@@ -93,7 +98,8 @@ jobs:
     env:
       COMPOSE: docker compose --env-file deploy/smoke.env -f deploy/compose.staging.yml -f deploy/compose.smoke.yml
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with: { persist-credentials: false }
       - name: Build the production image
         run: docker build -f deploy/Dockerfile --build-arg GIT_SHA=${GITHUB_SHA::12} -t tropos:ci . && docker image ls tropos:ci
       - name: Start database, migrations, API, worker, Operations, Energy and the mock IdP
@@ -118,8 +124,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with: { node-version: 22, cache: npm }
       - run: npm ci
       - run: npx playwright install --with-deps chromium
@@ -129,6 +136,6 @@ jobs:
         env: { CI: '1' }
       - name: One-command demo smoke (start, health, Experience Centre links, clean shutdown)
         run: npm run demo:smoke
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with: { name: playwright-report, path: playwright-report, retention-days: 14 }
