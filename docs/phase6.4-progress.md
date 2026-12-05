@@ -24,7 +24,8 @@
 | I | Flaky Driver finalisation test, regression stability | **Done** | WS-I commit |
 | C | Financial integrity | **Done** | WS-C commit |
 | D | Caribbean time zones | **Done** | WS-D commit |
-| E, F, G, H | Maintainability, Transition, OpenAPI, Experience Centre | | |
+| E | Maintainability | **Done** | WS-E commit |
+| F, G, H | Transition, OpenAPI, Experience Centre | | |
 | J | Release documentation, verification suite, report, PR | | |
 
 ## A. Public repository security and IP: done
@@ -159,3 +160,13 @@ Run on PGlite and on PostgreSQL 16: `timezones`, `payments` and `recon-cases` (1
 - **P-2:** whether the Operations display zone follows each organisation's zone (today: Grenada for every organisation; the code takes the zone as a parameter).
 - Whether any territory needs a fiscal year or VAT period that is not the calendar year. Nothing is assumed.
 - The provider settlement day and the subscription billing zone (above).
+
+## E. Maintainability: done
+
+**Two Operations views refactored, tests first:** Refunds & disputes and the Support inbox.
+- `apps/operations/src/model/cases.ts` (new): a typed `SupportCase` and pure functions for references, ages, SLA, KPI counts, refund amounts, the decision request body, evidence text and the support inbox filter.
+- `tests/cases.test.ts` (5 tests) was written against the existing behaviour in `live.ts`, then `live.ts` was changed to call the model.
+- **Behaviour unchanged:** the Operations browser suite passes 29/29 against a fresh build, including the dispute refund/decline and support reply workflows.
+- `any` in `live.ts`: 87 → 84 (cases are now typed). The remaining `any` are the template's untyped design values and Core responses without generated types; typed responses come with the OpenAPI schemas (G) and are recorded as debt.
+
+Also new in D: `model/periods.ts` (tested), which replaced inline date arithmetic in `live.ts` and `model/sessions.ts`.

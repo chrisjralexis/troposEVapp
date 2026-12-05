@@ -11,6 +11,7 @@
 // portfolio, departments (budgets), users & access; national overview; site
 // performance (host statement); organisations, system health, audit log; fleet
 // driver's vehicle; energy flow. Others remain design samples and say so.
+import { ageLabel, caseRef, caseSla, disputeCounts, evidenceText, refundAmountMinor, refundDecision, slaStyle, supportCasesOf, supportChannel, supportState, supportStateStyle, type SupportCase } from './model/cases';
 import { consolePeriods, lastLocalDays, localDayOf } from './model/periods';
 import { beginSignIn, completeSignIn, createBffSessionHolder, createTroposClient, TroposApiError, type KeyValueStore, type OidcSettings } from '@tropos/api-client';
 
@@ -293,21 +294,19 @@ export function applyLive(out: any, live: Live, h: Helpers): any {
     });
 
     // Disputes: real cases; refund/decline via the decision API (outbox-backed refunds).
-    const cases = d.disputes as any[] | null;
+    const cases = d.disputes as SupportCase[] | null;
     if (cases && cases.length) {
       const selIx = Math.min(s.caseIx || 0, cases.length - 1);
-      const slaOf = (x: any) => x.decision === 'refund' ? 'REFUNDED' : x.decision === 'decline' ? 'DECLINED' : x.state === 'waiting' ? 'AWAITING DRIVER' : x.ageHours > 24 ? 'BREACH' : 'ON TRACK';
-      const slaStyle = (sla: string) => sla === 'BREACH' ? ['#FDF1EF', '#8E2B20'] : sla === 'AWAITING DRIVER' ? ['#FDF6E7', '#7A4E06'] : sla === 'DECLINED' ? ['#F2F0EB', '#54576A'] : sla === 'REFUNDED' ? ['#E7F0EE', '#0E3336'] : ['#E6F4F0', '#0A6E55'];
-      o.cases = cases.map((x, i) => { const sla = slaOf(x); const [sb, sf] = slaStyle(sla); const active = i === selIx; return {
-        id: x.id.replace(/^sup_/, 'CS-').toUpperCase(), driver: x.reporter, site: x.siteName ?? '—', tx: x.receiptNumber ?? '—', reason: x.description, amountLabel: money((x.requestedAmountMinor ?? x.paidMinor ?? 0) / 100, 2),
-        age: x.ageHours < 24 ? `${Math.round(x.ageHours)}h` : `${Math.round(x.ageHours / 24)}d`, sla, slaBg: sb, slaFg: sf,
+      o.cases = cases.map((x, i) => { const sla = caseSla(x); const [sb, sf] = slaStyle(sla); const active = i === selIx; return {
+        id: caseRef(x.id, 'CS'), driver: x.reporter, site: x.siteName ?? '—', tx: x.receiptNumber ?? '—', reason: x.description, amountLabel: money((x.requestedAmountMinor ?? x.paidMinor ?? 0) / 100, 2),
+        age: ageLabel(x.ageHours), sla, slaBg: sb, slaFg: sf,
         pick: () => h.setState({ caseIx: i, refundKind: null, declineReason: '' }), pressed: active ? 'true' : 'false', bg: active ? '#F1F3FE' : '#fff', border: active ? '1px solid #2B54D8' : '1px solid #E4E2DD' }; });
-      const sel = cases[selIx];
-      const selSla = slaOf(sel);
-      const evidence = sel.evidence ? `${sel.evidence.energyKwh == null ? '—' : sel.evidence.energyKwh.toFixed(1)} kWh measured at the charge point${sel.evidence.failureReason ? ' · ' + sel.evidence.failureReason : ''}` : 'No session linked';
+      const sel = cases[selIx]!;
+      const selSla = caseSla(sel);
+      const evidence = evidenceText(sel);
       o.sel = { ...out.sel, id: o.cases[selIx].id, driver: sel.reporter, site: sel.siteName ?? '—', tx: sel.receiptNumber ?? '—', reason: sel.description, claim: sel.description, kwh: sel.evidence?.energyKwh?.toFixed(1) ?? '—',
         amountLabel: money((sel.paidMinor ?? 0) / 100, 2), partialLabel: money((sel.requestedAmountMinor ?? sel.paidMinor ?? 0) / 100, 2), evidence, sla: selSla };
-      o.refundAmount = s.refundKind === 'decline' ? money(0, 2) : money(((s.refundKind === 'partial' ? sel.requestedAmountMinor : null) ?? sel.paidMinor ?? 0) / 100, 2);
+      o.refundAmount = money(refundAmountMinor(s.refundKind, sel) / 100, 2);
       o.refundWarning = s.refundKind === 'decline'
         ? 'The driver sees your reason in Tropos Driver. The decision and your user id are written to the audit log.'
         : 'Sandbox: the refund goes through the payment outbox to the simulated provider (wallet refunds credit the driver\u2019s wallet). Your user id is written to the audit log.';
@@ -318,8 +317,7 @@ export function applyLive(out: any, live: Live, h: Helpers): any {
         const kind = s.refundKind;
         h.setState({ busy: 'refund' });
         try {
-          if (kind === 'decline') await h.client.decideCase(sel.id, { decision: 'decline', reason: (s.declineReason || '').trim() });
-          else await h.client.decideCase(sel.id, { decision: 'refund', amountMinor: kind === 'partial' ? sel.requestedAmountMinor ?? undefined : sel.paidMinor ?? undefined, reason: kind === 'partial' ? 'Partial refund — operator review of meter evidence' : 'Full refund — operator review of meter evidence' });
+          await h.client.decideCase(sel.id, refundDecision(kind, sel, s.declineReason || ''));
           h.toast(kind === 'decline' ? `${o.cases[selIx].id} declined; the driver sees your reason.` : `Refund recorded on ${o.cases[selIx].id}.`);
           h.setState({ busy: '', refundKind: null, declineReason: '' }); h.reload();
         } catch (e) { h.setState({ busy: '' }); fail(e); }
@@ -328,11 +326,11 @@ export function applyLive(out: any, live: Live, h: Helpers): any {
         if (sel.decision) { h.toast(`${o.cases[selIx].id} is already decided.`, 'info'); return; }
         try { await h.client.replyCase(sel.id, { body: 'Could you share a photo of the vehicle display or the time you unplugged?', state: 'waiting' }); h.toast('Driver asked for more detail.'); h.reload(); } catch (e) { fail(e); }
       };
-      const open = cases.filter((x) => !x.decision);
+      const n = disputeCounts(cases);
       const refundedMtd = d.payments == null ? { refunds: null, refundsCurrency: null, refundsMixed: false } : revenueSummary([], d.payments as PaymentRecord[]);
-      o.disputeKpis = out.disputeKpis.map((k: any) => k.label === 'OPEN CASES' ? { ...k, value: String(open.length), note: `${open.filter((x) => x.state === 'waiting').length} awaiting the driver` }
+      o.disputeKpis = out.disputeKpis.map((k: any) => k.label === 'OPEN CASES' ? { ...k, value: String(n.open), note: `${n.waiting} awaiting the driver` }
         : k.label === 'REFUNDED MTD' ? { ...k, value: refundedMtd.refunds == null ? '—' : (refundedMtd.refundsCurrency ?? cur) + ' ' + money(refundedMtd.refunds, 2), note: refundedMtd.refundsMixed ? 'refunds in different currencies: not added together' : 'processed refunds' }
-        : k.label === 'BREACHING SLA' ? { ...k, value: String(open.filter((x) => x.ageHours > 24).length), note: 'open over 24 h' }
+        : k.label === 'BREACHING SLA' ? { ...k, value: String(n.breaching), note: 'open over 24 h' }
         : { ...k, value: '—', note: 'not yet calculated from records' });
     } else {
       // No disputes, or disputes unavailable: an empty list and a neutral panel, never the design's sample cases.
@@ -345,16 +343,15 @@ export function applyLive(out: any, live: Live, h: Helpers): any {
     }
 
     // Support inbox (non-billing cases) + replies.
-    const sup = d.cases == null ? null : (d.cases as any[]).filter((x) => x.category !== 'billing' || !x.requestedAmountMinor);
+    const sup = supportCasesOf(d.cases as SupportCase[] | null);
     if (sup && sup.length) {
-      const pick = sup.find((x) => x.id === s.supportPickLive) ?? sup[0];
-      const stS = (st: string) => st === 'resolved' ? ['#E6F4F0', '#0A6E55'] : st === 'waiting' ? ['#FDF6E7', '#7A4E06'] : ['#EEF1FE', '#2B54D8'];
-      o.supportRows = sup.map((x) => { const [bg, fg] = stS(x.state); const on = x.id === pick.id; return {
-        id: x.id.replace(/^sup_/, 'SP-').toUpperCase(), channel: x.channel === 'in_app' ? 'In-app' : x.channel === 'whatsapp' ? 'WhatsApp' : x.channel === 'phone' ? 'Phone' : x.channel, who: x.reporter, subject: x.description,
-        session: x.receiptNumber ?? '—', owner: x.state === 'open' ? 'Unassigned' : 'Operator', age: x.ageHours < 24 ? `${Math.round(x.ageHours)}h` : `${Math.round(x.ageHours / 24)}d`, state: x.state.toUpperCase().replace('_', ' '), bg, fg,
+      const pick = sup.find((x) => x.id === s.supportPickLive) ?? sup[0]!;
+      o.supportRows = sup.map((x) => { const [bg, fg] = supportStateStyle(x.state); const on = x.id === pick.id; return {
+        id: caseRef(x.id, 'SP'), channel: supportChannel(x.channel), who: x.reporter, subject: x.description,
+        session: x.receiptNumber ?? '—', owner: x.state === 'open' ? 'Unassigned' : 'Operator', age: ageLabel(x.ageHours), state: supportState(x.state), bg, fg,
         pick: () => h.setState({ supportPickLive: x.id }), pressed: on ? 'true' : 'false', rowBg: on ? '#F7F9FF' : 'transparent' }; });
       o.supportHeading = `${sup.filter((x) => x.state !== 'resolved').length} open · from Tropos Core`;
-      o.replyTarget = `${pick.id.replace(/^sup_/, 'SP-').toUpperCase()} · ${pick.reporter} via ${pick.channel}`;
+      o.replyTarget = `${caseRef(pick.id, 'SP')} · ${pick.reporter} via ${pick.channel}`;
       o.replies = out.replies.map((r: any) => ({ label: r.label, send: async () => {
         if (pick.state === 'resolved') { h.toast('This case is resolved. Pick an open case first.', 'warn'); return; }
         try { await h.client.replyCase(pick.id, { body: `[Standard reply] ${r.label}`, state: 'waiting' }); h.toast(`“${r.label}” sent. The case is now waiting on the driver.`); h.reload(); } catch (e) { fail(e); }

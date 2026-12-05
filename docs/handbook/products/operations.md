@@ -15,7 +15,7 @@
 | `src/OpsApp.tsx` | The shell: role bar, navigation, toasts, exports, provenance, organisation switching |
 | `src/Template.tsx` + `src/views/*.tsx` | The faithful port of the Claude Design prototype. **Do not redesign** |
 | `src/live.ts` | Loads Tropos Core data per role (`loadLive`) and maps it onto the template's values (`applyLive`) |
-| `src/model/*.ts` | Pure, tested view models: `sessions`, `chargers`, `finance`, `format`, `screens` (navigation), `live-state` |
+| `src/model/*.ts` | Pure, tested view models: `sessions`, `chargers`, `finance`, `cases` (disputes and support), `periods` (local reporting periods), `datasets` (data states), `format`, `screens` (navigation), `live-state` |
 | `src/PlatformConsole.tsx` | Platform screens and the payment reconciliation screens |
 | `server.mjs` | Production server: strict CSP, `/bff` cookie session, `/api` proxy |
 
@@ -70,7 +70,7 @@ The navigation per role is in `src/model/screens.ts` (`navFor`). The full file â
 ## Limitations
 
 - Demo-mode samples are not reconciled between screens ([11-technical-debt.md](../11-technical-debt.md)).
-- Times are displayed in Grenada's zone (P-2).
+- Times are displayed, and reporting periods (today, month, quarter, year) are calculated, in Grenada's zone (P-2).
 - Payments, chargers and the CSMS are simulated.
 - Energy orchestration is a design (FUTURE).
 
