@@ -26,7 +26,8 @@
 | D | Caribbean time zones | **Done** | WS-D commit |
 | E | Maintainability | **Done** | WS-E commit |
 | F | Transition reporting integrity | **Done** | WS-F commit |
-| G, H | OpenAPI and documentation, Experience Centre | | |
+| G | API contracts and documentation checks | **Done** | WS-G commit |
+| H | Experience Centre and browser review | **Done** | WS-H commit |
 | J | Release documentation, verification suite, report, PR | | |
 
 ## A. Public repository security and IP: done
@@ -197,3 +198,37 @@ Every scenario in the brief was checked against the code and an existing or new 
 - Documented in docs/72.
 
 No official statistics or endorsements were added. Synthetic datasets stay labelled and excluded when `REPORTS_INCLUDE_SYNTHETIC=off`.
+
+## G. API contracts and documentation: done
+
+**OpenAPI schemas** (`docs/api/openapi.yaml`, components): `Session`, `SessionState`, `PriceBreakdown`, `StartSessionRequest`, `Wallet`, `LedgerEntry`, `CheckoutRequest`, `Checkout`, `PaymentStatus`, `WebhookOutcome`, `WebhookReceipt`, `RefundRequest`, `Refund`, `ReconCase`, `ReconCaseDetail`, `ReconEvidenceRequest`, `ReconResolveRequest`, `ReconResolution`, `IdempotencyKey`, and a shared `Error` response.
+- They are attached to: session start, read and stop; wallet; hosted checkout; payment status; the provider webhook; refunds; and the reconciliation-case list, detail, evidence and resolve operations.
+- Each operation states authentication, permission, idempotency, error responses and what an ambiguous outcome looks like.
+- **Tested against real responses:** `core-api/test/openapi-schemas.test.ts` drives one session through an ambiguous capture, the reconciliation case, a refund, a wallet top-up and a signed webhook, and validates every response. It also checks that every `$ref` resolves, and that the validator rejects wrong shapes.
+- **Corrected while writing:** refund states are those in the database (`requested`, `approved`, `declined`, `processed`); the outbox retries a provider error up to 5 times before marking it failed. The schema says so, and does not claim "never retried".
+
+**Documentation checks** (`scripts/check-docs.mjs`, in `npm run check` and CI):
+
+| Check | Status |
+|---|---|
+| Relative links | Existing (6.3) |
+| Internal anchors | **New.** GitHub slug rules. It found two broken anchors (docs/02, docs/07), now fixed |
+| Mermaid | **New, structural:** diagram type, balanced brackets and quotes, subgraph/end pairs. Not a render: no renderer is installed; GitHub renders them |
+| Root README `npm run` commands | **New.** They were skipped before because of a path-matching error |
+| Generated reference drift | Existing (docs/57, schema, API and client maps) |
+| Route ↔ OpenAPI path consistency | Existing contract test; now also schema ↔ response conformance for the money paths |
+
+Regression tests: `scripts/tests/check-docs.test.mjs`.
+
+**Clean clone.** A fresh clone of the pushed branch was installed with `npm ci` and checked with `npm run check`. The result is in the completion report.
+
+## H. Experience Centre and browser review: done
+
+- **Defect fixed:** on a Replit preview, the Experience Centre sent Transition links to port 5176, which `.replit` exposes as 3004. New test: `scripts/tests/replit-ports.test.mjs` keeps `start.js`, `.replit` and the handbook table in step.
+- **Added:** Platform administration card links to Tropos Core system health (admin screen), readiness (`/readyz`) and environment (`/v1/meta`).
+- **New browser test:** "the Experience Centre reaches all five products; refresh keeps the screen; it works at phone width". It checks:
+  - links and ports for every product;
+  - Core readiness and metadata answer, and simulation is declared;
+  - the System health screen survives a reload;
+  - all five cards are visible at 390 px with no sideways scroll.
+- **Handbook §4.8a:** reviewing the ecosystem without a developer (local and private Replit), what to check, and how to share privately. It says plainly that `localhost` works only on the computer running the demo.

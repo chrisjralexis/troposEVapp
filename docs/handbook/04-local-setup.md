@@ -143,6 +143,42 @@ Migration 0005 creates the non-login role `tropos_app`. The API connects with th
 
 Open the webview on port 3000, at `/start.html`. **Use a private preview only: synthetic data, not for public deployment.**
 
+The Experience Centre detects a Replit preview address and links to the external ports above. A test (`scripts/tests/replit-ports.test.mjs`) keeps `.replit`, the Experience Centre and this table in step.
+
+## 4.8a · Reviewing the ecosystem without a developer (Phase 6.4)
+
+This is for REAP staff who want to look at every product and try the journeys themselves. Everything runs on the real application builds; there is no separate mock application.
+
+**On your own computer** (needs Node 22 and the repository):
+
+1. `npm install` (once).
+2. `npm run demo`. Wait until it prints "ready" with the list of addresses.
+3. Open http://localhost:3000/start.html. Each card opens a product, signed in as a synthetic account. The **Platform administration** card links to Tropos Core's readiness, environment and system health.
+4. Stop with Ctrl+C.
+
+`localhost` addresses work **only on the computer running the demo**. They cannot be opened from another computer or a phone, and they are not on the internet.
+
+**On Replit (a private preview):** import the repository into a **private** Repl and press Run. `.replit` runs the same `npm run demo`. Open the webview, then `/start.html`. The preview address belongs to that Repl. Keep the Repl private: the data is synthetic, but the sandbox has development sign-in, which lets anyone with the address act as any demonstration account.
+
+**What to check** (each item is also covered by an automated browser test):
+
+| Check | How |
+|---|---|
+| Every product opens | The five cards: Driver, Operations, Energy, Transition, Platform administration (with Core status) |
+| Links go to the right place | Each card and guided journey opens its own screen and role |
+| Refresh and Back | Reload any Operations screen: it stays on the same screen. Back returns to the previous screen |
+| Phone width | Narrow the browser window to phone width: no sideways scrolling; the Driver is designed for it |
+| Synthetic data is labelled | Operations: the data notice reads "Sandbox · Tropos Core" (and "Demonstration" in `?mode=demo`). Driver: sandbox payments are marked SANDBOX. Energy: simulated readings carry the quality "simulated" and their source. Transition: synthetic datasets are marked SYNTHETIC. Nothing is presented as official statistics |
+| External services | Payments, chargers, vehicles and inverters are **simulated**, and the screens say so (for example "Sandbox: the refund goes through … the simulated provider"). `/api/v1/meta` lists the simulation flags |
+
+**Automated equivalent:** `npm run e2e:prepare && npm run test:e2e` builds every app and runs the browser tests. `npm run demo:smoke` starts the demo, checks every Experience Centre link, and stops.
+
+**Sharing a preview.** There is no public deployment, and none should be made of this sandbox. To show the ecosystem to someone outside REAP:
+- use a screen share of a local or private-Repl preview; or
+- give them read access to the private Repl.
+
+Do not publish a preview address.
+
 ## 4.9 · Common problems
 
 See [10 · Troubleshooting](10-troubleshooting.md). The most common are:

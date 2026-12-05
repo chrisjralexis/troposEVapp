@@ -286,6 +286,33 @@ test('Experience Centre links every app and demonstration role', async ({ page }
   await expect(page.getByText('MVP', { exact: true })).toHaveCount(0); // release-planning tags are not shown in the live console
 });
 
+test('Phase 6.4: the Experience Centre reaches all five products; refresh keeps the screen; it works at phone width', async ({ page, request }) => {
+  await page.goto(`${OPS}/start.html`);
+  // Operations (same origin), Energy, Driver and Transition on their own ports, and Tropos Core status.
+  await expect(page.getByRole('link', { name: /Tropos platform admin/ })).toHaveAttribute('href', /^\/\?role=admin/);
+  await expect(page.getByRole('link', { name: /REAP asset manager/ })).toHaveAttribute('href', /:5174\//);
+  await expect(page.getByRole('link', { name: 'Open Driver' })).toHaveAttribute('href', /:8081\/$/);
+  await expect(page.getByRole('link', { name: /Statistics officer/ }).first()).toHaveAttribute('href', /:5176\/\?as=transition\.viewer%40example\.invalid/);
+  const ready = page.getByRole('link', { name: /Tropos Core readiness/ });
+  await expect(ready).toHaveAttribute('href', '/api/readyz');
+  expect((await request.get(`${OPS}/api/readyz`)).status()).toBe(200);
+  const meta = await request.get(`${OPS}/api/v1/meta`);
+  expect(meta.status()).toBe(200);
+  expect(JSON.stringify(await meta.json())).toMatch(/simulat/i);   // simulated integrations are declared, not hidden
+  await page.getByRole('link', { name: /Tropos Core system health/ }).click();
+  await signedIn(page);
+  await expect(page.getByRole('heading', { name: 'System health', level: 1 })).toBeVisible();
+  await page.reload();
+  await signedIn(page);
+  await expect(page.getByRole('heading', { name: 'System health', level: 1 })).toBeVisible();
+  await expect(page).toHaveURL(/view=health/);
+  // Phone width: the Experience Centre has no horizontal scroll and every product card is visible.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`${OPS}/start.html`);
+  for (const name of ['Tropos Driver', 'Tropos Operations', 'Tropos Energy', 'Tropos Transition', 'Platform administration']) await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
+});
+
 test('screens are addressable: ?view= opens a screen, Back returns, and a view outside the role is ignored', async ({ page }) => {
   await page.goto(`${OPS}/?role=operator&view=tariffs`);
   await signedIn(page);
