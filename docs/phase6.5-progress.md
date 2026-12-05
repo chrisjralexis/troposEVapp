@@ -22,7 +22,7 @@
 | 1 | P0 | Operations: emissions per-period availability; no samples; no sample export; nullable plans; live export provenance | **Done** (batch 1) |
 | 2 | P0 | Operations: session-wide expiry, late responses, actions paused while refreshing | **Done** (batch 1) |
 | 3 | P0 | Energy: out-of-order loads, site/account switching, logout, metadata failure fail-safe | **Done** (batch 2) |
-| 4 | P0 | Core: late/contradictory payment events — controlled resolution path | |
+| 4 | P0 | Core: late/contradictory payment events — controlled resolution path | **Done** (batch 3) |
 | 5 | P1 | Transition: system/utility completeness vs twelve months; empty periods | |
 | 6 | P1 | Secret scanner reliability (child-process failures, merges, filenames, allowlist) | |
 | 7 | P1 | Energy pilot: Conference site configuration, adapter contract, acceptance checklist | |
@@ -65,3 +65,49 @@
 - unit `apps/energy/tests/load.test.ts` (3; the Energy `npm test` now runs TypeScript tests too);
 - browser `energy.spec.ts` (+3, "Phase 6.5"): late answer for the previous site; sign-out and sign-in as another account with a held load; metadata failure.
 - **All three fail on the previous code and pass on the new code.** Energy browser suite: 19/19.
+
+## 4. Late and contradictory payment events: done
+
+**Confirmed gap.** Phase 6.4 held a capture reported after a payment was recorded failed or declined as `needs_review`. It alerted and wrote a discrepancy on the payment's (already resolved) case, but **there was no way to settle it**:
+- a case could only be opened for `authorised` payments;
+- resolving required `authorised`.
+
+So money the provider may hold had no controlled path. Two further defects:
+- that discrepancy entry was **attributed to a person** (whoever had opened or resolved the earlier case), although the webhook wrote it;
+- the payer saw "failed" while the outcome was in dispute.
+
+**Smallest coherent change: an exception case, reusing the reconciliation workflow.**
+
+| Rule | How |
+|---|---|
+| Visible | `/v1/payments/unconfirmed` lists exceptions (`exception: late_capture_after_failure`, `recordedStatus`, the late event) |
+| Customer status accurate | `/v1/payments/{id}/status` returns `under_review`, not `failed`, until settled |
+| Opened by a person | An exception case may be opened for a failed or declined payment with an unresolved late capture (a needs_review capture after its last resolved case) |
+| Independently verified | The late webhook alone cannot settle it: evidence must be a settlement report or a portal record |
+| "Not found" is not enough | A signed capture exists, so only the provider's explicit decline (or capture) decides. Conflicting evidence needs escalation (existing rule) |
+| Separation of duties | Four eyes (existing): the resolver is not the evidence recorder |
+| Applied once, no duplicate credit | Correction `failed/declined → captured` under the row lock, conditional on the status the case was opened for; wallet credit once (unique ledger backstop, migration 0021); a repeated webhook is a duplicate; no second case can be opened |
+| Original record preserved | The earlier status stays in the audit trail (`payment.failed`, `payment.contradiction`) and the correction is audited separately (`payment.correction.late_capture`, from/to, evidence id). The case history is append-only |
+| Attribution | Migration **0035**: `payment_recon_events.actor_system`; exactly one of person or system per event. Webhook entries are `webhook:<provider>:<event id>`; the API shows `actor: "system: …"` |
+
+**Provider-specific assumptions (documented, not verified against a real provider):**
+- a signed webhook is authentic but may be replayed late or emitted in error, so it is evidence of a claim, not proof of settlement;
+- a "not found" lookup may reflect settlement lag, so it settles an unknown outcome only in the ordinary case and never a reported capture.
+
+Each real provider must be checked against these assumptions before go-live (docs/06).
+
+**Migration 0035.**
+- **Why:** honest attribution.
+- **Upgrade:** additive. Existing rows already satisfy the constraint. Tested on PGlite and PostgreSQL 16.
+- **Application rollback:** safe (older code always writes a person).
+- **Migration rollback:** not supported once system rows exist; restore from backup.
+
+**Tests:** `recon-cases.test.ts` (+4), written first and failing before the change:
+- the exception is listed, the payer sees "under review", and a case can be opened;
+- the webhook alone is refused, four eyes holds, and the credit is applied once (repeat webhook, second case and second credit all refused);
+- "not found" is refused and an explicit decline closes the exception;
+- system attribution.
+
+Results: PGlite and PostgreSQL 16 (recon, payments, accounting, schemas): 28/28.
+
+**Not changed:** the Driver shows a session's payment status from the session record; `under_review` is not yet shown there (recorded as debt).

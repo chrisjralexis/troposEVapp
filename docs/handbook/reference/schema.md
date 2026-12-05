@@ -7,7 +7,7 @@
 
 **Row-level security (RLS):** every request transaction switches to the non-owner role `tropos_app` (`SET LOCAL ROLE`) with the caller's tenant list and user id set (services/core-api/src/db/db.ts); the owner role is used for migrations and the reviewed `db.sys()` paths. "RLS" below lists each table's policies; tables without RLS hold no customer data or are reachable only through reviewed privileged paths (docs/security/privileged-paths.json).
 
-**Tables:** 88. **Migrations:** 34.
+**Tables:** 88. **Migrations:** 35.
 
 ## Contents
 
@@ -471,13 +471,14 @@ Created in `0033_payment_reconciliation_cases` · RLS: payment_recon_events_read
 | `case_id` | text |  |  |  |
 | `tenant_id` | text |  |  |  |
 | `kind` | text |  |  |  |
-| `actor_user_id` | text |  |  |  |
+| `actor_user_id` | text | yes |  |  |
 | `at` | timestamp with time zone |  |  |  |
 | `detail` | jsonb |  | `'{}'::jsonb` |  |
+| `actor_system` | text | yes |  | Set instead of actor_user_id when the system (for example a provider webhook) recorded the event: "webhook:<provider>:<event id>". |
 
 **Keys:** FK FOREIGN KEY (actor_user_id) REFERENCES users(id); FK FOREIGN KEY (case_id) REFERENCES payment_recon_cases(id); FK FOREIGN KEY (tenant_id) REFERENCES tenants(id); PK PRIMARY KEY (id)
 
-**Checks:** ((kind = ANY (ARRAY['opened'::text, 'search'::text, 'evidence'::text, 'discrepancy'::text, 'escalated'::text, 'resolved'::text, 'note'::text])))
+**Checks:** ((kind = ANY (ARRAY['opened'::text, 'search'::text, 'evidence'::text, 'discrepancy'::text, 'escalated'::text, 'resolved'::text, 'note'::text]))); (((actor_user_id IS NULL) <> (actor_system IS NULL)))
 
 ### payment_webhooks
 
