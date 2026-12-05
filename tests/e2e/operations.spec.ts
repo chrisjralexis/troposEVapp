@@ -37,6 +37,9 @@ test('operator publishes a tariff version and Tropos Driver sees the new price',
   await page.goto(`${OPS}/?role=operator`);
   await signedIn(page);
   await page.getByRole('button', { name: /^Tariffs/ }).first().click();
+  // Phase 6.4: no fixed default site; the operator picks the site to price.
+  await page.getByRole('button', { name: /REAP Charge · Grand Anse/ }).first().click();
+  await expect(page.getByText('REAP Charge · Grand Anse').first()).toBeVisible();
   await page.fill('#tariff-energy', '1.71');
   await page.getByRole('button', { name: 'Publish new version' }).click();
   await expect(page.getByText(/New tariff version published/)).toBeVisible();
@@ -152,6 +155,49 @@ test('Phase 6.3: when Tropos Core cannot be reached, live mode shows no design s
   await signedIn(page);
 });
 
+test('Phase 6.4: a partial outage shows "—" and names what is missing; failed requests never become zero or design samples', async ({ page }) => {
+  await page.route(/\/api\/v1\/support\/cases/, (r) => r.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: { code: 'upstream_unavailable', message: 'test outage' } }) }));
+  await page.route(/\/api\/v1\/payments(\?|$)/, (r) => r.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: { code: 'upstream_unavailable', message: 'test outage' } }) }));
+  await page.goto(`${OPS}/?role=operator&view=disputes`);
+  const notice = page.getByTestId('data-notice');
+  await expect(notice).toContainText('Partially available', { timeout: 20_000 });
+  await expect(notice).toContainText('support cases');
+  await expect(notice).toContainText('billing disputes');
+  await expect(notice).toContainText('payments');
+  await expect(page.getByText('Billing disputes could not be loaded').first()).toBeVisible();
+  await expect(page.getByText('CS-4412')).toHaveCount(0);          // a design-sample dispute
+  await page.getByRole('button', { name: /^Support inbox/ }).first().click();
+  await expect(page.getByText(/Support cases could not be loaded/)).toBeVisible();
+  await expect(page.getByText('SP-2274')).toHaveCount(0);          // a design-sample support case
+  await page.getByRole('button', { name: /^Revenue/ }).first().click();
+  const refunds = page.getByText('Refunds processed (VAT-inclusive)').locator('xpath=ancestor::div[2]');
+  await expect(refunds).toContainText('—');
+});
+
+test('Phase 6.4: expired or revoked access shows no figures and offers to sign in again', async ({ page }) => {
+  await page.route(/\/api\/v1\/me$/, (r) => r.fulfill({ status: 401, contentType: 'application/json', body: JSON.stringify({ error: { code: 'unauthenticated', message: 'session expired' } }) }));
+  await page.goto(`${OPS}/?role=operator`);
+  await expect(page.getByRole('heading', { name: 'Your access has ended' })).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByRole('button', { name: 'Sign in again' })).toBeVisible();
+  await expect(page.getByText('TEST BUILD')).toHaveCount(0);
+  await expect(page.getByText('GND-AIR-01')).toHaveCount(0);
+});
+
+test('Phase 6.4: a slow answer shows "Connecting…" with no figures, then the data', async ({ page }) => {
+  await page.route(/\/api\/v1\/chargers$/, async (r) => { await new Promise((ok) => setTimeout(ok, 2500)); await r.continue(); });
+  await page.goto(`${OPS}/?role=operator`);
+  await expect(page.getByRole('heading', { name: /Connecting to Tropos Core/ })).toBeVisible();
+  await expect(page.getByText('GND-AIR-01')).toHaveCount(0);
+  await signedIn(page);
+});
+
+test('Phase 6.4: the energy view uses the organisation\'s own site, not a fixed demonstration site', async ({ page }) => {
+  await page.goto(`${OPS}/?role=energy`);
+  await signedIn(page);
+  await expect(page.getByText(/· energy flow$/)).toBeVisible();
+  await expect(page.getByText('Grand Anse site · energy flow')).toHaveCount(0);
+});
+
 test('ministry analyst sees suppressed small counts and no personal data in the React console', async ({ page }) => {
   await page.goto(`${OPS}/?role=ministry`);
   await signedIn(page);
@@ -238,6 +284,33 @@ test('Experience Centre links every app and demonstration role', async ({ page }
   await page.getByRole('link', { name: /Tropos platform admin/ }).click();
   await expect(page.getByRole('heading', { name: 'Organisations' })).toBeVisible();
   await expect(page.getByText('MVP', { exact: true })).toHaveCount(0); // release-planning tags are not shown in the live console
+});
+
+test('Phase 6.4: the Experience Centre reaches all five products; refresh keeps the screen; it works at phone width', async ({ page, request }) => {
+  await page.goto(`${OPS}/start.html`);
+  // Operations (same origin), Energy, Driver and Transition on their own ports, and Tropos Core status.
+  await expect(page.getByRole('link', { name: /Tropos platform admin/ })).toHaveAttribute('href', /^\/\?role=admin/);
+  await expect(page.getByRole('link', { name: /REAP asset manager/ })).toHaveAttribute('href', /:5174\//);
+  await expect(page.getByRole('link', { name: 'Open Driver' })).toHaveAttribute('href', /:8081\/$/);
+  await expect(page.getByRole('link', { name: /Statistics officer/ }).first()).toHaveAttribute('href', /:5176\/\?as=transition\.viewer%40example\.invalid/);
+  const ready = page.getByRole('link', { name: /Tropos Core readiness/ });
+  await expect(ready).toHaveAttribute('href', '/api/readyz');
+  expect((await request.get(`${OPS}/api/readyz`)).status()).toBe(200);
+  const meta = await request.get(`${OPS}/api/v1/meta`);
+  expect(meta.status()).toBe(200);
+  expect(JSON.stringify(await meta.json())).toMatch(/simulat/i);   // simulated integrations are declared, not hidden
+  await page.getByRole('link', { name: /Tropos Core system health/ }).click();
+  await signedIn(page);
+  await expect(page.getByRole('heading', { name: 'System health', level: 1 })).toBeVisible();
+  await page.reload();
+  await signedIn(page);
+  await expect(page.getByRole('heading', { name: 'System health', level: 1 })).toBeVisible();
+  await expect(page).toHaveURL(/view=health/);
+  // Phone width: the Experience Centre has no horizontal scroll and every product card is visible.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`${OPS}/start.html`);
+  for (const name of ['Tropos Driver', 'Tropos Operations', 'Tropos Energy', 'Tropos Transition', 'Platform administration']) await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
 });
 
 test('screens are addressable: ?view= opens a screen, Back returns, and a view outside the role is ignored', async ({ page }) => {

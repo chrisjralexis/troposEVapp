@@ -87,3 +87,16 @@ Alerts go to `ALERT_WEBHOOK_URL`, de-duplicated for 15 minutes.
 - Migrations:
   - Run once per release with `MIGRATE_ON_START=on` on one instance, or as a release job, under an advisory lock.
   - Take a backup first and record its id with the release (docs/42).
+
+## 7 · Phase 6.4 additions
+
+**Alert `payments.contradiction.<paymentId>`.** The provider reported a capture for a payment Tropos recorded as failed or declined. Nothing was credited.
+1. Open the payment's reconciliation case (Operations → Payment reconciliation). The case history shows a `discrepancy` event.
+2. Obtain the provider's own record (settlement report or portal). Record it as evidence.
+3. If the customer was charged: refund through the provider, or resolve with a second person, as finance decides. Never mark it paid on a statement.
+
+**Operations shows "Not current: last updated HH:MM".** The last reload failed. Refunds, charger commands, tariff publishing and support replies are paused until a reload succeeds. Check `/readyz` and the API logs.
+
+**Operations shows "Your access has ended".** The session expired or the membership was removed (401/403). Sign in again. If it persists, check the membership.
+
+**Security report or suspected leak.** Follow `SECURITY.md`. For a credential: revoke or rotate it first, then remove it, then decide with REAP about history (`docs/security/history-scan.md`). Run `npm run check:secrets:history` at least quarterly while the repository is public.

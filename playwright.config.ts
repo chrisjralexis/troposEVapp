@@ -9,7 +9,10 @@ const DRIVER_LIVE = process.env.DRIVER_LIVE_DIR ?? 'apps/driver/dist-live';
 export default defineConfig({
   testDir: 'tests/e2e',
   timeout: 60_000,
+  // One retry in CI to DETECT flakiness; failOnFlakyTests then fails the run, so a flaky test is never silently
+  // accepted (Phase 6.4). Investigate the cause; do not raise the retry count to hide it.
   retries: process.env.CI ? 1 : 0,
+  failOnFlakyTests: !!process.env.CI,
   workers: 1,
   reporter: [['list'], ['html', { open: 'never', outputFolder: 'playwright-report' }]],
   use: { trace: 'off', screenshot: 'only-on-failure' },

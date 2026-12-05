@@ -61,3 +61,9 @@ CI (`.github/workflows/ci.yml`) runs all of the above, plus:
 3. Never display a reading without its source and freshness; unknown is "—".
 4. No real charger, inverter, battery, vehicle or payment connection without a written, authorised integration-test plan ([docs/06](docs/06-integrations.md)).
 5. Equipment control (`energy.control`) is disabled platform-wide by design.
+
+## Ownership and licence
+
+This repository is publicly visible but **not open source**. No licence is granted: every `package.json` declares `"UNLICENSED"`, and the code, designs and documentation belong to REAP. Any licence (open source or commercial) is REAP's decision; the wording of this notice is for REAP to confirm. Third-party dependencies keep their own licences ([docs/sbom/licences.md](docs/sbom/licences.md)).
+
+Security issues: see [SECURITY.md](SECURITY.md); please report privately.

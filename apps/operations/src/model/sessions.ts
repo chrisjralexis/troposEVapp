@@ -1,3 +1,4 @@
+import { consolePeriods, lastLocalDays, localDayOf } from './periods';
 // Session view model for the operator console (Phase 6.1 §10), extracted from live.ts with typed inputs so it can be
 // tested without a browser. Money is never added across currencies; missing amounts are never zero in totals.
 import { dayHm, dur, sumMoney, type MoneyLike } from './format';
@@ -38,12 +39,12 @@ export function sessionRow(x: OperatorSession, money: (major: number, dp?: numbe
   };
 }
 
-/** UTC calendar day of an ISO instant (the console's existing day boundary). */
-const dayOf = (iso: string | null | undefined) => (iso ?? '').slice(0, 10);
+/** Local calendar day of an ISO instant in the display zone (Phase 6.4 §6; was UTC). */
+const dayOf = (iso: string | null | undefined) => localDayOf(iso);
 
 /** Today's completed sessions: energy, count and revenue (revenue per currency; null total if currencies differ). */
 export function todayTotals(sessions: OperatorSession[], now = new Date()) {
-  const key = now.toISOString().slice(0, 10);
+  const key = consolePeriods(now).today;
   const today = sessions.filter((x) => x.state === 'completed' && dayOf(x.endedAt) === key);
   return { count: today.length, energyKwh: today.reduce((a, x) => a + (x.energyKwh ?? 0), 0), revenue: sumMoney(today.map((x) => x.gross)) };
 }
@@ -51,7 +52,7 @@ export function todayTotals(sessions: OperatorSession[], now = new Date()) {
 /** Daily completed-session revenue over the last `days` days, for ONE currency (the console's). Sessions in
  *  another currency are counted in `otherCurrency` and never converted or added. */
 export function revenueByDay(sessions: OperatorSession[], currency: string, days = 14, now = new Date()) {
-  const keys = Array.from({ length: days }, (_, i) => new Date(now.getTime() - (days - 1 - i) * 86_400_000).toISOString().slice(0, 10));
+  const keys = lastLocalDays(days, now);
   const done = sessions.filter((x) => x.state === 'completed');
   const otherCurrency = done.filter((x) => x.gross && x.gross.currency !== currency && keys.includes(dayOf(x.endedAt))).length;
   const values = keys.map((k) => done.filter((x) => dayOf(x.endedAt) === k && x.gross?.currency === currency).reduce((a, x) => a + x.gross!.amountMinor / 100, 0));

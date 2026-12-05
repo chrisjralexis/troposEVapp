@@ -15,7 +15,7 @@
 | `src/OpsApp.tsx` | The shell: role bar, navigation, toasts, exports, provenance, organisation switching |
 | `src/Template.tsx` + `src/views/*.tsx` | The faithful port of the Claude Design prototype. **Do not redesign** |
 | `src/live.ts` | Loads Tropos Core data per role (`loadLive`) and maps it onto the template's values (`applyLive`) |
-| `src/model/*.ts` | Pure, tested view models: `sessions`, `chargers`, `finance`, `format`, `screens` (navigation), `live-state` |
+| `src/model/*.ts` | Pure, tested view models: `sessions`, `chargers`, `finance`, `cases` (disputes and support), `periods` (local reporting periods), `datasets` (data states), `format`, `screens` (navigation), `live-state` |
 | `src/PlatformConsole.tsx` | Platform screens and the payment reconciliation screens |
 | `server.mjs` | Production server: strict CSP, `/bff` cookie session, `/api` proxy |
 
@@ -24,6 +24,25 @@
 - **Demo** (`?mode=demo`): the design samples, labelled as such.
 
 **Organisation switching** clears the previous organisation's data; only the latest load for a role may apply (`model/live-state.ts`).
+
+**Data states (Phase 6.4, `model/datasets.ts`, `model/live-state.ts`).** Every load records, per dataset, whether it loaded and when.
+
+| State | What the person sees | Actions |
+|---|---|---|
+| loading | "Connecting to Tropos Core…", no figures | none |
+| current | the data | allowed |
+| partial | the data; the notice names the datasets that could not be loaded; their figures are "—", lists are empty with an explanation (never zero, never design samples) | allowed |
+| refreshing | the data, labelled with the time it was loaded | allowed |
+| stale | the data, labelled "Not current: last updated HH:MM" with the error | refunds, charger commands, tariff publishing and support replies are **paused** |
+| unavailable | "Tropos Core is unavailable", no figures; retry, other roles, or demo mode | none |
+| unauthorised (401/403) | "Your access has ended"; the role's data is cleared from the page | none |
+
+**Rules.**
+- Optional datasets (support cases, disputes, payments, revenue report, tariffs, schedule, depots, matrix, invitations, emissions, grid, plans, privacy, recommendations, audit) are tracked with `track()` and are `null` when they fail, never `[]`.
+- Guarded view mappings that find no data clear the design samples with `blank()`.
+- **Site selection.**
+  - Tariffs list the sites of the organisation in scope; there is no fixed operator or site.
+  - The Energy view loads the organisation's own energy sites, with a site selector when there are several; there is no fixed demonstration site.
 
 ## Screen → code → API
 
@@ -51,7 +70,7 @@ The navigation per role is in `src/model/screens.ts` (`navFor`). The full file �
 ## Limitations
 
 - Demo-mode samples are not reconciled between screens ([11-technical-debt.md](../11-technical-debt.md)).
-- Times are displayed in Grenada's zone (P-2).
+- Times are displayed, and reporting periods (today, month, quarter, year) are calculated, in Grenada's zone (P-2).
 - Payments, chargers and the CSMS are simulated.
 - Energy orchestration is a design (FUTURE).
 

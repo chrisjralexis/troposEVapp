@@ -19,7 +19,8 @@ describe('yearBasis', () => {
     expect(yearBasis([...months('ev', '2025', 12), ...months('generation', '2025', 6)], '2025').basis).toBe('year_to_date');
   });
   it('a year with only an annual capacity dataset presents it; a year with nothing is none; projects and NDC do not count', () => {
-    expect(yearBasis([ds('capacity', '2024')], '2024').basis).toBe('annual_dataset');
+    // Phase 6.4 §F: presented, but never as a complete year: no generation was published for it.
+    expect(yearBasis([ds('capacity', '2024')], '2024').basis).toBe('annual_other');
     expect(yearBasis([ds('projects', '2024'), ds('ndc', '2024')], '2024').basis).toBe('none');
   });
 });

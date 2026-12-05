@@ -77,3 +77,8 @@ Production refuses to start with any of:
 - [ ] Money: minor units, one currency per sum, idempotency key, unique backstop, no automatic retry of an unknown outcome.
 - [ ] Nothing new is cached, logged with personal data, or stored client-side beyond what §6.1 allows.
 - [ ] No real equipment, payment or vendor connection without an authorised plan. Equipment control stays disabled.
+- [ ] A provider event that contradicts a recorded outcome is held for review (`needs_review`), never applied (Phase 6.4).
+- [ ] Reconciliation needs `payments.reconcile`; refunds need `payments.refund`. No role is granted to a person in seed data without a REAP decision.
+- [ ] Local periods (receipt year, reporting periods, deadlines) use the organisation's or jurisdiction's zone, never UTC (`localDate`).
+- [ ] A dataset that could not be loaded is `null` and shown as "—", never `[]`, `0` or a design sample.
+- [ ] The repository is public: `npm run check:secrets` must pass; fixture contacts use `example.invalid` and the 000 exchange; sensitive findings go to the owner privately ([SECURITY.md](../../SECURITY.md)).

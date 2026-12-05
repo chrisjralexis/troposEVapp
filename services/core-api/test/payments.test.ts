@@ -64,8 +64,9 @@ describe('hosted checkout + signed webhooks', () => {
     expect((await hook({ id: 'evt_fail_1', type: 'payment.failed', providerRef: pay.provider_ref, amountMinor: 2000, currency: 'XCD', occurredAt: h.deps.now().toISOString() })).json.outcome).toBe('applied');
     expect(await balance()).toBe(before);
     expect((await h.req('GET', `/v1/payments/${co.json.paymentId}/status`, { as: U.driver })).json.status).toBe('failed');
-    // A later "captured" for a failed payment is not applied.
-    expect((await hook({ id: 'evt_late_cap', type: 'payment.captured', providerRef: pay.provider_ref, amountMinor: 2000, currency: 'XCD', occurredAt: h.deps.now().toISOString() })).json.outcome).toBe('already_applied');
+    // A later "captured" for a failed payment is not applied, and (Phase 6.4) is flagged for review and alerted
+    // rather than silently treated as already handled: the provider may have taken the money.
+    expect((await hook({ id: 'evt_late_cap', type: 'payment.captured', providerRef: pay.provider_ref, amountMinor: 2000, currency: 'XCD', occurredAt: h.deps.now().toISOString() })).json.outcome).toBe('needs_review');
     expect(await balance()).toBe(before);
     expect((await h.req('GET', '/v1/notifications', { as: U.driver })).json.data.some((n: any) => n.title === 'Top-up failed')).toBe(true);
   });

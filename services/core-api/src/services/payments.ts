@@ -1,3 +1,4 @@
+import { localDate, DEFAULT_TIMEZONE } from '@tropos/shared';
 // Payment integrity: receipt numbering and refunds via an outbox.
 //
 // Refunds are decided inside a database transaction (validated against what is
@@ -14,9 +15,12 @@ import { ApiError } from '../http/errors';
 type Row = Record<string, unknown>;
 const MAX_ATTEMPTS = 5;
 
-/** Sequential, gap-free per operator and year: R-REAP-2026-000123. Must run inside the capturing transaction. */
+/** Sequential, gap-free per operator and year: R-REAP-2026-000123. Must run inside the capturing transaction.
+ *  The year is the operator's LOCAL year (tenants.timezone, default America/Grenada): a payment at 23:30 on 31 December
+ *  local time belongs to that year's sequence even though it is already 1 January in UTC (Phase 6.4 §6). */
 export async function allocateReceipt(q: Queryable, tenantId: string, at: Date): Promise<string> {
-  const year = at.getUTCFullYear();
+  const tz = (await q.query<{ timezone: string | null }>('SELECT timezone FROM tenants WHERE id=$1', [tenantId])).rows[0]?.timezone ?? DEFAULT_TIMEZONE;
+  const year = Number(localDate(at, tz).slice(0, 4));
   const r = (await q.query<{ n: string }>(
     `INSERT INTO receipt_sequences (tenant_id, year, next_no) VALUES ($1,$2,2)
      ON CONFLICT (tenant_id, year) DO UPDATE SET next_no = receipt_sequences.next_no + 1

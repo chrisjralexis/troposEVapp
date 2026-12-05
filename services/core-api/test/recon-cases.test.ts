@@ -4,6 +4,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { harness, U } from './helpers';
 import { simulatorHeartbeat } from '../src/modules/sites';
+import { signWebhook } from '../src/integrations/payments/sandbox';
 
 let h: Awaited<ReturnType<typeof harness>>;
 beforeAll(async () => { h = await harness(); });
@@ -126,6 +127,54 @@ describe('Phase 6.3 §8: provider evidence must be about THIS payment and must n
   });
 });
 
+describe('Phase 6.4 §5: provider events that arrive after a decision', () => {
+  const hook = (event: Record<string, unknown>) => h.req('POST', '/v1/payments/webhooks/pay.sandbox', { headers: { 'content-type': 'application/json',
+    'x-tropos-signature': signWebhook('dev-only-webhook-secret-change-me-0000', JSON.stringify(event), h.deps.now()) }, body: event });
+
+  it('a late "captured" callback for a payment resolved as not captured is flagged for review, never silently ignored or auto-applied', async () => {
+    const s = await unconfirmedSession('p64-late-capture');
+    await sys(`UPDATE payments SET provider_ref='SBX-LATE-1' WHERE id=$1`, [s.paymentId]);
+    const pay = (await sys('SELECT amount_minor, currency FROM payments WHERE id=$1', [s.paymentId]))[0];
+    const id = (await h.req('POST', `/v1/payments/${s.paymentId}/recon-cases`, { as: U.operator })).json.id;
+    await h.req('POST', `/v1/payments/recon-cases/${id}/evidence`, { as: U.operator, body: { source: 'provider_settlement_report', providerStatus: 'not_found', documentRef: 'settlement report (sandbox)' } });
+    expect((await h.req('POST', `/v1/payments/recon-cases/${id}/resolve`, { as: FIN, body: { resolution: 'not_captured_confirmed', note: 'Not in the settlement report' } })).status).toBe(200);
+    const late = await hook({ id: 'evt_late_capture_1', type: 'payment.captured', providerRef: 'SBX-LATE-1', amountMinor: Number(pay.amount_minor), currency: pay.currency, occurredAt: h.deps.now().toISOString() });
+    expect(late.json.outcome).toBe('needs_review');
+    // Nothing applied automatically: still failed, no receipt.
+    expect((await sys('SELECT status, receipt_number FROM payments WHERE id=$1', [s.paymentId]))[0]).toEqual({ status: 'failed', receipt_number: null });
+    // The contradiction is recorded on the (final) case history for the reviewer.
+    const ev = (await h.req('GET', `/v1/payments/recon-cases/${id}`, { as: U.operator })).json.events;
+    expect(ev.at(-1)).toMatchObject({ kind: 'discrepancy' });
+    expect(JSON.stringify(ev.at(-1))).toMatch(/after the case was resolved/);
+  });
+
+  it('the payment changing state between investigation and approval blocks the approval', async () => {
+    const s = await unconfirmedSession('p64-state-change');
+    await sys(`UPDATE payments SET provider_ref='SBX-CHG-1' WHERE id=$1`, [s.paymentId]);
+    const pay = (await sys('SELECT amount_minor, currency FROM payments WHERE id=$1', [s.paymentId]))[0];
+    const id = (await h.req('POST', `/v1/payments/${s.paymentId}/recon-cases`, { as: U.operator })).json.id;
+    await h.req('POST', `/v1/payments/recon-cases/${id}/evidence`, { as: U.operator, body: { source: 'provider_portal_record', providerStatus: 'not_found', documentRef: 'portal search (sandbox)' } });
+    // Before anyone approves, the provider's signed capture arrives and is applied through the normal path.
+    expect((await hook({ id: 'evt_chg_capture_1', type: 'payment.captured', providerRef: 'SBX-CHG-1', amountMinor: Number(pay.amount_minor), currency: pay.currency, occurredAt: h.deps.now().toISOString() })).json.outcome).toBe('applied');
+    const r = await h.req('POST', `/v1/payments/recon-cases/${id}/resolve`, { as: FIN, body: { resolution: 'not_captured_confirmed', note: 'Based on the earlier portal search' } });
+    expect(r.status).toBe(409);
+    expect(r.json.error.message).toMatch(/already captured/);
+    expect((await sys('SELECT status FROM payments WHERE id=$1', [s.paymentId]))[0].status).toBe('captured');
+  });
+
+  it('two approvals racing on one case: exactly one applies', async () => {
+    const s = await unconfirmedSession('p64-race');
+    const id = (await h.req('POST', `/v1/payments/${s.paymentId}/recon-cases`, { as: U.operator })).json.id;
+    await h.req('POST', `/v1/payments/recon-cases/${id}/evidence`, { as: U.operator, body: { source: 'provider_settlement_report', providerStatus: 'not_found', documentRef: 'settlement report (sandbox)' } });
+    // A second person with the same finance permission, so both requests are genuinely allowed and must race.
+    await sys(`INSERT INTO memberships (user_id, tenant_id, role) VALUES ('usr_admin2','ten_reap','charge_operator') ON CONFLICT DO NOTHING`);
+    h.forget('admin2@example.invalid');
+    const both = await Promise.all([FIN, 'admin2@example.invalid'].map((who) => h.req('POST', `/v1/payments/recon-cases/${id}/resolve`, { as: who, body: { resolution: 'not_captured_confirmed', note: 'Settlement report shows no capture' } })));
+    expect(both.map((x) => x.status).sort()).toEqual([200, 409]);   // the loser sees "already resolved", nothing is applied twice
+    expect((await sys(`SELECT count(*)::int n FROM payment_recon_events WHERE case_id=$1 AND kind='resolved'`, [id]))[0].n).toBe(1);
+  });
+});
+
 describe('reconciliation cases: wallet top-up with a discrepancy', () => {
   it('a differing amount blocks resolution until matching evidence is recorded; the credit is applied once', async () => {
     // Top-ups belong to the public organisation. Nobody holds payments.refund there by default (owner decision: REAP's
@@ -150,5 +199,34 @@ describe('reconciliation cases: wallet top-up with a discrepancy', () => {
     expect((await h.req('GET', '/v1/wallet', { as: U.driver })).json.balance.amountMinor).toBe(before + 5_000);
     expect((await sys(`SELECT count(*)::int n FROM ledger_entries WHERE payment_id=$1 AND kind='topup'`, [paymentId]))[0].n).toBe(1);
     expect(calls.n).toBe(1);
+  });
+});
+
+describe('Phase 6.4 P-1: least-privilege finance reconciler (held by no one by default)', () => {
+  it('reconciles a wallet top-up with a second reconciler, and can do nothing else', async () => {
+    // Nobody holds the role in the seed: who does is REAP's decision (P-1). Granted here to two synthetic people.
+    const A = 'technician@example.invalid', B = 'facilities@example.invalid';
+    expect((await sys(`SELECT count(*)::int n FROM memberships WHERE role='finance_reconciler'`))[0].n).toBe(0);
+    await sys(`INSERT INTO memberships (user_id, tenant_id, role) SELECT id, 'ten_public', 'finance_reconciler' FROM users WHERE email IN ($1,$2)`, [A, B]);
+    h.forget(A); h.forget(B);
+    const calls = captureThenTimeout();
+    const first = await h.req('POST', '/v1/wallet/topups', { as: U.driver, body: { amountMinor: 3_000, idempotencyKey: 'p64-topup-reconciler-1' } });
+    calls.restore();
+    const paymentId = first.json.error.details.paymentId;
+    h.advance(3 * 60_000);
+    expect((await h.req('GET', '/v1/payments/unconfirmed?tenantId=ten_public', { as: A })).json.data.some((x: any) => x.paymentId === paymentId)).toBe(true);
+    const id = (await h.req('POST', `/v1/payments/${paymentId}/recon-cases`, { as: A })).json.id;
+    expect(id).toBeTruthy();
+    await h.req('POST', `/v1/payments/recon-cases/${id}/evidence`, { as: A, body: { source: 'provider_settlement_report', providerStatus: 'not_found', documentRef: 'settlement report (sandbox)' } });
+    expect((await h.req('POST', `/v1/payments/recon-cases/${id}/resolve`, { as: A, body: { resolution: 'not_captured_confirmed', note: 'Same person must not resolve' } })).status).toBe(403);
+    expect((await h.req('POST', `/v1/payments/recon-cases/${id}/resolve`, { as: B, body: { resolution: 'not_captured_confirmed', note: 'Not in the settlement report' } })).status).toBe(200);
+    // Nothing beyond reconciliation: no refunds, no sessions, no vehicles, no users, no other organisation.
+    expect([403, 404]).toContain((await h.req('POST', `/v1/payments/${paymentId}/refunds`, { as: A, body: { amountMinor: 100, reason: 'not allowed', idempotencyKey: 'p64-no-refund-0001' } })).status);
+    expect([403, 404]).toContain((await h.req('GET', '/v1/sessions?scope=tenant', { as: A })).status);
+    expect((await h.req('GET', '/v1/users', { as: A })).status).toBe(403);
+    expect((await h.req('GET', '/v1/payments/unconfirmed?tenantId=ten_reap', { as: A })).status).toBe(403);
+    expect((await h.req('GET', '/v1/payments/reconciliation?date=2026-11-20&tenantId=ten_reap', { as: A })).status).toBe(403);
+    const veh = await h.req('GET', '/v1/vehicles', { as: A });
+    expect(veh.status === 200 ? veh.json.data.length : 0).toBe(0);
   });
 });
