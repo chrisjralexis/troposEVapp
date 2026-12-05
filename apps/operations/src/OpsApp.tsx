@@ -7,11 +7,11 @@ import { Component } from 'react';
 import { Template } from './Template';
 import { navFor, screenTitle } from './model/screens';
 import { TroposApiError } from '@tropos/api-client';
-import { applyLive, fetchCapabilities, AUTH, clientFor, initAuth, loadLive, rolesFor, signIn, signOut, CONNECTED_VIEWS, ROLE_ACCOUNTS, type Live, type LiveExtras, type Role } from './live';
+import { applyLive, fetchCapabilities, AUTH, clientFor, initAuth, loadLive, rolesFor, signIn, signOut, ROLE_ACCOUNTS, type Live, type LiveExtras, type Role } from './live';
 import { SignIn } from './SignIn';
 import { CoreUnavailable } from './CoreUnavailable';
-import { LatestOnly, liveScreen, statusAfterFailure } from './model/live-state';
-import { actionsAllowed, isAuthFailure } from './model/datasets';
+import { LatestOnly, afterLoadFailure, liveScreen } from './model/live-state';
+import { actionsAllowed, authFailureKind } from './model/datasets';
 
 /** Role names as on the role bar (used by the Tropos Core unavailable screen). */
 const ROLE_LABELS: Record<Role, string> = { fleet: 'Fleet manager', operator: 'Charge operator', orgrole: 'Organisation / government', admin: 'Tropos admin', driver: 'Fleet driver', ministry: 'Ministry / national', host: 'Site owner', energy: 'Energy orchestration' };
@@ -313,8 +313,11 @@ export class OpsApp extends Component<OpsProps, any> {
       .then((l) => { if (current()) this.setState((st) => ({ live: { ...st.live, [r]: l }, liveStatus: { ...st.liveStatus, [r]: 'live' }, liveErr: { ...st.liveErr, [r]: '' } })); })
       .catch((e) => {
         if (!current()) return;
-        const auth = isAuthFailure(e);
-        this.setState((st) => ({ live: auth ? { ...st.live, [r]: undefined } : st.live, liveStatus: { ...st.liveStatus, [r]: statusAfterFailure(auth, !!st.live[r]) }, liveErr: { ...st.liveErr, [r]: this.apiError(e) } }));
+        // Phase 6.5: an expired session (401) clears EVERY role's cached data and invalidates every outstanding load,
+        // so a late answer cannot bring it back; a 403 is scoped to this role (model/live-state.ts afterLoadFailure).
+        const kind = authFailureKind(e);
+        if (kind === 'expired') this._loads.invalidateAll();
+        this.setState((st) => { const n = afterLoadFailure(kind, r, st.live, st.liveStatus); return { live: n.live as typeof st.live, liveStatus: n.status as typeof st.liveStatus, liveErr: { ...st.liveErr, [r]: this.apiError(e) } }; });
       });
   }
   apiError(e: unknown) {
@@ -1428,8 +1431,10 @@ export class OpsApp extends Component<OpsProps, any> {
         : `Updating from Tropos Core… figures shown were loaded at ${new Date(live.loadedAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}.`;
       out.dataNoticeBg = dataState === 'stale' ? '#FDF6E7' : '#F3F1EC';
     }
-    if (!actionsAllowed(dataState === 'stale' ? 'stale' : 'current')) {
-      const paused = () => this.toast('The data on screen is not current. Retry the connection to Tropos Core before acting; nothing was changed.', 'warn');
+    // Phase 6.5: also paused while a reload is running (refreshing): an action taken then would be based on figures
+    // that are about to be replaced, for example a second refund on a case whose first decision is still loading.
+    if (!actionsAllowed(dataState)) {
+      const paused = () => this.toast(dataState === 'refreshing' ? 'Tropos Core is updating this screen. Wait for the update before acting; nothing was changed.' : 'The data on screen is not current. Retry the connection to Tropos Core before acting; nothing was changed.', 'warn');
       for (const k of ['commitRefund', 'confirmSend', 'publishTariff', 'askDriver']) if (typeof out[k] === 'function') out[k] = paused;
       out.replies = (out.replies ?? []).map((x: any) => ({ ...x, send: paused }));
     }
@@ -1464,11 +1469,25 @@ export class OpsApp extends Component<OpsProps, any> {
       health: ['system-health', ['Service', 'State', 'Note'], out.services.map((v) => [v.name, v.state, v.note])],
       admin: ['organisations', ['Organisation', 'Type', 'Market', 'Access'], out.orgs.map((o) => [o.name, o.type, o.market, o.access])],
     };
-    const designCsv = out.exportCsv;
+    // Phase 6.5: more connected screens export the live values on screen (never the design samples).
+    Object.assign(csv, {
+      'op-overview': ['operator-overview', ['Measure', 'Value', 'Note'], (out.opKpis ?? []).map((k: any) => [k.label, k.value, k.note])],
+      'fleet-overview': ['fleet-overview', ['Measure', 'Value', 'Note'], (out.fleetKpis ?? []).map((k: any) => [k.label, k.value, k.note])],
+      schedule: ['charging-schedule', ['Vehicle', 'Charger', 'Plan'], (out.schedule ?? []).map((r: any) => [r.vehicle, r.charger, r.label])],
+      depot: ['depot-bays', ['Bay', 'Vehicle', 'Detail'], (out.bays ?? []).map((b: any) => [b.id, b.vehicle, b.detail])],
+      'fleet-access': ['data-access-matrix', ['Data category', 'Scope', ...(out.fleetRoleCols ?? [])], (out.fleetAccessRows ?? []).map((r: any) => [r.label, r.note, ...(r.cells ?? []).map((c: string) => (c === '●' ? 'full' : c === '◐' ? 'aggregated or own' : 'none'))])],
+      energy: ['energy-flow', ['Flow', 'Energy'], (out.energyFlow ?? []).map((f: any) => [f.label, f.value])],
+      emissions: ['decarbonisation-summary', ['Measure', 'Value', 'Unit', 'Basis'], (out.emissionRows ?? []).map((r: any) => [r.label, r.value, r.unit, r.basis])],
+    });
+    // Phase 6.5: in live mode a screen WITHOUT a live table refuses to export. It used to fall back to the design
+    // export, which downloaded the design's sample figures as a file that looked like Tropos Core data.
     out.exportCsv = () => {
-      const c = CONNECTED_VIEWS.has(s.view) ? csv[s.view] : undefined;
-      if (!c) return designCsv();
-      if (this.download(`tropos-${c[0]}-${new Date().toISOString().slice(0, 10)}.csv`, c[1], c[2])) this.toast('Exported from Tropos Core data on screen.');
+      const c = csv[s.view];
+      if (!c) { this.toast('This screen has no export from Tropos Core data yet. Nothing was downloaded.', 'info'); return; }
+      if (!c[2].length) { this.toast('Nothing to export: this data could not be loaded from Tropos Core, or there is none. Nothing was downloaded.', 'warn'); return; }
+      // Provenance travels with the file: source, organisation, account and load time (ADR-0008).
+      const rows = [...c[2], [], ['Source', `Tropos Core (${AUTH.profile}) · ${out.org ?? ''} · ${live.me.user.displayName} · loaded ${new Date(live.loadedAt).toISOString()}`], ...(dataState !== 'current' ? [['Status', `${dataState}: not current`]] : [])];
+      if (this.download(`tropos-${c[0]}-${new Date().toISOString().slice(0, 10)}.csv`, c[1], rows)) this.toast('Exported from Tropos Core data on screen.');
     };
     return this.provenance(out);
   }
