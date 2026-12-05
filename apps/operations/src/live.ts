@@ -148,7 +148,9 @@ export async function loadLive(role: Role, tenantId: string | null = null, opts:
     const [nat, sites] = await Promise.all([c.nationalReport({ from: P.yearStart }), c.sites()]);
     Object.assign(d, { national: nat, sites: sites.data });
     const periods: Record<string, string> = { m: monthStart, q3: P.quarterStart, y: P.yearStart, b: P.previousYearStart };
-    const em = await Promise.all(Object.entries(periods).map(async ([k, from]) => [k, await settle('emissions', c.request('GET', `/v1/reports/emissions?from=${from}`))] as const));
+    // Phase 6.5: one availability entry PER PERIOD. A shared key let one period's success hide another's failure,
+    // and the failed period then kept the design's sample figures on screen.
+    const em = await Promise.all(Object.entries(periods).map(async ([k, from]) => [k, await settle(`emissions.${k}`, c.request('GET', `/v1/reports/emissions?from=${from}`))] as const));
     d.emissions = Object.fromEntries(em);
     d.emissionFrom = periods;
     d.grid = await settle('grid', c.request('GET', '/v1/reports/grid'));
@@ -698,12 +700,13 @@ export function applyLive(out: any, live: Live, h: Helpers): any {
   } else if (live.role === 'driver') blank(o, ['ackLabel', 'ackNotice'], why('privacy', 'privacy settings'), cannot('Privacy settings'));
 
   // ── Ministry: decarbonisation report and grid impact ──
-  if (live.role === 'ministry' && d.emissions) {
+  if (live.role === 'ministry') {
     const per = s.period || 'q3';
-    const r = d.emissions[per];
+    const r = d.emissions?.[per] ?? null;
+    const titles: Record<string, string> = { m: 'Month to date', q3: 'Quarter to date', y: 'Year to date', b: 'Since start of last year' };
+    const loadedAt = live.availability?.[`emissions.${per}`]?.syncedAt;
     if (r) {
-      const titles: Record<string, string> = { m: 'Month to date', q3: 'Quarter to date', y: 'Year to date', b: 'Since start of last year' };
-      o.periodTitle = `${titles[per]} · ${r.period.from} to ${r.period.to}`;
+      o.periodTitle = `${titles[per]} · ${r.period.from} to ${r.period.to}${loadedAt ? ` · from Tropos Core, loaded ${hm(loadedAt)}` : ''}`;
       o.emissionRows = (r.rows as any[]).map((x) => ({ label: x.label, basis: `${x.source.toUpperCase()} · ${x.basis}`, value: x.value == null ? '—' : String(x.value), unit: x.unit.toUpperCase() }));
       const csvUrl = `/v1/reports/emissions?from=${r.period.from}&to=${r.period.to}&format=csv`;
       const dl = async () => {
@@ -717,6 +720,15 @@ export function applyLive(out: any, live: Live, h: Helpers): any {
       };
       o.emissionMethod = `Avoided emissions use grid factor ${r.methodology.emissionFactorId ?? 'none configured'} (status: ${r.methodology.factorStatus ?? '—'}) and a displaced petrol baseline of ${r.methodology.iceLitresPer100km} l/100 km. Energy is metered at the charge point. Kilometres use ${r.methodology.evKmPerKwh} km/kWh. Groups under ${r.methodology.minimumGroup} sessions are suppressed. ${r.methodology.status}${r.dataBasis ? (r.dataBasis.official ? '' : ` Not an official statistic: ${(r.dataBasis.reasons as string[]).join(' ')}`) : ''}`;
       o.reports = s.genReportsLive ?? [{ name: 'No reports submitted from Tropos yet', meta: 'Generated drafts appear here for this session', state: 'NONE', bg: '#F2F0EB', fg: '#54576A' }];
+    } else {
+      // The selected period could not be loaded: no figures, no sample submissions, no export of sample workings.
+      // Other periods that did load stay selectable. "Retry" reloads from Tropos Core.
+      o.periodTitle = `${titles[per] ?? per} · could not be loaded from Tropos Core — not zero`;
+      o.emissionRows = [];
+      o.emissionMethod = 'The decarbonisation report for this period is unavailable. No figures are shown and nothing can be exported until Tropos Core answers. Choose another period, or generate the report to retry.';
+      o.reports = [{ name: 'Report unavailable for this period', meta: 'Tropos Core did not answer; nothing is shown in its place', state: 'UNAVAILABLE', bg: '#FDF6E7', fg: '#7A4E06' }];
+      o.downloadWorkings = cannot('The decarbonisation workings');
+      o.generateReport = () => { h.toast('The report for this period could not be loaded. Retrying…', 'warn'); h.reload(); };
     }
   }
   if (live.role === 'ministry' && d.grid) {
@@ -798,7 +810,9 @@ export function applyLive(out: any, live: Live, h: Helpers): any {
   o.console = { client: h.client, toast: h.toast, userId: live.me.user.id,
     tenants: live.role === 'admin' ? (d.tenants as any[]).map((t) => ({ id: t.id, name: t.name })) : live.tenants };
   if (live.role === 'admin') o.onboard = {
-    plans: (d.plans as any[]).map((p) => ({ id: p.id, name: p.name })),
+    // Phase 6.5: plans may be unavailable (null). An empty list with a flag, never a crash of the whole console.
+    plans: ((d.plans ?? []) as any[]).map((p) => ({ id: p.id, name: p.name })),
+    plansUnavailable: d.plans == null,
     onboard: async (f: any) => { try { const r: any = await h.client.request('POST', '/v1/tenants', f); h.toast(`${f.name} onboarded.`); h.reload(); return r.adminInvitation?.token ?? null; } catch (e) { fail(e); return null; } },
   };
 

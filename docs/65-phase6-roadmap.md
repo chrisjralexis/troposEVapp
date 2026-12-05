@@ -249,3 +249,19 @@ Nothing has been provisioned, purchased or authorised.
 - The Stage A–C and 6T totals are otherwise unchanged. This session does not re-estimate them.
 
 Nothing has been provisioned, purchased or authorised. Closed-beta and commercial readiness are **not** claimed.
+
+## Update at the end of Phase 6.5 (5 Dec 2026)
+
+**Done in code (tested):**
+- P0 data-integrity and session fixes across Operations, Energy and the Driver;
+- payment exception cases;
+- Transition completeness;
+- Energy pilot pathway and checklist (docs/74);
+- scanner reliability.
+
+**Effect on the estimates:**
+- Stage A (Energy pilot) loses about 8–16 h of pilot-preparation engineering;
+- no other stage changes;
+- this phase does not re-estimate the totals (docs/65, Phase 6.2 update).
+
+No readiness beyond "implemented and tested on synthetic and imported data" is claimed.

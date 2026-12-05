@@ -40,6 +40,8 @@ This page lists what must be true before each kind of real use, and the decision
 | D-10 | Whether, and when, to approach Grenada's institutions for the Transition workshop | Transition pilot | docs/69, docs/71 |
 | D-11 | Whether to rewrite the public repository's history to remove early invented contact details (no credentials were found) | Public exposure of old commits; a rewrite breaks the stacked PRs | `docs/security/history-scan.md` |
 | D-12 | Licence and ownership wording for the public repository (no licence is granted today; "UNLICENSED") | IP position | README "Ownership and licence" |
+| D-14 | Who may open and resolve payment exception cases (a capture reported after failure); the provider's settlement evidence format | Late captures cannot be settled in production | `docs/phase6.5-progress.md` §4 |
+| D-15 | Energy pilot: confirm the Conference facility's as-built details and choose the first clients | Pilot start | docs/74 |
 | D-13 | The provider settlement day used by daily reconciliation, and the billing time zone for subscriptions; any territory with a non-calendar fiscal or VAT period | Dates off by one day near midnight; tax periods | `docs/phase6.4-progress.md` §D |
 
 ## 3 · Not prerequisites (already done in code)

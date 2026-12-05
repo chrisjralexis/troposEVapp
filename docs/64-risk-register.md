@@ -142,3 +142,19 @@ This register replaces the scattered risk notes in the phase reports.
 - **R-65 · Public repository history.** The repository is public. Early commits contain invented contact details on real domains and two telephone numbers on real exchanges (removed from current files). No credential was found in any commit. Owner: REAP. Options: accept, or rewrite history (D-11). Procedure: `docs/security/history-scan.md`.
 - **R-66 · Repository settings unverified.** Private vulnerability reporting, secret scanning, Dependabot alerts and branch protection could not be read from the development session (owner checklist in `docs/security/history-scan.md`). Owner: REAP.
 - **R-67 · Remaining UTC dates** in daily provider reconciliation and subscription dates (at most one day near midnight). Owner: Eng with REAP (D-13).
+
+## Phase 6.5 update (5 Dec 2026)
+
+| ID | Risk | Now | Evidence |
+|---|---|---|---|
+| R-68 | Operations exported design samples as live data (17 screens) | **Closed** | e2e |
+| R-69 | Protected data of other roles remained after session expiry | **Closed** | e2e, unit |
+| R-70 | Energy showed another site's or account's data during switching; device registered on the wrong site | **Closed** | e2e, unit |
+| R-71 | Energy fell back to development sign-in when metadata failed | **Closed** | e2e |
+| R-72 | A capture reported after failure had no resolution path; system events attributed to people | **Closed** (exception cases, migration 0035) | `recon-cases` |
+| R-73 | Availability KPIs overstated with missing telemetry | **Closed** | `energy-integrity` |
+| R-74 | Twelve monthly datasets labelled a complete year despite missing systems | **Closed** | `transition-completeness` |
+| R-75 | Secret scanner false "clean" on git failure; merges and unusual file names not scanned | **Closed** | `check-secrets.test.mjs` |
+| R-76 | Driver: a dropped connection during token refresh deleted the session | **Closed** | api-client `auth` |
+| R-65, R-66 | Public history; repository settings unverified | **Open**, owner (unchanged) | |
+| R-77 | Provider assumptions for exception cases (webhook authenticity vs settlement; "not found" lag) not verified with a real provider | **Open**, before payments go live | docs/phase6.5-progress.md §4 |

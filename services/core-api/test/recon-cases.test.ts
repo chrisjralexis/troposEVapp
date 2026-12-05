@@ -230,3 +230,92 @@ describe('Phase 6.4 P-1: least-privilege finance reconciler (held by no one by d
     expect(veh.status === 200 ? veh.json.data.length : 0).toBe(0);
   });
 });
+
+describe('Phase 6.5: a capture reported after a payment was recorded failed — controlled exception path', () => {
+  const hook = (event: Record<string, unknown>) => h.req('POST', '/v1/payments/webhooks/pay.sandbox', { headers: { 'content-type': 'application/json',
+    'x-tropos-signature': signWebhook('dev-only-webhook-secret-change-me-0000', JSON.stringify(event), h.deps.now()) }, body: event });
+  /** A wallet top-up recorded FAILED by the provider, then a late signed capture for it (held as needs_review). */
+  async function lateCaptureAfterFailure(key: string, evt: string) {
+    await h.deps.db.sys(async (q) => { for (const u of ['usr_finance', 'usr_operator']) await q.query(`INSERT INTO memberships (user_id, tenant_id, role) VALUES ($1,'ten_public','charge_operator') ON CONFLICT DO NOTHING`, [u]); });
+    h.forget(FIN); h.forget(U.operator);
+    const co = await h.req('POST', '/v1/wallet/topups/checkout', { as: U.driver, body: { amountMinor: 3_000, idempotencyKey: key } });
+    const pay = (await sys('SELECT * FROM payments WHERE id=$1', [co.json.paymentId]))[0];
+    const base = { providerRef: pay.provider_ref, amountMinor: 3_000, currency: pay.currency, occurredAt: h.deps.now().toISOString() };
+    expect((await hook({ id: `${evt}-fail`, type: 'payment.failed', ...base })).json.outcome).toBe('applied');
+    expect((await hook({ id: `${evt}-cap`, type: 'payment.captured', ...base })).json.outcome).toBe('needs_review');
+    return pay;
+  }
+
+  it('the exception is listed, the payer sees "under review", and a case can be opened; nothing is credited automatically', async () => {
+    const before = (await h.req('GET', '/v1/wallet', { as: U.driver })).json.balance.amountMinor;
+    const pay = await lateCaptureAfterFailure('p65-late-01', 'evt_p65_a');
+    const list = (await h.req('GET', '/v1/payments/unconfirmed?tenantId=ten_public', { as: U.operator })).json.data;
+    expect(list.find((x: any) => x.paymentId === pay.id)).toMatchObject({ exception: 'late_capture_after_failure', recordedStatus: 'failed' });
+    expect((await h.req('GET', `/v1/payments/${pay.id}/status`, { as: U.driver })).json.status).toBe('under_review');
+    const open = await h.req('POST', `/v1/payments/${pay.id}/recon-cases`, { as: U.operator });
+    expect(open.status).toBe(201);
+    const k = (await h.req('GET', `/v1/payments/recon-cases/${open.json.id}`, { as: U.operator })).json;
+    expect(k.events[0].detail).toMatchObject({ exception: 'late_capture_after_failure', recordedStatus: 'failed' });
+    expect((await h.req('GET', '/v1/wallet', { as: U.driver })).json.balance.amountMinor).toBe(before);
+  });
+
+  it('the late webhook alone is not enough: independent provider evidence and a second person are required; the credit is applied once', async () => {
+    const before = (await h.req('GET', '/v1/wallet', { as: U.driver })).json.balance.amountMinor;
+    const pay = await lateCaptureAfterFailure('p65-late-02', 'evt_p65_b');
+    const id = (await h.req('POST', `/v1/payments/${pay.id}/recon-cases`, { as: U.operator })).json.id;
+    const ev = (source: string, providerStatus: string, as = U.operator) => h.req('POST', `/v1/payments/recon-cases/${id}/evidence`, { as, body: { source, providerStatus, providerRef: pay.provider_ref, amountMinor: 3_000, currency: pay.currency, documentRef: `${source} (sandbox)` } });
+    expect((await ev('signed_webhook', 'captured')).status).toBe(201);
+    const r1 = await h.req('POST', `/v1/payments/recon-cases/${id}/resolve`, { as: FIN, body: { resolution: 'capture_confirmed', note: 'The webhook says captured' } });
+    expect(r1.status).toBe(409);
+    expect(r1.json.error.message).toMatch(/independent/);
+    expect((await ev('provider_settlement_report', 'captured')).status).toBe(201);
+    // Four eyes still applies.
+    expect((await h.req('POST', `/v1/payments/recon-cases/${id}/resolve`, { as: U.operator, body: { resolution: 'capture_confirmed', note: 'Settlement report shows the capture' } })).status).toBe(403);
+    const ok = await h.req('POST', `/v1/payments/recon-cases/${id}/resolve`, { as: FIN, body: { resolution: 'capture_confirmed', note: 'Settlement report shows the capture' } });
+    expect(ok.status).toBe(200);
+    expect(ok.json).toMatchObject({ paymentStatus: 'captured', correction: { from: 'failed', to: 'captured' } });
+    expect(ok.json.receipt).toMatch(/^R-/);
+    expect((await h.req('GET', '/v1/wallet', { as: U.driver })).json.balance.amountMinor).toBe(before + 3_000);
+    expect((await sys(`SELECT count(*)::int n FROM ledger_entries WHERE payment_id=$1`, [pay.id]))[0].n).toBe(1);
+    // The original record is preserved: the failure and the correction are both in the audit trail.
+    const acts = (await sys(`SELECT action FROM audit_events WHERE target_id=$1 ORDER BY id`, [pay.id])).map((x: any) => x.action);
+    expect(acts).toEqual(expect.arrayContaining(['payment.failed', 'payment.contradiction', 'payment.correction.late_capture']));
+    // No second credit: a repeated webhook is a duplicate; a new case cannot be opened; the status is final.
+    expect((await hook({ id: 'evt_p65_b-cap', type: 'payment.captured', providerRef: pay.provider_ref, amountMinor: 3_000, currency: pay.currency, occurredAt: h.deps.now().toISOString() })).json.outcome).toBe('duplicate');
+    expect((await h.req('POST', `/v1/payments/${pay.id}/recon-cases`, { as: U.operator })).status).toBe(409);
+    expect((await h.req('GET', `/v1/payments/${pay.id}/status`, { as: U.driver })).json.status).toBe('captured');
+    expect((await h.req('GET', '/v1/wallet', { as: U.driver })).json.balance.amountMinor).toBe(before + 3_000);
+  });
+
+  it('"not found" does not settle a contradiction; an explicit provider decline closes it and the payment stays failed', async () => {
+    const pay = await lateCaptureAfterFailure('p65-late-03', 'evt_p65_c');
+    const id = (await h.req('POST', `/v1/payments/${pay.id}/recon-cases`, { as: U.operator })).json.id;
+    const ev = (providerStatus: string) => h.req('POST', `/v1/payments/recon-cases/${id}/evidence`, { as: U.operator, body: { source: 'provider_portal_record', providerStatus, documentRef: 'portal (sandbox)' } });
+    await ev('not_found');
+    const r = await h.req('POST', `/v1/payments/recon-cases/${id}/resolve`, { as: FIN, body: { resolution: 'not_captured_confirmed', note: 'Portal search found nothing' } });
+    expect(r.status).toBe(409);
+    expect(r.json.error.message).toMatch(/not found/i);
+    // Conflicting evidence (a capture webhook exists) means escalation; the provider's explicit decline then decides.
+    await h.req('POST', `/v1/payments/recon-cases/${id}/escalate`, { as: U.operator, body: { reason: 'Signed capture exists but the portal shows nothing' } });
+    await ev('declined');
+    const ok = await h.req('POST', `/v1/payments/recon-cases/${id}/resolve`, { as: FIN, body: { resolution: 'not_captured_confirmed', note: 'Provider confirms the capture event was voided' } });
+    expect(ok.status).toBe(200);
+    expect((await sys('SELECT status, receipt_number FROM payments WHERE id=$1', [pay.id]))[0]).toEqual({ status: 'failed', receipt_number: null });
+    expect((await h.req('GET', `/v1/payments/${pay.id}/status`, { as: U.driver })).json.status).toBe('failed');
+    expect((await h.req('GET', '/v1/payments/unconfirmed?tenantId=ten_public', { as: U.operator })).json.data.some((x: any) => x.paymentId === pay.id)).toBe(false);
+  });
+
+  it('the provider-generated discrepancy is attributed to the system, not to a person', async () => {
+    const s = await unconfirmedSession('p65-attrib');
+    await sys(`UPDATE payments SET provider_ref='SBX-P65-ATTR' WHERE id=$1`, [s.paymentId]);
+    const pay = (await sys('SELECT amount_minor, currency FROM payments WHERE id=$1', [s.paymentId]))[0];
+    const id = (await h.req('POST', `/v1/payments/${s.paymentId}/recon-cases`, { as: U.operator })).json.id;
+    await h.req('POST', `/v1/payments/recon-cases/${id}/evidence`, { as: U.operator, body: { source: 'provider_settlement_report', providerStatus: 'declined', documentRef: 'settlement (sandbox)' } });
+    await h.req('POST', `/v1/payments/recon-cases/${id}/resolve`, { as: FIN, body: { resolution: 'not_captured_confirmed', note: 'Declined in settlement' } });
+    await hook({ id: 'evt_p65_attr', type: 'payment.captured', providerRef: 'SBX-P65-ATTR', amountMinor: Number(pay.amount_minor), currency: pay.currency, occurredAt: h.deps.now().toISOString() });
+    const last = (await sys(`SELECT actor_user_id, actor_system FROM payment_recon_events WHERE case_id=$1 ORDER BY id DESC LIMIT 1`, [id]))[0];
+    expect(last).toEqual({ actor_user_id: null, actor_system: 'webhook:pay.sandbox:evt_p65_attr' });
+    const ev = (await h.req('GET', `/v1/payments/recon-cases/${id}`, { as: U.operator })).json.events.at(-1);
+    expect(ev).toMatchObject({ kind: 'discrepancy', actorIsYou: false, actor: 'system: webhook:pay.sandbox:evt_p65_attr' });
+  });
+});

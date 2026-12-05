@@ -4,7 +4,8 @@
 // from Tropos Core (`/v1/energy/...`), keeping the design's labels, provenance badges and layout.
 // Phase 2 additions (asset register edits, work orders, client report, simulated ingestion)
 // use the same card, pill and type styles as the design. See docs/14-energy.md.
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { useLoad } from './load';
 import { beginSignIn, completeSignIn, createBffSessionHolder, createTroposClient, TroposApiError, type EnergySiteDetail, type KeyValueStore, type OidcSettings, type Recommendations } from '@tropos/api-client';
 import { AlarmActions, DocumentsCard, EnergyDataCard, ReportAcknowledgementCard, HistoryCard, MaintenanceCard, PeriodChips, ScheduleReport, SiteForm, Stack } from './EnergyExtras';
 import { InspectionsCard, WarrantyCard } from './Inspections';
@@ -86,16 +87,6 @@ const parseRoute = (): Route => {
 };
 const errText = (e: unknown) => (e instanceof TroposApiError ? `${e.status === 404 ? 'Not found or not shared with your account.' : e.message}${e.correlationId ? ` (ref ${e.correlationId.slice(0, 8)})` : ''}` : 'Tropos Core could not be reached.');
 
-function useLoad<T>(fn: (() => Promise<T>) | null, deps: unknown[]) {
-  const [state, setState] = useState<{ data?: T; error?: string; loading: boolean }>({ loading: !!fn });
-  const run = useCallback(() => {
-    if (!fn) return;
-    setState((s) => ({ ...s, loading: true }));
-    fn().then((data) => setState({ data, loading: false })).catch((e) => setState({ loading: false, error: errText(e) }));
-  }, deps); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(run, [run]);
-  return { ...state, reload: run };
-}
 
 export function EnergyApp() {
   const [token, setToken] = useState<string | null>(store.get());
@@ -106,10 +97,14 @@ export function EnergyApp() {
   const [bucket, setBucket] = useState<'hour' | 'day' | 'month' | 'year'>('day');
   // Demo: synthetic accounts via dev sign-in. Staging/production: managed identity provider (OIDC + PKCE).
   const [auth, setAuth] = useState<{ mode: 'dev' | 'oidc' | null; oidc: OidcSettings | null; profile: string; error: string }>({ mode: null, oidc: null, profile: 'demo', error: '' });
+  // Phase 6.5: if the API's metadata cannot be read, the app does NOT fall back to development sign-in (it used to
+  // assume mode 'dev' and profile 'demo', which in staging or production would have offered demo accounts). It
+  // says Tropos Core cannot be reached and offers Retry; demo accounts appear only when the API says authMode 'dev'.
+  const [metaTry, setMetaTry] = useState(0);
   useEffect(() => {
     (async () => {
       try {
-        const meta: any = await createTroposClient({ baseUrl: API }).meta();
+        const meta: any = await createTroposClient({ baseUrl: API, timeoutMs: 15_000 }).meta();
         const oidc = meta.authMode === 'oidc' && meta.auth?.clientId ? { issuer: meta.auth.issuer, clientId: meta.auth.clientId, audience: meta.auth.audience, redirectUri: `${location.origin}/` } : null;
         let error = meta.authMode === 'oidc' && !oidc ? 'Sign-in is not configured (OIDC_CLIENT_ID missing on the API).' : '';
         if (oidc && new URLSearchParams(location.search).has('code')) {
@@ -118,9 +113,9 @@ export function EnergyApp() {
           history.replaceState(null, '', '/');
         } else if (oidc) setToken(await holder.accessToken());
         setAuth({ mode: meta.authMode, oidc, profile: meta.profile ?? 'demo', error });
-      } catch { setAuth({ mode: 'dev', oidc: null, profile: 'demo', error: '' }); }
+      } catch { setAuth({ mode: null, oidc: null, profile: 'unknown', error: 'Tropos Core cannot be reached, so sign-in is not available. Check your connection and retry.' }); }
     })();
-  }, []);
+  }, [metaTry]);
   const client = useMemo(() => auth.mode === 'oidc'
     ? createTroposClient({ baseUrl: API, getToken: () => holder.accessToken(), onUnauthorized: async () => { const ok = await holder.refresh(); if (!ok) setToken(null); return ok; }, timeoutMs: 20_000 })
     : createTroposClient({ baseUrl: API, getToken: () => token, timeoutMs: 20_000 }), [token, auth.mode]);
@@ -129,9 +124,12 @@ export function EnergyApp() {
   useEffect(() => {
     if (!token) { setMe(null); return; }
     client.me().then((m) => setMe({ name: m.user.displayName, roles: [...new Set(m.memberships.map((x) => x.role))].join(', '), permissions: m.permissions, tenants: m.memberships.map((x) => ({ id: x.tenantId, name: x.tenantName, role: x.role })) }))
-      .catch(() => { store.set(null); setToken(null); });
+      // Only an authentication failure ends the session; a network error leaves it for the next attempt.
+      .catch((e) => { if (e instanceof TroposApiError && (e.status === 401 || e.status === 403)) { store.set(null); setToken(null); } });
   }, [token, client]);
 
+  // Phase 6.5: form drafts (device, work order, dates) belong to one site and one account; clear them on a switch.
+  useEffect(() => { setDraft({}); setUi((u) => ({ ...u, form: null, dayIx: null })); }, [route.name === 'site' ? route.id : null, token]); // eslint-disable-line react-hooks/exhaustive-deps
   const portfolio = useLoad(token ? () => client.energySites() : null, [token]);
   const siteId = route.name === 'site' ? route.id : null;
   const tab: SiteTab = route.name === 'site' ? route.tab : 'overview';
@@ -215,6 +213,9 @@ export function EnergyApp() {
 
   // ── site detail ──
   const d = site.data;
+  // Phase 6.5: a mutation for "this site" runs only if the data on screen belongs to the site in the address bar
+  // (useLoad already hides other sites' data; this is the second line of defence). The API re-checks permissions.
+  const onSite = (fn: () => unknown) => () => { if (!d || d.id !== siteId) { toast('The site changed while you were working. Nothing was sent; check the form and try again.', 'warn'); return; } void fn(); };
   const isPlanned = d?.lifecycle === 'planned';
   let siteTiles: any[] = [], days: any[] = [], ticks: any[] = [], readout = { date: '', gen: '', con: '', state: '' }, chartLabel = '';
   if (d) {
@@ -327,7 +328,8 @@ export function EnergyApp() {
     signedIn, isSignin: !token, isPortfolio: !!token && !siteId, isSite: !!token && !!siteId && !!d,
     accounts: auth.mode === 'oidc'
       ? [{ email: '', label: 'Sign in with your REAP account', note: auth.error || (auth.profile === 'staging' ? 'Closed beta · invited users only · simulated vendor data' : 'Managed identity provider'), scope: 'MFA for managers', pick: () => signIn('') }]
-      : auth.mode === null ? [] : ACCOUNTS.map((a) => ({ ...a, pick: () => signIn(a.email) })),
+      : auth.mode === null ? (auth.error ? [{ email: '', label: 'Tropos Core cannot be reached', note: auth.error, scope: 'Retry', pick: () => { setAuth((a) => ({ ...a, error: '' })); setMetaTry((n) => n + 1); } }] : [])
+      : ACCOUNTS.map((a) => ({ ...a, pick: () => signIn(a.email) })),
     userLine: me ? `${me.name} · ${me.roles.split(', ').map((r) => ROLE_LABEL[r] ?? r.replace(/_/g, ' ')).join(', ')}` : '',
     signOut,
     portfolioSub: pf ? `Last 30 days · ${operating.length} operating site${operating.length === 1 ? '' : 's'}${sites.length > operating.length ? ` + ${sites.length - operating.length} planned` : ''} · ${pf.dcKwp.toFixed(1)} kWp DC` : '',
@@ -362,20 +364,20 @@ export function EnergyApp() {
     woKinds: Object.entries(WO_KIND).map(([value, label]) => ({ value, label })),
     adapterOptions: [{ key: 'none', label: 'No telemetry (nameplate only)' }, ...ingestAdapters],
     ingestAdapters,
-    submitDevice: () => act('device', () => client.request('POST', `/v1/energy/sites/${d!.id}/devices`, {
+    submitDevice: onSite(() => act('device', () => client.request('POST', `/v1/energy/sites/${d!.id}/devices`, {
       kind: draft.kind ?? 'inverter', manufacturer: (draft.manufacturer ?? '').trim(), model: (draft.model ?? '').trim(), serial: (draft.serial ?? '').trim(),
       adapter: draft.adapter ?? 'none', ...(draft.ratedKw ? { ratedKw: Number(draft.ratedKw) } : {}), ...(draft.warrantyUntil ? { warrantyUntil: draft.warrantyUntil } : {}),
-    }), 'Equipment added to the asset register.'),
-    submitWo: () => act('wo', () => client.request('POST', '/v1/work-orders', {
+    }), 'Equipment added to the asset register.')),
+    submitWo: onSite(() => act('wo', () => client.request('POST', '/v1/work-orders', {
       energySiteId: d!.id, kind: draft.woKind ?? 'inspection', title: (draft.woTitle ?? '').trim(), ...(draft.woDue ? { dueOn: draft.woDue } : {}), ...(draft.woDevice ? { deviceId: draft.woDevice } : {}),
-    }), 'Work order raised.'),
+    }), 'Work order raised.')),
     submitFindings: () => act('wo-' + draft.findingsFor, () => client.request('POST', `/v1/work-orders/${draft.findingsFor}/state`, { state: 'done', findings: (draft.findings ?? '').trim() }), 'Work order closed with findings. Linked alarm cleared and equipment returned to service.'),
     findingsTitle: workOrders.find((w) => w.id === draft.findingsFor)?.title ?? '',
     downloadHtml: () => download('html'), downloadCsv: () => download('csv'),
-    simulate: () => act('ingest', async () => {
+    simulate: onSite(() => act('ingest', async () => {
       const r: any = await client.request('POST', `/v1/integrations/${draft.ingestAdapter ?? ingestAdapters[0]?.key}/simulate`, { energySiteId: d!.id, date: draft.ingestDate || yesterday });
       if (r.duplicate) throw new TroposApiError(409, 'conflict', 'That payload was already received (duplicate, ignored).');
-    }, 'Simulated vendor payload received, stored raw and normalised to 15-minute intervals.'),
+    }, 'Simulated vendor payload received, stored raw and normalised to 15-minute intervals.')),
     ingestDate: draft.ingestDate || yesterday,
     rawRows, noRaw: rawRows.length === 0,
     isPlanned: !!isPlanned,

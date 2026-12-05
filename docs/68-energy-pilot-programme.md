@@ -1,6 +1,6 @@
 # 68 · Tropos Energy pilot programme: four weeks, one to three REAP clients (Phase 6 WS4)
 
-**Status:** a plan; not started. It begins only when the Stage A entry criteria are met (docs/65):
+**Status:** a plan; not started. Acceptance checklist and pilot pathway: [docs/74](74-energy-pilot-acceptance.md). It begins only when the Stage A entry criteria are met (docs/65):
 - hosting and IdP on REAP's accounts;
 - `cli.mjs verify` passing;
 - a privacy notice and client data agreements reviewed by counsel;

@@ -278,3 +278,23 @@ describe('Phase 6.2: stated uncertainty, propagated conservatively', () => {
     expect(msgs('GD-MAIN,2025,generation_mwh,solar_distributed,100,estimated,,partial,,,,,,,,,60')).toBe('');
   });
 });
+
+// Phase 6.5: twelve published months are a complete year only if every system declared generation in every month.
+import { twelveMonthCoverage, GENERATION_TECH as GT65, type Observation as Obs65 } from '../src/domain/transition';
+describe('twelveMonthCoverage', () => {
+  const month = (sys: string, m: number): Obs65[] => GT65.map((t) => ({ systemId: sys, period: `2025-${String(m).padStart(2, '0')}`, metric: 'generation_mwh', technology: t, value: t === 'diesel' ? 100 : 0, dataStatus: 'reported' as const }));
+  const all = (sys: string, skip: number[] = []) => Array.from({ length: 12 }, (_, i) => i + 1).filter((m) => !skip.includes(m)).flatMap((m) => month(sys, m));
+  it('every system in every month: complete', () => {
+    expect(twelveMonthCoverage([...all('A'), ...all('B')], '2025', ['A', 'B'])).toEqual({ complete: true, reasons: [] });
+  });
+  it('one utility missing one month makes the national year incomplete, and says which', () => {
+    const r = twelveMonthCoverage([...all('A'), ...all('B', [7])], '2025', ['A', 'B']);
+    expect(r.complete).toBe(false);
+    expect(r.reasons).toEqual(['2025-07 B: no generation_mwh data reported']);
+  });
+  it('a system that never reported is incomplete for every month; an undeclared technology is named', () => {
+    expect(twelveMonthCoverage(all('A'), '2025', ['A', 'C']).reasons).toHaveLength(12);
+    const gap = all('A').filter((o) => !(o.period === '2025-03' && o.technology === 'wind'));
+    expect(twelveMonthCoverage(gap, '2025', ['A']).reasons).toEqual(['2025-03 A: wind (not declared)']);
+  });
+});

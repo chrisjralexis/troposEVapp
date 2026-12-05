@@ -194,3 +194,32 @@ main e4e9e09 ⊂ #1 380a2c9 ⊂ #2 d8d1a97 ⊂ #3 641fccb ⊂ #4 6ab5aa7 ⊂ #5 
 **Dependencies:** `minimatch` updated to 11.0.10 under `glob` (compatible). Three moderate advisories remain via `@expo/fingerprint` → `minimatch` 10.x, a build-time tool; the only fix npm offers is a downgrade of Expo to 52, which is not taken.
 
 **Public repository:** see `SECURITY.md`, `docs/security/history-scan.md` and decision D-11.
+
+## 9 · Phase 6.5: recommended consolidation and staging plan (REAP approval needed for every step)
+
+**PR sequence.**
+- #1 → #16 form one linear stack: each PR's base is the previous PR's branch, and #1's base is `main`.
+- #16 (`feature/tropos-phase6.5-pilot-safety`) holds every change; it is 141 commits ahead of `main`.
+- No PR has diverged from its base, so there are **no merge conflicts** inside the stack.
+
+| Step | Action | Who | Gate |
+|---|---|---|---|
+| 1 | Owner settings: branch protection or ruleset on `main` (PRs, the four CI checks and one review required; no force-push or deletion); secret scanning and push protection; Dependabot alerts; private vulnerability reporting | REAP (owner) | Checklist in docs/security/history-scan.md |
+| 2 | Independent code review of the stack, starting from the security checklist (handbook §6.6) and docs/phase6.5-completion-report.md | External reviewer | Review findings resolved or accepted |
+| 3 | Consolidate: option A, retarget #16 to `main` and merge it once (squash or merge commit, per REAP's history preference); close #1–#15 as superseded, keeping their branches | REAP | CI green on the merge commit |
+| 4 | Tag `v0.6.5-rc.1` on the merge commit; release notes from the completion reports | Eng | Tag signed if REAP uses signing |
+| 5 | Staging environment (docs/67): managed PostgreSQL 16, object storage, IdP tenant with MFA, secrets in a secret manager, TLS, alerts | REAP, Eng | `cli.mjs verify` passes; staging smoke passes |
+| 6 | Migrations on staging: run `npm run db:preflight` against a copy, then migrate 0001–0035 | Eng | Preflight "safe to migrate" |
+| 7 | Backup and restore drill **on the provider** (database and documents) | Eng | `backup-drill.mjs` passes on the provider |
+| 8 | Rollback rehearsal: deploy the previous image over the new schema (migrations are additive; 0035 rollback of the application is safe) | Eng | Previous image starts and serves |
+| 9 | Security assessment: external penetration test of staging | External | Findings triaged |
+| 10 | External integration validation, one at a time, each with an authorised plan (docs/06): Huawei read-only (Energy pilot) first | REAP, Eng | docs/74 §3 "Live integration validation" |
+| 11 | Pilot acceptance (docs/74) | REAP, client | Every checklist row has its evidence |
+
+**Database compatibility:**
+- migrations 0001–0035 are forward-only;
+- 0035 is additive (nullable actor plus a check constraint);
+- application rollback over 0035 is safe;
+- migration rollback is not supported once system-attributed rows exist; restore from backup instead.
+
+**Not done here:** no merge, no tag, no environment, no purchase, no account registration.

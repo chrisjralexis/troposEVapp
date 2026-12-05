@@ -286,6 +286,75 @@ test('Experience Centre links every app and demonstration role', async ({ page }
   await expect(page.getByText('MVP', { exact: true })).toHaveCount(0); // release-planning tags are not shown in the live console
 });
 
+// ── Phase 6.5 ──
+const quarterStart = () => { const t = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Grenada', year: 'numeric', month: '2-digit' }).format(new Date()); const [y, m] = t.split('-').map(Number); return `${y}-${String(Math.floor((m! - 1) / 3) * 3 + 1).padStart(2, '0')}-01`; };
+
+test('Phase 6.5: a failed emissions period shows no sample figures, says so, and exports nothing', async ({ page }) => {
+  const q = quarterStart();
+  await page.route(/\/api\/v1\/reports\/emissions\?from=/, (r) => (r.request().url().includes(`from=${q}`) && !r.request().url().includes('format=csv')
+    ? r.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: { code: 'upstream_unavailable', message: 'down' } }) }) : r.continue()));
+  await page.goto(`${OPS}/?role=ministry&view=emissions`);
+  await signedIn(page);
+  await expect(page.getByText(/could not be loaded from Tropos Core — not zero/)).toBeVisible();
+  await expect(page.getByTestId('data-notice')).toContainText('emissions report (quarter)');
+  await expect(page.getByText(/GN-3021/)).toHaveCount(0);                         // sample submissions never shown
+  let downloaded = false; page.on('download', () => { downloaded = true; });
+  await page.getByRole('button', { name: 'Export CSV' }).click();
+  await expect(page.getByText(/Nothing to export/)).toBeVisible();
+  expect(downloaded).toBe(false);
+  // A period that did load still works.
+  await page.getByRole('button', { name: 'Month', exact: true }).click();
+  await expect(page.getByText(/Month to date · .* from Tropos Core, loaded/)).toBeVisible();
+});
+
+test('Phase 6.5: live exports carry Tropos Core values and provenance; a screen without a live table exports nothing', async ({ page }) => {
+  await page.goto(`${OPS}/?role=operator&view=op-overview`);
+  await signedIn(page);
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Export CSV' }).click()]);
+  const text = await (await import('node:fs')).promises.readFile((await dl.path())!, 'utf8');
+  expect(text).toMatch(/Source,"?Tropos Core \(demo\)/);
+  await page.goto(`${OPS}/?role=ministry&view=grid`);
+  await signedIn(page);
+  let downloaded = false; page.on('download', () => { downloaded = true; });
+  await page.getByRole('button', { name: 'Export CSV' }).click();
+  await expect(page.getByText(/no export from Tropos Core data yet/)).toBeVisible();
+  expect(downloaded).toBe(false);
+});
+
+test('Phase 6.5: unavailable subscription plans do not crash the platform console', async ({ page }) => {
+  await page.route(/\/api\/v1\/plans$/, (r) => r.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: { code: 'upstream_unavailable', message: 'down' } }) }));
+  await page.goto(`${OPS}/?role=admin&view=admin`);
+  await signedIn(page);
+  await expect(page.getByRole('heading', { name: 'Organisations', level: 1 })).toBeVisible();
+  await expect(page.getByTestId('data-notice')).toContainText('plans could not be loaded');
+});
+
+test('Phase 6.5: session expiry clears every role, and a late answer cannot bring data back', async ({ page }) => {
+  // 1. The operator role is loaded and cached in the page.
+  await page.goto(`${OPS}/?role=operator&view=chargers`);
+  await signedIn(page);
+  await expect(page.getByText('GND-REAP-AIRPOR-01').first()).toBeVisible();
+  // 2. The fleet role starts loading; its answer is held back.
+  let release!: () => void; const held = new Promise<void>((ok) => { release = ok; });
+  await page.route(/\/api\/v1\/fleet\/readiness/, async (r) => { await held; await r.continue().catch(() => {}); });
+  await page.getByRole('button', { name: 'Fleet manager' }).click();
+  await expect(page.getByRole('heading', { name: /Connecting to Tropos Core/ })).toBeVisible();
+  // 3. The session expires: the admin role's load gets 401 (after the client's own sign-in retry).
+  await page.route(/\/api\/v1\/me$/, (r) => r.fulfill({ status: 401, contentType: 'application/json', body: JSON.stringify({ error: { code: 'unauthenticated', message: 'session expired' } }) }));
+  await page.getByRole('button', { name: 'Tropos admin' }).click();
+  await expect(page.getByRole('heading', { name: 'Your access has ended' })).toBeVisible({ timeout: 20_000 });
+  // 4. The held fleet answer arrives late: it must not be applied.
+  release();
+  await page.waitForTimeout(1000);
+  await expect(page.getByRole('heading', { name: 'Your access has ended' })).toBeVisible();
+  // 5. The operator data cached before expiry is gone too: going back shows no figures.
+  // (Checked within 3 s: the background poll every 20 s would otherwise hide the defect by failing later.)
+  await page.getByRole('button', { name: 'Charge operator' }).click();
+  await expect(page.getByRole('heading', { name: 'Your access has ended' })).toBeVisible({ timeout: 3_000 });
+  await expect(page.getByRole('heading', { name: 'Operator overview' })).toHaveCount(0);
+  await expect(page.getByText('GND-REAP-AIRPOR-01')).toHaveCount(0);
+});
+
 test('Phase 6.4: the Experience Centre reaches all five products; refresh keeps the screen; it works at phone width', async ({ page, request }) => {
   await page.goto(`${OPS}/start.html`);
   // Operations (same origin), Energy, Driver and Transition on their own ports, and Tropos Core status.

@@ -192,3 +192,19 @@ Test paths:
 | Experience Centre reaches all five products incl. Core status; Replit ports consistent | IT | e2e `operations`, `scripts/tests/replit-ports.test.mjs` |
 
 Nothing in this phase changes a simulated integration into a verified one.
+
+## Phase 6.5 additions (5 Dec 2026)
+
+| Function | Status | Evidence |
+|---|---|---|
+| Operations: emissions availability per period; no sample figures or sample exports in live mode; provenance on every live export | IT | e2e `operations` (Phase 6.5) |
+| Operations: session expiry clears every role; late answers discarded; actions paused while refreshing | IT | `live-state.test.ts`, e2e |
+| Energy: keyed latest-wins loading; site and account switching; fail-safe metadata | IT | `apps/energy/tests/load.test.ts`, e2e `energy` (Phase 6.5) |
+| Energy availability KPIs need ≥95 % daylight telemetry | IT | `energy-integrity` |
+| Read-only connector contract for every manufacturer | IT | `connectors-contract` |
+| Payment exception cases: a capture reported after failure, settled on independent evidence, four eyes, applied once; system-attributed history (0035) | IT | `recon-cases` (Phase 6.5) |
+| Transition: `months_incomplete` | IT | shared `transition`, `transition-completeness` |
+| Driver: rejected session ends cleanly; offline keeps the session | IT | `session-expiry`, api-client `auth` |
+| Secret scanner: git failure, merges, unusual names, allowlist validation | IT | `check-secrets.test.mjs` |
+
+Simulated integrations remain simulated. Nothing here is externally validated.

@@ -25,11 +25,14 @@ export const DATASET_LABEL: Record<string, string> = {
   tariffs: 'tariffs', sites: 'sites', schedule: 'charging schedule', depots: 'depots', matrix: 'data-access matrix', drivers: 'drivers',
   invitations: 'invitations', emissions: 'emissions report', grid: 'grid report', plans: 'plans', privacy: 'privacy settings',
   rec: 'recommendations', audit: 'audit log', energySites: 'energy sites', site: 'energy site data',
+  'emissions.m': 'emissions report (month)', 'emissions.q3': 'emissions report (quarter)', 'emissions.y': 'emissions report (year)', 'emissions.b': 'emissions report (since last year)',
 };
 
 const statusOf = (e: unknown): number | null => (typeof (e as { status?: unknown })?.status === 'number' ? (e as { status: number }).status : null);
 /** 401 and 403 mean "no access"; anything else (network, 5xx, timeout) means "could not be loaded". */
 export const isAuthFailure = (e: unknown) => { const s = statusOf(e); return s === 401 || s === 403; };
+/** Phase 6.5: 401 = the session has expired (session-wide); 403 = this role or organisation is refused (role-scoped). */
+export const authFailureKind = (e: unknown): 'expired' | 'forbidden' | null => { const s = statusOf(e); return s === 401 ? 'expired' : s === 403 ? 'forbidden' : null; };
 
 /**
  * Load one dataset and record its availability. Returns the value, or null when it could not be loaded —

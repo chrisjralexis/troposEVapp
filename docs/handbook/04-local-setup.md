@@ -42,6 +42,8 @@ The command:
 
 Smoke-test the demo without leaving it running: `npm run demo:smoke`. It checks that every Experience Centre link resolves.
 
+**Resetting the demonstration.** The demo's database is in memory (PGlite, no `PGLITE_DIR`), and every start re-seeds the same synthetic data. To reset everything (sessions, payments, imports, cases), stop with Ctrl+C and run `npm run demo` again. The "Reset demo" button in Operations' demo mode (`?mode=demo`) resets only that screen's design samples. Demonstration identities (development sign-in) exist only when the API reports `authMode: dev`; staging and production refuse them.
+
 **`npm run dev`** (`scripts/dev-all.mjs`) is the lighter alternative: Core API, Energy, Transition and Operations, without the Driver.
 
 ## 4.3 · Run one application at a time

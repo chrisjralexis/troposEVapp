@@ -91,10 +91,16 @@ export function computePerformance(i: PerformanceInput): KpiValue[] {
   add('performance_deviation', expected ? pct((gen - expected) / expected) : null, 'estimated');
   add('generation_losses', expected == null ? null : r1(Math.max(0, expected - gen)), 'estimated');
   const dayData = G.filter((x) => { const h = localHour(x.t, i.timeZone); return h >= 6 && h < 18; });
-  add('plant_availability', dayData.length ? pct(dayData.filter((x) => (x.gen ?? 0) > 0).length / dayData.length) : null, 'calculated');
+  // Phase 6.5: availability needs telemetry for (nearly) the whole daylight period. Dividing by REPORTED intervals
+  // only made half a day of data look like 100 %; alarms alone (no telemetry) made inverters look 100 % available.
+  const daylightExpected = Math.max(1, Math.round(i.days * 48));        // 06:00–18:00 local, 15-minute intervals
+  const daylightCovered = dayData.length / daylightExpected >= MIN_COVERAGE;
+  const daylightNote = dayData.length ? `needs reporting for at least ${MIN_COVERAGE * 100} % of daylight intervals (has ${Math.round((dayData.length / daylightExpected) * 100)} %)` : 'no telemetry in daylight hours';
+  add('plant_availability', daylightCovered ? pct(dayData.filter((x) => (x.gen ?? 0) > 0).length / dayData.length) : null, 'calculated', daylightCovered ? undefined : daylightNote);
   const periodStart = i.periodEnd - i.days * 86_400_000;
   const daylightHours = i.days * 12;
-  if (i.inverterCount > 0) {
+  if (i.inverterCount > 0 && !daylightCovered) add('inverter_availability', null, 'calculated', dayData.length ? daylightNote : 'no telemetry: fault alarms alone cannot show availability');
+  else if (i.inverterCount > 0) {
     let faultH = 0;
     for (const f of i.inverterFaults) {
       const a = Math.max(f.raisedAt, periodStart), b = Math.min(f.clearedAt ?? i.periodEnd, i.periodEnd);

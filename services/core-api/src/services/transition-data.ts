@@ -1,6 +1,6 @@
 // Tropos Transition data access shared by the API and the seed (Phase 6.2): observations, period inputs (no
 // double counting between granularities), and release manifests with database-verified hashes.
-import { computeIndicators, CURRENT_METHODS, deriveAnnual, granularityOf, METHOD_REGISTER_VERSION, TRANSITION_FACTORS, type CoverageDecl, type DataStatus, type Observation } from '@tropos/shared';
+import { twelveMonthCoverage, computeIndicators, CURRENT_METHODS, deriveAnnual, granularityOf, METHOD_REGISTER_VERSION, TRANSITION_FACTORS, type CoverageDecl, type DataStatus, type Observation } from '@tropos/shared';
 import type { Queryable } from '../db/db';
 
 type Row = Record<string, unknown>;
@@ -162,6 +162,19 @@ export async function yearInputs(q: Queryable, used: Row[], year: string, system
   if (basis === 'annual_dataset' || basis === 'derived_12_months' || basis === 'annual_other') {
     const inp = await periodInputs(q, used, year);
     const notes = basis === 'annual_other' ? [`No generation was published for ${year}; only annual datasets of other kinds. This is not a complete year of generation.`, ...inp.notes] : inp.notes;
+    if (basis === 'derived_12_months') {
+      // Phase 6.5: twelve monthly datasets are a complete year only if every system declared generation in every
+      // month. Otherwise the year is 'months_incomplete': shown with the gaps named, never as a complete year and
+      // never the default "latest complete year" (national annual indicators are then unavailable, not partial sums).
+      const genIds = used.filter((d) => d.kind === 'generation' && (d.period_label as string).startsWith(`${year}-`)).map((d) => d.id as string);
+      const jur = used.find((d) => d.jurisdiction)?.jurisdiction as string | undefined;
+      const all = systems ?? (jur ? (await q.query<Row>('SELECT id FROM transition_systems WHERE jurisdiction=$1 ORDER BY id', [jur])).rows.map((r) => r.id as string) : []);
+      const cov = twelveMonthCoverage(await observations(q, genIds), year, all);
+      if (!cov.complete) {
+        const shown = cov.reasons.slice(0, 6).join('; ') + (cov.reasons.length > 6 ? `; and ${cov.reasons.length - 6} more` : '');
+        return { ...inp, notes: [`Twelve monthly datasets are published for ${year}, but generation is incomplete for some systems (${shown}). This is not a complete year; national annual figures are unavailable.`, ...notes], basis: 'months_incomplete' as const, through: `${year}-12` };
+      }
+    }
     return { ...inp, notes, basis, through: `${year}-12` };
   }
   if (basis === 'none') return { obs: [] as Observation[], notes: [`No published data for ${year}.`], datasets: [] as Row[], basis: 'none' as const, through: null };

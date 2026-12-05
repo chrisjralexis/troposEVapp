@@ -16,7 +16,23 @@ export { API_URL, IS_LIVE };
 // here so this module stays free of React Native imports and unit-testable).
 const tokens: { access: () => Promise<string | null>; refresh: () => Promise<boolean> } = { access: async () => null, refresh: async () => false };
 export function setTokenProvider(p: typeof tokens) { tokens.access = p.access; tokens.refresh = p.refresh; }
-export const api = createTroposClient({ baseUrl: API_URL ?? 'http://invalid.local', getToken: () => tokens.access(), onUnauthorized: () => tokens.refresh(), timeoutMs: 8_000 });
+
+/**
+ * Phase 6.5: session expiry. The API answered 401 and the refresh token could not renew the session, so the session
+ * has ended. Listeners (useLiveDriver) clear every account datum (wallet, sessions, vehicles, the offline site copy)
+ * and return to sign-in; before this, the old account's data stayed on screen with only an error message.
+ */
+const expiryListeners = new Set<() => void>();
+export function onSessionExpired(cb: () => void): () => void { expiryListeners.add(cb); return () => { expiryListeners.delete(cb); }; }
+export async function refreshOrExpire(refresh: () => Promise<boolean>): Promise<boolean> {
+  // A refresh that THROWS (network or timeout) is not an expiry: the session is kept and the request fails as
+  // "cannot reach Tropos" (offline mode). Only an explicit rejection (false) ends the session.
+  let ok: boolean;
+  try { ok = await refresh(); } catch { return false; }
+  if (!ok) for (const cb of [...expiryListeners]) cb();
+  return ok;
+}
+export const api = createTroposClient({ baseUrl: API_URL ?? 'http://invalid.local', getToken: () => tokens.access(), onUnauthorized: () => refreshOrExpire(tokens.refresh), timeoutMs: 8_000 });
 
 const PHOTO = (name: string) => name.split('·').pop()!.trim().toUpperCase();
 

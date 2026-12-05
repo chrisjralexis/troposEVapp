@@ -277,3 +277,42 @@ test('Energy site sections have no serious accessibility violations at tablet si
     expect(r.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical').map((v) => `${name}: ${v.id}`)).toEqual([]);
   }
 });
+
+// ── Phase 6.5: asynchronous data integrity ──
+test('Phase 6.5: a late answer for the previous site never replaces the site now selected', async ({ page }) => {
+  await signIn(page, 'REAP asset manager');
+  let release!: () => void; const held = new Promise<void>((ok) => { release = ok; });
+  await page.route(/\/v1\/energy\/sites\/esite_coral_resort\?/, async (r) => { await held; await r.continue().catch(() => {}); });
+  await Promise.all([page.waitForRequest(/\/v1\/energy\/sites\/esite_coral_resort\?/), page.getByRole('button', { name: /Coral Cove/ }).click()]);
+  await page.goBack();
+  await page.getByRole('button', { name: /Harbour Foods/ }).click();
+  await expect(page.getByRole('heading', { name: /Harbour Foods/ }).first()).toBeVisible();
+  release();
+  await page.waitForTimeout(1500);
+  await expect(page.getByRole('heading', { name: /Harbour Foods/ }).first()).toBeVisible();
+  await expect(page.getByRole('heading', { name: /Coral Cove/ })).toHaveCount(0);
+});
+
+test("Phase 6.5: after sign-out and a different sign-in, the previous account's sites are never shown", async ({ page }) => {
+  await signIn(page, 'REAP asset manager');
+  await expect(page.locator('tbody tr')).toHaveCount(5);
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  let release!: () => void; const held = new Promise<void>((ok) => { release = ok; });
+  await page.route(/\/v1\/energy\/sites(\?|$)/, async (r) => { await held; await r.continue().catch(() => {}); });
+  await page.getByRole('button', { name: /REAP O&M technician/ }).click();
+  await page.waitForTimeout(800);
+  await expect(page.getByText('Coral Cove')).toHaveCount(0);           // nothing from the asset manager while loading
+  release();
+  await expect(page.locator('tbody tr')).toHaveCount(1);
+  await expect(page.locator('tbody')).toContainText('Harbour Foods');
+});
+
+test('Phase 6.5: if Tropos Core metadata cannot be read, no demonstration sign-in is offered', async ({ page }) => {
+  await page.route(/\/v1\/meta$/, (r) => r.abort());
+  await page.goto('http://127.0.0.1:5174/');
+  await expect(page.getByText('Tropos Core cannot be reached', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: /REAP asset manager/ })).toHaveCount(0);
+  await page.unroute(/\/v1\/meta$/);
+  await page.getByRole('button', { name: /Tropos Core cannot be reached/ }).click();
+  await expect(page.getByRole('button', { name: /REAP asset manager/ })).toBeVisible();
+});

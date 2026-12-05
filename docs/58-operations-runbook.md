@@ -100,3 +100,12 @@ Alerts go to `ALERT_WEBHOOK_URL`, de-duplicated for 15 minutes.
 **Operations shows "Your access has ended".** The session expired or the membership was removed (401/403). Sign in again. If it persists, check the membership.
 
 **Security report or suspected leak.** Follow `SECURITY.md`. For a credential: revoke or rotate it first, then remove it, then decide with REAP about history (`docs/security/history-scan.md`). Run `npm run check:secrets:history` at least quarterly while the repository is public.
+
+## 8 · Phase 6.5: settling a capture reported after failure (exception case)
+
+1. **Operations → Payment reconciliation** lists it with `exception: late_capture_after_failure`. The payer sees "under review"; nothing was credited.
+2. Open an exception case, then obtain **independent** provider evidence: the settlement report or a portal record. The webhook alone is not accepted, and "not found" does not settle it.
+3. A **second person** resolves:
+   - **capture confirmed:** the payment is corrected to captured once, with a receipt, and wallet top-ups are credited once (audited `payment.correction.late_capture`);
+   - **not captured:** the payment stays as recorded.
+4. If the evidence conflicts, escalate to the provider, and resolve on its settlement answer.

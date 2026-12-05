@@ -186,11 +186,11 @@ export const ENERGY_SITES: readonly EnergySiteFixture[] = [
       { id: 'edev_res_bess', kind: 'battery', manufacturer: 'Deye', model: 'SE-G5.1 Pro ×2', capacityKwh: 10.2, ratedKw: 5, adapter: 'deye.cloud', serial: 'SIM-DY-B102' },
     ],
   },
-  // REAP's first solar facility, as described to the project (docs/56 §1; REAP to confirm each item). A real PROJECT
+  // REAP's first solar facility at Conference, St Andrew (fixtures/reap-pilot.ts; docs/56 §1; REAP to confirm each item). A real PROJECT
   // record, not a synthetic asset: planned, not commissioned, no telemetry and no connection until commissioning and
   // a verified integration. Coordinates are approximate (St. Andrew parish) until surveyed. Serials are placeholders.
   {
-    id: 'esite_reap_200kwac', tenantId: 'ten_reap', portfolio: 'REAP own assets', name: 'REAP St Andrew 200 kWac solar facility (planned)',
+    id: 'esite_reap_200kwac', tenantId: 'ten_reap', portfolio: 'REAP own assets', name: 'REAP Conference 200 kWac solar facility, St Andrew (planned)',
     segment: 'utility', parish: 'St. Andrew', lat: 12.135, lng: -61.655, locationPrecision: 'approximate', dcKwp: 223.2, acKw: 200, commissionedOn: null, refYieldPerDay: 4.5,
     lifecycle: 'planned', recordKind: 'project',
     devices: [
