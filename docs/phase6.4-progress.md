@@ -20,7 +20,7 @@
 | # | Workstream | Status | Checkpoint |
 |---|---|---|---|
 | A | Public repository security and IP | **Done** | WS-A commit |
-| B | Operations data reliability | | |
+| B | Operations data reliability | **Done** | WS-B commit |
 | I | Flaky Driver finalisation test, regression stability | | |
 | C, D, E, F, G, H | Finance, time zones, maintainability, Transition, OpenAPI, Experience Centre | | |
 | J | Release documentation, verification suite, report, PR | | |
@@ -58,3 +58,25 @@
 - `SECURITY.md` asks for private reporting through GitHub's private vulnerability reporting. REAP must enable it; no e-mail address is invented.
 - The README states that the repository is public but **not open source** (`UNLICENSED`); the wording is for REAP to confirm, and no licence was added.
 - Licence inventory: 529 production packages, none flagged; 8 declare no licence in their metadata (check before distribution).
+
+## B. Operations data reliability: done
+
+**Defects confirmed in the code and fixed:**
+
+1. **`settle()` turned failed requests into empty lists.** A failed payments, support-case, dispute, tariff or invitation request read as "none" or zero.
+   - Now `track()` (`model/datasets.ts`) records availability per dataset and leaves failures `null`.
+   - The data notice names what is missing.
+   - Revenue, refunds and the failed-payment count show "—" when their inputs are unavailable.
+2. **A failed refresh kept the role "live".**
+   - The status is now `stale`, shown with the last-updated time, and money, charger and price actions are paused.
+   - A 401 or 403 sets `unauthorised` and clears the role's data ("Your access has ended").
+3. **Design samples leaked into live mode whenever a list was empty or unavailable.** The guards had no `else`, so the design's sample data stayed on screen. Affected: disputes, support inbox, tariffs, audit log, energy flow, fleet schedule, depots, data-access matrix, driver privacy notice and grid report. Each now clears the samples (`blank()`) and explains why.
+4. **Hard-coded identifiers in connected paths.**
+   - The tariff screen used a fixed operator (`ten_reap`) and site (`reap-grand-anse`); it now uses the organisation in scope and the person's choice.
+   - The Energy view loaded a fixed demonstration site (`esite_coral_resort`) and showed a fixed site name; it now loads the organisation's own energy sites, with a selector.
+
+**Tests:**
+- unit: `tests/datasets.test.ts` (5), `tests/live-state.test.ts` (3, including stale, unauthorised and failure states);
+- browser (`operations.spec.ts`, Phase 6.4): partial outage, expired access, slow response, Energy site;
+- the existing tariff test now picks its site explicitly;
+- Operations suite: 29/29.

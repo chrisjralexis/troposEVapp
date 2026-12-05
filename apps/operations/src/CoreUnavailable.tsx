@@ -1,7 +1,7 @@
 // Shown in live mode instead of any figures until Tropos Core has answered for this role and organisation
 // (Phase 6.3 §8). Never renders design samples: those exist only in explicit demo mode (?mode=demo).
 export function CoreUnavailable({ state, account, error, onRetry, roles, onRole }: {
-  state: 'connecting' | 'unavailable'; account: string; error: string; onRetry: () => void; roles: { id: string; label: string }[]; onRole: (id: string) => void;
+  state: 'connecting' | 'unavailable' | 'unauthorised'; account: string; error: string; onRetry: () => void; roles: { id: string; label: string }[]; onRole: (id: string) => void;
 }) {
   const box = { width: '100%', maxWidth: '520px', background: '#fff', border: '1px solid #D8D5CF', borderRadius: '14px', padding: '24px' } as const;
   const btn = { height: '38px', padding: '0 14px', border: '1px solid #174C4F', borderRadius: '9px', background: '#fff', color: '#174C4F', font: '600 13px Archivo,sans-serif', cursor: 'pointer' } as const;
@@ -13,6 +13,15 @@ export function CoreUnavailable({ state, account, error, onRetry, roles, onRole 
           <>
             <h1 id="core-h" style={{ margin: '10px 0 6px', font: '600 22px/1.2 Archivo,sans-serif' }}>Connecting to Tropos Core…</h1>
             <p role="status" style={{ margin: 0, font: '400 14px/1.5 Archivo,sans-serif', color: '#54576A' }}>Signing in as {account}. No figures are shown until Tropos Core answers.</p>
+          </>
+        ) : state === 'unauthorised' ? (
+          <>
+            <h1 id="core-h" style={{ margin: '10px 0 6px', font: '600 22px/1.2 Archivo,sans-serif' }}>Your access has ended</h1>
+            <p role="alert" style={{ margin: '0 0 14px', padding: '10px 12px', background: '#FDF1EF', color: '#8E2B20', borderRadius: '9px', font: '500 13px/1.45 Archivo,sans-serif' }}>{error || 'Tropos Core refused the request (signed out, expired or access removed).'}</p>
+            <p style={{ margin: '0 0 16px', font: '400 14px/1.5 Archivo,sans-serif', color: '#54576A' }}>The data previously shown for this role has been cleared from this page.</p>
+            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+              <button style={btn} onClick={onRetry}>Sign in again</button>
+            </div>
           </>
         ) : (
           <>

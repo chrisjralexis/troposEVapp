@@ -10,7 +10,8 @@ import { TroposApiError } from '@tropos/api-client';
 import { applyLive, fetchCapabilities, AUTH, clientFor, initAuth, loadLive, rolesFor, signIn, signOut, CONNECTED_VIEWS, ROLE_ACCOUNTS, type Live, type LiveExtras, type Role } from './live';
 import { SignIn } from './SignIn';
 import { CoreUnavailable } from './CoreUnavailable';
-import { LatestOnly, liveScreen } from './model/live-state';
+import { LatestOnly, liveScreen, statusAfterFailure } from './model/live-state';
+import { actionsAllowed, isAuthFailure } from './model/datasets';
 
 /** Role names as on the role bar (used by the Tropos Core unavailable screen). */
 const ROLE_LABELS: Record<Role, string> = { fleet: 'Fleet manager', operator: 'Charge operator', orgrole: 'Organisation / government', admin: 'Tropos admin', driver: 'Fleet driver', ministry: 'Ministry / national', host: 'Site owner', energy: 'Energy orchestration' };
@@ -44,7 +45,7 @@ export class OpsApp extends Component<OpsProps, any> {
     caseState: {}, refundedExtra: 0, declineReason: '',
     supportPick: 'SP-2288', supportState: {}, framework: 'caricom', genReports: [],
     chgOver: {}, cmdFail: '', statementAt: '', testsDone: {}, cmd: null,
-    live: {}, liveStatus: {}, liveErr: {}, liveTenant: {},
+    live: {}, liveStatus: {}, liveErr: {}, liveTenant: {}, liveEnergySite: null as string | null,
     authChecked: false, authRequired: false, authError: '', allowedRoles: null,
   };
   _poll: any;
@@ -302,13 +303,19 @@ export class OpsApp extends Component<OpsProps, any> {
   _loads = new LatestOnly();
   /** Load Tropos Core data for a role in the organisation now selected for it. A failed refresh keeps data already
    *  loaded for THAT organisation; an organisation switch clears it first (cycleOrg), so nothing stale is shown. */
-  loadRole(role: string, quiet = false) {
+  /** Phase 6.4: a failed reload marks the data STALE (shown with its age; money, charger and price actions paused),
+   *  never "live"; a 401/403 clears the role's protected data (expired or revoked access). */
+  loadRole(role: string, quiet = false, opts: { energySiteId?: string } = {}) {
     const r = role as Role;
     const current = this._loads.start(r);
-    if (!quiet) this.setState((st) => ({ liveStatus: { ...st.liveStatus, [r]: st.live[r] ? 'live' : 'loading' } }));
-    loadLive(r, this.state.liveTenant[r] ?? null)
+    this.setState((st) => ({ liveStatus: { ...st.liveStatus, [r]: st.live[r] ? (quiet ? st.liveStatus[r] : 'refreshing') : 'loading' } }));
+    loadLive(r, this.state.liveTenant[r] ?? null, { energySiteId: opts.energySiteId ?? this.state.liveEnergySite ?? null })
       .then((l) => { if (current()) this.setState((st) => ({ live: { ...st.live, [r]: l }, liveStatus: { ...st.liveStatus, [r]: 'live' }, liveErr: { ...st.liveErr, [r]: '' } })); })
-      .catch((e) => { if (current()) this.setState((st) => ({ liveStatus: { ...st.liveStatus, [r]: st.live[r] ? 'live' : 'offline' }, liveErr: { ...st.liveErr, [r]: this.apiError(e) } })); });
+      .catch((e) => {
+        if (!current()) return;
+        const auth = isAuthFailure(e);
+        this.setState((st) => ({ live: auth ? { ...st.live, [r]: undefined } : st.live, liveStatus: { ...st.liveStatus, [r]: statusAfterFailure(auth, !!st.live[r]) }, liveErr: { ...st.liveErr, [r]: this.apiError(e) } }));
+      });
   }
   apiError(e: unknown) {
     if (e instanceof TroposApiError) return `${e.message}${e.correlationId ? ' (ref ' + String(e.correlationId).slice(0, 8) + ')' : ''}`;
@@ -1410,9 +1417,22 @@ export class OpsApp extends Component<OpsProps, any> {
     const out = applyLive({ ...base, ...defaults, ...(AUTH.profile === 'demo' ? { bannerTitle: 'DEVELOPMENT SANDBOX', bannerText: 'Synthetic data from Tropos Core. Chargers and payments are simulated; equipment control is disabled.' }
       : { bannerTitle: AUTH.profile === 'staging' ? 'CLOSED BETA · STAGING' : 'TROPOS', bannerText: 'Chargers, payments and vendor data are simulated. Equipment control is disabled.' }) }, live, {
       s, cur: base.currency, money: (x, dp) => this.money(x, dp), setState: (p) => this.setState(p), toast: (m, t) => this.toast(m, t),
-      reload: () => this.loadRole(role, true), client, apiError: (e) => this.apiError(e),
+      reload: (o?: { energySiteId?: string }) => this.loadRole(role, true, o), client, apiError: (e) => this.apiError(e),
     });
     out.dataNoticeBg = '#E6F4F0';
+    // Stale or refreshing data is labelled with its age; actions that need current data are paused (model/datasets.ts).
+    const dataState = status === 'stale' ? 'stale' : status === 'refreshing' ? 'refreshing' : 'current';
+    if (dataState !== 'current') {
+      out.dataNotice = dataState === 'stale'
+        ? `Not current: last updated ${new Date(live.loadedAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}; the latest reload failed (${s.liveErr[role] ?? 'no answer'}). Refunds, charger commands and tariff changes are paused until Tropos Core answers.`
+        : `Updating from Tropos Core… figures shown were loaded at ${new Date(live.loadedAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}.`;
+      out.dataNoticeBg = dataState === 'stale' ? '#FDF6E7' : '#F3F1EC';
+    }
+    if (!actionsAllowed(dataState === 'stale' ? 'stale' : 'current')) {
+      const paused = () => this.toast('The data on screen is not current. Retry the connection to Tropos Core before acting; nothing was changed.', 'warn');
+      for (const k of ['commitRefund', 'confirmSend', 'publishTariff', 'askDriver']) if (typeof out[k] === 'function') out[k] = paused;
+      out.replies = (out.replies ?? []).map((x: any) => ({ ...x, send: paused }));
+    }
     // Organisation switcher: real memberships; changes the tenant the API scopes to.
     if (live.tenants.length > 0) {
       out.cycleOrg = () => {
@@ -1458,7 +1478,7 @@ export class OpsApp extends Component<OpsProps, any> {
     if (this.liveMode() && s.authRequired) return <SignIn profile={AUTH.profile} notice={AUTH.notice} error={s.authError} onSignIn={() => void signIn()} />;
     const role = s.role as Role;
     const screen = liveScreen(this.liveMode() ? 'live' : 'demo', !!s.live[role], s.liveStatus[role]);
-    if (screen === 'connecting' || screen === 'unavailable') {
+    if (screen === 'connecting' || screen === 'unavailable' || screen === 'unauthorised') {
       const roles = (Object.keys(ROLE_LABELS) as Role[]).filter((r) => r !== role && (!s.allowedRoles || s.allowedRoles.includes(r)));
       return <CoreUnavailable state={screen} account={ROLE_ACCOUNTS[role] ?? ''} error={s.liveErr[role] ?? ''} onRetry={() => this.loadRole(role)}
         roles={roles.map((r) => ({ id: r, label: ROLE_LABELS[r] }))} onRole={(r) => this.setRole(r, this.navFor(r)[0][0])} />;

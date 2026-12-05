@@ -13,8 +13,16 @@ export function Energy({ v }: { v: V }) {
         <div style={{ "display": "flex", "alignItems": "baseline", "justifyContent": "space-between", "flexWrap": "wrap", "gap": "12px" }}>
           <div>
             <div style={{ "font": "600 18px Archivo,sans-serif", "color": "#F1F5F3" }}>
-              Grand Anse site · energy flow
+              {v.energySiteName ?? "Grand Anse site"} · energy flow
             </div>
+            {v.energySites && v.energySites.length > 1 ? (
+              <label style={{ "display": "inline-flex", "alignItems": "center", "gap": "8px", "marginTop": "8px", "font": "500 12px Archivo,sans-serif", "color": "#A9C6C5" }}>
+                Site
+                <select value={v.energySiteId ?? ""} onChange={(e) => v.pickEnergySite?.(e.target.value)} style={{ "height": "30px", "borderRadius": "8px", "border": "1px solid #2A6467", "background": "#0F3B3E", "color": "#F1F5F3", "padding": "0 8px" }}>
+                  {v.energySites.map((x: { id: string; name: string }) => <option key={x.id} value={x.id}>{x.name}</option>)}
+                </select>
+              </label>
+            ) : null}
             <div style={{ "marginTop": "5px", "font": "400 13px Archivo,sans-serif", "color": "#A9C6C5" }}>
               Concept. Same shell, same tables, same status vocabulary — one additional module.
             </div>
