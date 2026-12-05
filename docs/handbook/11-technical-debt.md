@@ -23,6 +23,10 @@ Each item names the risk, a suggested approach and an estimate in human-engineer
 | Transition small-count suppression and translations | Needed if institutions ask for sub-national or bilingual output | After the workshop (docs/71) | 16–40 |
 | Payments, CSMS, vendor and telematics integrations | All simulated or contract-tested only | [08-integrations.md §8.2](08-integrations.md) | see docs/65 |
 
+| Driver shows a session's payment status from the session record, so `under_review` (Phase 6.5 exception) appears only via `/v1/payments/{id}/status` | A driver with a disputed late capture sees "failed" on the session | Include the exception state in the session DTO and map it in `liveMapping.ts` | 2–4 |
+| 10 connected Operations screens (grid, driver, notice and the platform screens) have no live CSV table and refuse to export in live mode (Phase 6.5) | Less export coverage; never wrong data | Add live tables where users need them | 4–8 |
+| Payment exception-case assumptions (webhook vs settlement; "not found" lag) are unverified with a real provider | A provider may behave differently | Verify with the chosen provider's documentation and sandbox before go-live | with the provider integration |
+
 ## 11.3 · Tooling and documentation
 
 | Item | Risk | Approach | Hours |

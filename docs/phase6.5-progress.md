@@ -27,7 +27,7 @@
 | 6 | P1 | Secret scanner reliability (child-process failures, merges, filenames, allowlist) | **Done** (batch 5) |
 | 7 | P1 | Energy pilot: Conference site configuration, adapter contract, acceptance checklist | **Done** (batch 6) |
 | 8 | P1 | Driver review (session, payment status, simulated labelling); native build commands | **Done** (batch 7) |
-| 9 | P2 | Cross-ecosystem data flows doc; demo reset; release plan; docs; report | |
+| 9 | P2 | Cross-ecosystem data flows doc; demo reset; release plan; docs; report | **Done** (batch 8; report in batch 9) |
 
 ## 1–2. Operations data integrity and session security: done
 
@@ -208,3 +208,30 @@ Values are never printed.
 - `npm run verify:native` (configuration generation) ran in Phase 6.4;
 - the commands, prerequisites and acceptance criteria for a developer are in docs/70;
 - **no native validation is claimed.**
+
+## 9. P2: documentation, demonstration and release preparation: done
+
+- **Cross-product data flows** (handbook §2.9), verified in code:
+  - Energy → Operations (same organisation) exists;
+  - Driver → Operations (the operator's own sites) exists;
+  - Operations national and emissions reports are aggregated (`reports.aggregate`, small groups suppressed);
+  - **Energy → Transition and Operations → Transition do not exist**: Transition uses only agency-submitted datasets;
+  - rules for any future flow.
+- **Demo reset:** the database is in memory, so restarting `npm run demo` reseeds it (handbook §4.2). Demo identities exist only under `authMode: dev`.
+- **Transition methodology for institutional review** (docs/72): indicator table (numerators, denominators, boundaries), what the indicators are not, completeness rules, and eight decisions for institutions (M-1 to M-8).
+- **Release plan** (docs/66 §9): PR sequence, owner settings, review, consolidation, tag, staging, migrations, restore drill, rollback rehearsal, security assessment, integration validation, pilot acceptance.
+- **Registers:**
+  - docs/63, 64 (R-68 to R-77) and 65;
+  - handbook 11 (debt) and 13 (D-14, D-15);
+  - runbook docs/58 §8 (exception cases);
+  - README (migrations 0001–0035).
+
+**Reviewed but not changed in this phase (recorded honestly):**
+- **Operations polish** (brief §3D): navigation and Back, refresh, phone and tablet layouts, and keyboard checks are covered by the existing Phase 6.3/6.4 browser tests, which pass. No further targeted defects were found in the time available. Filters, pagination and modal cancellation were not re-audited screen by screen.
+- **Large-file refactoring** (brief §10): Phase 6.5 added reusable, tested modules instead of splitting files:
+  - `apps/energy/src/load.ts` (keyed latest-wins loader, also used by the report card);
+  - `afterLoadFailure` and `LatestOnly.invalidateAll` (Operations);
+  - `twelveMonthCoverage` (shared);
+  - `refreshOrExpire` (Driver).
+
+  `OpsApp.tsx`, `AppState.tsx` and `transition.ts` remain large (handbook §11.1).

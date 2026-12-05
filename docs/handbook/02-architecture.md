@@ -103,3 +103,31 @@ Runs on one replica (`ENGINE=on`) or as a separate worker. On each tick it:
 - synthetic data in reports;
 - unverified integrations;
 - a missing upload scanner.
+
+## 2.9 · Data flows between the products (Phase 6.5)
+
+**Model.**
+- Every product reads and writes through Tropos Core, which enforces organisation isolation (row-level security) and permissions.
+- No product reads another product's database tables directly.
+- **No data moves automatically between organisations or to an external institution.**
+
+| Flow | Exists today? | What moves | Authorisation |
+|---|---|---|---|
+| Energy → Operations | **Yes**, same organisation | Operations' Energy view reads the organisation's own energy sites (`/v1/energy/sites`) | `energy.read` in that organisation; RLS |
+| Driver → Operations | **Yes** | Charging sessions, payments and support cases at an operator's **own** sites reach that operator; disputes route to the site operator | `sessions.read`, `support.manage`, `payments.*` in the operator organisation; drivers see only their own records |
+| Operations national and emissions reports | **Yes**, aggregated | Charging energy, sessions and avoided emissions by territory and parish; Energy generation by territory | `reports.aggregate` (ministry and utility analysts); groups under the minimum size are suppressed; no driver or client identities |
+| Energy → Transition | **No** | Transition uses only datasets **submitted and published by agencies** (docs/69) | Would need an institution's request, a data agreement and REAP approval |
+| Operations → Transition | **No** | Same as above. Network statistics are "network data, not national statistics" | Same as above |
+
+**Rules for any future flow:**
+- **Aggregate before sharing.** Never individual drivers, vehicles or commercially sensitive client figures. Apply suppression for small groups.
+- **Opt in per organisation.** No sharing because a workflow is technically possible; it needs a REAP decision and a data agreement.
+- **Keep provenance.** Source, period, method and freshness travel with the figures (ADR-0008).
+- **Institutional publication stays in Transition's workflow:** contributor → reviewer → approver → publisher.
+
+**Shared identifiers and units:**
+- organisations: `tenants.id`;
+- sites: `sites.id` for charging, `energy_sites.id` for energy, linked by `sites.energy_site_id`;
+- money: minor units plus an ISO currency, never mixed in a sum;
+- energy: kWh; capacity: kW / kWp;
+- timestamps: ISO 8601 UTC in the API; local periods in the organisation's or territory's zone (Phase 6.4).

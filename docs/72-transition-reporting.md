@@ -69,3 +69,48 @@ This mapping is offered only so that institutions can discuss it. It has **not**
 - They do not infer economy-wide emissions or progress from electricity data.
 - They do not fill gaps: a missing month stays a gap, and a missing system makes a national indicator unavailable.
 - They do not approve definitions or factors on any institution's behalf.
+
+## Methodology summary for institutional review (Phase 6.5)
+
+**Audience:** government energy divisions, the utility, the regulator, climate-reporting specialists, regional institutions and development partners.
+
+**Source of truth.** The authoritative definitions are the method register in Tropos (`packages/shared/src/domain/transition.ts`, shown in the app under Methodology). This section summarises it; where they differ, the register wins.
+
+**Status.** Every definition is a **draft**. None has been approved by a Grenadian institution. Tropos is REAP's software, not an officially authorised government reporting platform; public national reporting is not enabled.
+
+| Indicator (version) | Numerator | Denominator | Notes |
+|---|---|---|---|
+| Renewable electricity **generation** share (2.0) | Net renewable generation in the period (MWh) | Total net **generation** (renewable + fossil), imports excluded | Generation-based; not the same as capacity share |
+| Renewable share of electricity **supply** (1.0) | Net domestic renewable generation | Generation **plus imports** | The renewable content of imports is unknown and not counted |
+| Fossil-fuel generation share (2.0) | Diesel, HFO, other fossil (MWh) | As generation share | |
+| Electricity supplied (1.0) | Generation + imports − exports (MWh) | — | **Not** measured customer demand (network losses differ) |
+| Renewable installed **capacity** share (1.0) | Operational renewable capacity at period end (MW AC) | Total operational capacity at period end (MW AC) | Capacity-based; pipeline projects are never added |
+| Battery storage capacity (1.0) | MW and MWh at period end, reported separately | — | Battery discharge is never counted as generation |
+| Emissions | Diesel litres × an unverified IPCC 2006 factor | — | Diesel-only figures are never presented as complete power-sector emissions |
+
+**What these indicators are NOT:**
+- **Not economy-wide.** A renewable *electricity* share is not the economy-wide renewable *energy* share; transport and heat fuels are outside it.
+- **Not assessed against economy-wide NDC targets.** For NDC tracking, Tropos records each target's baseline (year and value), target year, target indicator and its definition, conditional or unconditional status, sectoral scope, declared implementation status and evidence. It shows progress only where a **comparable** energy indicator exists: same unit, method version and coverage. It never infers achievement.
+- **Not official statistics.** Every report and export says so, with its data basis.
+
+**Coverage and completeness rules (summary):**
+- Missing is never zero.
+- A technology must be declared for every electricity system: a value, a confirmed zero, or "not applicable".
+- A national figure needs every system.
+- A year is complete only from an annual generation dataset, or from twelve months in which **every system** reported (Phase 6.5). Otherwise the year is year to date, `months_incomplete` or `annual_other`, never "complete".
+
+**Decisions that need institutional approval (nothing here is assumed):**
+
+| # | Decision | Who |
+|---|---|---|
+| M-1 | Approve or amend each indicator definition and version above | Energy division with the regulator |
+| M-2 | Electricity-system boundaries (Grenada mainland, Carriacou, Petite Martinique) and who reports for each | Utility, regulator |
+| M-3 | Grid emission factor and diesel factor to use, and their source (the current factors are unverified) | Energy division / climate focal point |
+| M-4 | Which NDC targets to track, with their official definitions, baselines and conditionality | Climate focal point |
+| M-5 | Submission deadlines (the current ones are illustrative) | Energy division |
+| M-6 | Whether, how and to whom data may be published, and the regional (CARICOM) sharing opt-in | Each publishing agency |
+| M-7 | Treatment of distributed (behind-the-meter) solar where it is not metered | Utility, regulator |
+| M-8 | Uncertainty reporting expectations (stated bounds, confidence) | Energy division |
+
+These complement the workshop questions in [docs/71](71-transition-submission-workshop.md) §7.
+
