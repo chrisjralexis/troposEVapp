@@ -816,7 +816,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       monthUnavailable: IS_LIVE && live.spendingError,
       profile: IS_LIVE && live.me
         ? { name: live.me.displayName, firstName: live.me.displayName.split(' ')[0] ?? live.me.displayName, initials: initialsOf(live.me.displayName), email: live.me.email }
-        : IS_LIVE ? { name: '—', firstName: '', initials: '—', email: '—' } : { name: 'Anderson Charles', firstName: 'Anderson', initials: 'AC', email: 'a.charles@example.gd' },
+        : IS_LIVE ? { name: '—', firstName: '', initials: '—', email: '—' } : { name: 'Anderson Charles', firstName: 'Anderson', initials: 'AC', email: 'a.charles@example.invalid' },
       homeVehicle: IS_LIVE
         ? (() => {
             const v = live.vehicles[activeVehicle] ?? live.vehicles[0];

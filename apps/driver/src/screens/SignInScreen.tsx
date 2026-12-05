@@ -7,7 +7,7 @@ import { useApp } from '../state/AppState';
 export default function SignInScreen() {
   const { goWelcome, goHome, live, liveDriver } = useApp();
   const insets = useSafeAreaInsets();
-  const [email, setEmail] = useState('a.charles@example.gd');
+  const [email, setEmail] = useState('a.charles@example.invalid');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
 

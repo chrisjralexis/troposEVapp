@@ -14,7 +14,7 @@ describe('structured logging with personal-data redaction', () => {
     const fakeJwt = ['eyJ' + 'hbGciOiJIUzI1NiJ9', 'eyJzdWIiOiJ1c3JfMSJ9', 'c2lnbmF0dXJlXzEyMzQ1'].join('.'); // built at runtime so the secret scanner does not flag the fixture
     expect(redactString(`tok ${fakeJwt}`)).toBe('tok [jwt]');
     expect(redactString('rt_AbCdEfGhIjKlMnOpQrStUv and +1 (473) 555-0199')).toBe('[refresh-token] and [number]');
-    expect(redact({ email: 'a@b.co', plate: 'G 4182', userId: 'usr_driver', nested: { authorization: 'x', note: 'call 473 555 0199' } }))
+    expect(redact({ email: 'a@example.invalid', plate: 'G 4182', userId: 'usr_driver', nested: { authorization: 'x', note: 'call 473 555 0199' } }))
       .toEqual({ email: '[redacted]', plate: '[redacted]', userId: 'usr_driver', nested: { authorization: '[redacted]', note: 'call [number]' } });
   });
   it('request logs carry cid/status/duration but never emails or tokens', async () => {

@@ -53,6 +53,7 @@
 | Data-subject export and erasure, retention policies (pending legal review) | `modules/privacy.ts`, `retention_policies`, [docs/19](../19-privacy.md) |
 | Aggregates for institutions suppress small groups, including secondary suppression | `services/aggregate.ts` |
 | Secrets never in the repository; `npm run check:secrets` and CI scan | `scripts/check-secrets.mjs` |
+| No real-looking contact details: every e-mail address in a tracked file (design references included) must use a reserved domain (`@example.invalid`, `*.invalid`, `example.com`); the same scan fails otherwise. The repository is public | `scripts/check-secrets.mjs` |
 
 ## 6.4 · Abuse and availability
 

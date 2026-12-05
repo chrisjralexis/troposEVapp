@@ -96,7 +96,7 @@ export function Notice({ v }: { v: V }) {
                   <strong>
                     Your rights.
                   </strong>
-                  {" You can see what is held about the vehicle while it is assigned to you, ask for a correction, and raise a concern with your fleet administrator or with privacy@reap.gd."}
+                  {" You can see what is held about the vehicle while it is assigned to you, ask for a correction, and raise a concern with your fleet administrator or with privacy@example.invalid."}
                 </div>
               </div>
             </>

@@ -143,7 +143,7 @@ test('live build: home, account and wallet show the signed-in person and no desi
   await expect(page.getByText('SEPTEMBER')).toHaveCount(0);
   await page.getByText('Account', { exact: true }).click();
   await expect(page.getByText('driver.demo@example.invalid')).toBeVisible();
-  await expect(page.getByText('a.charles@example.gd')).toHaveCount(0);
+  await expect(page.getByText('a.charles@example.invalid')).toHaveCount(0);
   await page.getByText('Wallet & payment').click();
   await expect(page.getByText('Beta sandbox payments')).toBeVisible();
   await expect(page.getByText('···· 4417')).toHaveCount(0);
