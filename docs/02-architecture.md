@@ -112,7 +112,7 @@ tests/e2e             Playwright suite across apps
 | Tests | Vitest, node:test, Playwright + axe | Run in CI |
 
 Versions are pinned in `package-lock.json`. Hosting choices and costs are
-**not yet validated against current price lists**; see [08-setup.md](08-setup.md#deployment)
+**not yet validated against current price lists**; see [08-setup.md](08-setup.md#15--deployment-proposed--not-yet-provisioned)
 and [12-plan.md](12-plan.md).
 
 ## Architecture decision records

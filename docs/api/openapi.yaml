@@ -15,6 +15,8 @@ security:
 components:
   securitySchemes:
     bearer: { type: http, scheme: bearer, bearerFormat: JWT }
+  responses:
+    Error: { description: 'Error body: { error: { code, message, correlationId, details? } }', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
   schemas:
     Money: { type: object, required: [amountMinor, currency], properties: { amountMinor: { type: integer }, currency: { type: string, enum: [XCD, USD] } } }
     DataPoint:
@@ -38,6 +40,200 @@ components:
             message: { type: string }
             correlationId: { type: string }
             details: {}
+    IdempotencyKey:
+      type: string
+      minLength: 8
+      maxLength: 128
+      pattern: '^[A-Za-z0-9_.:-]+$'
+      description: |
+        Client-chosen key, unique per user and operation. The same key with the same body returns the stored response
+        (no second effect). The same key with a different body is 409 `conflict` (details.reason `key_reused`). While the
+        first request is still running, 409 with details.reason `request_in_progress`: retry later with the SAME key.
+        A request that failed with a server error may be retried with the same key.
+    SessionState:
+      type: string
+      enum: [requested, authorising, handshake, charging, suspended, finishing, completed, failed, interrupted]
+      description: '`completed` and `failed` are terminal. `interrupted` means energy flowed and the session ended abnormally: it awaits reconciliation and is never assumed completed.'
+    PriceBreakdown:
+      type: object
+      required: [energyKwh, energy, idle, sessionFee, gross, net, tax, tariffVersionId, methodology]
+      properties:
+        energyKwh: { type: number }
+        energy: { $ref: '#/components/schemas/Money' }
+        idle: { $ref: '#/components/schemas/Money' }
+        sessionFee: { $ref: '#/components/schemas/Money' }
+        gross: { $ref: '#/components/schemas/Money' }
+        net: { $ref: '#/components/schemas/Money' }
+        tax: { $ref: '#/components/schemas/Money' }
+        tariffVersionId: { type: string }
+        methodology: { type: string, enum: [tropos.pricing.v1] }
+    Session:
+      type: object
+      description: A charging session. Unknown values are null, never zero. Meter readings carry provenance (DataPoint).
+      required: [id, siteId, chargerId, connectorNo, vehicleId, state, startedAt, endedAt, energyKwh, powerKw, price, simulated, failureReason, paymentId, receiptNumber, paymentStatus]
+      properties:
+        id: { type: string }
+        siteId: { type: string }
+        chargerId: { type: string }
+        connectorNo: { type: integer }
+        vehicleId: { type: [string, 'null'] }
+        state: { $ref: '#/components/schemas/SessionState' }
+        startedAt: { type: [string, 'null'], format: date-time }
+        endedAt: { type: [string, 'null'], format: date-time }
+        energyKwh: { $ref: '#/components/schemas/DataPoint' }
+        powerKw: { $ref: '#/components/schemas/DataPoint' }
+        price: { oneOf: [{ $ref: '#/components/schemas/PriceBreakdown' }, { type: 'null' }], description: 'Set only when completed and priced' }
+        simulated: { type: boolean }
+        failureReason: { type: [string, 'null'] }
+        paymentId: { type: [string, 'null'] }
+        receiptNumber: { type: [string, 'null'], description: 'Sequential per operator and LOCAL year (R-REAP-2026-000123)' }
+        paymentStatus: { type: [string, 'null'], enum: [authorised, captured, failed, declined, refunded, partially_refunded, null] }
+    StartSessionRequest:
+      type: object
+      required: [siteId, connectorNo, idempotencyKey]
+      properties:
+        siteId: { type: string }
+        connectorNo: { type: integer, minimum: 1, maximum: 16 }
+        chargerId: { type: string, description: 'With chargerId, connectorNo is that charger''s own connector (QR scan)' }
+        vehicleId: { type: string }
+        paymentMethod: { type: string, enum: [wallet, card_sandbox, fleet_account], default: wallet }
+        expectedTariffVersionId: { type: string, description: 'Tariff version the driver confirmed; a different version in force gives 409 tariff_changed' }
+        idempotencyKey: { $ref: '#/components/schemas/IdempotencyKey' }
+    LedgerEntry:
+      type: object
+      required: [kind, amountMinor, currency, sessionId, paymentId, siteId, receiptNumber, createdAt]
+      properties:
+        kind: { type: string, enum: [topup, charge, refund] }
+        amountMinor: { type: integer, description: 'Signed: debits are negative' }
+        currency: { type: string }
+        sessionId: { type: [string, 'null'] }
+        paymentId: { type: [string, 'null'] }
+        siteId: { type: [string, 'null'] }
+        receiptNumber: { type: [string, 'null'] }
+        createdAt: { type: string, format: date-time }
+        amount_minor: { type: integer, deprecated: true }
+        created_at: { type: string, format: date-time, deprecated: true }
+    Wallet:
+      type: object
+      required: [balance, ledger, simulated]
+      properties:
+        balance: { $ref: '#/components/schemas/Money' }
+        ledger: { type: array, maxItems: 100, items: { $ref: '#/components/schemas/LedgerEntry' } }
+        simulated: { type: boolean, description: 'True with the sandbox payment provider: no real money moves' }
+    CheckoutRequest:
+      type: object
+      required: [amountMinor, idempotencyKey]
+      properties:
+        amountMinor: { type: integer, minimum: 1000, maximum: 100000 }
+        idempotencyKey: { $ref: '#/components/schemas/IdempotencyKey' }
+        returnUrl: { type: string, format: uri, maxLength: 300 }
+    Checkout:
+      type: object
+      required: [paymentId, checkoutUrl, expiresAt, status, simulated]
+      properties:
+        paymentId: { type: string }
+        checkoutUrl: { type: string, description: 'The provider''s hosted page. Card details are entered there, never in Tropos.' }
+        expiresAt: { type: string, format: date-time }
+        status: { type: string, enum: [pending] }
+        simulated: { type: boolean }
+    PaymentStatus:
+      type: object
+      required: [id, status, receiptNumber]
+      properties:
+        id: { type: string }
+        status: { type: string, enum: [pending, captured, failed, declined, refunded, partially_refunded], description: '`pending` until a signed provider event confirms the outcome. Never inferred from the redirect.' }
+        receiptNumber: { type: [string, 'null'] }
+    WebhookOutcome:
+      type: string
+      enum: [applied, already_applied, duplicate, unknown_payment, amount_mismatch, needs_review]
+      description: |
+        applied: the event changed the payment. already_applied: the payment was already in that state. duplicate: this
+        event id was received before (nothing changed). unknown_payment: no payment with that provider reference.
+        amount_mismatch: amount or currency differ; held for review, not applied. needs_review: the event contradicts the
+        recorded outcome (for example a capture for a payment recorded as failed); alerted, recorded on the reconciliation
+        case, not applied.
+    WebhookReceipt:
+      type: object
+      required: [received, outcome]
+      properties:
+        received: { type: boolean, enum: [true] }
+        outcome: { $ref: '#/components/schemas/WebhookOutcome' }
+    RefundRequest:
+      type: object
+      required: [amountMinor, reason, idempotencyKey]
+      properties:
+        amountMinor: { type: integer, minimum: 1, maximum: 10000000 }
+        reason: { type: string, minLength: 3, maxLength: 500 }
+        idempotencyKey: { $ref: '#/components/schemas/IdempotencyKey' }
+    Refund:
+      type: object
+      required: [id, paymentId, amountMinor, state, paymentStatus]
+      properties:
+        id: { type: string }
+        paymentId: { type: string }
+        amountMinor: { type: integer }
+        state: { type: string, enum: [requested, approved, declined, processed], description: '`requested` until the provider confirms (the provider call runs after commit, through the payment outbox); then `processed`. A provider error is retried by the outbox up to a fixed number of attempts; after the last attempt the operation is marked failed, audited (payment.refund.failed) and alerted, and the refund stays `requested` for a person to resolve.' }
+        paymentStatus: { type: string }
+    ReconCase:
+      type: object
+      required: [id, paymentId, tenantId, state, resolution, openedAt, resolvedAt, amount, paymentStatus]
+      properties:
+        id: { type: string }
+        paymentId: { type: string }
+        tenantId: { type: string }
+        state: { type: string, enum: [open, escalated, resolved] }
+        resolution: { type: [string, 'null'], enum: [capture_confirmed, not_captured_confirmed, null] }
+        openedAt: { type: string, format: date-time }
+        resolvedAt: { type: [string, 'null'], format: date-time }
+        amount: { oneOf: [{ $ref: '#/components/schemas/Money' }, { type: 'null' }] }
+        paymentStatus: { type: [string, 'null'] }
+    ReconCaseDetail:
+      allOf:
+        - $ref: '#/components/schemas/ReconCase'
+        - type: object
+          required: [sessionId, providerRef, receiptNumber, events]
+          properties:
+            sessionId: { type: [string, 'null'] }
+            providerRef: { type: [string, 'null'] }
+            receiptNumber: { type: [string, 'null'] }
+            events:
+              type: array
+              description: Append-only history
+              items:
+                type: object
+                required: [kind, actorIsYou, at, detail]
+                properties:
+                  kind: { type: string, enum: [opened, search, evidence, discrepancy, escalated, resolved, note] }
+                  actorIsYou: { type: boolean }
+                  at: { type: string, format: date-time }
+                  detail: {}
+    ReconEvidenceRequest:
+      type: object
+      required: [source, providerStatus, documentRef]
+      description: 'Evidence of a capture (providerStatus captured) must also carry providerRef, amountMinor and currency as the provider recorded them (400 otherwise).'
+      properties:
+        source: { type: string, enum: [provider_settlement_report, provider_portal_record, signed_webhook], description: 'Provider evidence only; an operator''s statement is not evidence' }
+        providerStatus: { type: string, enum: [captured, declined, not_found, unknown] }
+        providerRef: { type: string, maxLength: 120 }
+        amountMinor: { type: integer, minimum: 0 }
+        currency: { type: string, pattern: '^[A-Z]{3}$' }
+        documentRef: { type: string, minLength: 3, maxLength: 300 }
+        note: { type: string, maxLength: 1000 }
+    ReconResolveRequest:
+      type: object
+      required: [resolution, note]
+      properties:
+        resolution: { type: string, enum: [capture_confirmed, not_captured_confirmed] }
+        note: { type: string, minLength: 10, maxLength: 1000 }
+    ReconResolution:
+      type: object
+      required: [id, state, resolution, receipt, paymentStatus]
+      properties:
+        id: { type: string }
+        state: { type: string, enum: [resolved] }
+        resolution: { type: string, enum: [capture_confirmed, not_captured_confirmed] }
+        receipt: { type: [string, 'null'] }
+        paymentStatus: { type: string, enum: [captured, failed] }
 paths:
   /healthz:
     get: { summary: 'Liveness', security: [], responses: { '200': { description: ok } } }
@@ -70,35 +266,33 @@ paths:
       parameters: [{ name: scope, in: query, schema: { type: string, enum: [mine, tenant] } }, { name: limit, in: query, schema: { type: integer, maximum: 500 } }, { name: before, in: query, description: 'Cursor: nextBefore from the previous page', schema: { type: string, format: date-time } }]
       responses: { '200': { description: ok }, '403': { description: forbidden } }
     post:
-      summary: Start a charging session (remote start via charging adapter). Idempotent.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [siteId, connectorNo, idempotencyKey]
-              properties:
-                siteId: { type: string }
-                connectorNo: { type: integer, minimum: 1, maximum: 16 }
-                chargerId: { type: string, description: 'With chargerId, connectorNo is that charger''s own connector (QR scan)' }
-                vehicleId: { type: string }
-                paymentMethod: { type: string, enum: [wallet, card_sandbox, fleet_account], default: wallet }
-                expectedTariffVersionId: { type: string, description: 'Tariff version the driver confirmed; a different version in force gives 409 tariff_changed' }
-                idempotencyKey: { type: string }
+      summary: 'Start a charging session (remote start via the charging adapter). Auth: bearer; permission sessions.start. Idempotent (idempotencyKey).'
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/StartSessionRequest' } } } }
       responses:
-        '201': { description: 'Session created; state is authorising, or failed with failureReason (charger rejected / timed out)' }
-        '409': { description: 'idempotency key reused with different body; active_session (details.sessionId: the driver already has a session in progress); tariff_changed (details.tariffVersionId)' }
-        '422': { description: 'incompatible connector, site not live, or payment_declined' }
+        '201': { description: 'Session created. state is authorising, or failed with failureReason (charger rejected or timed out). A charger that does not confirm the start is an UNKNOWN outcome: the session fails with that reason and is not retried.', content: { application/json: { schema: { $ref: '#/components/schemas/Session' } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '409': { description: 'idempotency key reused with a different body (key_reused) or still running (request_in_progress); active_session (details.sessionId); tariff_changed (details.tariffVersionId)', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '422': { description: 'incompatible connector, site not live, or payment_declined', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+
   /v1/me/spending:
     get:
       summary: 'The caller''s charging spend for a LOCAL period (YYYY | YYYY-MM | YYYY-MM-DD in timeZone, default America/Grenada), from session and payment records. Grouped by currency (never combined); personal (wallet/card) separated from fleet-billed; captured, unpaid and refunded amounts; per vehicle'
       parameters: [{ name: period, in: query, schema: { type: string } }, { name: timeZone, in: query, schema: { type: string } }]
       responses: { '200': { description: ok }, '400': { description: invalid period or zone }, '401': { description: sign in required } }
   /v1/sessions/{id}:
-    get: { summary: 'Session with live meter data (DataPoint), price and payment status when completed, and its context: siteName, chargerOcppId, connectorStandard, connectorPowerKw, vehicleLabel, territory, timeZone, tariff (the version priced for this session), paymentMethod, stopRequestedAt', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: ok }, '404': { description: not found } } }
+    get:
+      summary: 'Session with live meter data (DataPoint), price and payment status when completed, and its context (siteName, chargerOcppId, connectorStandard, connectorPowerKw, vehicleLabel, territory, timeZone, tariff, paymentMethod, stopRequestedAt). Auth: the driver, or sessions.read on the operator.'
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses: { '200': { description: ok, content: { application/json: { schema: { allOf: [{ $ref: '#/components/schemas/Session' }, { type: object, additionalProperties: true }] } } } }, '401': { $ref: '#/components/responses/Error' }, '404': { description: 'not found or not visible (no existence leak)' } }
+
   /v1/sessions/{id}/stop:
-    post: { summary: 'Stop (driver or operator). Prices from tariff version; captures payment. Idempotent: a repeated stop, or a stop of a finishing or finished session, returns the session as it is now (state tells the outcome; never assume completed)', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: 'session (charging with stopRequestedAt, finishing, completed or failed)' }, '409': { description: 'not stoppable (e.g. interrupted: awaiting reconciliation)' }, '503': { description: charger unreachable } } }
+    post:
+      summary: 'Stop (driver or operator). Prices from the tariff version and captures payment. Idempotent by nature: a repeated stop, or a stop of a finishing or finished session, returns the session as it is now (state tells the outcome; never assume completed). A capture whose provider answer is lost leaves the payment authorised for reconciliation; it is never captured twice.'
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses: { '200': { description: 'session (charging with stopRequestedAt, finishing, completed or failed)', content: { application/json: { schema: { allOf: [{ $ref: '#/components/schemas/Session' }, { type: object, additionalProperties: true }] } } } }, '401': { $ref: '#/components/responses/Error' }, '404': { $ref: '#/components/responses/Error' }, '409': { description: 'not stoppable (e.g. interrupted: awaiting reconciliation)' }, '503': { description: charger unreachable } }
+
   /v1/chargers:
     get: { summary: 'Operator charger list with heartbeat freshness (chargers.read)', responses: { '200': { description: ok } } }
   /v1/chargers/{id}/commands:
@@ -110,11 +304,19 @@ paths:
   /v1/commands/{id}:
     get: { summary: 'Command status', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: ok } } }
   /v1/wallet:
-    get: { summary: 'Wallet balance and ledger', responses: { '200': { description: ok } } }
+    get:
+      summary: 'The caller''s wallet balance and latest 100 ledger entries. Auth: bearer (own wallet only).'
+      responses: { '200': { description: ok, content: { application/json: { schema: { $ref: '#/components/schemas/Wallet' } } } }, '401': { $ref: '#/components/responses/Error' } }
+
   /v1/wallet/topups:
     post: { summary: 'Top up via payment sandbox (idempotent)', requestBody: { required: true, content: { application/json: { schema: { type: object, required: [amountMinor, idempotencyKey], properties: { amountMinor: { type: integer, minimum: 1000, maximum: 100000 }, idempotencyKey: { type: string } } } } } }, responses: { '201': { description: new balance }, '402': { description: declined } } }
   /v1/payments/{id}/refunds:
-    post: { summary: 'Refund (payments.refund on the payment''s tenant); cannot exceed captured amount', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '201': { description: refund }, '422': { description: exceeds refundable } } }
+    post:
+      summary: 'Refund a captured payment. Auth: bearer; permission payments.refund on the payment''s organisation. Idempotent (idempotencyKey). Cannot exceed the captured amount less earlier refunds. The decision is committed first; the provider call runs after commit through the payment outbox, so the response may show state requested.'
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/RefundRequest' } } } }
+      responses: { '201': { description: refund, content: { application/json: { schema: { $ref: '#/components/schemas/Refund' } } } }, '400': { $ref: '#/components/responses/Error' }, '401': { $ref: '#/components/responses/Error' }, '404': { description: 'not found, or not permitted (no existence leak)' }, '409': { description: 'idempotency key reused with a different body, or still running' }, '422': { description: exceeds refundable, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } } }
+
   /v1/support/cases:
     get: { summary: 'Support inbox (support.manage)', responses: { '200': { description: ok } } }
     post: { summary: 'Report an issue — routed to the site operator', responses: { '201': { description: created } } }
@@ -332,11 +534,41 @@ paths:
   /v1/client-errors:
     post: { summary: 'Crash and error reports from the apps (anonymous allowed; redacted; rate limited)', security: [{}, { bearer: [] }], responses: { '202': { description: received } } }
   /v1/wallet/topups/checkout:
-    post: { summary: 'Start a hosted-checkout wallet top-up (card details are entered on the provider''s page; the wallet is credited only by a signed capture webhook)', responses: { '201': { description: checkout created } } }
+    post:
+      summary: 'Start a hosted-checkout wallet top-up. Auth: bearer. Idempotent (idempotencyKey). Card details are entered on the provider''s page; the wallet is credited ONLY by a signed capture webhook, never by the redirect back to the app. Poll /v1/payments/{id}/status.'
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/CheckoutRequest' } } } }
+      responses: { '201': { description: checkout created, content: { application/json: { schema: { $ref: '#/components/schemas/Checkout' } } } }, '400': { $ref: '#/components/responses/Error' }, '401': { $ref: '#/components/responses/Error' }, '409': { description: 'idempotency key reused with a different body, or still running' } }
+
   /v1/payments/{id}/status:
-    get: { summary: 'Status of the caller''s own payment (pending, captured, failed)', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: ok }, '404': { description: not found or not yours } } }
+    get:
+      summary: 'Status of the caller''s own payment. pending means no signed provider outcome yet: show it as pending, never as paid or failed.'
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses: { '200': { description: ok, content: { application/json: { schema: { $ref: '#/components/schemas/PaymentStatus' } } } }, '401': { $ref: '#/components/responses/Error' }, '404': { description: not found or not yours } }
+
   /v1/payments/webhooks/{provider}:
-    post: { summary: 'Provider webhook. Authenticated only by HMAC signature (x-tropos-signature t=,v1=) with a 300 s replay window; duplicates are ignored', security: [{}], parameters: [{ name: provider, in: path, required: true, schema: { type: string } }], responses: { '200': { description: received with outcome }, '401': { description: bad signature or stale }, '404': { description: unknown provider } } }
+    post:
+      summary: 'Provider webhook. No bearer token: authenticated only by the HMAC signature (header x-tropos-signature: t=<unix>,v1=<hex>) over the raw body, with a 300 s replay window; during secret rotation the current and previous secrets both verify. Idempotent by provider event id. Respond 2xx for every verified event, including ones that are not applied (see outcome).'
+      security: [{}]
+      parameters: [{ name: provider, in: path, required: true, schema: { type: string } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id, type, providerRef, amountMinor, currency, occurredAt]
+              properties:
+                id: { type: string, description: Provider event id (deduplication key) }
+                type: { type: string, enum: [payment.captured, payment.failed] }
+                providerRef: { type: string }
+                amountMinor: { type: integer }
+                currency: { type: string }
+                occurredAt: { type: string, format: date-time }
+      responses:
+        '200': { description: 'received; outcome says what happened', content: { application/json: { schema: { $ref: '#/components/schemas/WebhookReceipt' } } } }
+        '401': { description: 'bad or stale signature (recorded as a security event)' }
+        '404': { description: unknown provider }
+
   /v1/payments/sandbox/complete:
     post: { summary: 'SIMULATOR ONLY (refused in production) - complete or fail the caller''s hosted checkout via the signed webhook path', responses: { '200': { description: outcome }, '404': { description: not available or not yours } } }
   /v1/payments/unconfirmed:
@@ -344,17 +576,35 @@ paths:
   /v1/payments/{id}/recon-cases:
     post: { summary: 'Open a reconciliation case for a payment with an unknown outcome (one open case per payment)', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '201': { description: opened }, '404': { description: unknown or other organisation }, '409': { description: not an unknown outcome, or a case is already open } } }
   /v1/payments/recon-cases:
-    get: { summary: 'Reconciliation cases of an organisation (payments.reconcile; RLS)', parameters: [{ name: tenantId, in: query, required: true, schema: { type: string } }], responses: { '200': { description: ok }, '403': { description: payments.reconcile required } } }
+    get:
+      summary: 'Reconciliation cases of an organisation. Auth: bearer; permission payments.reconcile on that organisation (row-level security).'
+      parameters: [{ name: tenantId, in: query, required: true, schema: { type: string } }]
+      responses: { '200': { description: ok, content: { application/json: { schema: { type: object, required: [data], properties: { data: { type: array, items: { $ref: '#/components/schemas/ReconCase' } } } } } } }, '401': { $ref: '#/components/responses/Error' }, '403': { description: payments.reconcile required } }
+
   /v1/payments/recon-cases/{id}:
-    get: { summary: 'A reconciliation case with its append-only history', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: ok }, '404': { description: unknown or other organisation } } }
+    get:
+      summary: 'A reconciliation case with its append-only history. Auth: payments.reconcile on the case''s organisation.'
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses: { '200': { description: ok, content: { application/json: { schema: { $ref: '#/components/schemas/ReconCaseDetail' } } } }, '401': { $ref: '#/components/responses/Error' }, '404': { description: unknown or other organisation } }
+
   /v1/payments/recon-cases/{id}/lookup:
     post: { summary: 'Search the provider by our references (payment and session id); the result is recorded as evidence (simulated with the sandbox provider)', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: results }, '404': { description: unknown or other organisation }, '409': { description: resolved, or the provider has no verified lookup } } }
   /v1/payments/recon-cases/{id}/evidence:
-    post: { summary: 'Record provider evidence (settlement report, portal record or signed webhook; never an operator statement); amount and currency compared with the payment', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '201': { description: recorded, with any discrepancy }, '400': { description: invalid evidence }, '404': { description: unknown or other organisation }, '409': { description: resolved } } }
+    post:
+      summary: 'Record provider evidence (settlement report, portal record or signed webhook; never an operator statement). Amount and currency are compared with the payment; a difference is recorded as a discrepancy and blocks resolution. Auth: payments.reconcile.'
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/ReconEvidenceRequest' } } } }
+      responses: { '201': { description: 'recorded, with any discrepancy', content: { application/json: { schema: { type: object, required: [recorded, discrepancy], properties: { recorded: { type: boolean }, discrepancy: { type: array, items: { type: string }, description: 'Differences between the evidence and the payment (amount, currency, provider reference); empty when they match' } } } } } }, '400': { description: invalid evidence }, '401': { $ref: '#/components/responses/Error' }, '404': { description: unknown or other organisation }, '409': { description: resolved } }
+
   /v1/payments/recon-cases/{id}/escalate:
     post: { summary: 'Escalate an open case to the provider', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: escalated }, '404': { description: unknown or other organisation }, '409': { description: not open } } }
   /v1/payments/recon-cases/{id}/resolve:
-    post: { summary: 'Resolve on matching provider evidence, by someone other than the evidence recorder; applied once (capture with receipt, or failed); never re-captures', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: resolved }, '403': { description: four eyes }, '404': { description: unknown or other organisation }, '409': { description: no evidence, discrepancy, unknown outcome, mismatch or already applied } } }
+    post:
+      summary: 'Resolve on matching provider evidence, by someone other than the evidence recorder (four eyes). Applied once: capture with a receipt, or failed. Never re-captures. Auth: payments.reconcile. Repeating a resolve on a resolved case is 409, not a second effect.'
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/ReconResolveRequest' } } } }
+      responses: { '200': { description: resolved, content: { application/json: { schema: { $ref: '#/components/schemas/ReconResolution' } } } }, '401': { $ref: '#/components/responses/Error' }, '403': { description: four eyes }, '404': { description: unknown or other organisation }, '409': { description: 'no evidence, discrepancy, unknown outcome, amount mismatch, the payment changed since the evidence (e.g. already captured), or already resolved' } }
+
   /v1/payments/reconciliation:
     get: { summary: 'Daily reconciliation of one organisation''s payments against the provider settlement report', parameters: [{ name: date, in: query, required: true, schema: { type: string, format: date } }, { name: tenantId, in: query, required: true, schema: { type: string } }], responses: { '200': { description: report }, '403': { description: not an operator of that organisation } } }
   /v1/energy/connectors:
