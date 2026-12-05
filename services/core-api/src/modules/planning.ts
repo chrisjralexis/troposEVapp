@@ -4,7 +4,7 @@
 // Nothing here controls equipment: plans are advisory records a person acts on.
 // Utility-side data (system load, feeder headroom) is NOT available to Tropos and is returned as null.
 import type { Hono } from 'hono';
-import { localDate, DEFAULT_TIMEZONE } from '@tropos/shared';
+import { localDate, DEFAULT_TIMEZONE, csvCell } from '@tropos/shared';
 import { z } from 'zod';
 import { avoidedTransportKg, localHour as zoneHour, MIN_AGGREGATE_GROUP, permissionsFor, ROLES, type Role } from '@tropos/shared';
 import { dataBasis, reportBasis, sourceOf, suppressGroups, territoryFactor, territoryScope } from '../services/aggregate';
@@ -213,7 +213,7 @@ export function registerPlanning(app: Hono<Env>, deps: Deps) {
     const r = await emissions(from, to, await territoryScope(deps, p, c.req.query('territory')));
     await deps.db.sys((qq) => audit(qq, c, { tenantId: p.memberships[0]?.tenantId ?? null, action: q.format === 'csv' ? 'report.emissions.exported' : 'report.emissions.viewed', category: 'data_access', detail: r.period }));
     if (q.format === 'csv') {
-      const esc = (v: unknown) => { const s = v == null ? '' : String(v); const t = /^[=+\-@]/.test(s) ? `'${s}` : s; return /[",\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
+      const esc = csvCell; // shared formula-safe encoder (Phase 6.6)
       const lines = [['Measure', 'Value', 'Unit', 'Source', 'Method'], ...r.rows.map((x) => [x.label, x.value ?? '—', x.unit, x.source, x.basis]), [], ['Methodology', r.methodology.status], ['Emission factor', r.methodology.emissionFactorId ? `${r.methodology.emissionFactorId} (${r.methodology.factorStatus})` : 'not configured'], ['Data basis', r.dataBasis.official ? 'official' : `not official: ${r.dataBasis.reasons.join(' ')}`]];
       c.header('content-type', 'text/csv; charset=utf-8');
       c.header('content-disposition', `attachment; filename="tropos-decarbonisation-${r.period.from}-${r.period.to}.csv"`);

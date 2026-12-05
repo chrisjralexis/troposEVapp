@@ -5,7 +5,7 @@
 // memberships. Nothing here reads charging, payment, wallet, vehicle or private Energy-client tables.
 // Workflow: submitted → validated → reviewed → approved → published → superseded (or returned), with distinct
 // contributor, reviewer and publisher roles; published data is immutable (migration 0027 trigger).
-import { DEFAULT_TIMEZONE, localDate } from '@tropos/shared';
+import { DEFAULT_TIMEZONE, localDate, csvCell } from '@tropos/shared';
 import type { Context, Hono } from 'hono';
 import { z } from 'zod';
 import { computeIndicators, CURRENT_METHODS, DATASET_KINDS, deriveAnnual, monthRange, GENERATION_TECH, granularityOf, METHOD_REGISTER_VERSION, ndcProgress, PERIOD_RE, RENEWABLE_TECH, methodFor,
@@ -863,7 +863,7 @@ function dbRule(e: unknown): never {
 
 /** CSV with spreadsheet formula injection neutralised (a leading = + - @ is quoted). Unknown values stay empty. */
 export function toCsv(lines: unknown[][]): string {
-  const esc = (v: unknown) => { const s = v == null ? '' : String(v); const t = /^[=+\-@]/.test(s) ? `'${s}` : s; return /[",\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
+  const esc = csvCell; // shared formula-safe encoder (Phase 6.6)
   return lines.map((l) => l.map(esc).join(',')).join('\n');
 }
 const sha256 = (s: string) => createHash('sha256').update(s).digest('hex');

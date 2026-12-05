@@ -3,6 +3,7 @@
 // design/claude-design-2026-11-30/Tropos Operations.dc.html) to a React class component.
 // Design fixtures remain for screens not yet backed by Tropos Core; API-backed data is merged in
 // via `this.props.data` (see data.ts and docs/13-operations-parity.md).
+import { toCsv } from '@tropos/shared';
 import { Component } from 'react';
 import { Template } from './Template';
 import { navFor, screenTitle } from './model/screens';
@@ -148,8 +149,8 @@ export class OpsApp extends Component<OpsProps, any> {
   }
 
   download(name, head, rows) {
-    const esc = (v) => { const t = String(v == null ? '' : v); return /[",\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };
-    const csv = [head].concat(rows).map((r) => r.map(esc).join(',')).join('\r\n');
+    // Phase 6.6: shared encoder; neutralises spreadsheet formulas in text people typed (CSV injection).
+    const csv = toCsv([head].concat(rows));
     try {
       const blob = new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' });
       const url = URL.createObjectURL(blob);
@@ -1481,7 +1482,13 @@ export class OpsApp extends Component<OpsProps, any> {
       'fleet-access': ['data-access-matrix', ['Data category', 'Scope', ...(out.fleetRoleCols ?? [])], (out.fleetAccessRows ?? []).map((r: any) => [r.label, r.note, ...(r.cells ?? []).map((c: string) => (c === '●' ? 'full' : c === '◐' ? 'aggregated or own' : 'none'))])],
       energy: ['energy-flow', ['Flow', 'Energy'], (out.energyFlow ?? []).map((f: any) => [f.label, f.value])],
       emissions: ['decarbonisation-summary', ['Measure', 'Value', 'Unit', 'Basis'], (out.emissionRows ?? []).map((r: any) => [r.label, r.value, r.unit, r.basis])],
+      // Phase 6.6: the grid report's measured hourly charging profile (withheld hours stay "—", never 0).
+      grid: ['charging-load-profile', ['Hour (local)', 'Average public charging load (kW)', 'Note'],
+        ((live.data.grid?.chargingProfileKw ?? []) as { hour: number; avgKw: number | null; suppressed?: boolean }[]).map((x) => [`${String(x.hour).padStart(2, '0')}:00`, x.avgKw == null ? '—' : x.avgKw, x.avgKw == null ? 'withheld (fewer than five sessions)' : 'measured'])],
     });
+    // Phase 6.6: a screen with no live export shows the button disabled, with the reason, instead of a button that
+    // only answers "not available" when pressed.
+    out.exportDisabledReason = csv[s.view] ? '' : 'Export is not available for this screen yet: there is no export from Tropos Core data for it.';
     // Phase 6.5: in live mode a screen WITHOUT a live table refuses to export. It used to fall back to the design
     // export, which downloaded the design's sample figures as a file that looked like Tropos Core data.
     out.exportCsv = () => {

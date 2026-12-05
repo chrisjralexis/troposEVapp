@@ -30,7 +30,7 @@ Test baseline (Phase 6.5 final run, same commit):
 | B | Operations quiet refreshes vs sensitive actions | **Done** (D66-05); server-side claims verified: a concurrent second decision gets 409 |
 | C | Provider lookup: multiple disagreeing records | **Done** (D66-06) |
 | D | Energy regression tests missing from Phase 6.5 | **Done**. See below |
-| E | Operations export coverage (10 screens) and formula injection | |
+| E | Operations export coverage (10 screens) and formula injection | **Done** (D66-07…09). Grid exports; 9 screens (driver, notice, approvals, incidents, integrations, territories, reconciliation, subscriptions, csms-review) disabled with the reason. The platform consoles load their own data and have no table to export |
 | F | Time zones and regional formatting | |
 | G | Debt: CI action deprecations, advisories, types | |
 | — | Screen inventory (docs/qa/screen-coverage.md) and exploratory browser run with console/network capture | |

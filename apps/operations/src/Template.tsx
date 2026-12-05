@@ -204,12 +204,13 @@ export function Template({ v }: { v: V }) {
                 </div>
               </div>
               <div className="ops-chrome" style={{ "display": "flex", "gap": "8px" }}>
-                <button onClick={v.exportCsv} style={{ "height": "36px", "padding": "0 13px", "background": "#fff", "border": "1px solid #D8D5CF", "borderRadius": "9px", "font": "600 12.5px Archivo,sans-serif", "color": "#14151A", "cursor": "pointer" }}>
+                <button onClick={v.exportCsv} disabled={!!v.exportDisabledReason} title={v.exportDisabledReason || undefined} aria-describedby={v.exportDisabledReason ? 'export-unavailable' : undefined} style={{ "height": "36px", "padding": "0 13px", "background": "#fff", "border": "1px solid #D8D5CF", "borderRadius": "9px", "font": "600 12.5px Archivo,sans-serif", "color": "#14151A", "cursor": v.exportDisabledReason ? "not-allowed" : "pointer", "opacity": v.exportDisabledReason ? 0.55 : 1 }}>
                   Export CSV
                 </button>
                 <button onClick={v.exportPdf} style={{ "height": "36px", "padding": "0 13px", "background": "#fff", "border": "1px solid #D8D5CF", "borderRadius": "9px", "font": "600 12.5px Archivo,sans-serif", "color": "#14151A", "cursor": "pointer" }}>
                   Export PDF
                 </button>
+                {v.exportDisabledReason ? <span id="export-unavailable" style={{ "position": "absolute", "width": "1px", "height": "1px", "overflow": "hidden", "clip": "rect(0 0 0 0)" }}>{v.exportDisabledReason}</span> : null}
               </div>
             </div>
             {v.vFleetOverview ? <FleetOverview v={v} /> : null}

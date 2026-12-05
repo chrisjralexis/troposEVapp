@@ -339,12 +339,31 @@ test('Phase 6.5: live exports carry Tropos Core values and provenance; a screen 
   const [dl] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Export CSV' }).click()]);
   const text = await (await import('node:fs')).promises.readFile((await dl.path())!, 'utf8');
   expect(text).toMatch(/Source,"?Tropos Core \(demo\)/);
+  // Phase 6.6: the grid report now exports its measured hourly profile; a screen without a live export shows the
+  // button disabled with the reason (it used to be enabled and only refuse when pressed).
   await page.goto(`${OPS}/?role=ministry&view=grid`);
   await signedIn(page);
-  let downloaded = false; page.on('download', () => { downloaded = true; });
-  await page.getByRole('button', { name: 'Export CSV' }).click();
-  await expect(page.getByText(/no export from Tropos Core data yet/)).toBeVisible();
-  expect(downloaded).toBe(false);
+  const [g] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Export CSV' }).click()]);
+  expect(await (await import('node:fs')).promises.readFile((await g.path())!, 'utf8')).toMatch(/Hour \(local\),Average public charging load \(kW\)/);
+  await page.goto(`${OPS}/?role=admin&view=approvals`);
+  await signedIn(page);
+  await expect(page.getByRole('button', { name: 'Export CSV' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Export CSV' })).toHaveAccessibleDescription(/not available for this screen/);
+});
+
+test('Phase 6.6: exported CSV never runs a formula typed by a user (CSV injection)', async ({ page }) => {
+  await page.route(/\/api\/v1\/support\/cases$/, async (r) => {
+    const res = await r.fetch(); const j = await res.json();
+    if (j.data?.[0]) j.data[0] = { ...j.data[0], category: 'charging', requestedAmountMinor: null, description: '=HYPERLINK("http://example.invalid","click")', reporter: '+cmd|calc' };
+    await r.fulfill({ response: res, json: j });
+  });
+  await page.goto(`${OPS}/?role=operator&view=support`);
+  await signedIn(page);
+  const [d] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Export CSV' }).click()]);
+  const text = await (await import('node:fs')).promises.readFile((await d.path())!, 'utf8');
+  expect(text).toContain(`'=HYPERLINK`);
+  expect(text).toContain(`'+cmd|calc`);
+  expect(text).not.toMatch(/(^|,)"?=HYPERLINK/m);
 });
 
 test('Phase 6.5: unavailable subscription plans do not crash the platform console', async ({ page }) => {
