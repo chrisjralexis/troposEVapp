@@ -1,3 +1,5 @@
+> **Historical phase record.** Describes the state at the end of that phase. Current reference: the [developer handbook](handbook/README.md).
+
 # Phase 5.3 · Progress checkpoint
 
 - **Branch:** `feature/tropos-phase5.3-enterprise-experience`, from Phase 5.2 `a3169ad` (CI green on all four jobs)

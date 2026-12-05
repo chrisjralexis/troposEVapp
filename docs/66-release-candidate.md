@@ -167,3 +167,13 @@ main e4e9e09 ⊂ #1 380a2c9 ⊂ #2 d8d1a97 ⊂ #3 641fccb ⊂ #4 6ab5aa7 ⊂ #5 
 **Dependency review, re-checked 3 Dec 2026:** unchanged from §4.
 - `expo@57.0.34` is the latest SDK 57 release, and `@expo/fingerprint` latest still requires `minimatch ^10.2.6`, so no compatible fix exists.
 - The 3 moderate advisories stay accepted as build-time only. There are no high or critical advisories.
+
+## 7 · Phase 6.3 update (3 Dec 2026)
+
+**New pull request:** #14, `feature/tropos-phase6.3-handover` → `feature/tropos-phase6.2-intelligence`. It is stacked on #13 and in draft; nothing is merged.
+
+**Effect on the consolidation plan:** option A becomes "retarget #14 to `main` and merge it". The tested commit is named in `docs/phase6.3-completion-report.md` §9.
+
+**Migration 0034:** comments only. Older code is unaffected, and rollback needs no action.
+
+**Review aid:** the developer handbook (`docs/handbook`) gives the reviewer an index, diagrams and generated references. The security reviewer checklist is in `docs/handbook/06-security.md` §6.6.

@@ -1,3 +1,5 @@
+> **Historical phase record.** Describes the state at the end of that phase. Current reference: the [developer handbook](handbook/README.md).
+
 # Phase 5.2 · Progress checkpoint
 
 - **Branch:** `feature/tropos-phase5.2-integrity-polish`, from Phase 5.1 `1f3b458` (CI green on all four jobs)

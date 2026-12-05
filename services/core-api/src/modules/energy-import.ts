@@ -18,7 +18,7 @@ import type { Deps, Env } from './common';
 import { audit, iso, num, queryParams, requireAuth, localStart } from './common';
 import { hasPerm, siteAllowed, ctxFor } from '../auth/principal';
 import { ApiError, notFound } from '../http/errors';
-import { zoneOffsetMinutes } from '@tropos/shared';
+import { zoneOffsetMinutes, DEFAULT_TIMEZONE } from '@tropos/shared';
 
 type Row = Record<string, unknown>;
 const METRICS = ['generation', 'consumption', 'grid_import', 'grid_export', 'battery_charge', 'battery_discharge'] as const;
@@ -208,7 +208,7 @@ export function registerEnergyImport(app: Hono<Env>, deps: Deps) {
     const p = requireAuth(c);
     const s = await siteFor(p, c.req.param('id'), 'energy.read');
     const q = queryParams(c, ExportQ);
-    const from = localStart(q.from, String(s.timezone ?? 'America/Grenada')), to = localStart(q.to, String(s.timezone ?? 'America/Grenada'));
+    const from = localStart(q.from, String(s.timezone ?? DEFAULT_TIMEZONE)), to = localStart(q.to, String(s.timezone ?? DEFAULT_TIMEZONE));
     if (!(from < to) || to.getTime() - from.getTime() > 400 * 86_400_000) throw new ApiError('bad_request', 'invalid period (max 400 days)');
     const rows = (await deps.db.tx(ctxFor(p, 'energy.read'), (qq) => qq.query<Row>(`SELECT * FROM energy_intervals WHERE energy_site_id=$1 AND interval_start >= $2 AND interval_start < $3 ORDER BY interval_start`,
       [s.id, from.toISOString(), to.toISOString()]))).rows;

@@ -1,3 +1,8 @@
+// Public charging-site directory (/v1/sites). Visibility is decided by row-level security: public sites are
+// readable by everyone (including signed-out map users); restricted (fleet/depot) sites only by members of the
+// owning organisation. Connector availability is derived with freshness: a connector whose charger has not
+// reported within STALE_AFTER_S is shown as unknown, never as available (ADR-0008).
+// `simulatorHeartbeat` keeps simulated chargers "alive" in demo/test; it never touches a real adapter.
 import type { Hono } from 'hono';
 import { freshness, money, STALE_AFTER_S, type ConnectorDto, type CurrencyCode, type SiteDto } from '@tropos/shared';
 import type { Deps, Env } from './common';

@@ -1,3 +1,5 @@
+> **Historical (Phase 1).** Kept as a record of decisions and evidence at the time; some statements are out of date. Current reference: [Local setup](handbook/04-local-setup.md) in the [developer handbook](handbook/README.md).
+
 # 12–15 · Local, Replit, mobile and deployment guides
 
 ## 12 · Local setup

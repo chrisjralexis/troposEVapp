@@ -1,3 +1,16 @@
+// The Core API application: middleware pipeline and route registration (Hono).
+//
+// Order of the pipeline (each step relies on the previous one):
+//   1. correlation id + access log (no bodies, no query strings, pseudonymous user id)
+//   2. security headers → capability gate (a subsystem switched off in this deployment answers 503
+//      `capability_disabled` before authentication, docs/52)
+//   3. CORS for the configured origins → body-size limits (64 KB JSON; 8 MB energy CSV; 15 MB uploads)
+//   4. rate limits (per IP for credential endpoints, per account for everything signed in)
+//   5. authentication: Tropos session token, else identity-provider/dev token → `principal` (or null)
+//   6. `Cache-Control: no-store` on every API response
+// Then the modules register their routes. Order matters where paths overlap: a literal path must be registered
+// before a parameterised one that would also match it (for example `/v1/payments/recon-cases` must not be captured
+// by `/v1/payments/:id/...`). Errors are mapped to the JSON error envelope by http/errors.ts.
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 import { secureHeaders } from 'hono/secure-headers';

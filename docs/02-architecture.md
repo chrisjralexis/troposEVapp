@@ -1,3 +1,5 @@
+> **Historical (Phase 1).** Kept as a record of decisions and evidence at the time; some statements are out of date. Current reference: [Architecture and diagrams](handbook/02-architecture.md) in the [developer handbook](handbook/README.md).
+
 # 4–5 · Architecture and repository structure
 
 ## System context

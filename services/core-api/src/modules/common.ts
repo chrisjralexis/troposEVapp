@@ -1,3 +1,13 @@
+// Shared building blocks for every API module: dependencies (Deps), request helpers, audit, idempotency and
+// local-time ranges.
+//
+// • `requireAuth` / `body` / `queryParams`: authentication and zod validation; validation failures become 400s with
+//   field paths, never 500s.
+// • `audit`: append-only audit log (who, what, which organisation, correlation id). Called inside the same
+//   transaction as the change it records wherever possible, so a rolled-back change leaves no audit row.
+// • `idempotent`: claim → execute → record, so a retried money or charger request never runs twice (see below).
+// • Local time: reports and "today" are computed in a site's or territory's IANA zone, never the server's; the
+//   default is DEFAULT_TIMEZONE (packages/shared). Values are stored in UTC.
 import type { Context } from 'hono';
 import type { z } from 'zod';
 import { createHash, randomUUID } from 'node:crypto';
@@ -11,7 +21,7 @@ import type { ObjectStore } from '../storage/objects';
 import type { ChargingAdapter } from '../integrations/charging/types';
 import type { PaymentProvider } from '../integrations/payments/types';
 import { ApiError } from '../http/errors';
-import { localDate, localPeriod } from '@tropos/shared';
+import { localDate, localPeriod, DEFAULT_TIMEZONE } from '@tropos/shared';
 
 export interface Deps {
   cfg: Config;
@@ -166,7 +176,7 @@ export function localRange(q: { from?: string; to?: string }, timeZone: string, 
 }
 
 /** Default reporting zone (Grenada, the launch territory) where no site or territory zone applies. */
-export const REPORT_ZONE = 'America/Grenada';
+export const REPORT_ZONE = DEFAULT_TIMEZONE;
 /** UTC instant of local midnight at the start of a YYYY-MM-DD date in a zone. */
 export function localStart(date: string, timeZone = REPORT_ZONE): Date {
   const p = localPeriod(date, timeZone);

@@ -1,3 +1,5 @@
+> **Historical phase record.** Describes the state at the end of that phase. Current reference: the [developer handbook](handbook/README.md).
+
 # Tropos by REAP · Phase 5.2 completion report: product integrity, reliability and targeted polish
 
 - **Branch:** `feature/tropos-phase5.2-integrity-polish`

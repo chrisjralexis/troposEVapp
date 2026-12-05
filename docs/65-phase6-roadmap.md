@@ -217,3 +217,23 @@ Live charging and live payments stay **off** until Stage C's entry criteria are 
 - Same assumptions: general US$45–75/h, specialist US$90–140/h, ±40 %.
 
 Nothing has been provisioned, purchased or authorised.
+
+## Update at the end of Phase 6.3 (3 Dec 2026)
+
+**Newly costed required items:**
+- the top-up reconciliation role (P-1): 4–8 h;
+- display time zone per organisation (P-2): 6–10 h.
+
+**Revised total for A + B + C + 6T:**
+- **≈ 1,162–2,272 h;**
+- **≈ US$60.2k–193.4k; XCD 162.4k–522.0k** (previously 1,152–2,254 h).
+
+**Optional maintainability package** (docs/handbook/11-technical-debt.md): 82–139 h. It covers:
+- module splits;
+- OpenAPI request and response schemas;
+- Mermaid validation in CI;
+- reconciling the design samples.
+
+**Onboarding:**
+- The roadmap had no explicit ramp-up allowance. The handbook is estimated to save 24–64 h per incoming developer (`docs/phase6.3-completion-report.md` §12).
+- Treat that as reduced overrun risk, not a lower estimate.

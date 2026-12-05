@@ -1,3 +1,16 @@
+// Who is calling, and what they may do (the authorisation model; see docs/handbook/06-security.md).
+//
+// • Identity: `createAuthProvider` verifies either a managed-identity (OIDC) token against the provider's JWKS, or —
+//   in demo/test only — an HS256 dev token. Tropos never stores passwords. Dev tokens carry the user's session epoch,
+//   so "sign out everywhere" and deactivation invalidate them (`loadPrincipal` compares it).
+// • Principal: the user plus their memberships (organisation × role × optional site list) and the permissions their
+//   roles grant (`permissionsFor`, packages/shared/src/rbac.ts). Suspended organisations contribute nothing.
+// • Platform administrators get '*' ONLY for platform-scope permissions. They never read customer data by role:
+//   customer-data permissions come from their own memberships or an approved, time-limited support grant.
+// • Invariant: `hasPerm(p, perm, tenantId)` answers at ORGANISATION level and ignores a membership's site list.
+//   Any handler that acts on a specific site must ALSO call `siteAllowed` (site-scoped operators, site owners).
+// • `ctxFor` turns the principal into the database context; PostgreSQL row-level security then enforces the same
+//   tenant list (db/db.ts). Both layers must agree; the API check gives clear errors, RLS is the backstop.
 import { SignJWT, jwtVerify, createRemoteJWKSet, type JWTPayload } from 'jose';
 import { permissionsFor, PLATFORM_SCOPE_PERMISSIONS, type Permission, type Role } from '@tropos/shared';
 import type { Config } from '../config';

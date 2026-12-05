@@ -1,3 +1,5 @@
+> **Historical (Phase 3).** Kept as a record of decisions and evidence at the time; some statements are out of date. Current reference: [Launch prerequisites](handbook/13-launch-prerequisites.md) in the [developer handbook](handbook/README.md).
+
 # 28 · Production launch checklist
 
 > **Status (Phase 5 reconciliation):** this document gives instructions for tests that are still to be run.

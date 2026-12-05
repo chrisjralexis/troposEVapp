@@ -1,3 +1,5 @@
+> **Historical phase record.** Describes the state at the end of that phase. Current reference: the [developer handbook](handbook/README.md).
+
 # Phase 6.2 completion report: Advanced Energy Intelligence, Institutional Reporting and Financial Operations
 
 **Branch:** `feature/tropos-phase6.2-intelligence` (draft PR #13 → `feature/tropos-phase6.1-integrity`)

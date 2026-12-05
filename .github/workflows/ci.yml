@@ -23,6 +23,8 @@ jobs:
         with: { node-version: 22, cache: npm }
       - run: npm ci
       - run: npm run check:secrets
+      - name: Documentation links and generated references are current (docs/handbook/reference, docs/57)
+        run: node apps/driver/scripts/vendor-leaflet.mjs --check && npm run docs:check
       - run: npm run typecheck
       - run: npm test
       - name: Web builds (Operations, Energy, Transition)

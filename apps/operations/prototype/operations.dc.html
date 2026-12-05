@@ -967,7 +967,7 @@ body,.ops-root{background:#fff!important}
 <div style="text-wrap:pretty"><strong>Who is responsible.</strong> {{ org }} decides what is collected from its vehicles. Tropos processes it on their behalf and REAP operates the chargers.</div>
 <div style="text-wrap:pretty"><strong>Why.</strong> To charge the vehicle in time for its next departure, to bill the energy it used and to keep the depot under its power limit. It is not used to assess how you drive.</div>
 <div style="text-wrap:pretty"><strong>What is never collected.</strong> Location, driving behaviour and anything outside working hours. If the fleet ever wants one of these, you are shown a new notice before it starts.</div>
-<div style="text-wrap:pretty"><strong>Your rights.</strong> You can see what is held about the vehicle while it is assigned to you, ask for a correction, and raise a concern with your fleet administrator or with privacy@reap.gd.</div>
+<div style="text-wrap:pretty"><strong>Your rights.</strong> You can see what is held about the vehicle while it is assigned to you, ask for a correction, and raise a concern with your fleet administrator or with privacy@example.invalid.</div>
 </div>
 </sc-if>
 </div>
@@ -1491,7 +1491,7 @@ body,.ops-root{background:#fff!important}
 
 <sc-if value="{{ userOpen }}" hint-placeholder-val="{{ false }}">
 <div class="ops-chrome" role="menu" aria-label="Account" style="position:fixed;top:104px;right:16px;width:260px;background:#fff;border:1px solid #D8D5CF;border-radius:13px;box-shadow:0 18px 44px rgba(16,17,22,.2);z-index:910;overflow:hidden;animation:tpop .18s ease both">
-<div style="padding:14px 15px;border-bottom:1px solid #EFEDE8"><div style="font:600 14px Archivo,sans-serif">Marcia Joseph</div><div style="margin-top:3px;font:400 12px Archivo,sans-serif;color:#6B6E7A">m.joseph@gov.gd · test account</div></div>
+<div style="padding:14px 15px;border-bottom:1px solid #EFEDE8"><div style="font:600 14px Archivo,sans-serif">Marcia Joseph</div><div style="margin-top:3px;font:400 12px Archivo,sans-serif;color:#6B6E7A">m.joseph@example.invalid · test account</div></div>
 <button role="menuitem" onClick="{{ openTests }}" style="display:block;width:100%;padding:12px 15px;border:0;border-bottom:1px solid #F3F1EC;background:#fff;text-align:left;font:500 13.5px Archivo,sans-serif;color:#14151A;cursor:pointer">Test script &amp; known issues</button>
 <button role="menuitem" onClick="{{ resetDemo }}" style="display:block;width:100%;padding:12px 15px;border:0;border-bottom:1px solid #F3F1EC;background:#fff;text-align:left;font:500 13.5px Archivo,sans-serif;color:#14151A;cursor:pointer">Reset demo data</button>
 <button role="menuitem" onClick="{{ signOut }}" style="display:block;width:100%;padding:12px 15px;border:0;background:#fff;text-align:left;font:500 13.5px Archivo,sans-serif;color:#14151A;cursor:pointer">Sign out</button>
@@ -2268,12 +2268,12 @@ class Component extends DCLogic {
         { name: 'Fisheries', spend: this.money(4240), budget: this.money(6000), w: '44%', budgetMark: '62%', c: '#174C4F', kwh: '3 260', vehicles: '6', perKm: this.money(0.39, 2) },
       ],
       orgUsers: [
-        { name: 'Marcia Joseph', email: 'm.joseph@gov.gd', role: 'Account owner', scope: 'All 14 sites', spend: 'UNLIMITED', last: '4 min ago', pBg: '#E7F0EE', pFg: '#0E3336' },
-        { name: 'Devon Alexis', email: 'd.alexis@gov.gd', role: 'Department admin', scope: 'Public Works · 3 sites', spend: 'TO BUDGET', last: '1 h ago', pBg: '#EEF1FE', pFg: '#2B54D8' },
-        { name: 'Sherma Frederick', email: 's.frederick@gov.gd', role: 'Department admin', scope: 'Health Services · 2 sites', spend: 'TO BUDGET', last: '3 h ago', pBg: '#EEF1FE', pFg: '#2B54D8' },
-        { name: 'Kern Baptiste', email: 'k.baptiste@gov.gd', role: 'Site supervisor', scope: 'Grenville Depot', spend: 'NO', last: 'Yesterday', pBg: '#F1F0EC', pFg: '#6B6E7A' },
-        { name: 'Finance office', email: 'finance@gov.gd', role: 'Billing viewer', scope: 'All sites · reports only', spend: 'NO', last: '2 days ago', pBg: '#F1F0EC', pFg: '#6B6E7A' },
-        { name: 'REAP support', email: 'support@reap.gd', role: 'Tropos support', scope: 'Read-only · audited', spend: 'NO', last: '6 days ago', pBg: '#FDF6E7', pFg: '#7A4E06' },
+        { name: 'Marcia Joseph', email: 'm.joseph@example.invalid', role: 'Account owner', scope: 'All 14 sites', spend: 'UNLIMITED', last: '4 min ago', pBg: '#E7F0EE', pFg: '#0E3336' },
+        { name: 'Devon Alexis', email: 'd.alexis@example.invalid', role: 'Department admin', scope: 'Public Works · 3 sites', spend: 'TO BUDGET', last: '1 h ago', pBg: '#EEF1FE', pFg: '#2B54D8' },
+        { name: 'Sherma Frederick', email: 's.frederick@example.invalid', role: 'Department admin', scope: 'Health Services · 2 sites', spend: 'TO BUDGET', last: '3 h ago', pBg: '#EEF1FE', pFg: '#2B54D8' },
+        { name: 'Kern Baptiste', email: 'k.baptiste@example.invalid', role: 'Site supervisor', scope: 'Grenville Depot', spend: 'NO', last: 'Yesterday', pBg: '#F1F0EC', pFg: '#6B6E7A' },
+        { name: 'Finance office', email: 'finance@example.invalid', role: 'Billing viewer', scope: 'All sites · reports only', spend: 'NO', last: '2 days ago', pBg: '#F1F0EC', pFg: '#6B6E7A' },
+        { name: 'REAP support', email: 'support@example.invalid', role: 'Tropos support', scope: 'Read-only · audited', spend: 'NO', last: '6 days ago', pBg: '#FDF6E7', pFg: '#7A4E06' },
       ],
 
       fleetKpis: [

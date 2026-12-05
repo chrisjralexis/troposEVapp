@@ -1,3 +1,5 @@
+> **Historical (Phase 5.5).** Kept as a record of decisions and evidence at the time; some statements are out of date. Current reference: [the developer handbook](handbook/README.md) in the [developer handbook](handbook/README.md).
+
 # 62 · Developer handover index (authoritative; updated Phase 6, 3 Dec 2026)
 
 **Start here.** This page is the single entry point to the codebase. It names one authoritative document per topic and states the current facts. Older phase reports remain as history. Where they disagree with this page, this page and the documents it links are current. Documents superseded for status carry a banner saying so.

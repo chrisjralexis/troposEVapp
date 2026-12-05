@@ -1,3 +1,5 @@
+> **Historical (Phase 2).** Kept as a record of decisions and evidence at the time; some statements are out of date. Current reference: [the Energy guide](handbook/products/energy.md) in the [developer handbook](handbook/README.md).
+
 # 14 · Tropos Energy: design integration and asset management
 
 Status as of 30 Nov 2026, branch `feature/tropos-ecosystem-beta-readiness`.

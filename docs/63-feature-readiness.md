@@ -166,3 +166,13 @@ Test paths:
 | Payment reconciliation cases (provider evidence, four eyes, applied once, append-only history) | IT / EXT | `recon-cases` (4), e2e `operations`; real settlement needs a verified provider lookup |
 | Energy onboarding by segment, validated synthetic import samples | IT / OWN | `energy-samples` (3), docs/73; pilot clients to be selected |
 | REAP 200 kW AC / 223.2 kWp DC facility | Planned (unchanged) | `energy-ops` (telemetry unavailable, no interval) |
+
+## Phase 6.3 additions (3 Dec 2026)
+
+| Function | Status | Evidence |
+|---|---|---|
+| Operations never shows design samples in live mode; organisation switching never shows the previous organisation's data | IT | `apps/operations/tests/live-state.test.ts`, e2e `operations` ("when Tropos Core cannot be reached…") |
+| Reconciliation evidence must cite the payment's own provider reference; conflicting outcomes need escalation | IT | `recon-cases` (6) |
+| Transition year basis follows generation | IT | `transition-year-basis` (4) |
+| OpenAPI contract is valid YAML, loadable by standard tools | IT | `contract.test.ts` |
+| Developer handbook, diagrams, product guides; generated data dictionary, API reference and client → API map; documentation checks in CI | IT | `npm run docs:check`, CI checks job |

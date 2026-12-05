@@ -4,7 +4,7 @@
 // Nothing here controls equipment: plans are advisory records a person acts on.
 // Utility-side data (system load, feeder headroom) is NOT available to Tropos and is returned as null.
 import type { Hono } from 'hono';
-import { localDate } from '@tropos/shared';
+import { localDate, DEFAULT_TIMEZONE } from '@tropos/shared';
 import { z } from 'zod';
 import { avoidedTransportKg, localHour as zoneHour, MIN_AGGREGATE_GROUP, permissionsFor, ROLES, type Role } from '@tropos/shared';
 import { dataBasis, reportBasis, sourceOf, suppressGroups, territoryFactor, territoryScope } from '../services/aggregate';
@@ -21,7 +21,7 @@ const PEAK = { from: 17, to: 21 }; // local evening peak (AST) — utility to co
 const CHARGE_EFF = 0.9;
 const DEFAULT_KW = 7.2; // assumed when the depot charger power is unknown
 /** Fleet planning hour (the evening peak is defined for the GD pilot; per-fleet zones are a Phase 6 item). */
-const localHour = (d: Date, tz = 'America/Grenada') => zoneHour(d.getTime(), tz);
+const localHour = (d: Date, tz = DEFAULT_TIMEZONE) => zoneHour(d.getTime(), tz);
 
 
 /** Advisory plan: charge as late as possible to meet the departure, avoiding the evening peak when that still fits. */

@@ -1,3 +1,5 @@
+> **Historical phase record.** Describes the state at the end of that phase. Current reference: the [developer handbook](handbook/README.md).
+
 # Phase 5.5 · Progress checkpoint
 
 - **Branch:** `feature/tropos-phase5.5-ecosystem-acceptance`, from Phase 5.4 `e3576aea0533f227b3e1ecfc600070197812d794` (verified as the head of `feature/tropos-phase5.4-driver-experience`, PR #9, CI green).

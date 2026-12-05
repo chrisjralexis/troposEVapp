@@ -1,3 +1,5 @@
+> **Historical phase record.** Describes the state at the end of that phase. Current reference: the [developer handbook](handbook/README.md).
+
 # Phase 5.1 · Product polish: recovery checkpoint
 
 - **Branch:** `feature/tropos-phase5.1-product-polish`

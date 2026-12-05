@@ -1,3 +1,5 @@
+> **Historical (Phase 3).** Kept as a record of decisions and evidence at the time; some statements are out of date. Current reference: [the developer handbook](handbook/README.md) in the [developer handbook](handbook/README.md).
+
 # 30 · Phase 3 final report — closed-beta readiness and product completion
 
 For Christopher Alexis, REAP · 30 Nov 2026 · branch `feature/tropos-closed-beta-readiness` · draft PR #3

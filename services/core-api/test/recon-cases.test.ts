@@ -90,6 +90,42 @@ describe('reconciliation cases: unknown provider outcomes', () => {
   });
 });
 
+describe('Phase 6.3 §8: provider evidence must be about THIS payment and must not conflict', () => {
+  it('evidence citing a different provider reference from the one on the payment is a discrepancy and blocks resolution', async () => {
+    const s = await unconfirmedSession('p63-recon-ref');
+    const ref = (await sys('SELECT provider_ref FROM payments WHERE id=$1', [s.paymentId]))[0].provider_ref as string | null;
+    if (!ref) await sys(`UPDATE payments SET provider_ref='SBX-OURS-1' WHERE id=$1`, [s.paymentId]);   // as when the authorisation answer carried one
+    const id = (await h.req('POST', `/v1/payments/${s.paymentId}/recon-cases`, { as: U.operator })).json.id;
+    const amount = (await sys('SELECT amount_minor, currency FROM payments WHERE id=$1', [s.paymentId]))[0];
+    const ev = await h.req('POST', `/v1/payments/recon-cases/${id}/evidence`, { as: U.operator, body: { source: 'provider_settlement_report', providerStatus: 'captured', providerRef: 'SBX-SOMEONE-ELSE', amountMinor: Number(amount.amount_minor), currency: amount.currency, documentRef: 'settlement report (sandbox)' } });
+    expect(ev.status).toBe(201);
+    expect(ev.json.discrepancy.join(' ')).toMatch(/provider reference/);
+    const r = await h.req('POST', `/v1/payments/recon-cases/${id}/resolve`, { as: FIN, body: { resolution: 'capture_confirmed', note: 'Provider shows a capture' } });
+    expect(r.status).toBe(409);
+    expect((await sys('SELECT status FROM payments WHERE id=$1', [s.paymentId]))[0].status).toBe('authorised');
+  });
+
+  it('conflicting provider outcomes (captured, then not found) block resolution until the case is escalated and settled by the provider', async () => {
+    const s = await unconfirmedSession('p63-recon-conflict');
+    const pay = (await sys('SELECT amount_minor, currency, provider_ref FROM payments WHERE id=$1', [s.paymentId]))[0];
+    const id = (await h.req('POST', `/v1/payments/${s.paymentId}/recon-cases`, { as: U.operator })).json.id;
+    await h.req('POST', `/v1/payments/recon-cases/${id}/evidence`, { as: U.operator, body: { source: 'provider_portal_record', providerStatus: 'captured', providerRef: pay.provider_ref ?? 'SBX-C1', amountMinor: Number(pay.amount_minor), currency: pay.currency, documentRef: 'portal record (sandbox)' } });
+    await h.req('POST', `/v1/payments/recon-cases/${id}/evidence`, { as: U.operator, body: { source: 'provider_settlement_report', providerStatus: 'not_found', documentRef: 'settlement report (sandbox)' } });
+    for (const resolution of ['not_captured_confirmed', 'capture_confirmed']) {
+      const r = await h.req('POST', `/v1/payments/recon-cases/${id}/resolve`, { as: FIN, body: { resolution, note: 'Attempt with conflicting evidence' } });
+      expect(r.status).toBe(409);
+      expect(r.json.error.message).toMatch(/conflicting provider evidence/);
+    }
+    expect((await sys('SELECT status FROM payments WHERE id=$1', [s.paymentId]))[0].status).toBe('authorised');
+    // Escalated: the provider's settlement answer, recorded after the escalation, decides. Earlier records stay.
+    expect((await h.req('POST', `/v1/payments/recon-cases/${id}/escalate`, { as: U.operator, body: { reason: 'Portal shows a capture, settlement report does not' } })).status).toBe(200);
+    await h.req('POST', `/v1/payments/recon-cases/${id}/evidence`, { as: U.operator, body: { source: 'provider_settlement_report', providerStatus: 'not_found', documentRef: 'provider settlement answer (sandbox)' } });
+    expect((await h.req('POST', `/v1/payments/recon-cases/${id}/resolve`, { as: FIN, body: { resolution: 'not_captured_confirmed', note: 'Provider confirmed no capture after escalation' } })).status).toBe(200);
+    const kinds = (await h.req('GET', `/v1/payments/recon-cases/${id}`, { as: U.operator })).json.events.map((e: any) => e.kind);
+    expect(kinds.filter((k: string) => k === 'evidence')).toHaveLength(3);
+  });
+});
+
 describe('reconciliation cases: wallet top-up with a discrepancy', () => {
   it('a differing amount blocks resolution until matching evidence is recorded; the credit is applied once', async () => {
     // Top-ups belong to the public organisation. Nobody holds payments.refund there by default (owner decision: REAP's

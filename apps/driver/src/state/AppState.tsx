@@ -1,3 +1,14 @@
+// Tropos Driver application state: one React context for navigation, the signed-in driver and every screen's data.
+//
+// Two data sources behind one interface:
+//   • demo build (IS_LIVE false): synthetic fixtures from data/demo.ts and a simulated charging flow
+//     (useDemoCharging); nothing leaves the device.
+//   • live build (EXPO_PUBLIC_TROPOS_API_URL set): Tropos Core through useLiveDriver.ts; mapping from API shapes to
+//     screen view models is in liveMapping.ts (pure, unit-tested).
+// Rules kept here: charging phases come from the server's session state (phaseOf), never from a local timer in live
+// mode; money is integer minor units and shown with the tax basis (splitInclusiveTax); unknown values render "—".
+// Navigation is a simple stack (navigation.ts) with the Android back button wired to it.
+// Size: ~1,100 lines. Extraction candidates are listed in docs/handbook/11-technical-debt.md.
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { ALL_SITES, DerivedSite, NetworkId, ROAD_FACTOR, siteById } from '../data/sites';
 import { avoidedTransportKg, emissionFactor, freshness, fromMinor, money as sharedMoney, splitInclusiveTax, toMinor } from '@tropos/shared';
@@ -805,7 +816,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       monthUnavailable: IS_LIVE && live.spendingError,
       profile: IS_LIVE && live.me
         ? { name: live.me.displayName, firstName: live.me.displayName.split(' ')[0] ?? live.me.displayName, initials: initialsOf(live.me.displayName), email: live.me.email }
-        : IS_LIVE ? { name: '—', firstName: '', initials: '—', email: '—' } : { name: 'Anderson Charles', firstName: 'Anderson', initials: 'AC', email: 'a.charles@example.gd' },
+        : IS_LIVE ? { name: '—', firstName: '', initials: '—', email: '—' } : { name: 'Anderson Charles', firstName: 'Anderson', initials: 'AC', email: 'a.charles@example.invalid' },
       homeVehicle: IS_LIVE
         ? (() => {
             const v = live.vehicles[activeVehicle] ?? live.vehicles[0];

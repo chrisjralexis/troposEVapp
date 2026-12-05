@@ -38,9 +38,12 @@ export function registerReconCases(app: Hono<Env>, deps: Deps) {
   }
   const event = (q: Queryable, k: Row, kind: string, actor: string, detail: object) =>
     q.query('INSERT INTO payment_recon_events (case_id, tenant_id, kind, actor_user_id, at, detail) VALUES ($1,$2,$3,$4,$5,$6)', [k.id, k.tenant_id, kind, actor, deps.now().toISOString(), JSON.stringify(detail)]);
-  /** Compare provider evidence with the payment: amount and currency must both match. */
-  const discrepancy = (pay: Row, ev: { amountMinor: number | null; currency: string | null }) => {
+  /** Compare provider evidence with the payment. Amount, currency and — when the payment already carries the
+   *  provider's reference (from the authorisation answer) — the provider reference must all match; a different
+   *  reference means the evidence is about another transaction, however similar the amount. */
+  const discrepancy = (pay: Row, ev: { amountMinor: number | null; currency: string | null; providerRef?: string | null }) => {
     const out: string[] = [];
+    if (ev.providerRef && pay.provider_ref && ev.providerRef !== pay.provider_ref) out.push(`provider reference: Tropos ${pay.provider_ref}, provider ${ev.providerRef}`);
     if (ev.amountMinor != null && ev.amountMinor !== num(pay.amount_minor)) out.push(`amount: Tropos ${num(pay.amount_minor)}, provider ${ev.amountMinor} (minor units)`);
     if (ev.currency && ev.currency !== pay.currency) out.push(`currency: Tropos ${pay.currency}, provider ${ev.currency}`);
     return out;
@@ -122,7 +125,7 @@ export function registerReconCases(app: Hono<Env>, deps: Deps) {
     if (k.state === 'resolved') throw new ApiError('conflict', 'the case is resolved');
     if (req.providerStatus === 'captured' && (req.amountMinor == null || !req.currency || !req.providerRef)) throw new ApiError('bad_request', 'evidence of a capture needs the provider reference, amount and currency as the provider recorded them');
     const pay = await paymentFor(p, k.payment_id as string);
-    const disc = discrepancy(pay, { amountMinor: req.amountMinor ?? null, currency: req.currency ?? null });
+    const disc = discrepancy(pay, { amountMinor: req.amountMinor ?? null, currency: req.currency ?? null, providerRef: req.providerRef ?? null });
     await deps.db.sys(async (q) => {
       await event(q, k, 'evidence', p.userId, { ...req, simulated: false, discrepancy: disc });
       if (disc.length) await event(q, k, 'discrepancy', p.userId, { differences: disc });
@@ -152,7 +155,16 @@ export function registerReconCases(app: Hono<Env>, deps: Deps) {
     const out = await deps.db.sys(async (q) => {
       const k = (await q.query<Row>('SELECT * FROM payment_recon_cases WHERE id=$1 FOR UPDATE', [k0.id])).rows[0]!;
       if (k.state === 'resolved') throw new ApiError('conflict', 'the case is already resolved');
-      const ev = (await q.query<Row>(`SELECT * FROM payment_recon_events WHERE case_id=$1 AND kind='evidence' ORDER BY id DESC LIMIT 1`, [k.id])).rows[0];
+      // Evidence counts from the latest escalation on: escalating hands the question to the provider, whose answer
+      // then decides (the earlier records stay in the history, unchanged).
+      const esc = (await q.query<Row>(`SELECT max(id) AS id FROM payment_recon_events WHERE case_id=$1 AND kind='escalated'`, [k.id])).rows[0]?.id;
+      const all = (await q.query<Row>(`SELECT * FROM payment_recon_events WHERE case_id=$1 AND kind='evidence' AND id > coalesce($2::bigint, 0) ORDER BY id`, [k.id, esc ?? null])).rows;
+      const ev = all.at(-1);
+      // The latest evidence decides only if no earlier evidence points the other way: a "captured" record and a
+      // "declined/not found" record for the same payment are a conflict for the provider to settle (escalate), not
+      // something the most recent entry silently overrides. Corrections of amount or reference (same outcome) are fine.
+      const outcomes = new Set(all.map((e) => (e.detail as { providerStatus?: string }).providerStatus).map((st) => (st === 'captured' ? 'captured' : st === 'declined' || st === 'not_found' ? 'not_captured' : null)).filter(Boolean));
+      if (outcomes.size > 1) throw new ApiError('conflict', 'conflicting provider evidence (one record shows a capture, another shows none); escalate to the provider and resolve on its settlement answer');
       if (!ev) throw new ApiError('conflict', 'record provider evidence before resolving; an operator statement is not evidence');
       const d = ev.detail as { providerStatus: string; providerRef: string | null; amountMinor: number | null; currency: string | null; discrepancy: string[] };
       if (ev.actor_user_id === p.userId) throw new ApiError('forbidden', 'four eyes: the case is resolved by someone other than the person who recorded the evidence');

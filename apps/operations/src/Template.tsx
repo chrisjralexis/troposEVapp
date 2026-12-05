@@ -417,7 +417,7 @@ export function Template({ v }: { v: V }) {
                   Marcia Joseph
                 </div>
                 <div style={{ "marginTop": "3px", "font": "400 12px Archivo,sans-serif", "color": "#5F6270" }}>
-                  m.joseph@gov.gd · test account
+                  m.joseph@example.invalid · test account
                 </div>
               </div>
               {v.isDemo ? (<>

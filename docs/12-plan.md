@@ -1,3 +1,5 @@
+> **Historical (Phases 1–4).** Kept as a record of decisions and evidence at the time; some statements are out of date. Current reference: [the Phase 6 roadmap and estimates (docs/65)](65-phase6-roadmap.md) in the [developer handbook](handbook/README.md).
+
 # 22–25 · Effort, recruitment, beta plan and roadmap
 
 ## 22 · Estimated remaining effort and budget (rough order of magnitude)
