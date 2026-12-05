@@ -11,6 +11,7 @@
 // portfolio, departments (budgets), users & access; national overview; site
 // performance (host statement); organisations, system health, audit log; fleet
 // driver's vehicle; energy flow. Others remain design samples and say so.
+import { consolePeriods, lastLocalDays, localDayOf } from './model/periods';
 import { beginSignIn, completeSignIn, createBffSessionHolder, createTroposClient, TroposApiError, type KeyValueStore, type OidcSettings } from '@tropos/api-client';
 
 export type Role = 'fleet' | 'operator' | 'orgrole' | 'ministry' | 'host' | 'admin' | 'driver' | 'energy';
@@ -120,8 +121,9 @@ export async function loadLive(role: Role, tenantId: string | null = null, opts:
   const av: Availability = {};
   const settle = <T>(name: string, p: Promise<T>) => track(av, name, p);
   let energySites: { id: string; name: string }[] | undefined; let energySiteId: string | null | undefined;
-  const today = new Date().toISOString().slice(0, 10);
-  const monthStart = today.slice(0, 8) + '01';
+  // Local periods in the display zone (Phase 6.4 §6): at 21:00 on 31 March in Grenada the month is still March.
+  const P = consolePeriods();
+  const { monthStart } = P;
   if (role === 'operator') {
     const [chargers, sessions, cases, disputes, tariffs, sites, report, payments] = await Promise.all([
       c.request('GET', '/v1/chargers'), c.request('GET', '/v1/sessions?scope=tenant&limit=500'), settle('cases', c.supportCases()), settle('disputes', c.supportCases('disputes')),
@@ -142,11 +144,9 @@ export async function loadLive(role: Role, tenantId: string | null = null, opts:
     Object.assign(d, { departments: deps.data, users: users.data, sites: sites.data.filter((s: any) => s.operatorTenantId === me.memberships[0]?.tenantId), invitations: invites?.data ?? null, report });
   }
   if (role === 'ministry') {
-    const [nat, sites] = await Promise.all([c.nationalReport({ from: `${today.slice(0, 4)}-01-01` }), c.sites()]);
+    const [nat, sites] = await Promise.all([c.nationalReport({ from: P.yearStart }), c.sites()]);
     Object.assign(d, { national: nat, sites: sites.data });
-    const y = Number(today.slice(0, 4)), mth = Number(today.slice(5, 7));
-    const qStart = `${y}-${String(Math.floor((mth - 1) / 3) * 3 + 1).padStart(2, '0')}-01`;
-    const periods: Record<string, string> = { m: monthStart, q3: qStart, y: `${y}-01-01`, b: `${y - 1}-01-01` };
+    const periods: Record<string, string> = { m: monthStart, q3: P.quarterStart, y: P.yearStart, b: P.previousYearStart };
     const em = await Promise.all(Object.entries(periods).map(async ([k, from]) => [k, await settle('emissions', c.request('GET', `/v1/reports/emissions?from=${from}`))] as const));
     d.emissions = Object.fromEntries(em);
     d.emissionFrom = periods;
@@ -752,8 +752,8 @@ export function applyLive(out: any, live: Live, h: Helpers): any {
     const depots = [...new Set(ready.map((r) => r.depot).filter(Boolean))];
     const deps = ready.map((r) => r.assignment?.departureAt).filter(Boolean).sort() as string[];
     o.fleetSub = `${ready.length} vehicles across ${depots.length} depot${depots.length === 1 ? '' : 's'}${deps.length ? ` · next departures ${hm(deps[0]!)}–${hm(deps[deps.length - 1]!)}` : ' · no departures set'}`;
-    const days = Array.from({ length: 14 }, (_, i) => new Date(Date.now() - (13 - i) * 86_400_000).toISOString().slice(0, 10));
-    const perDay = days.map((k) => (d.sessions as any[]).filter((x) => x.state === 'completed' && (x.endedAt ?? '').slice(0, 10) === k).reduce((a, x) => a + xcd(x.gross), 0));
+    const days = lastLocalDays(14);
+    const perDay = days.map((k) => (d.sessions as any[]).filter((x) => x.state === 'completed' && localDayOf(x.endedAt) === k).reduce((a, x) => a + xcd(x.gross), 0));
     const mx = Math.max(1, ...perDay);
     o.bars = perDay.map((v, i) => ({ h: Math.max(2, Math.round((v / mx) * 100)) + '%', c: i === 13 ? '#2B54D8' : '#C8CFE9' }));
   }

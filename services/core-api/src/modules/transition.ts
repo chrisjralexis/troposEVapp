@@ -5,6 +5,7 @@
 // memberships. Nothing here reads charging, payment, wallet, vehicle or private Energy-client tables.
 // Workflow: submitted → validated → reviewed → approved → published → superseded (or returned), with distinct
 // contributor, reviewer and publisher roles; published data is immutable (migration 0027 trigger).
+import { DEFAULT_TIMEZONE, localDate } from '@tropos/shared';
 import type { Context, Hono } from 'hono';
 import { z } from 'zod';
 import { computeIndicators, CURRENT_METHODS, DATASET_KINDS, deriveAnnual, monthRange, GENERATION_TECH, granularityOf, METHOD_REGISTER_VERSION, ndcProgress, PERIOD_RE, RENEWABLE_TECH, methodFor,
@@ -16,6 +17,14 @@ import { audit, body, iso, newId, num, requireAuth } from './common';
 import { ApiError, notFound } from '../http/errors';
 import type { Principal } from '../auth/principal';
 import type { Queryable } from '../db/db';
+
+/** Today's date in the jurisdiction's own zone (territories.timezone; Phase 6.4 §6). Deadlines and "overdue" are local:
+ *  at 21:00 on a due date in Grenada it is already the next day in UTC, and the item is not yet overdue. */
+export async function jurisdictionToday(db: { query: <T>(sql: string, params?: unknown[]) => Promise<{ rows: T[] }> }, code: string, now: Date): Promise<string> {
+  const tz = (await db.query<{ timezone: string }>('SELECT timezone FROM territories WHERE code=$1', [code])).rows[0]?.timezone ?? DEFAULT_TIMEZONE;
+  return localDate(now, tz);
+}
+
 
 type Row = Record<string, unknown>;
 type Role = 'viewer' | 'contributor' | 'reviewer' | 'publisher';
@@ -299,7 +308,7 @@ export function registerTransition(app: Hono<Env>, deps: Deps) {
     const p = requireAuth(c);
     const code = CODE.parse(c.req.param('code'));
     const roles = await rolesIn(p, code);
-    const today = deps.now().toISOString().slice(0, 10);
+    const today = await jurisdictionToday(deps.db, code, deps.now());
     const r = await tx(p, async (q) => {
       const visible = (await q.query<Row>('SELECT * FROM transition_datasets WHERE jurisdiction=$1 ORDER BY period_label, kind, version', [code])).rows;
       const pub = await published(q, code);
@@ -445,7 +454,7 @@ export function registerTransition(app: Hono<Env>, deps: Deps) {
     const item = (x: Row) => ({ type: x.record_type, ref: x.ref, targetCode: x.target_code ?? null, title: x.title, date: x.item_date == null ? null : String(x.item_date instanceof Date ? (x.item_date as Date).toISOString().slice(0, 10) : x.item_date).slice(0, 10),
       period: x.period_label ?? null, value: x.value == null ? null : num(x.value), unit: x.unit ?? null, status: x.status, responsible: x.responsible ?? null, evidenceRef: x.evidence_ref ?? null,
       conditionality: x.conditionality ?? null, policyVersion: x.policy_version ?? null, scenario: x.scenario ?? null, note: x.note ?? null });
-    const today = deps.now().toISOString().slice(0, 10);
+    const today = await jurisdictionToday(deps.db, code, deps.now());
     return c.json({
       jurisdiction: code, dataset: r.ndc ? { id: r.ndc.id, period: r.ndc.period_label, version: num(r.ndc.version), evidenceRef: r.ndc.evidence_ref ?? null, source: r.ndc.source_statement } : null,
       targets: r.targets.map((t) => {

@@ -23,7 +23,8 @@
 | B | Operations data reliability | **Done** | WS-B commit |
 | I | Flaky Driver finalisation test, regression stability | **Done** | WS-I commit |
 | C | Financial integrity | **Done** | WS-C commit |
-| D, E, F, G, H | Time zones, maintainability, Transition, OpenAPI, Experience Centre | | |
+| D | Caribbean time zones | **Done** | WS-D commit |
+| E, F, G, H | Maintainability, Transition, OpenAPI, Experience Centre | | |
 | J | Release documentation, verification suite, report, PR | | |
 
 ## A. Public repository security and IP: done
@@ -131,3 +132,30 @@ The test grants the role on `ten_public` to two synthetic people. They reconcile
 The seed grants it to no one. Who holds it is REAP's decision (D-5). The matrix is regenerated in docs/57.
 
 Real payment processing stays disabled (sandbox provider only).
+
+## D. Caribbean time zones: done
+
+**Model.** Each organisation has a zone (`tenants.timezone`, default America/Grenada) and each territory has one (`territories.timezone`). Shared helpers: `localDate`, `localMonthOf`, `localPeriod` in `packages/shared/src/domain/periods.ts`. Every Caribbean zone Tropos covers is behind UTC (UTC−4 or UTC−5), so the UTC date is ahead of the local date in the evening: from 20:00 in Grenada and from 19:00 in Jamaica.
+
+**Fixed (regression tests written first, failing, then passing):**
+
+| Where | Defect | Now |
+|---|---|---|
+| Receipt numbers (`services/payments.ts`, `allocateReceipt`) | A payment at 23:30 on 31 December in Grenada was numbered in the next year's sequence | The organisation's local year. Test: `core-api/test/timezones.test.ts`, Grenada and a UTC−5 organisation, both sides of midnight |
+| Operations "today", month to date, quarter, year (`live.ts`) | Computed in UTC, so after 20:00 local the month-to-date reports started a day or a month early | `model/periods.ts` (`consolePeriods`), display zone. Tests: `apps/operations/tests/periods.test.ts`, at midnight, month end (31 March), year end and in February of a leap year |
+| Operations session day keys (`model/sessions.ts`, fleet bars) | A session ending at 22:00 local counted for the next day | Local day (`localDayOf`, `lastLocalDays`) |
+| Transition coverage deadlines and "overdue" (`modules/transition.ts`) | An item due today showed as overdue from 20:00 local | The jurisdiction's own date (`jurisdictionToday`, `territories.timezone`). Test in `timezones.test.ts` |
+
+Run on PGlite and on PostgreSQL 16: `timezones`, `payments` and `recon-cases` (19 tests) pass on both.
+
+**Remaining UTC dates, reviewed and recorded, not changed:**
+- **Daily provider reconciliation** (`services/handlers.ts`) reconciles "yesterday" in UTC. The right day is the provider's settlement day, which depends on the provider contract. *Decision for REAP (with the provider).*
+- **Subscription dates** (`modules/saas.ts`): start, end and trial dates in UTC. Errors are at most one day, near midnight. *Decision for REAP: the billing zone for subscriptions.*
+- **Transition decision dates** ("cannot be in the future") use the UTC date. Because Caribbean zones are behind UTC, a local date is never rejected wrongly.
+- **Energy and maintenance date defaults** (`modules/assets.ts`, `maintenance.ts`, `energy.ts`; `apps/energy`): default "from" dates and due dates. Errors are at most one day, in the evening. Recorded as debt (technical-debt register).
+- **File names and "printed on" dates**: cosmetic.
+
+**Decisions for REAP (not invented here):**
+- **P-2:** whether the Operations display zone follows each organisation's zone (today: Grenada for every organisation; the code takes the zone as a parameter).
+- Whether any territory needs a fiscal year or VAT period that is not the calendar year. Nothing is assumed.
+- The provider settlement day and the subscription billing zone (above).
