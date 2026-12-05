@@ -236,7 +236,7 @@ function Dashboard({ client, code }: { client: Client; code: string }) {
   );
 }
 
-const BASIS: Record<string, string> = { annual_dataset: 'Complete year (annual dataset)', derived_12_months: 'Complete year (twelve monthly datasets)', year_to_date: 'Year to date', none: 'No data' };
+const BASIS: Record<string, string> = { annual_dataset: 'Complete year (annual dataset)', derived_12_months: 'Complete year (twelve monthly datasets)', year_to_date: 'Year to date', annual_other: 'Annual data other than generation (no generation published: not a complete year)', none: 'No data' };
 function Analytics({ client, code }: { client: Client; code: string }) {
   const [g, setG] = useState<'monthly' | 'annual'>('monthly');
   const [from, setFrom] = useState(''); const [to, setTo] = useState(''); const [sys, setSys] = useState('');

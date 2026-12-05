@@ -25,7 +25,8 @@
 | C | Financial integrity | **Done** | WS-C commit |
 | D | Caribbean time zones | **Done** | WS-D commit |
 | E | Maintainability | **Done** | WS-E commit |
-| F, G, H | Transition, OpenAPI, Experience Centre | | |
+| F | Transition reporting integrity | **Done** | WS-F commit |
+| G, H | OpenAPI and documentation, Experience Centre | | |
 | J | Release documentation, verification suite, report, PR | | |
 
 ## A. Public repository security and IP: done
@@ -170,3 +171,29 @@ Run on PGlite and on PostgreSQL 16: `timezones`, `payments` and `recon-cases` (1
 - `any` in `live.ts`: 87 → 84 (cases are now typed). The remaining `any` are the template's untyped design values and Core responses without generated types; typed responses come with the OpenAPI schemas (G) and are recorded as debt.
 
 Also new in D: `model/periods.ts` (tested), which replaced inline date arithmetic in `live.ts` and `model/sessions.ts`.
+
+## F. Transition reporting integrity: done
+
+Every scenario in the brief was checked against the code and an existing or new test:
+
+| Scenario | Evidence (test) | Result |
+|---|---|---|
+| Incomplete monthly datasets | `core-api/test/transition.test.ts` "monthly points: gaps…, an incomplete month is unavailable nationally" | Holds |
+| Missing generation data | `shared/test/transition.test.ts` case 1 (solar present, fossil missing → unavailable, never 100 %) | Holds |
+| Partial technology coverage | shared case 2 (distributed PV partial → no share); case 5 (technology rows under the reported total → partial) | Holds |
+| Annual capacity beside partial-year generation | `transition-year-basis.test.ts` (nine months + annual capacity = year to date) | Holds |
+| **Annual capacity only, no generation** | `transition-year-basis.test.ts` (updated) | **Defect, fixed (below)** |
+| Zero generation versus missing | shared "confirmed zero and not applicable are distinguished"; case 4; upload refuses zero-filled gaps; monthly CSV leaves gaps empty | Holds |
+| Unavailable reporting periods | governance "overdue… coverage gaps… unavailable indicators"; year to date stops at the last complete month and names the later ones | Holds |
+| Revised and superseded datasets | "a revision supersedes the earlier release, which stays readable"; release history re-checks every hash | Holds |
+| Methodology comparability | "a release issued with another method version keeps its stored outputs and says so"; regional comparison states method versions | Holds |
+| Institutional publication permissions | separation of duties; the reviewer cannot also approve; contributors only for their own agency | Holds |
+| Regional sharing and opt-in | "includes only published data of countries that opted in"; "a country's publisher decides its own sharing" | Holds |
+| Energy-sector vs economy-wide NDC | "economy-wide targets stay apart"; "NDC progress never infers economy-wide achievement" | Holds |
+
+**Defect fixed.**
+- **Before:** a year whose only published data was an annual dataset of another kind (for example year-end capacity), with no generation at all, had the basis `annual_dataset`. The app labelled it "Complete year (annual dataset)", and the data-quality and report defaults counted it as the latest complete year.
+- **Now:** its basis is `annual_other`. The label reads "Annual data other than generation (no generation published: not a complete year)", a note says so, and it is never the default complete year. Generation-based indicators were already unavailable for such a year; only the label and the default were misleading.
+- Documented in docs/72.
+
+No official statistics or endorsements were added. Synthetic datasets stay labelled and excluded when `REPORTS_INCLUDE_SYNTHETIC=off`.

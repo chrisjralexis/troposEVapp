@@ -143,23 +143,26 @@ export async function reproduce(q: Queryable, manifest: any) {
  * How a calendar year can be presented (Phase 6.3 §8). Generation decides, because every share indicator divides by
  * it: the year is an `annual_dataset` only when generation itself was published annually, and `derived_12_months`
  * only when all twelve monthly generation datasets exist. An annual dataset of ANOTHER kind (say, year-end capacity
- * from the regulator) does not make a part year of monthly generation a full year. Otherwise it is year to date (or
- * none). Pure: takes the published dataset rows.
+ * from the regulator) does not make a part year of monthly generation a full year. Otherwise it is year to date; a
+ * year with only annual datasets of other kinds is `annual_other` (Phase 6.4), and a year with nothing is none.
+ * Pure: takes the published dataset rows.
  */
-export function yearBasis(used: Row[], year: string): { basis: 'annual_dataset' | 'derived_12_months' | 'year_to_date' | 'none'; months: string[] } {
+export function yearBasis(used: Row[], year: string): { basis: 'annual_dataset' | 'derived_12_months' | 'year_to_date' | 'annual_other' | 'none'; months: string[] } {
   const months = [...new Set(used.filter((d) => OBS_KINDS.includes(d.kind as string) && (d.period_label as string).startsWith(`${year}-`)).map((d) => d.period_label as string))].sort();
   if (used.some((d) => d.kind === 'generation' && d.period_label === year)) return { basis: 'annual_dataset', months };
   if (months.filter((m) => used.some((d) => d.kind === 'generation' && d.period_label === m)).length === 12) return { basis: 'derived_12_months', months };
   if (months.length) return { basis: 'year_to_date', months };
-  // Annual datasets of other kinds only (no generation for the year at all): present what exists for the year.
-  return { basis: used.some((d) => OBS_KINDS.includes(d.kind as string) && d.period_label === year) ? 'annual_dataset' : 'none', months };
+  // Annual datasets of other kinds only (for example capacity), and no generation for the year at all: present what
+  // exists, but as `annual_other`, never as a complete year (Phase 6.4 §F): generation-based indicators are unavailable.
+  return { basis: used.some((d) => OBS_KINDS.includes(d.kind as string) && d.period_label === year) ? 'annual_other' : 'none', months };
 }
 
 export async function yearInputs(q: Queryable, used: Row[], year: string, systems?: string[]) {
   const { basis, months } = yearBasis(used, year);
-  if (basis === 'annual_dataset' || basis === 'derived_12_months') {
+  if (basis === 'annual_dataset' || basis === 'derived_12_months' || basis === 'annual_other') {
     const inp = await periodInputs(q, used, year);
-    return { ...inp, basis: basis as 'annual_dataset' | 'derived_12_months', through: `${year}-12` };
+    const notes = basis === 'annual_other' ? [`No generation was published for ${year}; only annual datasets of other kinds. This is not a complete year of generation.`, ...inp.notes] : inp.notes;
+    return { ...inp, notes, basis, through: `${year}-12` };
   }
   if (basis === 'none') return { obs: [] as Observation[], notes: [`No published data for ${year}.`], datasets: [] as Row[], basis: 'none' as const, through: null };
   // Year to date runs through the latest month whose generation coverage is complete for the given systems; later,
