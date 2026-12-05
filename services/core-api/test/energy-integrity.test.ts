@@ -52,6 +52,27 @@ describe('KPIs: missing is never zero; channels are independent', () => {
   });
 });
 
+describe('Phase 6.5: availability is never computed from missing telemetry', () => {
+  // T is 06:00 Grenada; intervals 0..47 are 06:00–18:00 local (daylight).
+  it('plant availability needs reporting for nearly all daylight intervals; half a day of data is not "100 %"', () => {
+    const half = Array.from({ length: 24 }, (_, k) => iv(k, { gen: 1 }));                      // 06:00–12:00 only, all producing
+    const a = kpi({ ...base, intervals: half }, 'plant_availability');
+    expect(a.value).toBeNull();
+    expect(a.note).toMatch(/needs reporting for at least 95 % of daylight intervals/);
+    const full = Array.from({ length: 48 }, (_, k) => iv(k, { gen: k < 12 ? 0 : 1 }));          // reported all day; zero for 3 h
+    expect(kpi({ ...base, intervals: full }, 'plant_availability').value).toBe(75);
+  });
+  it('inverter availability is not "100 %" when the inverters sent no data: alarms alone cannot show availability', () => {
+    const none = kpi({ ...base, inverterCount: 4, intervals: [] }, 'inverter_availability');
+    expect(none.value).toBeNull();
+    expect(none.note).toMatch(/no telemetry/);
+    const partial = kpi({ ...base, inverterCount: 4, intervals: Array.from({ length: 10 }, (_, k) => iv(k, { gen: 1 })) }, 'inverter_availability');
+    expect(partial.value).toBeNull();
+    const full = kpi({ ...base, inverterCount: 4, intervals: Array.from({ length: 48 }, (_, k) => iv(k, { gen: 1 })) }, 'inverter_availability');
+    expect(full.value).toBe(100);
+  });
+});
+
 let h: Awaited<ReturnType<typeof harness>>;
 let fetchApp: (p: string, i: RequestInit) => Promise<Response>;
 beforeAll(async () => {

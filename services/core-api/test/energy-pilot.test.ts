@@ -3,6 +3,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { harness, U } from './helpers';
 import { pollConnections } from '../src/services/energy-connectors';
+import { REAP_CONFERENCE_PILOT as P, dcAcRatio } from '@tropos/shared';
 
 let h: Awaited<ReturnType<typeof harness>>;
 beforeAll(async () => { h = await harness({ ENERGY_CONNECTORS: 'on' }); });
@@ -21,6 +22,20 @@ describe('REAP St Andrew facility: a planned project record, not a synthetic ass
     expect(r.json.devices.some((d: any) => d.kind === 'gateway' && /SmartLogger3000A/.test(d.model))).toBe(true);
     expect(r.json.devices.every((d: any) => d.adapter === 'none')).toBe(true); // no connection until commissioning and verification
     expect((await sys(`SELECT count(*)::int n FROM energy_intervals WHERE energy_site_id='esite_reap_200kwac'`))[0].n).toBe(0);
+  });
+
+  it('Phase 6.5: the record agrees with the pilot specification (Conference, St Andrew) and is never shown as commissioned or connected', async () => {
+    const r = (await h.req('GET', `/v1/energy/sites/${P.siteId}`, { as: U.energyMgr })).json;
+    expect(r.name).toMatch(/Conference/);
+    expect(r).toMatchObject({ acKw: P.capacity.acKw, dcKwp: P.capacity.dcKwp, parish: P.location.parish, timezone: P.timezone, lifecycle: P.status.lifecycle, commissionedOn: null });
+    const inv = r.devices.filter((d: any) => d.kind === 'inverter');
+    expect(inv).toHaveLength(P.inverters.count);
+    const db = await sys(`SELECT kind, rated_kw, serial FROM energy_devices WHERE energy_site_id=$1`, [P.siteId]);
+    expect(db.filter((d: any) => d.kind === 'inverter').reduce((a: number, d: any) => a + Number(d.rated_kw), 0)).toBe(P.capacity.acKw); // 4 × 50 kW
+    expect(dcAcRatio(P.capacity)).toBe(1.116);
+    expect(db.every((d: any) => /^PLANNED-/.test(d.serial))).toBe(true);   // placeholders until the as-built documents
+    expect((r as any).telemetryFreshness).toBe('unavailable');
+    expect(P.status).toMatchObject({ commissioned: false, telemetryConnected: false });
   });
 
   it('demo assets are marked synthetic; a site created through the API is a client record', async () => {

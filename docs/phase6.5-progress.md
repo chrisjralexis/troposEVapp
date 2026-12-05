@@ -25,7 +25,7 @@
 | 4 | P0 | Core: late/contradictory payment events — controlled resolution path | **Done** (batch 3) |
 | 5 | P1 | Transition: system/utility completeness vs twelve months; empty periods | **Done** (batch 4) |
 | 6 | P1 | Secret scanner reliability (child-process failures, merges, filenames, allowlist) | **Done** (batch 5) |
-| 7 | P1 | Energy pilot: Conference site configuration, adapter contract, acceptance checklist | |
+| 7 | P1 | Energy pilot: Conference site configuration, adapter contract, acceptance checklist | **Done** (batch 6) |
 | 8 | P1 | Driver review (session, payment status, simulated labelling); native build commands | |
 | 9 | P2 | Cross-ecosystem data flows doc; demo reset; release plan; docs; report | |
 
@@ -156,3 +156,25 @@ Values are never printed.
 - no credential found.
 
 **Established tools.** GitHub secret scanning and push protection are free for public repositories, but they are owner settings (checklist in docs/security/history-scan.md). A gitleaks CI step would add a third-party action to the supply chain; it is recommended for REAP's decision rather than added here.
+
+## 7. Energy pilot readiness: done
+
+- **Facility specification:** `REAP_CONFERENCE_PILOT` (shared):
+  - Conference, St Andrew; 200 kW AC / 223.2 kWp DC; 4 × SUN2000-50KTL-M3; SmartLogger3000A; 400/230 V, three-phase, 50 Hz; America/Grenada; XCD;
+  - planned, **not commissioned, not connected**.
+  - The fixture record is renamed to include Conference and is tested against the specification: capacity, 4 × 50 kW = 200 kW, DC/AC 1.116, placeholder serials, no telemetry.
+- **Connector contract** (`connectors-contract.test.ts`, 9 tests), applied to every read-only connector:
+  - no write or command method;
+  - no "verified_live" claim;
+  - credential never echoed in errors;
+  - malformed data rejected, never read as zero;
+  - zero and missing kept distinct.
+
+  The existing connectors already conform; the contract binds future manufacturers.
+- **KPI defects fixed** (shared `computePerformance`), tests written first and failing:
+  - `plant_availability` divided by *reported* daylight intervals, so half a day of data showed 100 %. It now needs ≥95 % daylight coverage.
+  - `inverter_availability` came from fault alarms alone, so inverters with **no telemetry** showed 100 %. It is now unavailable without daylight telemetry.
+  - Specific yield, PR (needs measured irradiance for every interval), expected generation and losses (estimated) were re-checked; they were already guarded.
+- **Pilot pathway and acceptance checklist:** [docs/74](74-energy-pilot-acceptance.md).
+  - Eight steps, each marked implemented/tested, procedure, or not tested live.
+  - Checklist rows across all twelve areas in the brief, each with an owner and the evidence required.

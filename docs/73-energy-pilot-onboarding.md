@@ -33,7 +33,10 @@ The app's onboarding checklist (`GET /v1/energy/sites/{id}/onboarding`) derives 
 3. Import with the `validationToken` from the dry run (`confirm=`). If the file or the settings changed in between, the import is refused.
 4. Check the site's interval export (`GET /v1/energy/sites/{id}/intervals.csv`), which shows per-channel provenance.
 
-## 3 · REAP St Andrew facility: status check (3 Dec 2026)
+## 3 · REAP Conference (St Andrew) facility: status check (3 Dec 2026; updated Phase 6.5)
+
+The facility's specification and the full pilot pathway and acceptance checklist are in [docs/74](74-energy-pilot-acceptance.md).
+
 
 `esite_reap_200kwac` is still a **planned project record**:
 - 200 kW AC / 223.2 kWp DC;
