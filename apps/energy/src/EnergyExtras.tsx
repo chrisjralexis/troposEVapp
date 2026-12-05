@@ -1,6 +1,7 @@
 // Tropos Energy — asset-management panels added in Phase 3 (documents, maintenance, alarms,
 // equipment history, site onboarding, report schedules). Same card/pill/type system as the design.
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { RequestGate } from './load';
 
 type Client = { request: <T = any>(m: 'GET' | 'POST', p: string, b?: unknown) => Promise<T> };
 type Act = (key: string, fn: () => Promise<unknown>, ok: string) => Promise<void>;
@@ -21,7 +22,8 @@ export const row = { display: 'flex', justifyContent: 'space-between', alignItem
 export function useJson<T>(client: Client, path: string | null, deps: unknown[]): [T | null, () => void] {
   const [d, setD] = useState<T | null>(null);
   const [n, setN] = useState(0);
-  useEffect(() => { if (!path) return; let on = true; client.request<T>('GET', path).then((x) => on && setD(x)).catch(() => on && setD(null)); return () => { on = false; }; }, [path, n, ...deps]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Phase 6.5: clear the previous path's data first, so another site's list is never shown while this one loads.
+  useEffect(() => { setD(null); if (!path) return; let on = true; client.request<T>('GET', path).then((x) => on && setD(x)).catch(() => on && setD(null)); return () => { on = false; }; }, [path, n, ...deps]); // eslint-disable-line react-hooks/exhaustive-deps
   return [d, () => setN((x) => x + 1)];
 }
 
@@ -304,15 +306,22 @@ export function ReportAcknowledgementCard({ siteId, fetcher, canAcknowledge }: {
   const [busy, setBusy] = useState('');
   const [msg, setMsg] = useState<{ text: string; tone: 'ok' | 'warn' } | null>(null);
   const q = `from=${from}&to=${to}&kind=performance`;
+  // Phase 6.5: answers are applied only for the site still selected. A late answer for the previous site would
+  // otherwise set that site's report digest here, and an acknowledgement would then cite the wrong report.
+  const gate = useRef(new RequestGate());
   const load = async () => {
+    const current = gate.current.begin();
     try {
       const [a, r] = await Promise.all([fetcher(`/v1/energy/sites/${siteId}/report/acknowledgements`), fetcher(`/v1/energy/sites/${siteId}/report?${q}&format=csv`)]);
-      setList(a.ok ? ((await a.json()) as any).data : []);
+      const list0 = a.ok ? ((await a.json()) as any).data : null;
+      if (!current()) return;
+      setList(list0);
       setCurrent(r.ok ? r.headers.get('x-report-sha256') : null);
-      if (!r.ok) setMsg({ text: `The ${month} report could not be loaded (${r.status}).`, tone: 'warn' });
-    } catch { setMsg({ text: 'Reports are unavailable right now. Try again shortly.', tone: 'warn' }); }
+      if (!a.ok) setMsg({ text: `Acknowledgements could not be loaded (${a.status}); none are shown, which does not mean there are none.`, tone: 'warn' });
+      else if (!r.ok) setMsg({ text: `The ${month} report could not be loaded (${r.status}).`, tone: 'warn' });
+    } catch { if (current()) setMsg({ text: 'Reports are unavailable right now. Try again shortly.', tone: 'warn' }); }
   };
-  useEffect(() => { setReviewed(null); setDispute(null); setMsg(null); void load(); }, [siteId]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setList(null); setCurrent(null); setReviewed(null); setDispute(null); setMsg(null); void load(); const g = gate.current; return () => g.invalidate(); }, [siteId]); // eslint-disable-line react-hooks/exhaustive-deps
   const view = async () => {
     setBusy('view'); setMsg(null);
     // Open the tab synchronously (pop-up blockers allow it), then fill it.
@@ -347,7 +356,7 @@ export function ReportAcknowledgementCard({ siteId, fetcher, canAcknowledge }: {
     <section style={card} aria-labelledby="report-ack">
       <h2 id="report-ack" style={h2}>Monthly report sign-off</h2>
       <p style={{ ...meta, margin: '0 0 10px' }}>The client confirms each month's performance report. A sign-off applies to the exact version reviewed; if the figures change, the new version needs its own review.</p>
-      {list == null ? <p role="status" style={meta}>Loading…</p> : null}
+      {list == null && !msg ? <p role="status" style={meta}>Loading…</p> : null}
       {isCurrent ? <p style={{ ...meta, margin: '0 0 8px', color: latest!.status === 'accepted' ? '#0A6E55' : '#8A5A08' }}><b>{month}: {latest!.status}</b>{latest!.note ? ` — ${latest!.note}` : ''} ({latest!.acknowledgedAt.slice(0, 10)}). This is the current version.</p> : null}
       {superseded ? <p role="status" style={{ ...meta, margin: '0 0 8px', color: '#8A5A08' }}>{month}: the report has changed since it was {latest!.status} on {latest!.acknowledgedAt.slice(0, 10)}. {canAcknowledge ? 'Please review the new version.' : 'Awaiting the client\'s review of the new version.'}</p> : null}
       {!isCurrent && list != null ? (canAcknowledge ? (

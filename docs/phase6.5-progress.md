@@ -21,7 +21,7 @@
 |---|---|---|---|
 | 1 | P0 | Operations: emissions per-period availability; no samples; no sample export; nullable plans; live export provenance | **Done** (batch 1) |
 | 2 | P0 | Operations: session-wide expiry, late responses, actions paused while refreshing | **Done** (batch 1) |
-| 3 | P0 | Energy: out-of-order loads, site/account switching, logout, metadata failure fail-safe | |
+| 3 | P0 | Energy: out-of-order loads, site/account switching, logout, metadata failure fail-safe | **Done** (batch 2) |
 | 4 | P0 | Core: late/contradictory payment events — controlled resolution path | |
 | 5 | P1 | Transition: system/utility completeness vs twelve months; empty periods | |
 | 6 | P1 | Secret scanner reliability (child-process failures, merges, filenames, allowlist) | |
@@ -45,3 +45,23 @@
 - unit `apps/operations/tests/live-state.test.ts` (+3): session-wide expiry, role-scoped 403, `invalidateAll`;
 - browser `operations.spec.ts` (+4, "Phase 6.5"): failed emissions period; live export provenance and refusal; unavailable plans; session expiry with a held late answer. **Run against the old code: the emissions, export and expiry tests fail; on the new code all pass.**
 - Operations browser suite: 34/34.
+
+## 3. Energy asynchronous data integrity: done
+
+**Defects confirmed and fixed** (`apps/energy/src`):
+
+| Defect | Fix |
+|---|---|
+| `useLoad` applied every answer, so a slow answer for the previously selected site overwrote the site now selected | `load.ts`: `RequestGate` (latest request wins) |
+| While a new site, period or account loaded, the **previous** data stayed on screen (`{ ...s, loading: true }`) | Data is keyed (token + site + period) and shown only for the current key |
+| Device registration used the **loaded** site's id, so with the defect above a device could be registered on the previous site | Explicit guard: site mutations run only when the loaded site is the site in the address bar |
+| Form drafts (selected device, dates) carried over to another site or account | Cleared on site or account change |
+| `useJson` kept the previous path's list while loading the next | Cleared on path change |
+| Report acknowledgements: no cancellation, so a late answer could set the previous site's report digest | `RequestGate`; failed acknowledgements are shown as unavailable, not as none |
+| **A failed `/v1/meta` request made the app assume development sign-in** (`mode: 'dev'`, profile `demo`): in staging or production, demo accounts would have been offered | "Tropos Core cannot be reached" with Retry; demo accounts only when the API says `authMode: dev` |
+| Any error from `/v1/me` (including a network error) signed the person out | Only 401/403 end the session |
+
+**Tests (executed):**
+- unit `apps/energy/tests/load.test.ts` (3; the Energy `npm test` now runs TypeScript tests too);
+- browser `energy.spec.ts` (+3, "Phase 6.5"): late answer for the previous site; sign-out and sign-in as another account with a held load; metadata failure.
+- **All three fail on the previous code and pass on the new code.** Energy browser suite: 19/19.
