@@ -592,7 +592,7 @@ paths:
       responses: { '200': { description: ok, content: { application/json: { schema: { $ref: '#/components/schemas/ReconCaseDetail' } } } }, '401': { $ref: '#/components/responses/Error' }, '404': { description: unknown or other organisation } }
 
   /v1/payments/recon-cases/{id}/lookup:
-    post: { summary: 'Search the provider by our references (payment and session id); the result is recorded as evidence (simulated with the sandbox provider)', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: results }, '404': { description: unknown or other organisation }, '409': { description: resolved, or the provider has no verified lookup } } }
+    post: { summary: 'Search the provider by our references (payment and session id); the result is recorded as evidence (simulated with the sandbox provider). If several provider records are found and they disagree (status, amount, currency or reference), the response has conflict: true, every record is kept, and the evidence is recorded as unknown, so the case cannot be resolved on it (Phase 6.6)', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: results }, '404': { description: unknown or other organisation }, '409': { description: resolved, or the provider has no verified lookup } } }
   /v1/payments/recon-cases/{id}/evidence:
     post:
       summary: 'Record provider evidence (settlement report, portal record or signed webhook; never an operator statement). Amount and currency are compared with the payment; a difference is recorded as a discrepancy and blocks resolution. Auth: payments.reconcile.'

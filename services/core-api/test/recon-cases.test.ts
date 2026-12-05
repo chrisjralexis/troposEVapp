@@ -354,3 +354,44 @@ describe('Phase 6.6: a disputed capture reads "under review" everywhere, and has
     expect((await h.req('GET', `/v1/sessions/${s.sessionId}/receipt`, { as: U.driver })).status).toBe(409);   // still authorised: unconfirmed
   });
 });
+
+describe('Phase 6.6: provider lookups that return several records', () => {
+  it('records that disagree (status, amount, currency or reference) are a conflict: recorded, never settled on the first match', async () => {
+    const s = await unconfirmedSession('p66-lookup-conflict');
+    const pay = (await sys('SELECT amount_minor, currency FROM payments WHERE id=$1', [s.paymentId]))[0];
+    const orig = h.deps.payments.lookup!.bind(h.deps.payments);
+    // Our two references find two provider records: one captured, one declined.
+    h.deps.payments.lookup = async (ref: string) => ({ found: true, status: ref === s.paymentId ? 'captured' : 'declined', providerRef: `SBX-${ref.slice(-6)}`,
+      amountMinor: Number(pay.amount_minor), currency: pay.currency, recordedAt: h.deps.now().toISOString() });
+    try {
+      const id = (await h.req('POST', `/v1/payments/${s.paymentId}/recon-cases`, { as: U.operator })).json.id;
+      const lk = await h.req('POST', `/v1/payments/recon-cases/${id}/lookup`, { as: U.operator });
+      expect(lk.status).toBe(200);
+      expect(lk.json.conflict).toBe(true);
+      expect(lk.json.discrepancy.join(' ')).toMatch(/provider records disagree/);
+      // Neither outcome can be applied on that lookup.
+      for (const resolution of ['capture_confirmed', 'not_captured_confirmed']) {
+        const r = await h.req('POST', `/v1/payments/recon-cases/${id}/resolve`, { as: FIN, body: { resolution, note: 'Lookup result shows the outcome' } });
+        expect(r.status, resolution).toBe(409);
+      }
+      expect((await sys('SELECT status, receipt_number FROM payments WHERE id=$1', [s.paymentId]))[0]).toEqual({ status: 'authorised', receipt_number: null });
+      const ev = (await h.req('GET', `/v1/payments/recon-cases/${id}`, { as: U.operator })).json.events;
+      expect(ev.some((e: any) => e.kind === 'discrepancy')).toBe(true);
+      expect(JSON.stringify(ev)).toMatch(/captured/);
+      expect(JSON.stringify(ev)).toMatch(/declined/);           // both records retained in the history
+    } finally { h.deps.payments.lookup = orig; }
+  });
+
+  it('two records that agree are one finding (no false conflict)', async () => {
+    const s = await unconfirmedSession('p66-lookup-agree');
+    const pay = (await sys('SELECT amount_minor, currency FROM payments WHERE id=$1', [s.paymentId]))[0];
+    const orig = h.deps.payments.lookup!.bind(h.deps.payments);
+    h.deps.payments.lookup = async () => ({ found: true, status: 'captured', providerRef: 'SBX-SAME', amountMinor: Number(pay.amount_minor), currency: pay.currency, recordedAt: h.deps.now().toISOString() });
+    try {
+      const id = (await h.req('POST', `/v1/payments/${s.paymentId}/recon-cases`, { as: U.operator })).json.id;
+      const lk = await h.req('POST', `/v1/payments/recon-cases/${id}/lookup`, { as: U.operator });
+      expect(lk.json).toMatchObject({ conflict: false, discrepancy: [] });
+      expect((await h.req('POST', `/v1/payments/recon-cases/${id}/resolve`, { as: FIN, body: { resolution: 'capture_confirmed', note: 'Both references show the same capture' } })).status).toBe(200);
+    } finally { h.deps.payments.lookup = orig; }
+  });
+});

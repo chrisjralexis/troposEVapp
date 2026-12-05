@@ -137,15 +137,25 @@ export function registerReconCases(app: Hono<Env>, deps: Deps) {
     const refs = [pay.id as string, pay.session_id as string].filter(Boolean);
     const found: ({ reference: string } & import('../integrations/payments/types').ProviderLookup)[] = [];
     for (const ref of refs) found.push({ reference: ref, ...(await deps.payments.lookup(ref)) });
-    const hit = found.find((f) => f.found) ?? null;
-    const disc = hit ? discrepancy(pay, hit) : [];
+    // Phase 6.6: our references may find SEVERAL provider records. If they disagree (status, amount, currency or
+    // provider reference) the outcome is a conflict: every record is kept in the history, the evidence is recorded as
+    // "unknown" (so neither resolution can be applied on it), and a discrepancy is raised for escalation. Before, the
+    // first match was taken and the others were silently discarded.
+    const hits = found.filter((f) => f.found);
+    const differs = (k: 'status' | 'amountMinor' | 'currency' | 'providerRef') => new Set(hits.map((x) => String(x[k]))).size > 1;
+    const fields = (['status', 'amountMinor', 'currency', 'providerRef'] as const).filter(differs);
+    const conflict = hits.length > 1 && fields.length > 0;
+    const hit = conflict ? null : hits[0] ?? null;
+    const disc = conflict ? [`provider records disagree (${fields.join(', ')}): ${hits.map((x) => `${x.reference} → ${x.status}${x.amountMinor != null ? ` ${x.amountMinor} ${x.currency ?? ''}`.trimEnd() : ''}`).join('; ')}; escalate to the provider`]
+      : hit ? discrepancy(pay, hit) : [];
     await deps.db.sys(async (q) => {
-      await event(q, k, 'search', p.userId, { provider: deps.payments.key, references: refs, results: found.map((f) => ({ reference: f.reference, found: f.found, status: f.status })) });
-      await event(q, k, 'evidence', p.userId, { source: deps.payments.simulated ? 'simulated_provider' : 'provider_api', providerStatus: hit?.status ?? 'not_found', providerRef: hit?.providerRef ?? null,
-        amountMinor: hit?.amountMinor ?? null, currency: hit?.currency ?? null, documentRef: `lookup ${deps.payments.key} ${deps.now().toISOString()}`, simulated: deps.payments.simulated, discrepancy: disc });
+      await event(q, k, 'search', p.userId, { provider: deps.payments.key, references: refs, results: found.map((f) => ({ reference: f.reference, found: f.found, status: f.status, providerRef: f.providerRef, amountMinor: f.amountMinor, currency: f.currency })) });
+      await event(q, k, 'evidence', p.userId, { source: deps.payments.simulated ? 'simulated_provider' : 'provider_api', providerStatus: conflict ? 'unknown' : hit?.status ?? 'not_found', providerRef: hit?.providerRef ?? null,
+        amountMinor: hit?.amountMinor ?? null, currency: hit?.currency ?? null, documentRef: `lookup ${deps.payments.key} ${deps.now().toISOString()}`, simulated: deps.payments.simulated, discrepancy: disc,
+        ...(conflict ? { conflictingRecords: hits } : {}) });
       if (disc.length) await event(q, k, 'discrepancy', p.userId, { differences: disc });
     });
-    return c.json({ results: found, discrepancy: disc, simulated: deps.payments.simulated });
+    return c.json({ results: found, discrepancy: disc, conflict, simulated: deps.payments.simulated });
   });
 
   const Evidence = z.object({ source: z.enum(EVIDENCE_SOURCES), providerStatus: z.enum(['captured', 'declined', 'not_found', 'unknown']), providerRef: z.string().max(120).optional(),
