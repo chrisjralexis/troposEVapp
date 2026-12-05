@@ -58,6 +58,32 @@ test('operator refunds a dispute from meter evidence; decision is final', async 
   await expect(page.getByText(/processed through the payment outbox/)).toBeVisible({ timeout: 10_000 });
 });
 
+test('Phase 6.6: after a money action, the screen is marked "updating" and further money actions wait for the reload', async ({ page }) => {
+  // Self-contained: the first disputes load shows its first case as undecided (other tests may have decided it in the
+  // shared database); the decision is answered locally; the reload that follows the decision is held.
+  let release!: () => void; const held = new Promise<void>((ok) => { release = ok; });
+  let loads = 0;
+  await page.route(/\/api\/v1\/support\/cases\?kind=disputes/, async (r) => {
+    if (++loads === 1) { const res = await r.fetch(); const j = await res.json(); if (j.data?.[0]) Object.assign(j.data[0], { decision: null, state: 'open' }); await r.fulfill({ response: res, json: j }); return; }
+    await held; await r.continue().catch(() => {});
+  });
+  await page.route(/\/api\/v1\/support\/cases\/[^/]+\/decision$/, (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ id: 'x', decision: 'refund', state: 'resolved', refundId: null }) }));
+  await page.goto(`${OPS}/?role=operator`);
+  await signedIn(page);
+  await page.getByRole('button', { name: /^Refunds/ }).first().click();
+  await page.getByRole('button', { name: /^Refund in full/ }).click();
+  await page.getByRole('button', { name: /Confirm and notify/ }).click();
+  await expect(page.getByTestId('data-notice')).toContainText('Updating from Tropos Core');
+  // A second money action while the reload is outstanding is paused, not sent.
+  let sent = 0; page.on('request', (r) => { if (/\/decision$/.test(r.url()) && r.method() === 'POST') sent++; });
+  const btn = page.getByRole('button', { name: /^Refund in full/ });
+  if (await btn.count()) { await btn.click(); await page.getByRole('button', { name: /Confirm and notify/ }).click().catch(() => {}); }
+  await expect(page.getByText(/Wait for the update before acting/)).toBeVisible();
+  expect(sent).toBe(0);
+  release();
+  await expect(page.getByTestId('data-notice')).not.toContainText('Updating from Tropos Core', { timeout: 15_000 });
+});
+
 test('fleet manager changes a departure; readiness comes from Tropos Core and marks stale telemetry', async ({ page }) => {
   await page.goto(`${OPS}/?role=fleet`);
   await signedIn(page);

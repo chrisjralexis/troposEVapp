@@ -27,7 +27,7 @@ Test baseline (Phase 6.5 final run, same commit):
 | # | Item | Status |
 |---|---|---|
 | A | Driver payment status consistency (`under_review`, receipts, top-up) | **Done** (D66-01…04) |
-| B | Operations quiet refreshes vs sensitive actions | |
+| B | Operations quiet refreshes vs sensitive actions | **Done** (D66-05); server-side claims verified: a concurrent second decision gets 409 |
 | C | Provider lookup: multiple disagreeing records | |
 | D | Energy regression tests missing from Phase 6.5 | |
 | E | Operations export coverage (10 screens) and formula injection | |

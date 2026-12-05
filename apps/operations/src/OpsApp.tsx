@@ -1420,7 +1420,10 @@ export class OpsApp extends Component<OpsProps, any> {
     const out = applyLive({ ...base, ...defaults, ...(AUTH.profile === 'demo' ? { bannerTitle: 'DEVELOPMENT SANDBOX', bannerText: 'Synthetic data from Tropos Core. Chargers and payments are simulated; equipment control is disabled.' }
       : { bannerTitle: AUTH.profile === 'staging' ? 'CLOSED BETA · STAGING' : 'TROPOS', bannerText: 'Chargers, payments and vendor data are simulated. Equipment control is disabled.' }) }, live, {
       s, cur: base.currency, money: (x, dp) => this.money(x, dp), setState: (p) => this.setState(p), toast: (m, t) => this.toast(m, t),
-      reload: (o?: { energySiteId?: string }) => this.loadRole(role, true, o), client, apiError: (e) => this.apiError(e),
+      // Phase 6.6: the reload after a mutation is NOT quiet. It marks the role "refreshing", so money, charger and
+      // price actions pause until the result is back (a quiet reload kept "live" and left them enabled). Only the
+      // 20-second background poll is quiet; the server stays authoritative (claims, idempotency) in every case.
+      reload: (o?: { energySiteId?: string }) => this.loadRole(role, false, o), client, apiError: (e) => this.apiError(e),
     });
     out.dataNoticeBg = '#E6F4F0';
     // Stale or refreshing data is labelled with its age; actions that need current data are paused (model/datasets.ts).
