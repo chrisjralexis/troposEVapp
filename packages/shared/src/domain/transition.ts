@@ -198,6 +198,25 @@ function declared(obs: Observation[], systemId: string, metric: string, techs: r
   return { sc, rows: rows.filter((o) => declOf(o) !== 'not_applicable' && o.value != null), duplicates: dup };
 }
 
+/**
+ * Phase 6.5: do twelve published months make a COMPLETE year of generation? Twelve monthly datasets are not enough
+ * on their own: every month must declare every generation technology for every electricity system (a value, a
+ * confirmed zero, or "not applicable"). A system or utility that missed a month makes the national year incomplete,
+ * even though each month was published. Returns the reasons (month, system, what is missing).
+ */
+export function twelveMonthCoverage(monthly: Observation[], year: string, systems: readonly string[]): { complete: boolean; reasons: string[] } {
+  const reasons: string[] = [];
+  for (let m = 1; m <= 12; m++) {
+    const period = `${year}-${String(m).padStart(2, '0')}`;
+    const rows = monthly.filter((o) => o.period === period && o.metric === 'generation_mwh');
+    for (const sys of systems) {
+      const d = declared(rows, sys, 'generation_mwh', GENERATION_TECH);
+      if (d.sc.level === 'missing') reasons.push(`${period} ${sys}: ${d.sc.missing.join(', ') || 'duplicate rows'}`);
+    }
+  }
+  return { complete: reasons.length === 0, reasons };
+}
+
 function coverageOf(systems: SystemCoverage[], used: Observation[], issues: string[]): Coverage {
   const level = issues.length || systems.some((s) => s.level === 'missing') ? 'unavailable' : systems.some((s) => s.level === 'partial') ? 'partial' : 'complete';
   return { level, systems, issues, verified: used.length > 0 && used.every((o) => o.dataStatus === 'verified'), estimated: used.some((o) => ['estimated', 'projected', 'simulated'].includes(o.dataStatus)) };

@@ -23,7 +23,7 @@
 | 2 | P0 | Operations: session-wide expiry, late responses, actions paused while refreshing | **Done** (batch 1) |
 | 3 | P0 | Energy: out-of-order loads, site/account switching, logout, metadata failure fail-safe | **Done** (batch 2) |
 | 4 | P0 | Core: late/contradictory payment events — controlled resolution path | **Done** (batch 3) |
-| 5 | P1 | Transition: system/utility completeness vs twelve months; empty periods | |
+| 5 | P1 | Transition: system/utility completeness vs twelve months; empty periods | **Done** (batch 4) |
 | 6 | P1 | Secret scanner reliability (child-process failures, merges, filenames, allowlist) | |
 | 7 | P1 | Energy pilot: Conference site configuration, adapter contract, acceptance checklist | |
 | 8 | P1 | Driver review (session, payment status, simulated labelling); native build commands | |
@@ -111,3 +111,22 @@ Each real provider must be checked against these assumptions before go-live (doc
 Results: PGlite and PostgreSQL 16 (recon, payments, accounting, schemas): 28/28.
 
 **Not changed:** the Driver shows a session's payment status from the session record; `under_review` is not yet shown there (recorded as debt).
+
+## 5. Transition reporting completeness: done
+
+**Confirmed.** A year with twelve published monthly generation datasets got the basis `derived_12_months`, labelled "Complete year (twelve monthly datasets)", and could become the default "latest complete year", **even if one electricity system or utility had not reported in some months**. The national indicators for that year were already unavailable (no partial sums: `derivePeriod` refuses incomplete series), so no figure was wrong. The label and the default were.
+
+**Fix.**
+- `twelveMonthCoverage` (shared): every month must declare every generation technology for every system (a value, a confirmed zero, or "not applicable").
+- Otherwise the year is `months_incomplete`. The notes name each month and system. It is never a complete year, and never the default.
+- Labelled in the Transition app and documented in docs/72.
+
+**Already correct and re-checked:**
+- an empty period is "No published data for <year>";
+- no complete month gives "No month of <year> has complete coverage…" (Phase 6.3);
+- year to date stops at the last complete month;
+- `annual_other` (Phase 6.4).
+
+**Tests (executed):**
+- shared `transition.test.ts` (+3): complete; one utility missing one month; a system that never reported; an undeclared technology;
+- core `transition-completeness.test.ts`: the seeded 2025 months are complete for the real systems, and a system with no data makes the year `months_incomplete`.
