@@ -11,12 +11,13 @@
 //   Any handler that acts on a specific site must ALSO call `siteAllowed` (site-scoped operators, site owners).
 // • `ctxFor` turns the principal into the database context; PostgreSQL row-level security then enforces the same
 //   tenant list (db/db.ts). Both layers must agree; the API check gives clear errors, RLS is the backstop.
+import { DEFAULT_TIMEZONE } from '@tropos/shared';
 import { SignJWT, jwtVerify, createRemoteJWKSet, type JWTPayload } from 'jose';
 import { permissionsFor, PLATFORM_SCOPE_PERMISSIONS, type Permission, type Role } from '@tropos/shared';
 import type { Config } from '../config';
 import type { Db, DbContext } from '../db/db';
 
-export interface Membership { tenantId: string; tenantName: string; role: Role; siteIds: string[] | null }
+export interface Membership { tenantId: string; tenantName: string; role: Role; siteIds: string[] | null; /** Phase 6.6: the organisation's time zone (display and local periods). */ timezone?: string }
 
 export interface Principal {
   userId: string;
@@ -75,9 +76,9 @@ export async function loadPrincipal(db: Db, sub: string, kind: 'dev' | 'oidc' | 
     if (!u || u.disabled_at) return null;
     // Dev tokens issued before "sign out everywhere"/deactivation are rejected.
     if (kind !== 'oidc' && (epoch ?? 0) !== Number(u.session_epoch)) return null;
-    const ms = (await q.query<{ tenant_id: string; name: string; role: Role; site_ids: string[] | null }>(
-      "SELECT m.tenant_id, t.name, m.role, m.site_ids FROM memberships m JOIN tenants t ON t.id=m.tenant_id WHERE m.user_id=$1 AND t.status='active' ORDER BY m.tenant_id, m.role", [u.id])).rows;
-    const memberships = ms.map((m) => ({ tenantId: m.tenant_id, tenantName: m.name, role: m.role, siteIds: m.site_ids }));
+    const ms = (await q.query<{ tenant_id: string; name: string; role: Role; site_ids: string[] | null; timezone: string | null }>(
+      "SELECT m.tenant_id, t.name, m.role, m.site_ids, t.timezone FROM memberships m JOIN tenants t ON t.id=m.tenant_id WHERE m.user_id=$1 AND t.status='active' ORDER BY m.tenant_id, m.role", [u.id])).rows;
+    const memberships = ms.map((m) => ({ tenantId: m.tenant_id, tenantName: m.name, role: m.role, siteIds: m.site_ids, timezone: m.timezone ?? DEFAULT_TIMEZONE }));
     const grants = memberships.some((m) => m.role === 'platform_admin')
       ? (await q.query<{ id: string; tenant_id: string; permissions: string[]; expires_at: Date | string }>(
           'SELECT id, tenant_id, permissions, expires_at FROM support_access_grants WHERE grantee_user_id=$1 AND revoked_at IS NULL AND starts_at <= $2 AND expires_at > $2', [u.id, now.toISOString()])).rows

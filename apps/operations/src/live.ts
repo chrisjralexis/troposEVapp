@@ -26,7 +26,7 @@ export const CONNECTED_VIEWS = new Set(['op-overview', 'chargers', 'sessions', '
   'portfolio', 'departments', 'access', 'national', 'host-site', 'admin', 'health', 'audit', 'driver', 'energy',
   'schedule', 'depot', 'fleet-access', 'notice', 'emissions', 'grid', 'approvals', 'incidents', 'integrations', 'territories', 'reconciliation', 'subscriptions', 'csms-review']);
 
-import { ago, dayHm, dur, hm, kwhS, major, monthToDate, pct, sumMoney } from './model/format';
+import { ago, dayHm, dur, getDisplayZone, hm, kwhS, major, monthToDate, pct, setDisplayZone, sumMoney } from './model/format';
 import { revenueByDay, sessionCounts, sessionRow, todayTotals, type OperatorSession } from './model/sessions';
 import { revenueSummary, type PaymentRecord, type SiteRevenue } from './model/finance';
 import { blank, countOf, partialNotice, track, type Availability } from './model/datasets';
@@ -122,6 +122,8 @@ export async function loadLive(role: Role, tenantId: string | null = null, opts:
   const av: Availability = {};
   const settle = <T>(name: string, p: Promise<T>) => track(av, name, p);
   let energySites: { id: string; name: string }[] | undefined; let energySiteId: string | null | undefined;
+  // Phase 6.6 (P-2): the display zone is the selected organisation's time zone (from /v1/me); Grenada by default.
+  setDisplayZone(((me.memberships ?? []) as { tenantId: string; timezone?: string }[]).find((m) => m.tenantId === (tenantId ?? me.memberships[0]?.tenantId))?.timezone);
   // Local periods in the display zone (Phase 6.4 §6): at 21:00 on 31 March in Grenada the month is still March.
   const P = consolePeriods();
   const { monthStart } = P;
@@ -218,6 +220,7 @@ export function applyLive(out: any, live: Live, h: Helpers): any {
   o.org = live.tenants.find((t) => t.id === (live.tenantId ?? live.tenants[0]?.id))?.name ?? out.org;
   o.dataNotice = AUTH.profile === 'demo' ? `Sandbox · Tropos Core · synthetic data · signed in as ${live.me.user.displayName}`
     : `${AUTH.profile === 'staging' ? 'Staging (closed beta) · chargers, payments and vendor data are simulated' : 'Tropos Core'} · signed in as ${live.me.user.displayName}`;
+  if (getDisplayZone() !== 'America/Grenada') o.dataNotice += ` · times in ${getDisplayZone()}`;
   // Datasets that could not be loaded are named, so a "—" is never read as zero (model/datasets.ts).
   const partial = partialNotice(live.availability ?? {});
   if (partial) o.dataNotice += ` · ${partial}`;
@@ -751,7 +754,7 @@ export function applyLive(out: any, live: Live, h: Helpers): any {
 
 
   // ── Values that were fixed sample text in the design ──
-  const dShort = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'America/Grenada' });
+  const dShort = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: getDisplayZone() });
   o.chartFrom = dShort(new Date(Date.now() - 13 * 86_400_000).toISOString());
   o.chartTo = dShort(new Date().toISOString());
   o.auditPolicy = 'Entries are append-only, cannot be deleted by any role, and are kept under the audit retention policy (proposed 7 years, pending counsel). Customer administrators see their own organisation’s entries.';

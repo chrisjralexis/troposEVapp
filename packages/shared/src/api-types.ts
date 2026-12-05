@@ -9,7 +9,7 @@ export type ErrorCode = 'bad_request' | 'unauthenticated' | 'forbidden' | 'not_f
 
 export interface Me {
   user: { id: string; email: string; displayName: string };
-  memberships: { tenantId: string; tenantName: string; role: Role; siteIds: string[] | null }[];
+  memberships: { tenantId: string; tenantName: string; role: Role; siteIds: string[] | null; /** Phase 6.6: IANA time zone of the organisation */ timezone?: string }[];
   permissions: string[];
 }
 

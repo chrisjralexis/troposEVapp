@@ -3,6 +3,7 @@
 // design/claude-design-2026-11-30/Tropos Operations.dc.html) to a React class component.
 // Design fixtures remain for screens not yet backed by Tropos Core; API-backed data is merged in
 // via `this.props.data` (see data.ts and docs/13-operations-parity.md).
+import { hm } from './model/format';
 import { toCsv } from '@tropos/shared';
 import { Component } from 'react';
 import { Template } from './Template';
@@ -124,7 +125,7 @@ export class OpsApp extends Component<OpsProps, any> {
   }
 
   nowHM() {
-    try { return new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Grenada' }); }
+    try { return hm(new Date().toISOString()); }
     catch (e) { return '08:36'; }
   }
 
@@ -1431,8 +1432,8 @@ export class OpsApp extends Component<OpsProps, any> {
     const dataState = status === 'stale' ? 'stale' : status === 'refreshing' ? 'refreshing' : 'current';
     if (dataState !== 'current') {
       out.dataNotice = dataState === 'stale'
-        ? `Not current: last updated ${new Date(live.loadedAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}; the latest reload failed (${s.liveErr[role] ?? 'no answer'}). Refunds, charger commands and tariff changes are paused until Tropos Core answers.`
-        : `Updating from Tropos Core… figures shown were loaded at ${new Date(live.loadedAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}.`;
+        ? `Not current: last updated ${hm(live.loadedAt)}; the latest reload failed (${s.liveErr[role] ?? 'no answer'}). Refunds, charger commands and tariff changes are paused until Tropos Core answers.`
+        : `Updating from Tropos Core… figures shown were loaded at ${hm(live.loadedAt)}.`;
       out.dataNoticeBg = dataState === 'stale' ? '#FDF6E7' : '#F3F1EC';
     }
     // Phase 6.5: also paused while a reload is running (refreshing): an action taken then would be based on figures

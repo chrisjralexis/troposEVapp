@@ -31,7 +31,7 @@ Test baseline (Phase 6.5 final run, same commit):
 | C | Provider lookup: multiple disagreeing records | **Done** (D66-06) |
 | D | Energy regression tests missing from Phase 6.5 | **Done**. See below |
 | E | Operations export coverage (10 screens) and formula injection | **Done** (D66-07…09). Grid exports; 9 screens (driver, notice, approvals, incidents, integrations, territories, reconciliation, subscriptions, csms-review) disabled with the reason. The platform consoles load their own data and have no table to export |
-| F | Time zones and regional formatting | |
+| F | Time zones and regional formatting | **Done** (D66-10). Remaining, recorded: Energy chart default 'from' dates in UTC (at most one day, P3); subscription dates and the provider settlement day await owner decisions (D-13) |
 | G | Debt: CI action deprecations, advisories, types | |
 | — | Screen inventory (docs/qa/screen-coverage.md) and exploratory browser run with console/network capture | |
 | — | Failure injection (HTTP codes, slow, offline, double submit) | |
