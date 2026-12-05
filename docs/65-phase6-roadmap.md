@@ -237,3 +237,15 @@ Nothing has been provisioned, purchased or authorised.
 **Onboarding:**
 - The roadmap had no explicit ramp-up allowance. The handbook is estimated to save 24–64 h per incoming developer (`docs/phase6.3-completion-report.md` §12).
 - Treat that as reduced overrun risk, not a lower estimate.
+
+## Update at the end of Phase 6.4 (5 Dec 2026)
+
+**Done in code (tested):** least-privilege reconciliation role (P-1, granted to nobody), local reporting periods (most of P-2), API schemas for the money paths, Operations data states, documentation checks.
+
+**Effect on the estimates:**
+- P-1 is reduced from 4–8 h to a REAP decision and a 1–2 h grant with a test.
+- P-2 is reduced from 6–10 h to 4–6 h (display formatting per organisation only).
+- OpenAPI schemas: 16–30 h becomes 8–16 h for the remaining areas.
+- The Stage A–C and 6T totals are otherwise unchanged. This session does not re-estimate them.
+
+Nothing has been provisioned, purchased or authorised. Closed-beta and commercial readiness are **not** claimed.

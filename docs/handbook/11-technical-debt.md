@@ -16,8 +16,9 @@ Each item names the risk, a suggested approach and an estimate in human-engineer
 
 | Item | Risk | Approach | Hours |
 |---|---|---|---|
-| Display time zone fixed to Grenada in the Operations and Driver clients (proposal P-2) | Wrong local times for a tenant in another zone | `timeZone` per membership in `/v1/me`; format with the selected organisation's zone or the site's zone; tests with a UTC−5 territory. **Do before a second territory goes live** | 6–10 |
-| Wallet top-up reconciliation has no permitted role on `ten_public` (proposal P-1, R-49) | No one can resolve a top-up with an unknown outcome | REAP decision, then a scoped finance role or a support grant, with a test | 4–8 |
+| Display time zone fixed to Grenada in the Operations and Driver clients (proposal P-2). Phase 6.4 made receipt years, Operations periods and Transition deadlines local; display formatting remains | Wrong local times shown for a tenant in another zone | `timeZone` per membership in `/v1/me`; pass it to `consolePeriods` and the formatters; tests with a UTC−5 territory. **Do before a second territory goes live** | 4–6 |
+| Remaining UTC dates: daily provider reconciliation, subscription dates, Energy and maintenance date defaults (Phase 6.4 §D) | Off by one day near midnight | Provider settlement day and billing zone are REAP decisions (D-13); defaults can use `localDate` | 4–8 |
+| Wallet top-up reconciliation: role `finance_reconciler` exists and is tested (Phase 6.4), held by nobody (P-1, R-49) | No one can resolve a top-up with an unknown outcome until it is granted | REAP decision (D-5), then grant it to named people | 1–2 |
 | The reconciliation provider lookup is a simulation | Cases cannot be resolved against real settlement data | Implement `lookup` for the chosen provider (§8.3) | with the provider integration |
 | Transition small-count suppression and translations | Needed if institutions ask for sub-national or bilingual output | After the workshop (docs/71) | 16–40 |
 | Payments, CSMS, vendor and telematics integrations | All simulated or contract-tested only | [08-integrations.md §8.2](08-integrations.md) | see docs/65 |
@@ -26,9 +27,9 @@ Each item names the risk, a suggested approach and an estimate in human-engineer
 
 | Item | Risk | Approach | Hours |
 |---|---|---|---|
-| Mermaid diagrams are not validated in CI | A syntax error shows as a broken diagram on GitHub | Optional CI step that renders `docs/handbook/03-diagrams.md` with `mermaid` in Chromium (Phase 6.3 validated all 11 manually) | 2–3 |
-| OpenAPI has summaries and parameters, but few request and response schemas | Client generation gives untyped bodies | Add schemas from the zod definitions (for example `zod-to-openapi`) area by area; the contract test already enforces paths | 16–30 |
-| 3 moderate advisories in Expo build tooling (`minimatch` via `@expo/fingerprint`) | Build-time only | Re-check on each Expo 57 patch (docs/66 §4) | — |
+| Mermaid diagrams have a structural check in CI (Phase 6.4), not a render | A subtle syntax error could still show as a broken diagram on GitHub | Optional CI step that renders the diagrams with `mermaid` in Chromium | 2–3 |
+| OpenAPI: the money paths (sessions, wallet, checkout, webhooks, refunds, reconciliation) have schemas validated against real responses (Phase 6.4); other areas have summaries and parameters only | Client generation gives untyped bodies outside the money paths; `live.ts` still has 84 `any` | Extend area by area with `openapi-schemas.test.ts`; then type `live.ts` from them | 8–16 |
+| 3 moderate advisories in Expo build tooling (`minimatch` 10.x via `@expo/fingerprint`; the `glob` copy was updated to 11.0.10 in Phase 6.4) | Build-time only; npm's only fix is a downgrade to Expo 52 (not taken) | Re-check on each Expo 57 patch (docs/66 §4) | — |
 | Historical documents (`docs/01–30`, phase reports) restate facts that are now out of date | A reader may follow an old instruction | Marked *Historical* in [docs/README.md](../README.md); the handbook is authoritative. Delete nothing (audit trail) | — |
 
 ## 11.4 · Outstanding development requirements (summary)

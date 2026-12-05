@@ -176,3 +176,19 @@ Test paths:
 | Transition year basis follows generation | IT | `transition-year-basis` (4) |
 | OpenAPI contract is valid YAML, loadable by standard tools | IT | `contract.test.ts` |
 | Developer handbook, diagrams, product guides; generated data dictionary, API reference and client → API map; documentation checks in CI | IT | `npm run docs:check`, CI checks job |
+
+## Phase 6.4 additions (5 Dec 2026)
+
+| Function | Status | Evidence |
+|---|---|---|
+| Operations data states (loading, current, partial, refreshing, stale, unavailable, unauthorised); a failed dataset is "—", never zero or a sample; money and charger actions paused on stale data | IT | `datasets.test.ts`, `live-state.test.ts`, e2e `operations` (Phase 6.4 tests) |
+| A provider capture that arrives after a payment was recorded failed or declined is held as `needs_review`, alerted and recorded on the case; never applied automatically | IT | `recon-cases`, `payments` |
+| Least-privilege reconciliation permission `payments.reconcile` and role `finance_reconciler` (granted to nobody) | IT | `recon-cases` |
+| Receipt numbers, Operations reporting periods and Transition deadlines use local time zones | IT | `timezones.test.ts`, `apps/operations/tests/periods.test.ts` |
+| Transition: a year with annual non-generation data only is never labelled a complete year | IT | `transition-year-basis` |
+| OpenAPI request/response schemas for sessions, wallet, checkout, payment status, webhooks, refunds and reconciliation cases, validated against real responses | IT | `openapi-schemas.test.ts` |
+| Documentation checks: anchors, structural Mermaid check, root README commands | IT | `scripts/tests/check-docs.test.mjs` |
+| Secret and personal-data scan, including the whole Git history | IT | `scripts/tests/check-secrets.test.mjs`; `npm run check:secrets:history` |
+| Experience Centre reaches all five products incl. Core status; Replit ports consistent | IT | e2e `operations`, `scripts/tests/replit-ports.test.mjs` |
+
+Nothing in this phase changes a simulated integration into a verified one.

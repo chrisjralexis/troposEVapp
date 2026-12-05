@@ -124,3 +124,21 @@ This register replaces the scattered risk notes in the phase reports.
 **Open:**
 - R-49 (top-up reconciliation role) is unchanged; see proposal P-1.
 - New **R-60:** client display time zone fixed to Grenada (L before a second territory, M after; owner Eng and REAP; proposal P-2).
+
+## Phase 6.4 update (5 Dec 2026)
+
+**Closed or mitigated:**
+
+| ID | Risk | Now | Evidence |
+|---|---|---|---|
+| R-49 | No permitted role to reconcile wallet top-ups | **Mitigated in code**: role `finance_reconciler` exists and is tested; **nobody holds it** until REAP decides (D-5) | `recon-cases` |
+| R-60 | Client time zone fixed to Grenada | **Partly mitigated**: receipt years, Operations periods and Transition deadlines are local. Display formatting per organisation remains (P-2) | `timezones`, `periods` |
+| R-61 | A failed request shown as zero or as design samples in Operations | **Closed** | `datasets.test.ts`, e2e |
+| R-62 | A late provider capture for a payment recorded as failed was silently ignored | **Closed** (`needs_review`, alert, case event) | `recon-cases`, `payments` |
+| R-63 | Transition year with only non-generation annual data labelled "complete year" | **Closed** | `transition-year-basis` |
+| R-64 | Flaky browser test hidden by retries | **Mitigated**: CI fails on flaky tests | `playwright.config.ts` |
+
+**New, open:**
+- **R-65 · Public repository history.** The repository is public. Early commits contain invented contact details on real domains and two telephone numbers on real exchanges (removed from current files). No credential was found in any commit. Owner: REAP. Options: accept, or rewrite history (D-11). Procedure: `docs/security/history-scan.md`.
+- **R-66 · Repository settings unverified.** Private vulnerability reporting, secret scanning, Dependabot alerts and branch protection could not be read from the development session (owner checklist in `docs/security/history-scan.md`). Owner: REAP.
+- **R-67 · Remaining UTC dates** in daily provider reconciliation and subscription dates (at most one day near midnight). Owner: Eng with REAP (D-13).

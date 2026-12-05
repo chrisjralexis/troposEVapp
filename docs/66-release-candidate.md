@@ -177,3 +177,20 @@ main e4e9e09 ⊂ #1 380a2c9 ⊂ #2 d8d1a97 ⊂ #3 641fccb ⊂ #4 6ab5aa7 ⊂ #5 
 **Migration 0034:** comments only. Older code is unaffected, and rollback needs no action.
 
 **Review aid:** the developer handbook (`docs/handbook`) gives the reviewer an index, diagrams and generated references. The security reviewer checklist is in `docs/handbook/06-security.md` §6.6.
+
+## 8 · Phase 6.4 update (5 Dec 2026)
+
+**New pull request:** #15, `feature/tropos-phase6.4-release-hardening` → `feature/tropos-phase6.3-handover`. Stacked on #14, draft; nothing is merged. Option A of the consolidation plan becomes "retarget #15 to `main` and merge it".
+
+**Migrations:** none added. `tenants.timezone` and `territories.timezone` already existed.
+
+**Behaviour changes a reviewer should check:**
+1. Webhook `payment.captured` for a failed or declined payment: `needs_review` instead of `already_applied` (nothing is credited either way).
+2. Reconciliation endpoints require `payments.reconcile` (charge operators keep it through their role).
+3. Receipt numbering uses the organisation's local year.
+4. Transition basis `annual_other`.
+5. Operations pauses refunds, charger commands, tariff publishing and support replies while data is stale.
+
+**Dependencies:** `minimatch` updated to 11.0.10 under `glob` (compatible). Three moderate advisories remain via `@expo/fingerprint` → `minimatch` 10.x, a build-time tool; the only fix npm offers is a downgrade of Expo to 52, which is not taken.
+
+**Public repository:** see `SECURITY.md`, `docs/security/history-scan.md` and decision D-11.

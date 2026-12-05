@@ -28,7 +28,7 @@
 | F | Transition reporting integrity | **Done** | WS-F commit |
 | G | API contracts and documentation checks | **Done** | WS-G commit |
 | H | Experience Centre and browser review | **Done** | WS-H commit |
-| J | Release documentation, verification suite, report, PR | | |
+| J | Release documentation, verification suite, report, PR | **Done** | final commit |
 
 ## A. Public repository security and IP: done
 
@@ -232,3 +232,9 @@ Regression tests: `scripts/tests/check-docs.test.mjs`.
   - the System health screen survives a reload;
   - all five cards are visible at 390 px with no sideways scroll.
 - **Handbook §4.8a:** reviewing the ecosystem without a developer (local and private Replit), what to check, and how to share privately. It says plainly that `localhost` works only on the computer running the demo.
+
+## J. Release documents and verification: done
+
+- docs/63, 64, 65 and 66; handbook §6.6, 11 and 13; runbook docs/58 §7.
+- Verification suite results: [phase6.4-completion-report.md](phase6.4-completion-report.md) §6.
+- Phase 6.4 is complete. The next tasks are listed in the report, §16.
