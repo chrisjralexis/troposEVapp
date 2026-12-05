@@ -59,3 +59,20 @@ describe('session holder + client refresh', () => {
     expect(await holder.accessToken()).toBeNull();
   });
 });
+
+describe('Phase 6.5: a dropped connection is not a session expiry', () => {
+  it('a network failure during refresh keeps the stored session; a rejection clears it', async () => {
+    const data = new Map<string, string>();
+    const store: KeyValueStore = { get: (k) => data.get(k) ?? null, set: (k, v) => { if (v == null) data.delete(k); else data.set(k, v); } };
+    const tokens = JSON.stringify({ tokenType: 'Bearer', accessToken: 'a', refreshToken: 'rt', expiresIn: 900, sessionId: 's', refreshExpiresAt: '' });
+    data.set('tropos.session', tokens);
+    const offline = createSessionHolder(store, async () => { throw Object.assign(new Error('Cannot reach the Tropos service'), { status: 0 }); });
+    await expect(offline.refresh()).rejects.toThrow(/Cannot reach/);
+    expect(data.get('tropos.session')).toBe(tokens);
+    await new Promise((ok) => setTimeout(ok, 0));
+    const rejected = createSessionHolder(store, async () => { throw Object.assign(new Error('invalid refresh token'), { status: 401 }); });
+    expect(await rejected.refresh()).toBe(false);
+    expect(data.has('tropos.session')).toBe(false);
+  });
+});
+

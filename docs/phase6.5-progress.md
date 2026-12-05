@@ -26,7 +26,7 @@
 | 5 | P1 | Transition: system/utility completeness vs twelve months; empty periods | **Done** (batch 4) |
 | 6 | P1 | Secret scanner reliability (child-process failures, merges, filenames, allowlist) | **Done** (batch 5) |
 | 7 | P1 | Energy pilot: Conference site configuration, adapter contract, acceptance checklist | **Done** (batch 6) |
-| 8 | P1 | Driver review (session, payment status, simulated labelling); native build commands | |
+| 8 | P1 | Driver review (session, payment status, simulated labelling); native build commands | **Done** (batch 7) |
 | 9 | P2 | Cross-ecosystem data flows doc; demo reset; release plan; docs; report | |
 
 ## 1–2. Operations data integrity and session security: done
@@ -178,3 +178,33 @@ Values are never printed.
 - **Pilot pathway and acceptance checklist:** [docs/74](74-energy-pilot-acceptance.md).
   - Eight steps, each marked implemented/tested, procedure, or not tested live.
   - Checklist rows across all twelve areas in the brief, each with an owner and the evidence required.
+
+## 8. Driver reliability: done
+
+**Reviewed and already sound:**
+- tokens in SecureStore (`WHEN_UNLOCKED_THIS_DEVICE_ONLY`; memory only on web);
+- sign-out clears account data and the offline site copy;
+- duplicate-tap guards on start, stop and top-up;
+- session recovery after reload;
+- QR fallback;
+- SANDBOX labelling of simulated payments.
+
+**Defects confirmed and fixed:**
+
+| Defect | Fix |
+|---|---|
+| When the API answered 401 and the refresh token was rejected, the app stayed "signed in": wallet, sessions and vehicles stayed on screen with only an error message | `onSessionExpired` (data/live.ts): a rejected refresh clears every account datum and the offline site copy and returns to sign-in |
+| The session holder (api-client) **deleted the stored session on any refresh error, including no network**, so an offline driver was effectively signed out by a dropped connection | Only a rejected refresh clears the session; a network failure or timeout (status 0) keeps it and is rethrown |
+
+**Tests (executed):**
+- api-client `auth.test.ts` (+1: network failure keeps the session; a rejection clears it);
+- driver `session-expiry.test.ts` (rejected refresh signals expiry; a network failure does not);
+- Driver unit 46/46; Driver browser suites 38/38.
+
+**Remaining:** a session's payment status in the Driver comes from the session record, so `under_review` (batch 3) is shown only by the payment status endpoint (debt).
+
+**Native builds:**
+- not possible in this environment (no Xcode, Android SDK or EAS credentials);
+- `npm run verify:native` (configuration generation) ran in Phase 6.4;
+- the commands, prerequisites and acceptance criteria for a developer are in docs/70;
+- **no native validation is claimed.**

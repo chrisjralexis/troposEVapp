@@ -80,7 +80,12 @@ export function createSessionHolder(store: KeyValueStore, refresh: (refreshToken
         const cur = await load();
         if (!cur) return false;
         try { const next = await refresh(cur.refreshToken); cache = next; await store.set(key, JSON.stringify(next)); return true; }
-        catch { cache = null; await store.set(key, null); return false; }
+        catch (e) {
+          // Phase 6.5: only a REJECTED refresh ends the session. A network failure or timeout (status 0) keeps the
+          // stored session and is rethrown, so an offline device is not signed out by a dropped connection.
+          if (typeof (e as { status?: unknown })?.status === 'number' && (e as { status: number }).status === 0) throw e;
+          cache = null; await store.set(key, null); return false;
+        }
         finally { setTimeout(() => { inflight = null; }, 0); }
       })();
       return inflight;

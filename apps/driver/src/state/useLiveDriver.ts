@@ -14,7 +14,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState as RNAppState } from 'react-native';
 import type { VehicleCreateRequest, VehicleDto } from '@tropos/shared';
 import { idempotencyKey, TroposApiError, type LedgerEntry, type ResolvedCharger, type Spending } from '@tropos/api-client';
-import { api, API_URL, describeError, fetchSites, IS_LIVE, pickConnector, type LiveSession } from '../data/live';
+import { api, API_URL, describeError, fetchSites, IS_LIVE, onSessionExpired, pickConnector, type LiveSession } from '../data/live';
 import { oidcSignIn, signInSandbox, signOut as authSignOut } from '../data/auth';
 import { deliverFile } from '../data/files';
 import { registerForPush } from '../data/device';
@@ -344,6 +344,18 @@ export function useLiveDriver() {
     setBalanceMinor(null); setWalletCurrency(null); setLedger([]); setHistory([]); setHistoryNext(null); setSpending(null); setSpendingError(false); setFavourites([]); setVehicles([]); setVehiclesLoaded(false); vehiclesRef.current = [];
     setCases([]); setNotifications([]); setPrivacy(null); setMe(null); setReady(false);
   }, [showSession, stopPolling]);
+
+  // Phase 6.5: a confirmed expiry (401 and the refresh failed) ends the session on this device: clear every account
+  // datum, the offline site copy (it may include sites visible only to this account), and ask to sign in again.
+  useEffect(() => {
+    if (!IS_LIVE) return;
+    return onSessionExpired(() => {
+      clearAccount();
+      void clearSiteCache().catch(() => { /* best effort */ });
+      setAuth('sign-in-required');
+      setError('Your session has ended. Sign in again to continue; nothing from the previous session is shown.');
+    });
+  }, [clearAccount]);
 
   return {
     ready, error, dismissError: () => setError(null), sitesV, sitesCachedAt, sitesUnavailable, sitesFetchedAt, refreshSites, capabilities,
