@@ -24,7 +24,7 @@
 | 3 | P0 | Energy: out-of-order loads, site/account switching, logout, metadata failure fail-safe | **Done** (batch 2) |
 | 4 | P0 | Core: late/contradictory payment events — controlled resolution path | **Done** (batch 3) |
 | 5 | P1 | Transition: system/utility completeness vs twelve months; empty periods | **Done** (batch 4) |
-| 6 | P1 | Secret scanner reliability (child-process failures, merges, filenames, allowlist) | |
+| 6 | P1 | Secret scanner reliability (child-process failures, merges, filenames, allowlist) | **Done** (batch 5) |
 | 7 | P1 | Energy pilot: Conference site configuration, adapter contract, acceptance checklist | |
 | 8 | P1 | Driver review (session, payment status, simulated labelling); native build commands | |
 | 9 | P2 | Cross-ecosystem data flows doc; demo reset; release plan; docs; report | |
@@ -130,3 +130,29 @@ Results: PGlite and PostgreSQL 16 (recon, payments, accounting, schemas): 28/28.
 **Tests (executed):**
 - shared `transition.test.ts` (+3): complete; one utility missing one month; a system that never reported; an undeclared technology;
 - core `transition-completeness.test.ts`: the seeded 2025 months are complete for the real systems, and a system with no data makes the year `months_incomplete`.
+
+## 6. Secret scanner reliability: done
+
+**Defects confirmed and fixed** (`scripts/check-secrets.mjs`):
+
+| Defect | Effect before | Fix |
+|---|---|---|
+| History mode ignored git's exit status and stderr | A failed `git log` (not a repository, broken clone) produced "0 commits, 0 findings" and **exit 0** | Exit status and stderr checked; failure or zero commits is exit 2, "not a clean result" |
+| Merge commits had no diff (`git log -p` default) | Content added while resolving a merge was **never scanned** | `--diff-merges=first-parent` |
+| Paths were quoted by git (`core.quotepath`) | Files with spaces or non-ASCII names were **silently skipped**: in history the path was not recognised; in the normal scan `statSync` failed and the file was treated as deleted | `ls-files -z`; `core.quotepath=false`; C-quoted diff paths decoded; a missing file is reported as skipped, never silently ignored |
+| Allowlist not validated | A broad (`**`) or stale entry would silently exempt future files | Entries must name one file (wildcard only in the file name), have a reason, and match a tracked file |
+
+**Tests** (`scripts/tests/check-secrets.test.mjs`, +4; all four failed on the previous scanner):
+- an unusual file name (normal and history);
+- a merge-resolution secret;
+- git failure;
+- a broad or stale allowlist.
+
+Values are never printed.
+
+**Real repository (executed):**
+- normal scan: 616 files clean;
+- history scan: 140 commits on all refs, 12 of 12 accepted findings matched, **no new finding**;
+- no credential found.
+
+**Established tools.** GitHub secret scanning and push protection are free for public repositories, but they are owner settings (checklist in docs/security/history-scan.md). A gitleaks CI step would add a third-party action to the supply chain; it is recommended for REAP's decision rather than added here.

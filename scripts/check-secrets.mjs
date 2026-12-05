@@ -44,7 +44,10 @@ const SKIP = [
 ];
 const MAX_BYTES = 5_000_000;
 
-const allow = JSON.parse(readFileSync(new URL('../docs/security/scan-allowlist.json', import.meta.url), 'utf8')).exceptions;
+// SCAN_ALLOWLIST: tests only (a throwaway allowlist); the repository's list is docs/security/scan-allowlist.json.
+const ALLOWLIST = process.env.SCAN_ALLOWLIST ?? new URL('../docs/security/scan-allowlist.json', import.meta.url);
+const allowFile = JSON.parse(readFileSync(ALLOWLIST, 'utf8'));
+const allow = allowFile.exceptions ?? [];
 const glob = (g) => new RegExp('^' + g.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*\*/g, '§').replace(/\*/g, '[^/]*').replace(/§/g, '.*') + '$');
 const allowed = (path, rule) => allow.some((a) => a.rule === rule && glob(a.path).test(path));
 const fp = (s) => createHash('sha256').update(s).digest('hex').slice(0, 10);
@@ -58,14 +61,37 @@ function scanLine(path, lineNo, line, out) {
   }
 }
 
+/** Path from a diff header ("b/<path>", or C-quoted "\"b/<path>\"" for unusual names); '' for /dev/null. */
+function diffPath(h) {
+  h = h.replace(/\t$/, '');
+  if (h.startsWith('"')) {
+    const bytes = []; const t = h.slice(1, h.lastIndexOf('"'));
+    for (let i = 0; i < t.length; i++) {
+      if (t[i] !== '\\') { bytes.push(...Buffer.from(t[i], 'utf8')); continue; }
+      const n = t[++i];
+      if (/[0-7]/.test(n)) { bytes.push(parseInt(t.slice(i, i + 3), 8)); i += 2; }
+      else bytes.push({ n: 10, t: 9, '"': 34, '\\': 92 }[n] ?? n.charCodeAt(0));
+    }
+    h = Buffer.from(bytes).toString('utf8');
+  }
+  return h.startsWith('b/') ? h.slice(2) : '';
+}
+
 if (process.argv.includes('--history')) {
   // Every added line of every commit reachable from any ref (branches, tags, remote branches).
   const findings = []; const seen = new Set();
-  const p = spawn('git', ['log', '--all', '-p', '--no-color', '--no-renames', '-U0', '--format=COMMIT %h']);
+  // Phase 6.5:
+  //  - core.quotepath=false, and C-quoted paths decoded: names with spaces or non-ASCII characters were dropped;
+  //  - --diff-merges=first-parent: a merge commit's own changes (for example a conflict resolution) were not scanned;
+  //  - git's exit status and stderr are checked: a failed git (not a repository, broken clone) used to look clean.
+  const p = spawn('git', ['-c', 'core.quotepath=false', 'log', '--all', '-p', '--no-color', '--no-renames', '-U0', '--diff-merges=first-parent', '--format=COMMIT %h']);
+  let stderr = ''; p.stderr.on('data', (b) => { stderr += b; });
+  const exited = new Promise((ok) => p.on('close', (code) => ok(code)));
+  p.on('error', (e) => { stderr += String(e.message); });
   let commit = '', path = '', line = 0, commits = 0;
   for await (const l of createInterface({ input: p.stdout })) {
     if (l.startsWith('COMMIT ')) { commit = l.slice(7); commits++; continue; }
-    if (l.startsWith('+++ ')) { path = l.startsWith('+++ b/') ? l.slice(6).replace(/\t$/, '') : ''; continue; }
+    if (l.startsWith('+++ ')) { path = diffPath(l.slice(4)); continue; }
     const h = l.match(/^@@ -\d+(?:,\d+)? \+(\d+)/); if (h) { line = Number(h[1]); continue; }
     if (!path || skipReason(path) || !l.startsWith('+') || l.startsWith('+++')) continue;
     const before = findings.length;
@@ -73,8 +99,13 @@ if (process.argv.includes('--history')) {
     for (const f of findings.slice(before)) f.commit = commit;
     line++;
   }
+  const code = await exited;
+  if (code !== 0 || commits === 0) {
+    console.error(`history scan failed: git ${code !== 0 ? `exited with status ${code}` : 'returned no commits'}${stderr ? `: ${stderr.trim().split('\n')[0]}` : ''}. Nothing was checked; this is not a clean result.`);
+    process.exit(2);
+  }
   // Historical findings already reviewed and accepted (by rule and fingerprint only; docs/security/history-scan.md).
-  const accepted = new Set((JSON.parse(readFileSync(new URL('../docs/security/scan-allowlist.json', import.meta.url), 'utf8')).historyAccepted ?? []).map((a) => `${a.rule}|${a.fp}`));
+  const accepted = new Set((allowFile.historyAccepted ?? []).map((a) => `${a.rule}|${a.fp}`));
   const acceptedHits = new Set(findings.filter((f) => accepted.has(`${f.rule}|${f.fp}`)).map((f) => `${f.rule}|${f.fp}`));
   const uniq = findings.filter((f) => !accepted.has(`${f.rule}|${f.fp}`)).filter((f) => { const k = `${f.path}|${f.rule}|${f.fp}`; if (seen.has(k)) return false; seen.add(k); return true; });
   console.log(`accepted historical findings matched: ${acceptedHits.size} of ${accepted.size}`);
@@ -85,12 +116,23 @@ if (process.argv.includes('--history')) {
   process.exit(uniq.length ? 1 : 0);
 }
 
-const files = execSync('git ls-files', { encoding: 'utf8' }).split('\n').filter(Boolean);
+// -z: names are NUL-separated and never quoted (with quoting, a name with a space or accent could not be opened and
+// was silently skipped as "deleted").
+const files = execSync('git ls-files -z', { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }).split('\0').filter(Boolean);
+// Phase 6.5: an exception must be narrow (no "**", no wildcard directory) and must match a tracked file; a stale or
+// broad entry would silently exempt future files.
+const allowProblems = [];
+for (const a of allow) {
+  if (!a.reason) allowProblems.push(`allowlist entry "${a.path}" has no reason`);
+  if (a.path.includes('**') || a.path.split('/').slice(0, -1).some((seg) => seg.includes('*')) || /^\*/.test(a.path)) allowProblems.push(`allowlist entry "${a.path}" is too broad: name one file (a wildcard is allowed only in the file name)`);
+  else if (!files.some((f) => glob(a.path).test(f))) allowProblems.push(`allowlist entry "${a.path}" matches no tracked file: remove it`);
+}
+if (allowProblems.length) { console.error(`secret and personal-data scan: the allowlist is invalid:\n  ${allowProblems.join('\n  ')}`); process.exit(1); }
 const findings = []; const skipped = [];
 for (const f of files) {
   const why = skipReason(f);
   if (why) { skipped.push([f, why]); continue; }
-  let size; try { size = statSync(f).size; } catch { continue; }   // deleted in the working tree
+  let size; try { size = statSync(f).size; } catch { skipped.push([f, 'deleted in the working tree (not committed yet)']); continue; }
   if (size > MAX_BYTES) { skipped.push([f, `larger than ${MAX_BYTES} bytes: review by hand`]); continue; }
   readFileSync(f, 'utf8').split('\n').forEach((l, i) => scanLine(f, i + 1, l, findings));
 }
