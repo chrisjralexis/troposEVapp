@@ -51,6 +51,7 @@ Documents in this folder fall into three groups. **Current** documents are kept 
 | Phase reports and checkpoints | [phase5](phase5-completion-report.md), [5.1](phase5.1-progress.md), [5.2](phase5.2-completion-report.md), [5.3](phase5.3-completion-report.md), [5.4](phase5.4-completion-report.md), [5.5](phase5.5-completion-report.md), [6](phase6-completion-report.md), [6.1](phase6.1-completion-report.md), [6.2](phase6.2-completion-report.md) (each with its progress file) |
 | Tropos Systems branding and proposed domains (Phase 6.8 planning) | [branding/domain-architecture.md](branding/domain-architecture.md) |
 | Phase 6.7.3 (public intelligence, integrity, ecosystem foundations) | [phase6.7.3-completion-report.md](phase6.7.3-completion-report.md), [phase6.7-progress.md](phase6.7-progress.md) |
+| QA and development programme (Phases C.2.2–D): brief, progress, defects, remaining work | [qa/development-programme.md](qa/development-programme.md), [qa/development-progress.md](qa/development-progress.md), [qa/consolidated-defect-register.md](qa/consolidated-defect-register.md), [qa/remaining-developer-work.md](qa/remaining-developer-work.md), [Replit handover](qa/claude-core-remediation-handover.md) |
 | Evidence and screenshots | [evidence/](evidence/), [screenshots/](screenshots/) |
 
 Operations-specific prototype documentation from the original design handoff remains in [`apps/operations/docs/`](../apps/operations/docs/).
