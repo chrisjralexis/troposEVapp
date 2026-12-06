@@ -133,7 +133,16 @@ Migration 0005 creates the non-login role `tropos_app`. The API connects with th
 
 ## 4.8 · Replit
 
-`.replit` runs `npm install && npm run demo` and exposes these ports:
+`.replit` installs reproducibly with `npm ci` and starts the existing demo with
+`DATABASE_URL` and `PGLITE_DIR` excluded from that process. The **Tropos private
+demo** workflow uses the same isolation and exposes these ports:
+
+**Access check before starting on Replit:** open Tools & files → Networking and
+confirm that **Private preview** is enabled. Development authentication permits
+synthetic administrative personas; a synthetic-data banner is not an access
+control. Do not start or share the demo if private access is unconfirmed. Do not
+publish the demo. See the [Replit assessment](../qa/replit-environment-assessment.md)
+for this workspace's current verification status and outstanding checks.
 
 | Local port | External port | App |
 |---|---|---|
@@ -147,12 +156,23 @@ Open the webview on port 3000, at `/start.html`. **Use a private preview only: s
 
 The Experience Centre detects a Replit preview address and links to the external ports above. A test (`scripts/tests/replit-ports.test.mjs`) keeps `.replit`, the Experience Centre and this table in step.
 
-**Replit testing (Phase 6.7):**
-1. Run the workspace.
+**Replit testing:**
+1. Confirm Private preview is enabled, then use the Run button to start the
+   **Tropos private demo** workflow. It uses in-memory PGlite, so restarting
+   discards synthetic changes rather than modifying an attached database.
 2. Open the webview on port 3000 at `/start.html`.
 3. Use the links there. Transition opens on external port **4200**. Port 3004 is not a port Replit exposes; it was tested and failed in the owner's private workspace, then replaced.
    - The port test also checks that every external port is one Replit supports.
 4. Each app shows "Back to the Experience Centre" when the development sign-in is used. In Driver (web) it is at the bottom of the Account screen.
+5. The portal shows per-product reachability, Core readiness, application
+   versions and the source commit (including an uncommitted-changes warning).
+   These checks do not certify every product feature.
+6. While the workflow runs, use `npm run demo:preview-check` to verify its
+   actual links in Chromium. The command writes ignored screenshots and a
+   JSON matrix under `generated-artifacts/tropos-preview/`.
+7. Driver's web preview stores sign-in tokens in memory only. After a browser
+   refresh use **Sign in → Continue** again. Do not weaken token storage to
+   make this preview appear permanently signed in.
 
 **Public data on Replit:**
 1. Upload the approved `worldbank-snapshot.json` into the workspace at `data/public-local/worldbank/`. This folder is gitignored and never committed.

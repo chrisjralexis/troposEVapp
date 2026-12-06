@@ -455,9 +455,10 @@ export function Template({ v }: { v: V }) {
                           <label style={lbl}>Manufacturer<input required minLength={2} value={v.draft.manufacturer ?? ''} onChange={v.set('manufacturer')} style={input} /></label>
                           <label style={lbl}>Model<input required value={v.draft.model ?? ''} onChange={v.set('model')} style={input} /></label>
                           <label style={lbl}>Serial number<input required minLength={3} value={v.draft.serial ?? ''} onChange={v.set('serial')} style={input} /></label>
-                          <label style={lbl}>Rated kW<input inputMode="decimal" value={v.draft.ratedKw ?? ''} onChange={v.set('ratedKw')} style={input} /></label>
+                          <label style={lbl}>Rated kW<input type="number" min="0.000001" max="100000" step="any" inputMode="decimal" value={v.draft.ratedKw ?? ''} onChange={v.set('ratedKw')} style={input} /></label>
+                          {v.draft.kind === 'battery' ? <label style={lbl}>Battery capacity (kWh)<input type="number" min="0.000001" max="100000" step="any" inputMode="decimal" value={v.draft.capacityKwh ?? ''} onChange={v.set('capacityKwh')} style={input} /></label> : null}
                           <label style={lbl}>Warranty until<input type="date" value={v.draft.warrantyUntil ?? ''} onChange={v.set('warrantyUntil')} style={input} /></label>
-                          <label style={lbl}>Telemetry adapter<select value={v.draft.adapter ?? 'none'} onChange={v.set('adapter')} style={input}>{v.adapterOptions.map((a: any) => <option key={a.key} value={a.key}>{a.label}</option>)}</select></label>
+                          {!v.isPlanned ? <label style={lbl}>Telemetry adapter<select value={v.draft.adapter ?? 'none'} onChange={v.set('adapter')} style={input}>{v.adapterOptions.map((a: any) => <option key={a.key} value={a.key}>{a.label}</option>)}</select></label> : null}
                           <button type="submit" disabled={v.busy === 'device'} style={btnDark}>Save to register</button>
                         </form>
                       ) : null}

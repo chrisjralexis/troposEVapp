@@ -19,12 +19,30 @@ export const meta = { marginTop: '2px', font: '400 12px Archivo,sans-serif', col
 export const pill = (bg: string, fg: string) => ({ flex: 'none' as const, padding: '2px 8px', borderRadius: '999px', background: bg, color: fg, font: "500 11px 'JetBrains Mono',monospace" });
 export const row = { display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '10px', padding: '8px 0', borderTop: '1px solid #F3F1EC' } as const;
 
-export function useJson<T>(client: Client, path: string | null, deps: unknown[]): [T | null, () => void] {
-  const [d, setD] = useState<T | null>(null);
+type LoadState = { loading: boolean; error: boolean };
+export function useJson<T>(client: Client, path: string | null, deps: unknown[]): [T | null, () => void, LoadState] {
+  const [state, setState] = useState<{ path: string | null; data: T | null } & LoadState>({ path, data: null, loading: !!path, error: false });
   const [n, setN] = useState(0);
-  // Phase 6.5: clear the previous path's data first, so another site's list is never shown while this one loads.
-  useEffect(() => { setD(null); if (!path) return; let on = true; client.request<T>('GET', path).then((x) => on && setD(x)).catch(() => on && setD(null)); return () => { on = false; }; }, [path, n, ...deps]); // eslint-disable-line react-hooks/exhaustive-deps
-  return [d, () => setN((x) => x + 1)];
+  useEffect(() => {
+    let live = true;
+    setState({ path, data: null, loading: !!path, error: false });
+    if (path) void client.request<T>('GET', path).then(
+      data => { if (live) setState({ path, data, loading: false, error: false }); },
+      () => { if (live) setState({ path, data: null, loading: false, error: true }); },
+    );
+    return () => { live = false; };
+  }, [path, n, ...deps]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Bind data and status to their resource: never flash the previous site's list.
+  const current = state.path === path;
+  return [current ? state.data : null, () => setN(x => x + 1), {
+    loading: !!path && (!current || state.loading), error: current && state.error,
+  }];
+}
+
+export function DataState({ state, label, retry }: { state: LoadState; label: string; retry: () => void }) {
+  if (state.error) return <p role="alert" style={meta}>{label} could not be loaded. <button type="button" style={btn} onClick={retry}>Retry {label.toLowerCase()}</button></p>;
+  if (state.loading) return <p role="status" style={meta}>Loading {label.toLowerCase()}…</p>;
+  return null;
 }
 
 export function PeriodChips({ value, onPick }: { value: string; onPick: (b: string) => void }) {
@@ -49,20 +67,21 @@ export function SiteForm({ mode, initial, onSave, onCancel, tenants }: { mode: '
         <label style={lbl}>Site id<input required pattern="esite_[a-z0-9_]{3,40}" value={f.id} onChange={set('id')} style={input} /></label>
         <label style={lbl}>Segment<select value={f.segment} onChange={set('segment')} style={input}>{['residential', 'commercial', 'industrial', 'utility'].map((s) => <option key={s}>{s}</option>)}</select></label>
         <label style={lbl}>Parish<select value={f.parish} onChange={set('parish')} style={input}>{parishes.map((p) => <option key={p}>{p}</option>)}</select></label>
-        <label style={lbl}>Latitude<input required inputMode="decimal" value={f.lat ?? ''} onChange={set('lat')} style={input} /></label>
-        <label style={lbl}>Longitude<input required inputMode="decimal" value={f.lng ?? ''} onChange={set('lng')} style={input} /></label>
+        <label style={lbl}>Latitude<input required type="number" min="11.9" max="12.6" step="any" inputMode="decimal" value={f.lat ?? ''} onChange={set('lat')} style={input} /></label>
+        <label style={lbl}>Longitude<input required type="number" min="-61.85" max="-61.3" step="any" inputMode="decimal" value={f.lng ?? ''} onChange={set('lng')} style={input} /></label>
         <label style={lbl}>Commissioned on (blank = planned)<input type="date" value={f.commissionedOn ?? ''} onChange={set('commissionedOn')} style={input} /></label>
       </>) : null}
       <label style={lbl}>Site name<input required minLength={3} value={f.name ?? ''} onChange={set('name')} style={input} /></label>
-      <label style={lbl}>DC capacity (kWp)<input required inputMode="decimal" value={f.dcKwp ?? ''} onChange={set('dcKwp')} style={input} /></label>
-      <label style={lbl}>Reference yield (kWh/kWp/day)<input inputMode="decimal" value={f.refYieldPerDay ?? ''} onChange={set('refYieldPerDay')} style={input} /></label>
+      <label style={lbl}>DC capacity (kWp)<input required type="number" min="0.000001" max="100000" step="any" inputMode="decimal" value={f.dcKwp ?? ''} onChange={set('dcKwp')} style={input} /></label>
+      <label style={lbl}>AC capacity (kW)<input type="number" min="0.000001" max="100000" step="any" inputMode="decimal" value={f.acKw ?? ''} onChange={set('acKw')} style={input} /></label>
+      <label style={lbl}>Reference yield (kWh/kWp/day)<input type="number" min="2" max="7" step="any" inputMode="decimal" value={f.refYieldPerDay ?? ''} onChange={set('refYieldPerDay')} style={input} /></label>
       <span style={{ display: 'flex', gap: '8px' }}><button type="submit" style={dark}>Save</button><button type="button" onClick={onCancel} style={btn}>Cancel</button></span>
     </form>
   );
 }
 
 export function DocumentsCard({ client, siteId, canWrite, act, download, upload }: { client: Client; siteId: string; canWrite: boolean; act: Act; download: (id: string, name: string) => void; upload: (file: File, kind: string) => Promise<unknown> }) {
-  const [docs, reload] = useJson<{ data: any[] }>(client, `/v1/documents?ownerType=energy_site&ownerId=${siteId}`, []);
+  const [docs, reload, state] = useJson<{ data: any[] }>(client, `/v1/documents?ownerType=energy_site&ownerId=${siteId}`, []);
   const [kind, setKind] = useState('datasheet');
   const kinds = [['datasheet', 'Technical datasheet'], ['commissioning_report', 'Commissioning report'], ['sld', 'Single-line diagram'], ['thermal_image', 'Thermal drone inspection'], ['power_quality_report', 'Power-quality report'], ['photo', 'Maintenance photograph'], ['warranty', 'Warranty document']];
   return (
@@ -75,7 +94,8 @@ export function DocumentsCard({ client, siteId, canWrite, act, download, upload 
           <label style={{ ...lbl }}>File<input type="file" data-testid="document-file" accept=".pdf,.png,.jpg,.jpeg,.webp,.csv" onChange={async (e) => { const f = e.target.files?.[0]; if (f) { await upload(f, kind); reload(); e.target.value = ''; } }} style={{ font: '400 12.5px Archivo,sans-serif' }} /></label>
         </div>
       ) : null}
-      {!docs?.data.length ? <p style={{ margin: 0, font: '400 13px Archivo,sans-serif', color: '#5F6270' }}>No documents yet.</p> : null}
+      <DataState state={state} label="Documents" retry={reload} />
+      {docs && !docs.data.length ? <p style={{ margin: 0, font: '400 13px Archivo,sans-serif', color: '#5F6270' }}>No documents yet.</p> : null}
       {(docs?.data ?? []).map((d) => (
         <div key={d.id} style={row}>
           <div style={{ minWidth: 0 }}><div style={{ font: '500 13px Archivo,sans-serif', wordBreak: 'break-word' }}>{d.filename ?? d.kind}</div><div style={meta}>{String(d.kind).replace(/_/g, ' ')} · {d.sizeBytes == null ? 'metadata only' : `${Math.ceil(d.sizeBytes / 1024)} KB`} · {String(d.createdAt).slice(0, 10)}</div></div>
@@ -90,7 +110,7 @@ export function DocumentsCard({ client, siteId, canWrite, act, download, upload 
 }
 
 export function MaintenanceCard({ client, siteId, devices, workOrders, canWrite, act }: { client: Client; siteId: string; devices: { id: string; label: string }[]; workOrders: { id: string; title: string; state: string }[]; canWrite: boolean; act: Act }) {
-  const [plans, reload] = useJson<{ data: any[] }>(client, `/v1/maintenance/plans?energySiteId=${siteId}`, []);
+  const [plans, reload, state] = useJson<{ data: any[] }>(client, `/v1/maintenance/plans?energySiteId=${siteId}`, []);
   const [f, setF] = useState<Record<string, string>>({ kind: 'preventive', everyDays: '90', firstDueOn: new Date(Date.now() + 14 * 86_400_000).toISOString().slice(0, 10) });
   const [open, setOpen] = useState(false);
   const openWos = workOrders.filter((w) => w.state !== 'DONE' && w.state !== 'CANCELLED');
@@ -99,7 +119,8 @@ export function MaintenanceCard({ client, siteId, devices, workOrders, canWrite,
     <div style={card}>
       <h2 style={h2}>Preventive maintenance</h2>
       <p style={note}>Plans create work orders seven days before each due date. Only people allowed to work on this site can be assigned.</p>
-      {!plans?.data.length ? <p style={{ margin: '0 0 8px', font: '400 13px Archivo,sans-serif', color: '#5F6270' }}>No plans.</p> : null}
+      <DataState state={state} label="Preventive maintenance" retry={reload} />
+      {plans && !plans.data.length ? <p style={{ margin: '0 0 8px', font: '400 13px Archivo,sans-serif', color: '#5F6270' }}>No plans.</p> : null}
       {(plans?.data ?? []).map((p) => (
         <div key={p.id} style={row}>
           <div><div style={{ font: '500 13px Archivo,sans-serif' }}>{p.title}</div><div style={meta}>{String(p.kind).replace('_', ' ')} · every {p.everyDays} days · next due {p.nextDueOn}</div></div>
@@ -124,11 +145,11 @@ export function MaintenanceCard({ client, siteId, devices, workOrders, canWrite,
 
 function Assign({ client, workOrders, act }: { client: Client; workOrders: { id: string; title: string }[]; act: Act }) {
   const [wo, setWo] = useState(workOrders[0]?.id ?? '');
-  const [people, reload] = useJson<{ data: { userId: string; name: string; role: string }[] }>(client, wo ? `/v1/work-orders/${wo}/assignees` : null, []);
-  void reload;
+  const [people, reload, state] = useJson<{ data: { userId: string; name: string; role: string }[] }>(client, wo ? `/v1/work-orders/${wo}/assignees` : null, []);
   return (
     <div style={{ marginTop: '14px' }}>
       <div style={{ font: '600 13px Archivo,sans-serif' }}>Assign a technician</div>
+      <DataState state={state} label="Technicians" retry={reload} />
       <div style={{ marginTop: '8px', display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'end' }}>
         <label style={lbl}>Work order<select value={wo} onChange={(e) => setWo(e.target.value)} style={input}>{workOrders.map((w) => <option key={w.id} value={w.id}>{w.title}</option>)}</select></label>
         <label style={lbl}>Technician<select id="assignee" defaultValue="" style={input}><option value="">Choose…</option>{(people?.data ?? []).map((p) => <option key={p.userId} value={p.userId}>{p.name} · {p.role.replace(/_/g, ' ')}</option>)}</select></label>
@@ -159,13 +180,14 @@ export function AlarmActions({ client, siteId, alarms, canWrite, act }: { client
 
 export function HistoryCard({ client, devices }: { client: Client; devices: { id: string; label: string }[] }) {
   const [dev, setDev] = useState(devices[0]?.id ?? '');
-  const [hist] = useJson<{ events: { at: string; type: string; title: string; detail: string }[] }>(client, dev ? `/v1/energy/devices/${dev}/history` : null, []);
+  const [hist, reload, state] = useJson<{ events: { at: string; type: string; title: string; detail: string }[] }>(client, dev ? `/v1/energy/devices/${dev}/history` : null, []);
   const col: Record<string, [string, string]> = { work_order: ['#EEF1FE', '#2B54D8'], alarm: ['#FDF1EF', '#8E2B20'], document: ['#F3F1EC', '#54576A'] };
   return (
     <div style={card}>
       <h2 style={h2}>Equipment service history</h2>
       <label style={{ ...lbl, marginBottom: '8px' }}>Equipment<select value={dev} onChange={(e) => setDev(e.target.value)} style={input}>{devices.map((d) => <option key={d.id} value={d.id}>{d.label}</option>)}</select></label>
-      {!hist?.events.length ? <p style={{ margin: 0, font: '400 13px Archivo,sans-serif', color: '#5F6270' }}>No service events recorded.</p> : null}
+      <DataState state={state} label="Equipment history" retry={reload} />
+      {hist && !hist.events.length ? <p style={{ margin: 0, font: '400 13px Archivo,sans-serif', color: '#5F6270' }}>No service events recorded.</p> : null}
       {(hist?.events ?? []).slice(0, 12).map((e, i) => (
         <div key={i} style={row}>
           <div style={{ minWidth: 0 }}><div style={{ font: '500 13px/1.45 Archivo,sans-serif' }}>{e.title}</div><div style={meta}>{String(e.at).slice(0, 10)} · {e.detail}</div></div>
@@ -183,7 +205,7 @@ const REPORT_KINDS = [
 ] as const;
 
 export function ScheduleReport({ client, siteId, canWrite, act }: { client: Client; siteId: string; canWrite: boolean; act: Act }) {
-  const [s, reload] = useJson<{ data: { id: string; cadence: string; kind?: string; nextRunOn: string }[] }>(client, `/v1/reports/schedules?energySiteId=${siteId}`, []);
+  const [s, reload, state] = useJson<{ data: { id: string; cadence: string; kind?: string; nextRunOn: string }[] }>(client, `/v1/reports/schedules?energySiteId=${siteId}`, []);
   const [busy, setBusy] = useState('');
   // Other report kinds open as print-ready HTML (Print → Save as PDF). Delivery is download only.
   const open = async (kind: string) => {
@@ -203,6 +225,7 @@ export function ScheduleReport({ client, siteId, canWrite, act }: { client: Clie
       <div role="group" aria-label="Other client reports" style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
         {REPORT_KINDS.map((k) => <button key={k.kind} onClick={() => void open(k.kind)} disabled={busy === k.kind} aria-busy={busy === k.kind} style={btn}>{busy === k.kind ? 'Preparing…' : k.label}</button>)}
       </div>
+      <DataState state={state} label="Report schedules" retry={reload} />
       {(s?.data ?? []).map((x) => <div key={x.id} style={meta}>Scheduled {x.cadence} {x.kind && x.kind !== 'performance' ? `${x.kind} ` : ''}report · next on {x.nextRunOn} (stored under Documents; email delivery disabled)</div>)}
       {canWrite && !has('monthly') ? <button onClick={() => void act('sched', () => client.request('POST', '/v1/reports/schedules', { energySiteId: siteId, cadence: 'monthly' }), 'Monthly report scheduled.').then(reload)} style={{ ...btn, marginTop: '6px', marginRight: '6px' }}>Schedule monthly report</button> : null}
       {canWrite && !has('annual') ? <button onClick={() => void act('sched-annual', () => client.request('POST', '/v1/reports/schedules', { energySiteId: siteId, cadence: 'annual', kind: 'annual' }), 'Annual review scheduled.').then(reload)} style={{ ...btn, marginTop: '6px' }}>Schedule annual review</button> : null}

@@ -9,6 +9,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { handleBff, hsts, proxyApi } from '../../tools/bff.mjs';
+import { demoStatus } from '../../tools/demo-status.mjs';
 
 const root = fileURLToPath(new URL('./', import.meta.url));
 const APP = path.join(root, 'dist');
@@ -45,6 +46,10 @@ export function createServer({ env = process.env.TROPOS_ENV || 'development' } =
     if (pathname.split('/').some((seg) => seg.startsWith('.'))) return reply(404, 'text/plain', 'Not found');
     if (!['GET', 'HEAD'].includes(req.method)) return reply(405, 'text/plain', 'Method not allowed', { Allow: 'GET, HEAD' });
     if (pathname === '/healthz') return reply(200, 'application/json', JSON.stringify({ status: 'ok', profile: demo ? 'demo' : env }), { 'Cache-Control': 'no-store' });
+    if (pathname === '/demo/status') {
+      if (!demo || process.env.NODE_ENV === 'production') return reply(404, 'text/plain', 'Not found');
+      return reply(200, 'application/json', JSON.stringify(await demoStatus()), { 'Cache-Control': 'no-store' });
+    }
     // Prototypes, the legacy console and the demo landing page exist only in the demo profile.
     if (!demo && (pathname === '/live' || pathname === '/start.html' || pathname === '/start.js' || pathname === '/prototype' || pathname.startsWith('/prototype/'))) return reply(404, 'text/plain', 'Not found');
     if (pathname === '/live') return reply(302, 'text/plain', 'Live console', { Location: '/prototype/live.html' });

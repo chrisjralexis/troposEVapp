@@ -306,7 +306,9 @@ test('Experience Centre links every app and demonstration role', async ({ page }
   await expect(page.getByRole('heading', { name: 'Tropos Driver' })).toBeVisible();
   await expect(page.getByText('CORE API ONLINE')).toBeVisible();
   await expect(page.getByRole('link', { name: /REAP asset manager/ })).toHaveAttribute('href', /:5174\/\?as=energy\.manager%40example\.invalid$/);
-  await expect(page.getByRole('link', { name: 'Open Driver' })).toHaveAttribute('href', /:8081\/$/);
+  await expect(page.getByRole('link', { name: 'Open Tropos Driver' })).toHaveAttribute('href', /:8081\/$/);
+  await expect(page.locator('#build-info')).toContainText('Ecosystem');
+  for (const id of ['operations', 'energy', 'driver', 'transition']) await expect(page.locator(`#health-${id}`)).toHaveText('ONLINE');
   await page.getByRole('link', { name: /Tropos platform admin/ }).click();
   await expect(page.getByRole('heading', { name: 'Organisations' })).toBeVisible();
   await expect(page.getByText('MVP', { exact: true })).toHaveCount(0); // release-planning tags are not shown in the live console
@@ -405,7 +407,7 @@ test('Phase 6.4: the Experience Centre reaches all five products; refresh keeps 
   // Operations (same origin), Energy, Driver and Transition on their own ports, and Tropos Core status.
   await expect(page.getByRole('link', { name: /Tropos platform admin/ })).toHaveAttribute('href', /^\/\?role=admin/);
   await expect(page.getByRole('link', { name: /REAP asset manager/ })).toHaveAttribute('href', /:5174\//);
-  await expect(page.getByRole('link', { name: 'Open Driver' })).toHaveAttribute('href', /:8081\/$/);
+  await expect(page.getByRole('link', { name: 'Open Tropos Driver', exact: true })).toHaveAttribute('href', /:8081\/$/);
   await expect(page.getByRole('link', { name: /Statistics officer/ }).first()).toHaveAttribute('href', /:5176\/\?as=transition\.viewer%40example\.invalid/);
   const ready = page.getByRole('link', { name: /Tropos Core readiness/ });
   await expect(ready).toHaveAttribute('href', '/api/readyz');

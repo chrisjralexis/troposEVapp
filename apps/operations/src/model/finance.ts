@@ -6,9 +6,19 @@ import { sumMoney, type MoneyLike } from './format';
 export interface SiteRevenue { gross: MoneyLike | null; net: MoneyLike | null; tax: MoneyLike | null; energyKwh: number }
 export interface PaymentRecord { refunded: MoneyLike | null }
 
+/** Decimal XCD input, not parseFloat's permissive prefix parsing or silent cent rounding. */
+export function parseTariffMinor(input: string): number | null {
+  const text = input.trim().replace(',', '.');
+  if (!/^(?:\d+(?:\.\d{1,2})?|\.\d{1,2})$/.test(text)) return null;
+  const value = Math.round(Number(text) * 100);
+  return Number.isFinite(value) && value >= 0 && value <= 1000 ? value : null;
+}
+
 export function revenueSummary(sites: SiteRevenue[], payments: PaymentRecord[]) {
   const gross = sumMoney(sites.map((r) => r.gross)), net = sumMoney(sites.map((r) => r.net)), tax = sumMoney(sites.map((r) => r.tax));
-  const complete = !gross.mixed && !gross.missing && gross.total != null && !net.mixed && !tax.mixed;
+  const complete = !gross.mixed && !gross.missing && gross.total != null &&
+    !net.mixed && !net.missing && net.total != null && !tax.mixed && !tax.missing && tax.total != null &&
+    gross.currency === net.currency && gross.currency === tax.currency;
   // Refunds: only those actually made (amount > 0), per currency; VAT-inclusive.
   const refunds = sumMoney(payments.map((p) => p.refunded).filter((m): m is MoneyLike => !!m && m.amountMinor > 0));
   return {

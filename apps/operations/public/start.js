@@ -8,6 +8,29 @@
     const app = a.dataset.app;
     a.href = (app === 'energy' || app === 'driver' || app === 'transition') && a.dataset.as ? `${base(app)}/?as=${encodeURIComponent(a.dataset.as)}${a.dataset.hash ?? ''}` : app === 'api' ? `/api${a.dataset.path}` : base(app) + '/';
   }
-  const mark = (el, ok, text) => { el.className = `pill ${ok ? 'up' : 'down'}`; el.innerHTML = `<i></i>${text}`; };
-  fetch('/api/healthz').then((r) => mark(document.getElementById('api'), r.ok, r.ok ? 'CORE API ONLINE' : 'CORE API UNAVAILABLE'))
-    .catch(() => mark(document.getElementById('api'), false, 'CORE API UNAVAILABLE'));
+  const mark = (el, ok, text) => {
+    if (!el) return;
+    el.className = `pill ${ok ? 'up' : 'down'}`;
+    el.textContent = text;
+  };
+  const refreshStatus = async () => {
+    try {
+      const r = await fetch('/demo/status', { cache: 'no-store', signal: AbortSignal.timeout(5000) });
+      if (!r.ok) throw new Error('Status unavailable');
+      const status = await r.json();
+      for (const app of status.apps) {
+        mark(document.getElementById(`health-${app.id}`), app.available, app.available ? 'ONLINE' : 'UNAVAILABLE');
+        const badge = document.getElementById(`health-${app.id}`);
+        if (badge) badge.title = `${app.name} ${app.version} · server reachability checked ${status.checkedAt}`;
+      }
+      const api = status.apps.find((app) => app.id === 'api');
+      mark(document.getElementById('api'), api?.available, api?.available ? 'CORE API ONLINE' : 'CORE API UNAVAILABLE');
+      document.getElementById('build-info').textContent = `Ecosystem ${status.version} · Commit ${status.commit ?? 'unavailable'}${status.dirty ? ' (uncommitted changes)' : ''} · ${status.apps.map((app) => `${app.name} ${app.version}`).join(' · ')}`;
+    } catch {
+      mark(document.getElementById('api'), false, 'STATUS UNAVAILABLE');
+      for (const id of ['operations', 'energy', 'driver', 'transition']) mark(document.getElementById(`health-${id}`), false, 'UNKNOWN');
+      document.getElementById('build-info').textContent = 'Application status and build reference unavailable. Checks will retry automatically.';
+    }
+  };
+  refreshStatus();
+  setInterval(() => { if (!document.hidden) refreshStatus(); }, 15000);

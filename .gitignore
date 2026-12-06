@@ -64,3 +64,11 @@ apps/operations/dist/
 backups/
 # Phase 6.7: approved public-data snapshots kept on this machine only (not cleared for the public repository)
 data/public-local/
+
+# Generated QA screenshots and browser-run evidence
+/generated-artifacts/
+
+# Private workspace instructions, asset records and uploaded briefs
+/.agents/
+/.local/
+/attached_assets/

@@ -1,7 +1,7 @@
 // Tropos Energy — REAP technical services: structured inspections, findings, follow-up work orders,
 // closure evidence, risk acceptance and warranty claims. Same card/pill/type system as the design.
 import { useState } from 'react';
-import { btn, card, dark, h2, input, lbl, meta, note, pill, row, useJson } from './EnergyExtras';
+import { btn, card, dark, DataState, h2, input, lbl, meta, note, pill, row, useJson } from './EnergyExtras';
 
 type Client = { request: <T = any>(m: 'GET' | 'POST', p: string, b?: unknown) => Promise<T> };
 type Act = (key: string, fn: () => Promise<unknown>, ok: string) => Promise<void>;
@@ -15,9 +15,9 @@ const P = ({ k, m }: { k: string; m: Record<string, [string, string]> }) => { co
 const grid = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(min(100%,160px),1fr))', gap: '10px', alignItems: 'end', marginTop: '10px' } as const;
 
 export function InspectionsCard({ client, siteId, devices, canRecord, canDecide, act, upload }: { client: Client; siteId: string; devices: Device[]; canRecord: boolean; canDecide: boolean; act: Act; upload: (findingId: string, file: File) => Promise<string | null> }) {
-  const [list, reload] = useJson<{ data: any[] }>(client, `/v1/inspections?energySiteId=${siteId}`, []);
+  const [list, reload, state] = useJson<{ data: any[] }>(client, `/v1/inspections?energySiteId=${siteId}`, []);
   const [openId, setOpenId] = useState<string | null>(null);
-  const [detail, reloadDetail] = useJson<any>(client, openId ? `/v1/inspections/${openId}` : null, []);
+  const [detail, reloadDetail, detailState] = useJson<any>(client, openId ? `/v1/inspections/${openId}` : null, []);
   const [form, setForm] = useState<null | 'inspection' | 'finding'>(null);
   const [f, setF] = useState<Record<string, string>>({ kind: 'thermal_drone', performedOn: new Date().toISOString().slice(0, 10), defectClass: 'hotspot', severity: 'major' });
   const set = (k: string) => (e: { target: { value: string } }) => setF((x) => ({ ...x, [k]: e.target.value }));
@@ -34,7 +34,9 @@ export function InspectionsCard({ client, siteId, devices, canRecord, canDecide,
     <div style={card}>
       <h2 style={h2}>Inspections</h2>
       <p style={note}>Structured findings with equipment, location, severity and ΔT. Each finding can raise a corrective work order; closing needs evidence. Thermography below 600 W/m² is flagged.</p>
-      {!list ? <p style={meta}>Loading…</p> : !list.data.length ? <p style={meta}>No inspections recorded.</p> : null}
+      <DataState state={state} label="Inspections" retry={reload} />
+      <DataState state={detailState} label="Inspection findings" retry={reloadDetail} />
+      {list && !list.data.length ? <p style={meta}>No inspections recorded.</p> : null}
       {(list?.data ?? []).map((i) => (
         <div key={i.id}>
           <div style={row}>
@@ -109,7 +111,7 @@ export function InspectionsCard({ client, siteId, devices, canRecord, canDecide,
 const NEXT: Record<string, string[]> = { draft: ['submitted', 'closed'], submitted: ['approved', 'rejected'], approved: ['replaced', 'closed'], rejected: ['closed'], replaced: ['closed'], closed: [] };
 
 export function WarrantyCard({ client, siteId, devices, canWrite, act }: { client: Client; siteId: string; devices: Device[]; canWrite: boolean; act: Act }) {
-  const [list, reload] = useJson<{ data: any[] }>(client, `/v1/warranty-claims?energySiteId=${siteId}`, []);
+  const [list, reload, state] = useJson<{ data: any[] }>(client, `/v1/warranty-claims?energySiteId=${siteId}`, []);
   const [f, setF] = useState<Record<string, string>>({ deviceId: devices[0]?.id ?? '' });
   const [open, setOpen] = useState(false);
   const label = (id: string) => devices.find((d) => d.id === id)?.label ?? id;
@@ -128,7 +130,8 @@ export function WarrantyCard({ client, siteId, devices, canWrite, act }: { clien
     <div style={card}>
       <h2 style={h2}>Warranty claims</h2>
       <p style={note}>Track claims with the manufacturer. A replacement is added to the asset register; the old unit stays on record as decommissioned.</p>
-      {!list ? <p style={meta}>Loading…</p> : !list.data.length ? <p style={meta}>No claims.</p> : null}
+      <DataState state={state} label="Warranty claims" retry={reload} />
+      {list && !list.data.length ? <p style={meta}>No claims.</p> : null}
       {(list?.data ?? []).map((w) => (
         <div key={w.id} style={row}>
           <div><div style={{ font: '600 13px Archivo,sans-serif' }}>{label(w.deviceId)}</div><div style={meta}>{w.faultDescription}{w.manufacturerRef ? ` · ref ${w.manufacturerRef}` : ''}</div></div>

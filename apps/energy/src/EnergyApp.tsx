@@ -265,7 +265,7 @@ export function EnergyApp() {
     return {
       id: x.id, kind: KIND[x.kind] ?? x.kind, make: x.manufacturer, model: x.model, status: st, bg: devStyle[st]![0], fg: devStyle[st]![1],
       route: integ ? `${integ.paths.join(' or ')} · vendor access: ${integ.status === 'verify' ? 'to verify' : integ.status}` : 'No telemetry path — nameplate data only',
-      extra: `${x.serial ? 'S/N ' + x.serial + ' · ' : ''}${w}`, warnFg: x.warrantyState === 'expired' ? '#8E2B20' : x.warrantyState === 'expiring' ? '#7A4E06' : '#5F6270',
+      extra: `${x.serial ? 'S/N ' + x.serial + ' · ' : ''}${x.capacityKwh != null ? x.capacityKwh + ' kWh · ' : ''}${w}`, warnFg: x.warrantyState === 'expired' ? '#8E2B20' : x.warrantyState === 'expiring' ? '#7A4E06' : '#5F6270',
       canEdit: writeEnergy && !isPlanned,
       toggleLabel: x.status === 'faulted' ? 'Mark in service' : 'Mark faulted',
       toggle: () => act('dev-' + x.id, () => client.request('POST', `/v1/energy/devices/${x.id}/update`, { status: x.status === 'faulted' ? 'in_service' : 'faulted' }), `${KIND[x.kind] ?? x.kind} ${x.model} updated.`),
@@ -374,7 +374,7 @@ export function EnergyApp() {
     ingestDetail: (ingestAdapters.find((a) => a.key === (draft.ingestAdapter ?? ingestAdapters[0]?.key)) ?? ingestAdapters[0])?.detail ?? '',
     submitDevice: onSite(() => act('device', () => client.request('POST', `/v1/energy/sites/${d!.id}/devices`, {
       kind: draft.kind ?? 'inverter', manufacturer: (draft.manufacturer ?? '').trim(), model: (draft.model ?? '').trim(), serial: (draft.serial ?? '').trim(),
-      adapter: draft.adapter ?? 'none', ...(draft.ratedKw ? { ratedKw: Number(draft.ratedKw) } : {}), ...(draft.warrantyUntil ? { warrantyUntil: draft.warrantyUntil } : {}),
+      adapter: isPlanned ? 'none' : draft.adapter ?? 'none', ...(draft.ratedKw ? { ratedKw: Number(draft.ratedKw) } : {}), ...(draft.kind === 'battery' && draft.capacityKwh ? { capacityKwh: Number(draft.capacityKwh) } : {}), ...(draft.warrantyUntil ? { warrantyUntil: draft.warrantyUntil } : {}),
     }), 'Equipment added to the asset register.')),
     submitWo: onSite(() => act('wo', () => client.request('POST', '/v1/work-orders', {
       energySiteId: d!.id, kind: draft.woKind ?? 'inspection', title: (draft.woTitle ?? '').trim(), ...(draft.woDue ? { dueOn: draft.woDue } : {}), ...(draft.woDevice ? { deviceId: draft.woDevice } : {}),
@@ -394,12 +394,12 @@ export function EnergyApp() {
     portfolioExtras: can('energy.write') ? (ui.form === 'site-new'
       ? <SiteForm mode="create" tenants={[...new Map((me?.tenants ?? []).filter((t) => t.role === 'energy_manager' || t.role === 'platform_admin').map((t) => [t.id, { id: t.id, name: t.name }])).values()]}
           onCancel={() => setUi((u) => ({ ...u, form: null }))}
-          onSave={(f) => void act('site', () => client.request('POST', '/v1/energy/sites', { tenantId: f.tenantId, portfolio: f.portfolio, id: f.id, name: f.name, segment: f.segment, parish: f.parish, lat: Number(f.lat), lng: Number(f.lng), dcKwp: Number(f.dcKwp), refYieldPerDay: Number(f.refYieldPerDay || 4.4), ...(f.commissionedOn ? { commissionedOn: f.commissionedOn } : {}) }), 'Site registered.')} />
+          onSave={(f) => void act('site', () => client.request('POST', '/v1/energy/sites', { tenantId: f.tenantId, portfolio: f.portfolio, id: f.id, name: f.name, segment: f.segment, parish: f.parish, lat: Number(f.lat), lng: Number(f.lng), dcKwp: Number(f.dcKwp), ...(f.acKw ? { acKw: Number(f.acKw) } : {}), refYieldPerDay: Number(f.refYieldPerDay || 4.4), ...(f.commissionedOn ? { commissionedOn: f.commissionedOn } : {}) }), 'Site registered.')} />
       : <button onClick={() => setUi((u) => ({ ...u, form: 'site-new' }))} style={{ marginTop: '16px', minHeight: '34px', padding: '0 13px', border: '1px solid #174C4F', borderRadius: '8px', background: '#174C4F', color: '#F6F5F2', font: '600 12.5px Archivo,sans-serif', cursor: 'pointer' }}>Register a client site</button>) : null,
     siteExtras: d ? (<>
       {tab === 'overview' && can('energy.write') ? (ui.form === 'site-edit'
-        ? <SiteForm mode="edit" initial={{ name: d.name, dcKwp: String(d.dcKwp), refYieldPerDay: '' }} onCancel={() => setUi((u) => ({ ...u, form: null }))}
-            onSave={(f) => void act('site-edit', () => client.request('POST', `/v1/energy/sites/${d.id}/update`, { name: f.name, dcKwp: Number(f.dcKwp), ...(f.refYieldPerDay ? { refYieldPerDay: Number(f.refYieldPerDay) } : {}) }), 'Site updated.')} />
+        ? <SiteForm mode="edit" initial={{ name: d.name, dcKwp: String(d.dcKwp), acKw: d.acKw == null ? '' : String(d.acKw), refYieldPerDay: '' }} onCancel={() => setUi((u) => ({ ...u, form: null }))}
+            onSave={(f) => void act('site-edit', () => client.request('POST', `/v1/energy/sites/${d.id}/update`, { name: f.name, dcKwp: Number(f.dcKwp), ...(f.acKw ? { acKw: Number(f.acKw) } : {}), ...(f.refYieldPerDay ? { refYieldPerDay: Number(f.refYieldPerDay) } : {}) }), 'Site updated.')} />
         : <button onClick={() => setUi((u) => ({ ...u, form: 'site-edit' }))} style={{ marginTop: '12px', minHeight: '30px', padding: '0 11px', border: '1px solid #D8D5CF', borderRadius: '8px', background: '#fff', font: '600 12px Archivo,sans-serif', cursor: 'pointer' }}>Edit site details</button>) : null}
       <Stack>
         {tab === 'overview' ? <OnboardingCard siteId={d.id} fetcher={fetcher} /> : null}
