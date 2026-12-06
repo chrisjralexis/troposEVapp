@@ -15,7 +15,9 @@ const OPS = 'http://127.0.0.1:3000';
 const ENERGY = 'http://127.0.0.1:5174';
 const TRANSITION = 'http://127.0.0.1:5176';
 const DRIVER = 'http://127.0.0.1:8081/';
-const WIDTHS = [390, 1440] as const;
+// Default: phone and desktop. The full responsive set (320 375 390 430 768 1024 1440 1920) is run with
+// QA_SWEEP_WIDTHS=320,375,390,430,768,1024,1440,1920 (docs/qa/ux-audit.md).
+const WIDTHS = (process.env.QA_SWEEP_WIDTHS ?? '390,1440').split(',').map(Number);
 
 interface Finding { app: string; screen: string; width: number; kind: 'page-error' | 'console-error' | 'http' | 'overflow' | 'no-heading'; detail: string }
 const findings: Finding[] = [];
@@ -142,6 +144,6 @@ test.afterAll(() => {
 
 // The gate: runs last (serial mode) and fails if any screen produced a finding.
 test('QA sweep: no findings on any screen', () => {
-  expect(visited.length).toBeGreaterThan(100);
+  expect(visited.length).toBeGreaterThanOrEqual(79 * WIDTHS.length);
   expect(findings, findings.map((f) => `[${f.kind}] ${f.app} ${f.screen} @${f.width}: ${f.detail}`).join('\n')).toEqual([]);
 });
