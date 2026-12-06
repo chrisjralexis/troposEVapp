@@ -501,7 +501,7 @@ export function registerTransition(app: Hono<Env>, deps: Deps) {
   // ── submissions: CSV → validation → workflow ──
   const Submit = z.object({
     jurisdiction: CODE, agencyId: z.string().max(64), kind: z.enum(DATASET_KINDS), period: PERIOD, title: z.string().min(5).max(200),
-    csv: z.string().min(10).max(2_000_000), sourceStatement: z.string().min(10).max(500), evidenceRef: z.string().max(300).optional(), synthetic: z.boolean(),
+    csv: z.string().min(10).max(2_000_000, 'CSV file larger than 2 MB; split it by period or agency'), sourceStatement: z.string().min(10).max(500), evidenceRef: z.string().max(300).optional(), synthetic: z.boolean(),
   });
   app.post('/v1/transition/submissions', async (c) => {
     const p = requireAuth(c);
@@ -592,7 +592,7 @@ export function registerTransition(app: Hono<Env>, deps: Deps) {
 
   // Validate without storing: row-level issues with correction guidance, the version this would create, and what the
   // indicators would look like (coverage) if this file were published alone for its period.
-  const Preview = z.object({ jurisdiction: CODE, kind: z.enum(DATASET_KINDS), period: PERIOD, csv: z.string().min(10).max(2_000_000), synthetic: z.boolean() });
+  const Preview = z.object({ jurisdiction: CODE, kind: z.enum(DATASET_KINDS), period: PERIOD, csv: z.string().min(10).max(2_000_000, 'CSV file larger than 2 MB; split it by period or agency'), synthetic: z.boolean() });
   app.post('/v1/transition/submissions/preview', async (c) => {
     const p = requireAuth(c);
     const req = await body(c, Preview);

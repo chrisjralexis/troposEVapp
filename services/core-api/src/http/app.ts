@@ -94,7 +94,12 @@ export function createApp(deps: Deps, svc: ChargingService = createChargingServi
   const uploadBody = bodyLimit({ maxSize: 15 * 1024 * 1024, onError: () => { throw new ApiError('unprocessable', 'file larger than 15 MB'); } });
   // Energy CSV import: 8 MB (same limit as the web proxies in tools/bff.mjs).
   const importBody = bodyLimit({ maxSize: 8 * 1024 * 1024, onError: () => { throw new ApiError('unprocessable', 'CSV file larger than 8 MB; split it by period'); } });
-  app.use('/v1/*', (c, next) => (c.req.path === '/v1/documents/upload' ? uploadBody(c, next) : /^\/v1\/energy\/sites\/[^/]+\/import$/.test(c.req.path) ? importBody(c, next) : smallBody(c, next)));
+  // Transition CSV submissions and previews (C.4.3 GOV-01): the schema allows 2 MB of CSV, so the transport limit is
+  // 4 MB (JSON escaping of the CSV). Before, the general 64 KB limit refused any file over about 64 KB.
+  const transitionBody = bodyLimit({ maxSize: 4 * 1024 * 1024, onError: () => { throw new ApiError('unprocessable', 'CSV file larger than 2 MB; split it by period or agency'); } });
+  const TRANSITION_CSV = /^\/v1\/transition\/submissions(\/preview)?$/;
+  app.use('/v1/*', (c, next) => (c.req.path === '/v1/documents/upload' ? uploadBody(c, next) : /^\/v1\/energy\/sites\/[^/]+\/import$/.test(c.req.path) ? importBody(c, next)
+    : TRANSITION_CSV.test(c.req.path) ? transitionBody(c, next) : smallBody(c, next)));
   app.use('/v1/*', async (c, next) => {
     const ip = clientIp(c, deps.cfg.TRUSTED_PROXY_HOPS);
     // Credential-presenting endpoints get a strict per-IP limit; refresh/logout use the general limit.
