@@ -3,11 +3,15 @@
 //   - uncaught page errors and console errors;
 //   - failed API requests (HTTP status >= 400 or network failure);
 //   - horizontal overflow of the page (content wider than the viewport);
-//   - whether a heading is visible (the screen rendered something).
+//   - whether a heading is visible (the screen rendered something);
+//   - axe-core WCAG 2.0/2.1/2.2 A and AA rules, once per screen at the widest width run. Serious and critical
+//     violations are findings; moderate and minor ones are kept in the report. Automated checks are not WCAG
+//     conformance on their own (docs/qa/ux-audit.md lists the manual checks).
 // The screen list is derived from the code (Operations navFor, Energy SITE_TABS, Transition sections, Driver tabs) and
 // is the source of docs/qa/screen-coverage.md. Findings fail the test, so the sweep doubles as a regression gate.
 // Set QA_SWEEP_OUT=/path/report.json to keep a machine-readable report (outside the repository).
 import { test, expect, type Page } from '@playwright/test';
+import AxeBuilder from '@axe-core/playwright';
 import { writeFileSync } from 'node:fs';
 import { navFor } from '../../apps/operations/src/model/screens';
 
@@ -19,7 +23,8 @@ const DRIVER = 'http://127.0.0.1:8081/';
 // QA_SWEEP_WIDTHS=320,375,390,430,768,1024,1440,1920 (docs/qa/ux-audit.md).
 const WIDTHS = (process.env.QA_SWEEP_WIDTHS ?? '390,1440').split(',').map(Number);
 
-interface Finding { app: string; screen: string; width: number; kind: 'page-error' | 'console-error' | 'http' | 'overflow' | 'no-heading'; detail: string }
+interface Finding { app: string; screen: string; width: number; kind: 'page-error' | 'console-error' | 'http' | 'overflow' | 'no-heading' | 'axe'; detail: string }
+const axeMinor: { app: string; screen: string; rule: string; impact: string; nodes: number }[] = [];
 const findings: Finding[] = [];
 const visited: { app: string; screen: string; width: number }[] = [];
 
@@ -53,6 +58,13 @@ async function inspect(page: Page, app: string, screen: string, width: number) {
   const o = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, w: window.innerWidth }));
   if (o.sw > o.w + 1) findings.push({ app, screen, width, kind: 'overflow', detail: `content ${o.sw}px wide in a ${o.w}px viewport` });
   if (!(await page.locator('h1, h2, [role="heading"]').first().isVisible().catch(() => false))) findings.push({ app, screen, width, kind: 'no-heading', detail: 'no visible heading' });
+  if (width === Math.max(...WIDTHS)) {
+    const r = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze();
+    for (const v of r.violations) {
+      if (v.impact === 'serious' || v.impact === 'critical') findings.push({ app, screen, width, kind: 'axe', detail: `${v.id} (${v.impact}) ×${v.nodes.length}: ${v.nodes[0]?.target.join(' ')}`.slice(0, 220) });
+      else axeMinor.push({ app, screen, rule: v.id, impact: String(v.impact), nodes: v.nodes.length });
+    }
+  }
 }
 
 test.describe.configure({ mode: 'serial' });
@@ -136,7 +148,7 @@ for (const width of WIDTHS) {
 }
 
 test.afterAll(() => {
-  if (process.env.QA_SWEEP_OUT) writeFileSync(process.env.QA_SWEEP_OUT, JSON.stringify({ visited, findings }, null, 2));
+  if (process.env.QA_SWEEP_OUT) writeFileSync(process.env.QA_SWEEP_OUT, JSON.stringify({ visited, findings, axeMinor }, null, 2));
   // Summary in the test log (synthetic data only; no secrets).
   console.log(`QA sweep: ${visited.length} screen visits, ${findings.length} findings`);
   for (const f of findings) console.log(`  [${f.kind}] ${f.app} ${f.screen} @${f.width}: ${f.detail}`);

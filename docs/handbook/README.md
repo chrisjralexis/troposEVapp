@@ -32,6 +32,7 @@ Status on 3 December 2026 (Phase 6.3, branch `feature/tropos-phase6.3-handover`)
 11. [Technical debt and outstanding development](11-technical-debt.md)
 12. [Onboarding: first-day checklist and first-week plan](12-onboarding.md)
 13. [Commercial launch prerequisites](13-launch-prerequisites.md)
+14. [Design language](14-design-language.md)
 
 ### Products
 
@@ -66,6 +67,7 @@ Other documents may summarise these topics, but they must link here rather than 
 | Release candidate and consolidation of the pull requests | [docs/66-release-candidate.md](../66-release-candidate.md) |
 | Deployment instructions | [docs/67-deployment-runbook.md](../67-deployment-runbook.md), summarised in [09-deployment.md](09-deployment.md) |
 | Commercial launch prerequisites | [13-launch-prerequisites.md](13-launch-prerequisites.md) |
+| Design language (colours, type, patterns) | [14-design-language.md](14-design-language.md); tokens in `packages/shared/src/design-tokens.ts` |
 | Decisions required from REAP | [13-launch-prerequisites.md §2](13-launch-prerequisites.md#2--decisions-required-from-reap) |
 | Roles, permissions, capabilities, settings | [docs/57-reference.md](../57-reference.md) (generated) |
 | Schema | [reference/schema.md](reference/schema.md) (generated) |
