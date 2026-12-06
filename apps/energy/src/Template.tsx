@@ -567,6 +567,7 @@ export function Template({ v }: { v: V }) {
                         <label style={lbl}>Day<input type="date" value={v.ingestDate} onChange={v.set('ingestDate')} style={input} /></label>
                         <button type="submit" disabled={v.busy === 'ingest'} style={btnDark}>Simulate payload</button>
                       </form>
+                      {v.ingestDetail ? <p style={{ ...note, marginTop: '6px' }}>Adapter: {v.ingestDetail}</p> : null}
                       <div style={{ marginTop: '12px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
                         {v.noRaw ? <p style={{ margin: 0, font: '400 13px Archivo,sans-serif', color: '#5F6270' }}>No payloads received for this site yet.</p> : null}
                         {(v.rawRows ?? []).map((r: any, i: number) => (
