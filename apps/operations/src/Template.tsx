@@ -27,7 +27,7 @@ import { Readiness } from './views/Readiness';
 import { FleetAccess } from './views/FleetAccess';
 import { Notice } from './views/Notice';
 import { Audit } from './views/Audit';
-import { CsmsReview, PaymentReconciliation, PublicChargingContext, PlatformApprovals, PlatformIncidents, PlatformIntegrations, PlatformSubscriptions, PlatformTerritories } from './PlatformConsole';
+import { CsmsReview, FleetVehicleOnboarding, PaymentReconciliation, PublicChargingContext, PlatformApprovals, PlatformIncidents, PlatformIntegrations, PlatformSubscriptions, PlatformTerritories } from './PlatformConsole';
 import { Disputes } from './views/Disputes';
 import { Support } from './views/Support';
 import { National } from './views/National';
@@ -47,6 +47,7 @@ export function Template({ v }: { v: V }) {
           </span>
           <span style={{ "marginLeft": "auto", "display": "flex", "gap": "8px", "flexWrap": "wrap" }}>
 {v.isDemo ? (<>
+            <a href="/start.html" style={{ "alignSelf": "center", "font": "600 12px Archivo,sans-serif", "color": "#174C4F" }}>Back to the Experience Centre</a>
             <button onClick={v.openTests} style={{ "height": "28px", "padding": "0 11px", "border": "1px solid #174C4F", "background": "#174C4F", "color": "#F1F5F3", "borderRadius": "7px", "font": "600 12px Archivo,sans-serif", "cursor": "pointer" }}>
               {"Test script · "}{v.testsDoneCount}{"/"}{v.testsTotal}
             </button>
@@ -215,6 +216,7 @@ export function Template({ v }: { v: V }) {
             </div>
             {v.vFleetOverview ? <FleetOverview v={v} /> : null}
             {v.vVehicles ? <Vehicles v={v} /> : null}
+            {v.vVehicles && v.console && v.canWriteVehicles ? <div style={{ marginTop: '14px' }}><FleetVehicleOnboarding {...v.console} /></div> : null}
             {v.vSchedule ? <Schedule v={v} /> : null}
             {v.vDepot ? <Depot v={v} /> : null}
             {v.vCosts ? <Costs v={v} /> : null}

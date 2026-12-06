@@ -23,7 +23,7 @@ TOKEN=$(curl -s -X POST localhost:4000/v1/auth/dev-login -H "content-type: appli
 curl -s localhost:4000/v1/sites -H "authorization: Bearer $TOKEN" | jq '.[0] | {id, name}'
 ```
 
-**Operations:** 228.
+**Operations:** 232.
 
 ## System and identity (20)
 
@@ -98,7 +98,7 @@ curl -s localhost:4000/v1/sites -H "authorization: Bearer $TOKEN" | jq '.[0] | {
 | POST | `/v1/wallet/topups` | Top up via payment sandbox (idempotent) |  | 201 402 | [charging.ts](../../../services/core-api/src/modules/charging.ts) |
 | POST | `/v1/wallet/topups/checkout` | Start a hosted-checkout wallet top-up. Auth: bearer. Idempotent (idempotencyKey). Card details are entered on the provider's page; the wallet is credited ONLY by a signed capture webhook, never by the redirect back to the app. Poll /v1/payments/{id}/status. |  | 201 400 401 409 | [payments.ts](../../../services/core-api/src/modules/payments.ts) |
 
-## Charging, sites and vehicles (39)
+## Charging, sites and vehicles (43)
 
 | Method | Path | Purpose | Query | Responses | Implemented in |
 |---|---|---|---|---|---|
@@ -121,6 +121,10 @@ curl -s localhost:4000/v1/sites -H "authorization: Bearer $TOKEN" | jq '.[0] | {
 | GET | `/v1/fleet/readiness` | Fleet readiness — consented SoC (DataPoint), freshness, assignment requirement, live charging, calculated status; access is audited |  | 200 | [fleet.ts](../../../services/core-api/src/modules/fleet.ts) |
 | GET | `/v1/fleet/schedule` | Advisory fleet charging schedule (latest start meeting each departure; prefers windows outside the 17-21 h evening peak). Vehicles without battery data are NO DATA, never guessed. controlEnabled is always false |  | 200 | [planning.ts](../../../services/core-api/src/modules/planning.ts) |
 | POST | `/v1/fleet/schedule/accept` | Record advisory plans for vehicles (fleet.schedule; audited). Does not start charging |  | 201 422 | [planning.ts](../../../services/core-api/src/modules/planning.ts) |
+| POST | `/v1/fleet/vehicles` | Register a fleet vehicle (vehicles.write in the organisation): validated make/model/plate/battery/inlet, optional VIN and department; duplicate plate (per organisation) or VIN refused; counts against the licensed vehicle quantity and needs the fleet product; audited; telematics not connected |  | 201 400 403 409 | [fleet-onboarding.ts](../../../services/core-api/src/modules/fleet-onboarding.ts) |
+| POST | `/v1/fleet/vehicles/{id}/archive` | Archive a fleet vehicle: ends its assignment, frees its plate and VIN and its licence slot; history kept; audited |  | 200 404 | [fleet-onboarding.ts](../../../services/core-api/src/modules/fleet-onboarding.ts) |
+| POST | `/v1/fleet/vehicles/{id}/update` | Edit a fleet vehicle (same validation and duplicate rules); audited |  | 200 404 409 | [fleet-onboarding.ts](../../../services/core-api/src/modules/fleet-onboarding.ts) |
+| POST | `/v1/fleet/vehicles/import` | CSV fleet import: every row validated (schema, duplicates in file and organisation, department names, licence headroom); dryRun reports only; otherwise all rows or none, in one transaction; max 500 rows |  | 200 201 403 409 422 | [fleet-onboarding.ts](../../../services/core-api/src/modules/fleet-onboarding.ts) |
 | GET | `/v1/me/favourites` | The caller's favourite charging sites (private to them) |  | 200 | [driver.ts](../../../services/core-api/src/modules/driver.ts) |
 | POST | `/v1/me/favourites` | Add or remove a favourite ({siteId, favourite}); only sites the caller can see; at most 100 |  | 200 404 | [driver.ts](../../../services/core-api/src/modules/driver.ts) |
 | POST | `/v1/me/profile` | Update the caller's display name, phone and locale |  | 200 | [privacy.ts](../../../services/core-api/src/modules/privacy.ts) |

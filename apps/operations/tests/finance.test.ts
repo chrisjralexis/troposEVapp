@@ -1,7 +1,7 @@
 // Phase 6.2 §11: finance and reconciliation view models.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { caseEventText, reconExceptions, resolutionHint, revenueSummary, type CaseEvent } from '../src/model/finance';
+import { caseEventText, parseTariffMinor, reconExceptions, resolutionHint, revenueSummary, type CaseEvent } from '../src/model/finance';
 
 const X = (m: number) => ({ amountMinor: m, currency: 'XCD' });
 const site = (g: number, n: number, t: number) => ({ gross: X(g), net: X(n), tax: X(t), energyKwh: 10 });
@@ -23,6 +23,27 @@ test('VAT-inclusive refunds are subtracted from gross only, never from the ex-VA
 test('mixed site currencies give no total', () => {
   const r = revenueSummary([site(100, 90, 10), { gross: { amountMinor: 100, currency: 'BBD' }, net: null, tax: null, energyKwh: 5 }], []);
   assert.deepEqual([r.complete, r.gross, r.energyKwh], [false, null, 15]);
+});
+
+test('C.2 a missing net amount never becomes a partial financial total', () => {
+  const r = revenueSummary([site(11500, 10000, 1500), { gross: X(23000), net: null, tax: X(3000), energyKwh: 20 }], []);
+  assert.deepEqual([r.complete, r.net, r.grossAfterRefunds], [false, null, null]);
+});
+
+test('C.2 a missing tax amount never becomes a partial financial total', () => {
+  const r = revenueSummary([site(11500, 10000, 1500), { gross: X(23000), net: X(20000), tax: null, energyKwh: 20 }], []);
+  assert.deepEqual([r.complete, r.tax, r.grossAfterRefunds], [false, null, null]);
+});
+
+test('C.2 inconsistent component currencies never become a financial total', () => {
+  const r = revenueSummary([{ gross: X(11500), net: { amountMinor: 10000, currency: 'BBD' }, tax: X(1500), energyKwh: 10 }], []);
+  assert.equal(r.complete, false);
+  assert.equal(r.grossAfterRefunds, null);
+});
+
+test('C.2 tariff input is an entire decimal amount, not a numeric prefix or silently rounded fraction', () => {
+  for (const input of ['9.87invalid', '1.999', '1e1', '', ' ', '-1', '10.01', '1.2.3']) assert.equal(parseTariffMinor(input), null, input);
+  assert.deepEqual(['0', '1.25', '1,25', '.50', '10.00'].map(parseTariffMinor), [0, 125, 125, 50, 1000]);
 });
 
 test('reconciliation exceptions include unknown outcomes with the action to take', () => {

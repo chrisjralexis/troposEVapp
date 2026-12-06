@@ -29,6 +29,7 @@ import { registerEnergy } from '../modules/energy';
 import { registerHostReports, registerReports } from '../modules/reports';
 import { registerSupport } from '../modules/support';
 import { registerNetwork } from '../modules/network';
+import { registerFleetOnboarding } from '../modules/fleet-onboarding';
 import { registerFleet } from '../modules/fleet';
 import { registerIdentity } from '../modules/identity';
 import { registerAssets } from '../modules/assets';
@@ -162,6 +163,7 @@ export function createApp(deps: Deps, svc: ChargingService = createChargingServi
   registerSupport(app, deps);
   registerNetwork(app, deps);
   registerFleet(app, deps);
+  registerFleetOnboarding(app, deps);
   registerIdentity(app, deps);
   registerAssets(app, deps);
   registerEnergyOnboarding(app, deps);

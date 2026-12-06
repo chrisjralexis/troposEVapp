@@ -33,11 +33,25 @@ export const DATA_BASIS_NOTE: Record<DataBasis, string> = {
   measured: 'Telemetry received from the site integration.',
 };
 
+const PROV_ORDER = ['measured', 'reported', 'calculated', 'estimated', 'simulated'] as const;
+/**
+ * Provenance of one interval for the KPI calculator (DATA-01, Phase C.2.2C). Before: the row's `source` was passed
+ * as-is, so simulated rows (quality 'simulated', source 'measured') produced a Generation KPI labelled "measured"
+ * under a "synthetic" data basis. Now: the weakest of the row's source, its quality ('simulated' beats everything)
+ * and any per-channel provenance (migration 0024), the same rule the site summary already applies per channel.
+ */
+export function intervalProvenance(r: Row): (typeof PROV_ORDER)[number] {
+  const marks: string[] = [r.quality === 'simulated' ? 'simulated' : String(r.source ?? 'measured')];
+  const ch = (r.channel_provenance ?? {}) as Record<string, { source?: string; quality?: string }>;
+  for (const v of Object.values(ch)) marks.push(v?.quality === 'simulated' ? 'simulated' : String(v?.source ?? 'measured'));
+  return PROV_ORDER[Math.max(...marks.map((m) => Math.max(0, PROV_ORDER.indexOf(m as never))))]!;
+}
+
 /** Performance indicators for one site row (joined with its territory) over [from, to). Used by the API and client reports. */
 export async function sitePerformance(q: Queryable, s: Row, from: Date, to: Date) {
   const days = (to.getTime() - from.getTime()) / 86_400_000;
   const data = {
-    iv: (await q.query<Row>(`SELECT interval_start, generation_kwh, consumption_kwh, grid_import_kwh, grid_export_kwh, battery_charge_kwh, battery_discharge_kwh, poa_irradiation_kwh_m2, source, quality
+    iv: (await q.query<Row>(`SELECT interval_start, generation_kwh, consumption_kwh, grid_import_kwh, grid_export_kwh, battery_charge_kwh, battery_discharge_kwh, poa_irradiation_kwh_m2, source, quality, channel_provenance
       FROM energy_intervals WHERE energy_site_id=$1 AND interval_start >= $2 AND interval_start < $3`, [s.id, from.toISOString(), to.toISOString()])).rows,
     devices: (await q.query<Row>(`SELECT id, kind, capacity_kwh FROM energy_devices WHERE energy_site_id=$1 AND decommissioned_on IS NULL`, [s.id])).rows,
     alarms: (await q.query<Row>(`SELECT device_id, severity, raised_at, cleared_at FROM alarms WHERE energy_site_id=$1 AND raised_at < $3 AND (cleared_at IS NULL OR cleared_at >= $2)`, [s.id, from.toISOString(), to.toISOString()])).rows,
@@ -50,10 +64,11 @@ export async function sitePerformance(q: Queryable, s: Row, from: Date, to: Date
   const kpis = planned ? [] : computePerformance({
     dcKwp: num(s.dc_kwp), days, refYieldPerDay: num(s.ref_yield_kwh_per_kwp_day), timeZone: String(s.timezone ?? s.territory_timezone ?? 'UTC'),
     intervals: data.iv.map((r) => ({ t: new Date(r.interval_start as string).getTime(), gen: n(r.generation_kwh), cons: n(r.consumption_kwh), imp: n(r.grid_import_kwh), exp: n(r.grid_export_kwh),
-      bch: n(r.battery_charge_kwh), bdis: n(r.battery_discharge_kwh), poa: n(r.poa_irradiation_kwh_m2), source: r.source as 'measured', missing: r.quality === 'missing' || r.quality === 'suspect' })),
+      bch: n(r.battery_charge_kwh), bdis: n(r.battery_discharge_kwh), poa: n(r.poa_irradiation_kwh_m2), source: intervalProvenance(r), missing: r.quality === 'missing' || r.quality === 'suspect' })),
     inverterCount: inverters.size, batteryUsableKwh: battery || null,
     inverterFaults: data.alarms.filter((a) => inverters.has(a.device_id as string) && (a.severity === 'major' || a.severity === 'critical'))
       .map((a) => ({ raisedAt: new Date(a.raised_at as string).getTime(), clearedAt: a.cleared_at ? new Date(a.cleared_at as string).getTime() : null })),
+    alarmSource: s.record_kind === 'synthetic' ? 'simulated' : 'measured',
     alarms: data.alarms.map((a) => ({ severity: a.severity as string, raisedAt: new Date(a.raised_at as string).getTime(), clearedAt: a.cleared_at ? new Date(a.cleared_at as string).getTime() : null })),
     tariffs: { importMinorPerKwh: n(s.import_tariff_minor_per_kwh), exportMinorPerKwh: n(s.export_credit_minor_per_kwh), confirmed: !!s.tariffs_confirmed },
     emissionFactorKgPerKwh: factor?.gridKgCo2PerKwh ?? null, periodEnd: to.getTime(),

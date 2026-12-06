@@ -306,7 +306,9 @@ test('Experience Centre links every app and demonstration role', async ({ page }
   await expect(page.getByRole('heading', { name: 'Tropos Driver' })).toBeVisible();
   await expect(page.getByText('CORE API ONLINE')).toBeVisible();
   await expect(page.getByRole('link', { name: /REAP asset manager/ })).toHaveAttribute('href', /:5174\/\?as=energy\.manager%40example\.invalid$/);
-  await expect(page.getByRole('link', { name: 'Open Driver' })).toHaveAttribute('href', /:8081\/$/);
+  await expect(page.getByRole('link', { name: 'Open Tropos Driver' })).toHaveAttribute('href', /:8081\/$/);
+  await expect(page.locator('#build-info')).toContainText('Ecosystem');
+  for (const id of ['operations', 'energy', 'driver', 'transition']) await expect(page.locator(`#health-${id}`)).toHaveText('ONLINE');
   await page.getByRole('link', { name: /Tropos platform admin/ }).click();
   await expect(page.getByRole('heading', { name: 'Organisations' })).toBeVisible();
   await expect(page.getByText('MVP', { exact: true })).toHaveCount(0); // release-planning tags are not shown in the live console
@@ -405,7 +407,7 @@ test('Phase 6.4: the Experience Centre reaches all five products; refresh keeps 
   // Operations (same origin), Energy, Driver and Transition on their own ports, and Tropos Core status.
   await expect(page.getByRole('link', { name: /Tropos platform admin/ })).toHaveAttribute('href', /^\/\?role=admin/);
   await expect(page.getByRole('link', { name: /REAP asset manager/ })).toHaveAttribute('href', /:5174\//);
-  await expect(page.getByRole('link', { name: 'Open Driver' })).toHaveAttribute('href', /:8081\/$/);
+  await expect(page.getByRole('link', { name: 'Open Tropos Driver', exact: true })).toHaveAttribute('href', /:8081\/$/);
   await expect(page.getByRole('link', { name: /Statistics officer/ }).first()).toHaveAttribute('href', /:5176\/\?as=transition\.viewer%40example\.invalid/);
   const ready = page.getByRole('link', { name: /Tropos Core readiness/ });
   await expect(ready).toHaveAttribute('href', '/api/readyz');
@@ -538,6 +540,37 @@ test('Phase 6.7.3: operator sees public charging context apart from managed char
   await expect(row).toContainText('NEVER VERIFIED');
   await expect(row.getByRole('button')).toHaveCount(0); // no start, reset or any command
   await expect(page.getByText(/2 further listings are held back/)).toBeVisible();
+  const r = await new AxeBuilder({ page }).include('[data-testid="console"]').withTags(['wcag2a', 'wcag2aa']).analyze();
+  expect(r.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical')).toEqual([]);
+});
+
+// ── Phase C.2.2D: customer fleet vehicle registration (C2-WF-01) ──
+test('C.2.2D: fleet manager registers a vehicle and checks a CSV file; problems are listed by line and nothing half-imports', async ({ page }) => {
+  await page.goto(`${OPS}/?role=fleet`);
+  await signedIn(page);
+  await page.getByRole('button', { name: /^Vehicles/ }).first().click();
+  const reg = page.getByRole('region', { name: 'Register a vehicle' });
+  await expect(reg).toBeVisible({ timeout: 20_000 });
+  const plate = `E2E ${Date.now().toString().slice(-6)}`;
+  await reg.getByLabel('Plate').fill(plate);
+  await reg.getByLabel('Make').fill('Synthetic');
+  await reg.getByLabel('Model').fill('E2E Van');
+  await reg.getByLabel('Battery (kWh)').fill('60');
+  await reg.getByRole('button', { name: 'Register vehicle' }).click();
+  await expect(page.getByText(new RegExp(`${plate} registered\\. No telematics connected yet`))).toBeVisible();
+  await reg.getByLabel('Plate').fill(plate);
+  await reg.getByLabel('Make').fill('Synthetic');
+  await reg.getByLabel('Model').fill('E2E Van');
+  await reg.getByLabel('Battery (kWh)').fill('60');
+  await reg.getByRole('button', { name: 'Register vehicle' }).click();
+  await expect(page.getByText(/already registered in this organisation/)).toBeVisible(); // duplicate refused by Core
+  const csv = page.getByRole('region', { name: 'Import vehicles from CSV' });
+  await csv.getByLabel('Or paste').fill(`plate,make,model,battery_kwh,inlet\n${plate},Synthetic,Van,60,CCS2\nE2E OK1,Synthetic,Van,999,CCS2\n`);
+  await csv.getByRole('button', { name: 'Check file' }).click();
+  const problems = page.getByRole('table', { name: 'CSV problems' });
+  await expect(problems).toContainText('already registered');
+  await expect(problems.getByRole('row', { name: /^3 / })).toContainText('batteryKwh');
+  await expect(csv.getByRole('button', { name: /^Import/ })).toBeDisabled();
   const r = await new AxeBuilder({ page }).include('[data-testid="console"]').withTags(['wcag2a', 'wcag2aa']).analyze();
   expect(r.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical')).toEqual([]);
 });

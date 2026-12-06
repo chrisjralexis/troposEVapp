@@ -5,7 +5,9 @@
 // estimate is "estimated"; anything that cannot be computed from the available data is null with a
 // reason ("unavailable"), never a default.
 
-export type Provenance = 'measured' | 'reported' | 'calculated' | 'estimated' | 'unavailable';
+// 'simulated' (DATA-01, Phase C.2.2C): produced by a simulator or demo seed. Weaker than every real class, so any
+// indicator that depends on a simulated input is labelled simulated, never measured.
+export type Provenance = 'measured' | 'reported' | 'calculated' | 'estimated' | 'simulated' | 'unavailable';
 import { localHour } from './data-precedence';
 
 export interface KpiMethod { id: string; name: string; unit: string; formula: string; period: string; provenance: Exclude<Provenance, 'unavailable'>; requires: string; standard?: string }
@@ -39,10 +41,13 @@ export interface PerformanceInput {
   timeZone: string;
   /** Each channel is independent: null = not provided for that interval (never treated as zero).
    *  `missing` excludes the whole interval (explicit gap or suspect data). `source` is the row's provenance. */
-  intervals: { t: number; gen: number | null; cons: number | null; imp: number | null; exp: number | null; bch: number | null; bdis: number | null; poa: number | null; missing: boolean; source?: 'measured' | 'reported' | 'calculated' | 'estimated' }[];
+  intervals: { t: number; gen: number | null; cons: number | null; imp: number | null; exp: number | null; bch: number | null; bdis: number | null; poa: number | null; missing: boolean; source?: 'measured' | 'reported' | 'calculated' | 'estimated' | 'simulated' }[];
   inverterCount: number; batteryUsableKwh: number | null;
   inverterFaults: { raisedAt: number; clearedAt: number | null }[];
   alarms: { severity: string; raisedAt: number; clearedAt: number | null }[];
+  /** Where the alarms came from. 'simulated' for a synthetic demo site (DATA-01): fault counts and availability
+   *  derived from simulated alarms are labelled simulated, not measured. Default 'measured'. */
+  alarmSource?: 'measured' | 'simulated';
   tariffs: { importMinorPerKwh: number | null; exportMinorPerKwh: number | null; confirmed: boolean };
   emissionFactorKgPerKwh: number | null;
   periodEnd: number;
@@ -53,7 +58,7 @@ const r1 = (x: number | null) => (x == null ? null : Math.round(x * 10) / 10);
 const total = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
 /** Coverage below which a total is shown with a note, and a ratio between two channels is withheld. */
 export const MIN_COVERAGE = 0.95;
-const ORDER = ['measured', 'reported', 'calculated', 'estimated'] as const;
+const ORDER = ['measured', 'reported', 'calculated', 'estimated', 'simulated'] as const;
 type Iv = PerformanceInput['intervals'][number];
 type Ch = 'gen' | 'cons' | 'imp' | 'exp' | 'bch' | 'bdis' | 'poa';
 
@@ -106,7 +111,7 @@ export function computePerformance(i: PerformanceInput): KpiValue[] {
       const a = Math.max(f.raisedAt, periodStart), b = Math.min(f.clearedAt ?? i.periodEnd, i.periodEnd);
       for (let t = Math.floor(a / 3_600_000) * 3_600_000; t < b; t += 3_600_000) { const h = localHour(t, i.timeZone); if (h >= 6 && h < 18) faultH += (Math.min(b, t + 3_600_000) - Math.max(a, t)) / 3_600_000; }
     }
-    add('inverter_availability', pct(Math.max(0, 1 - faultH / (i.inverterCount * daylightHours))), 'calculated');
+    add('inverter_availability', pct(Math.max(0, 1 - faultH / (i.inverterCount * daylightHours))), i.alarmSource === 'simulated' ? 'simulated' : weakest(dayData, 'calculated'));
   } else add('inverter_availability', null, 'calculated', 'no inverters registered');
   // Import and export are independent channels: one being metered says nothing about the other.
   add('grid_import', I.length ? r1(val(I, 'imp')) : null, weakest(I), I.length ? coverNote(I) : 'no grid import data');
@@ -130,7 +135,7 @@ export function computePerformance(i: PerformanceInput): KpiValue[] {
   add('avoided_emissions', i.emissionFactorKgPerKwh != null && G.length ? Math.round(gen * i.emissionFactorKgPerKwh) : null, 'estimated');
   const anyData = ok.filter((x) => x.gen != null || x.cons != null || x.imp != null || x.exp != null || x.bch != null || x.bdis != null);
   add('data_completeness', i.days > 0 ? pct(Math.min(1, anyData.length / expectedIntervals)) : null, 'calculated');
-  add('fault_history', i.alarms.length, 'measured', (() => {
+  add('fault_history', i.alarms.length, i.alarmSource === 'simulated' ? 'simulated' : 'measured', (() => {
     const cleared = i.alarms.filter((a) => a.clearedAt != null);
     const mttc = cleared.length ? cleared.reduce((s, a) => s + (a.clearedAt! - a.raisedAt), 0) / cleared.length / 3_600_000 : null;
     const by = ['critical', 'major', 'minor', 'info'].map((s) => `${s} ${i.alarms.filter((a) => a.severity === s).length}`).join(', ');

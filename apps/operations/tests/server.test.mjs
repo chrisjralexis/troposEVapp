@@ -8,6 +8,20 @@ after(() => new Promise((r) => server.close(r)));
 const built = existsSync(new URL('../dist/index.html', import.meta.url));
 
 test('health reports the profile', async () => { const r = await fetch(base + '/healthz'); assert.deepEqual(await r.json(), { status: 'ok', profile: 'demo' }); });
+test('demo status reports fixed product health and versions without tenant or credential data', async () => {
+  const r = await fetch(base + '/demo/status?url=http://unintended.invalid', { headers: { authorization: 'Bearer synthetic-status-token', 'x-tropos-tenant': 'synthetic-other-tenant' } });
+  assert.equal(r.status, 200);
+  assert.equal(r.headers.get('cache-control'), 'no-store');
+  const status = await r.json();
+  assert.deepEqual(status.apps.map((app) => app.id), ['operations', 'energy', 'driver', 'transition', 'api']);
+  for (const app of status.apps) {
+    assert.equal(typeof app.available, 'boolean');
+    assert.match(app.version, /^\d+\.\d+\.\d+/);
+  }
+  assert.ok(status.commit === null || /^[a-f0-9]{12,40}$/.test(status.commit));
+  assert.doesNotMatch(JSON.stringify(status), /synthetic-status-token|synthetic-other-tenant|unintended\.invalid|127\.0\.0\.1|DATABASE_URL/);
+  assert.equal((await fetch(base + '/demo/status', { method: 'POST' })).status, 405);
+});
 test('React app served at / with strict CSP (no unsafe-eval)', { skip: !built && 'dist not built' }, async () => {
   const r = await fetch(base + '/'); assert.equal(r.status, 200); assert.match(await r.text(), /<div id="root">/);
   const csp = r.headers.get('content-security-policy'); assert.match(csp, /script-src 'self';/); assert.doesNotMatch(csp, /unsafe-eval/);
@@ -35,7 +49,16 @@ test('staging hides prototypes, the legacy console and the demo landing page', a
   await new Promise((r) => s2.listen(0, '127.0.0.1', r));
   const b2 = 'http://127.0.0.1:' + s2.address().port;
   try {
-    for (const p of ['/prototype/operations.dc.html', '/prototype/', '/live', '/start.html', '/start.js']) assert.equal((await fetch(b2 + p, { redirect: 'manual' })).status, 404, p);
+    for (const p of ['/prototype/operations.dc.html', '/prototype/', '/live', '/start.html', '/start.js', '/demo/status']) assert.equal((await fetch(b2 + p, { redirect: 'manual' })).status, 404, p);
     assert.deepEqual(await (await fetch(b2 + '/healthz')).json(), { status: 'ok', profile: 'staging' });
   } finally { s2.close(); }
+});
+
+test('production disables demo status even if no staging configuration was supplied', async () => {
+  const previous = process.env.NODE_ENV;
+  process.env.NODE_ENV = 'production';
+  const s = createServer();
+  await new Promise((r) => s.listen(0, '127.0.0.1', r));
+  try { assert.equal((await fetch(`http://127.0.0.1:${s.address().port}/demo/status`)).status, 404); }
+  finally { await new Promise((r) => s.close(r)); if (previous === undefined) delete process.env.NODE_ENV; else process.env.NODE_ENV = previous; }
 });

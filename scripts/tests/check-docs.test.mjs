@@ -34,3 +34,15 @@ test('a missing heading, an unknown script and broken Mermaid all fail', () => {
   assert.equal(r.status, 1);
   for (const want of [/a\.md#no-such-heading \(no such heading\)/, /#missing \(no such heading\)/, /npm run nope/, /unbalanced \[\]/, /1 subgraph\(s\) but 0 end/, /unknown diagram type "notADiagram"/]) assert.match(r.stderr, want);
 });
+
+test('Replit platform skills are excluded, while repository documentation is still checked', () => {
+  const ignored = {
+    '.local/skills/example/README.md': '[Platform-only reference](not-installed.md)\nRun `npm run platform-example`.',
+  };
+  const clean = run(tree({ ...ignored, 'README.md': '# Tropos\n' }));
+  assert.equal(clean.status, 0, clean.stderr);
+  const broken = run(tree({ ...ignored, 'docs/application.md': '[Broken Tropos link](missing.md)' }));
+  assert.equal(broken.status, 1);
+  assert.match(broken.stderr, /docs\/application.md → missing.md/);
+  assert.doesNotMatch(broken.stderr, /Platform-only|platform-example|not-installed/);
+});

@@ -17,7 +17,7 @@ export type Unit = (typeof UNITS)[number];
 const COUNT: Record<Unit, string> = {
   site: `SELECT (SELECT count(*) FROM sites WHERE tenant_id=$1) + (SELECT count(*) FROM energy_sites WHERE tenant_id=$1) AS n`,
   charger: `SELECT count(*) AS n FROM chargers WHERE tenant_id=$1 AND lifecycle <> 'retired'`,
-  vehicle: `SELECT count(*) AS n FROM vehicles WHERE tenant_id=$1`,
+  vehicle: `SELECT count(*) AS n FROM vehicles WHERE tenant_id=$1 AND archived_at IS NULL AND owner_user_id IS NULL`, // archived and personal vehicles are not licensed fleet vehicles
   asset: `SELECT count(*) AS n FROM energy_devices WHERE tenant_id=$1 AND decommissioned_on IS NULL`,
   user: `SELECT count(DISTINCT user_id) AS n FROM memberships WHERE tenant_id=$1`,
 };
@@ -30,20 +30,37 @@ export async function currentSubscription(q: Queryable, tenantId: string) {
   return { s, limits: Object.fromEntries(limits.map((l) => [l.unit as string, l.unlimited ? 'unlimited' : num(l.quantity)])) as Partial<Record<Unit, number | 'unlimited'>> };
 }
 
-export type EntitlementReason = 'internal' | 'licensed' | 'unlimited' | 'no_subscription' | 'not_licensed' | 'limit_reached' | 'past_due_grace_ended';
+export type EntitlementReason = 'internal' | 'consumer' | 'first_administrator' | 'licensed' | 'unlimited' | 'no_subscription' | 'not_licensed' | 'feature_not_licensed' | 'limit_reached' | 'past_due_grace_ended';
 export interface EntitlementDecision { allowed: boolean; reason: EntitlementReason; used?: number; limit?: number | null }
 
 /**
  * Explicit entitlement policy for adding ONE more licensed unit (docs/49). Existing units and historical
  * records are never affected. Must run inside the transaction that creates the unit: a per-tenant/unit
  * transaction-scoped advisory lock serialises concurrent creations so a licence cannot be exceeded.
+ *
+ * `features` (Phase C.2.2B, COMM-03 / C2-LIC-03): the unit may be added only if the subscription's plan or bundle
+ * includes at least one of these product features. Quantity alone is not a product right: spare "site" units on a
+ * fleet-only plan do not license an Energy site or a public charging network. Roles are not checked here; they are
+ * authorisation, not subscription rights.
+ *
+ * Users (COMM-02 / C2-LIC-02): a licensed user is a distinct person with at least one membership in the
+ * organisation. Pending invitations are not seats; the seat is taken when the invitation is accepted or a membership
+ * is granted, which is where this check runs. People in the consumer organisation (drivers) are not licensed seats.
  */
-export async function decideEntitlement(q: Queryable, tenantId: string, unit: Unit, now: Date, graceDays: number): Promise<EntitlementDecision> {
+export async function decideEntitlement(q: Queryable, tenantId: string, unit: Unit, now: Date, graceDays: number, features?: Feature[]): Promise<EntitlementDecision> {
   await q.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`entitlement:${tenantId}:${unit}`]);
-  const t = (await q.query<Row>('SELECT billing_class FROM tenants WHERE id=$1', [tenantId])).rows[0];
+  const t = (await q.query<Row>('SELECT billing_class, kind FROM tenants WHERE id=$1', [tenantId])).rows[0];
   if (t?.billing_class === 'internal') return { allowed: true, reason: 'internal' };
+  if (t?.kind === 'consumer' && unit === 'user') return { allowed: true, reason: 'consumer' };
   const sub = (await q.query<Row>(`SELECT * FROM subscriptions WHERE tenant_id=$1 AND status <> 'cancelled'`, [tenantId])).rows[0];
+  // Platform onboarding (POST /v1/tenants) invites the organisation's first administrator before REAP records the
+  // subscription; that one person is allowed so the customer can be set up. Everyone after needs a licensed seat.
+  if (!sub && unit === 'user' && (await countUnit(q, tenantId, 'user')) === 0) return { allowed: true, reason: 'first_administrator' };
   if (!sub) return { allowed: false, reason: 'no_subscription' };
+  if (features?.length) {
+    const have = new Set([sub.plan_id as string, ...((sub.bundle as string[] | null) ?? [])].flatMap((id) => planById(id)?.features ?? []));
+    if (!features.some((f) => have.has(f))) return { allowed: false, reason: 'feature_not_licensed' };
+  }
   if (sub.status === 'past_due') {
     const end = new Date(String(iso(sub.current_period_end))).getTime() + graceDays * 86_400_000;
     if (now.getTime() > end) return { allowed: false, reason: 'past_due_grace_ended' };
@@ -56,17 +73,19 @@ export async function decideEntitlement(q: Queryable, tenantId: string, unit: Un
 }
 
 const REASON_TEXT: Record<EntitlementReason, string> = {
-  internal: 'internal organisation', licensed: 'within licence', unlimited: 'unlimited licence',
+  internal: 'internal organisation', consumer: 'consumer accounts are not licensed seats', first_administrator: 'the organisation\'s first administrator (onboarding)', licensed: 'within licence', unlimited: 'unlimited licence',
+  feature_not_licensed: 'the subscription does not include the product or feature this needs',
   no_subscription: 'the organisation has no active subscription', not_licensed: 'the subscription does not include this unit',
   limit_reached: 'licensed limit reached', past_due_grace_ended: 'the subscription is past due and the grace period has ended',
 };
 
 /** Apply the policy: enforce → refuse (409); report → allow and alert. Never touches existing units. */
-export async function assertWithinLimit(deps: Pick<Deps, 'cfg' | 'now' | 'alerts'>, q: Queryable, tenantId: string, unit: Unit) {
-  const d = await decideEntitlement(q, tenantId, unit, deps.now(), deps.cfg.ENTITLEMENT_GRACE_DAYS);
+export async function assertWithinLimit(deps: Pick<Deps, 'cfg' | 'now' | 'alerts'>, q: Queryable, tenantId: string, unit: Unit, opts: { features?: Feature[] } = {}) {
+  const d = await decideEntitlement(q, tenantId, unit, deps.now(), deps.cfg.ENTITLEMENT_GRACE_DAYS, opts.features);
   if (d.allowed) return d;
-  const msg = `cannot add a ${unit}: ${REASON_TEXT[d.reason]}${d.reason === 'limit_reached' ? ` (${d.used} of ${d.limit})` : ''}; contact REAP to extend the subscription`;
-  if (deps.cfg.ENTITLEMENT_MODE === 'enforce') throw new ApiError('conflict', msg, { reason: d.reason, unit, used: d.used ?? null, limit: d.limit ?? null });
+  const msg = `cannot add a ${unit}: ${REASON_TEXT[d.reason]}${d.reason === 'limit_reached' ? ` (${d.used} of ${d.limit})` : ''}${d.reason === 'feature_not_licensed' ? ` (${opts.features!.join(' or ')})` : ''}; contact REAP to extend the subscription`;
+  // A missing product right is "forbidden" (403); a full quantity or lapsed subscription is a "conflict" (409).
+  if (deps.cfg.ENTITLEMENT_MODE === 'enforce') throw new ApiError(d.reason === 'feature_not_licensed' ? 'forbidden' : 'conflict', msg, { reason: d.reason, unit, used: d.used ?? null, limit: d.limit ?? null });
   deps.alerts.alert(`saas.entitlement.${tenantId}.${unit}`, `[report mode] ${tenantId}: ${msg}`, { reason: d.reason });
   return d;
 }

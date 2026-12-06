@@ -13,6 +13,8 @@
 // driver's vehicle; energy flow. Others remain design samples and say so.
 import { ageLabel, caseRef, caseSla, disputeCounts, evidenceText, refundAmountMinor, refundDecision, slaStyle, supportCasesOf, supportChannel, supportState, supportStateStyle, type SupportCase } from './model/cases';
 import { consolePeriods, lastLocalDays, localDayOf } from './model/periods';
+import { ROLE_CAPABILITY, rolesFor, tenantForRole } from './model/roles';
+export { ROLE_OF, ROLE_CAPABILITY, rolesFor } from './model/roles';
 import { beginSignIn, completeSignIn, createBffSessionHolder, createTroposClient, TroposApiError, type KeyValueStore, type OidcSettings } from '@tropos/api-client';
 
 export type Role = 'fleet' | 'operator' | 'orgrole' | 'ministry' | 'host' | 'admin' | 'driver' | 'energy';
@@ -28,7 +30,7 @@ export const CONNECTED_VIEWS = new Set(['op-overview', 'chargers', 'sessions', '
 
 import { ago, dayHm, dur, getDisplayZone, hm, kwhS, major, monthToDate, pct, setDisplayZone, sumMoney } from './model/format';
 import { revenueByDay, sessionCounts, sessionRow, todayTotals, type OperatorSession } from './model/sessions';
-import { revenueSummary, type PaymentRecord, type SiteRevenue } from './model/finance';
+import { parseTariffMinor, revenueSummary, type PaymentRecord, type SiteRevenue } from './model/finance';
 import { blank, countOf, partialNotice, track, type Availability } from './model/datasets';
 import { chargerStatus, commandPhaseAfterError, fleetCounts, maxPowerKw, statusFamily, type OperatorCharger } from './model/chargers';
 const API = (import.meta.env.VITE_TROPOS_API_URL as string | undefined) ?? '/api';
@@ -77,19 +79,8 @@ export async function signOut() {
   tokens.clear(); saveTokens();
 }
 
-/** Operations roles a membership unlocks (staging shows only these). */
-export const ROLE_OF: Record<string, Role[]> = {
-  charge_operator: ['operator'], fleet_manager: ['fleet'], org_admin: ['orgrole'], gov_analyst: ['ministry'], utility_analyst: ['ministry'],
-  site_host: ['host'], platform_admin: ['admin'], fleet_driver: ['driver'], energy_manager: ['energy'], energy_owner: ['energy'],
-};
-/** Subsystem each Operations role depends on; roles whose subsystem is off in this deployment are not offered. */
-export const ROLE_CAPABILITY: Partial<Record<Role, string>> = { operator: 'charging', fleet: 'fleet', driver: 'fleet', host: 'charging', ministry: 'reporting', admin: 'platform_admin', energy: 'energy_monitoring', orgrole: 'fleet' };
 export async function fetchCapabilities(): Promise<Record<string, { mode: string; label: string }> | null> {
   try { const r = await fetch(`${API}/v1/capabilities`); return r.ok ? ((await r.json()) as { capabilities: Record<string, { mode: string; label: string }> }).capabilities : null; } catch { return null; }
-}
-export function rolesFor(me: any, caps: Record<string, { mode: string }> | null = null): Role[] {
-  const all = [...new Set((me?.memberships ?? []).flatMap((m: any) => ROLE_OF[m.role] ?? []))] as Role[];
-  return caps ? all.filter((r) => !ROLE_CAPABILITY[r] || caps[ROLE_CAPABILITY[r]!]?.mode !== 'off') : all;
 }
 
 export function clientFor(email: string, tenant: string | null) {
@@ -118,6 +109,14 @@ export async function loadLive(role: Role, tenantId: string | null = null, opts:
   }
   const allMe = tenantId ? await clientFor(email, null).me() : me;
   const tenants = [...new Map(allMe.memberships.map((m: any) => [m.tenantId, { id: m.tenantId, name: m.tenantName }])).values()] as { id: string; name: string }[];
+  // The header names one organisation even on first load. Fetch its scoped data,
+  // not all of a multi-organisation member's data under that first organisation's name.
+  // Platform administration intentionally remains global.
+  if (!tenantId && role !== 'admin' && tenants[0]) {
+    tenantId = tenantForRole(role, allMe.memberships);
+    c = clientFor(email, tenantId);
+    me = await c.me();
+  }
   const d: Record<string, any> = {};
   const av: Availability = {};
   const settle = <T>(name: string, p: Promise<T>) => track(av, name, p);
@@ -394,8 +393,8 @@ export function applyLive(out: any, live: Live, h: Helpers): any {
       o.tariffDraft = s.tariffDraft ?? String((cur0.energyPriceMinorPerKwh / 100).toFixed(2));
       o.setTariffDraft = (e: any) => h.setState({ tariffDraft: e.target.value });
       o.publishTariff = async () => {
-        const v = Math.round(parseFloat(String(o.tariffDraft).replace(',', '.')) * 100);
-        if (!Number.isFinite(v) || v < 0 || v > 1000) { h.toast(`Enter a price between 0.00 and 10.00 ${o.tariffCurrency ?? 'EC$'}/kWh.`, 'warn'); return; }
+        const v = parseTariffMinor(String(o.tariffDraft));
+        if (v == null) { h.toast(`Enter a price between 0.00 and 10.00 ${o.tariffCurrency ?? 'EC$'}/kWh, using at most two decimal places.`, 'warn'); return; }
         if (v === cur0.energyPriceMinorPerKwh) { h.toast('That is the price already in force. Change it before publishing a new version.', 'info'); return; }
         try { await h.client.publishTariff(tSiteId!, { energyPriceMinorPerKwh: v, idleFeeMinorPerMin: cur0.idleFeeMinorPerMin, idleGraceMin: cur0.idleGraceMin, sessionFeeMinor: cur0.sessionFeeMinor, reason: 'Published from Tropos Operations' });
           h.toast(`New tariff version published for ${o.tariffSiteName}. Drivers see it immediately.`); h.setState({ tariffDraft: undefined }); h.reload(); } catch (e) { fail(e); }
@@ -433,6 +432,9 @@ export function applyLive(out: any, live: Live, h: Helpers): any {
       L('Energy cost, card fees, host share', 'Not yet recorded in Tropos Core — add supplier and settlement data', '—'),
     ];
     o.refunds = !revenueKnown || R.refunds == null ? '—' : money(R.refunds, 2);
+    // Sales are not a provider settlement-due balance. Core does not supply that
+    // aggregate; never retain the design prototype's 8,240 under a live account.
+    o.settlementsDue = '—';
   }
 
   // ── Fleet manager ──
@@ -816,8 +818,10 @@ export function applyLive(out: any, live: Live, h: Helpers): any {
       deactivate: async (userId: string) => { try { await h.client.request('POST', `/v1/users/${userId}/deactivate`, { reason: 'Deactivated from Users & access' }); h.toast('Access removed. Their sessions were revoked.'); h.reload(); } catch (e) { fail(e); } },
     };
   }
+  // Fleet registration panel (C.2.2D) only for people who may register vehicles; Core checks again on every request.
+  o.canWriteVehicles = (live.me.permissions ?? []).includes('vehicles.write');
   // Self-loading screens (platform console, reconciliation): they fetch through the same session-bound client.
-  o.console = { client: h.client, toast: h.toast, userId: live.me.user.id,
+  o.console = { client: h.client, toast: h.toast, userId: live.me.user.id, tenantId: live.tenantId,
     tenants: live.role === 'admin' ? (d.tenants as any[]).map((t) => ({ id: t.id, name: t.name })) : live.tenants };
   if (live.role === 'admin') o.onboard = {
     // Phase 6.5: plans may be unavailable (null). An empty list with a flag, never a crash of the whole console.

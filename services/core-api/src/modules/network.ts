@@ -49,6 +49,9 @@ export function registerNetwork(app: Hono<Env>, deps: Deps) {
     await deps.db.tx({ tenantIds: [req.tenantId], userId: p.userId }, async (q) => {
       const exists = (await q.query<Row>('SELECT 1 FROM sites WHERE id=$1', [req.id])).rows[0];
       if (exists) throw new ApiError('conflict', 'site id already exists');
+      // C2-LIC-01: sites are a licensed quantity. A public site needs the charging-network product; a restricted site
+      // (for example a private fleet depot) is allowed under either the charging-network or the fleet product.
+      await assertWithinLimit(deps, q, req.tenantId, 'site', { features: req.access === 'public' ? ['ops.charging_network'] : ['ops.charging_network', 'ops.fleet'] });
       await q.query(`INSERT INTO sites (id,tenant_id,network,name,address,parish,lat,lng,access,lifecycle,hours,amenities,access_note,data_source) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'planned',$10,$11,$12,'reported')`,
         [req.id, req.tenantId, req.network, req.name, req.address, req.parish, req.lat, req.lng, req.access, req.hours, req.amenities, req.accessNote ?? null]);
       await audit(q, c, { tenantId: req.tenantId, action: 'site.created', category: 'config', targetType: 'site', targetId: req.id });
@@ -59,12 +62,15 @@ export function registerNetwork(app: Hono<Env>, deps: Deps) {
   app.post('/v1/sites/:id/chargers', async (c) => {
     const p = requireAuth(c);
     const req = await body(c, ChargerCreate);
-    const site = (await deps.db.sys((q) => q.query<Row>('SELECT id, tenant_id FROM sites WHERE id=$1', [c.req.param('id')]))).rows[0];
+    const site = (await deps.db.sys((q) => q.query<Row>('SELECT id, tenant_id, access FROM sites WHERE id=$1', [c.req.param('id')]))).rows[0];
     if (!site || !hasPerm(p, 'sites.write', site.tenant_id as string) || !siteAllowed(p, 'sites.write', site.tenant_id as string, site.id as string)) throw notFound('site');
     const id = `chg_${newId('x').slice(2, 14)}`;
     await deps.db.tx({ tenantIds: [site.tenant_id as string], userId: p.userId }, async (q) => {
       if ((await q.query<Row>('SELECT 1 FROM chargers WHERE ocpp_id=$1', [req.ocppId])).rows[0]) throw new ApiError('conflict', 'OCPP id already registered');
-      await assertWithinLimit(deps, q, site.tenant_id as string, 'charger');
+      // C2-LIC-03: a new charger on a public site is public-network operation (charging-network product); on a
+      // restricted site (private fleet depot) the fleet product also licenses it. Existing chargers, sessions and
+      // history are never touched by a plan change: this runs only when a charger is added.
+      await assertWithinLimit(deps, q, site.tenant_id as string, 'charger', { features: site.access === 'public' ? ['ops.charging_network'] : ['ops.charging_network', 'ops.fleet'] });
       await q.query(`INSERT INTO chargers (id,tenant_id,site_id,ocpp_id,protocol,adapter,vendor,model,lifecycle) VALUES ($1,$2,$3,$4,$5,'sim.ocpp16',$6,$7,'registered')`,
         [id, site.tenant_id, site.id, req.ocppId, req.protocol, req.vendor ?? null, req.model ?? null]);
       for (const [i, k] of req.connectors.entries())

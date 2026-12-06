@@ -34,7 +34,22 @@ async function readBody(req, limit) {
 
 export async function proxyApi(req, res, pathname, apiBase) {
   const qs = req.url.includes('?') ? req.url.slice(req.url.indexOf('?')) : '';
-  const target = new URL(pathname.replace(/^\/api/, '') + qs, apiBase);
+  let target;
+  try {
+    const upstream = new URL(apiBase);
+    const relative = pathname.replace(/^\/api/, '');
+    // Decoded //host and /\host paths are URL authorities, not API paths.
+    // Validate before reading a body or attaching credentials.
+    if (!pathname.startsWith('/api/') || !/^\/(?!\/)/.test(relative) ||
+        /[\\\u0000-\u0020\u007f]/.test(relative) ||
+        !['http:', 'https:'].includes(upstream.protocol) || upstream.username || upstream.password) throw new Error('invalid target');
+    target = new URL(relative + qs, upstream);
+    if (target.origin !== upstream.origin || target.username || target.password) throw new Error('foreign target');
+  } catch {
+    req.resume();
+    res.writeHead(400, { ...securityHeaders, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+    return res.end(JSON.stringify({ error: { code: 'bad_request', message: 'Invalid API path', correlationId: 'proxy' } }));
+  }
   const body = await readBody(req, pathname === '/api/v1/documents/upload' ? MAX_UPLOAD : IMPORT_PATH.test(pathname) ? MAX_IMPORT : MAX_BODY);
   if (body === null) {
     // Close the connection: the client may still be sending, so this socket cannot be reused for keep-alive.
@@ -44,7 +59,8 @@ export async function proxyApi(req, res, pathname, apiBase) {
   const fwd = { 'content-type': req.headers['content-type'] || 'application/json', 'x-forwarded-for': forwardedFor(req) };
   for (const h of ['authorization', 'x-tropos-tenant', 'x-correlation-id', 'accept', 'x-filename']) if (req.headers[h]) fwd[h] = req.headers[h];
   try {
-    const r = await fetch(target, { method: req.method, headers: fwd, body: ['GET', 'HEAD'].includes(req.method) ? undefined : body });
+    // No redirect may carry a bearer token or request body to another destination.
+    const r = await fetch(target, { method: req.method, headers: fwd, body: ['GET', 'HEAD'].includes(req.method) ? undefined : body, redirect: 'error' });
     const out = { ...securityHeaders, ...hsts(), 'Content-Type': r.headers.get('content-type') || 'application/json', 'Cache-Control': 'no-store' };
     // x-report-sha256: the digest a client acknowledges a report against (must survive the proxy).
     for (const h of ['x-correlation-id', 'content-disposition', 'content-security-policy', 'x-report-sha256']) { const v = r.headers.get(h); if (v) out[h] = v; }
@@ -80,7 +96,7 @@ export async function handleBff(req, res, pathname, opts) {
   const { name, attrs } = cookieSettings(opts.secureCookies);
   const setCookie = (token, maxAgeS) => `${name}=${encodeURIComponent(token)}; ${attrs}; Max-Age=${maxAgeS}`;
   const clearCookie = `${name}=; ${attrs}; Max-Age=0`;
-  const core = (path, init) => fetch(new URL(path, opts.apiBase), { ...init, headers: { 'content-type': 'application/json', 'x-forwarded-for': forwardedFor(req), ...(init.headers || {}) } });
+  const core = (path, init) => fetch(new URL(path, opts.apiBase), { ...init, redirect: 'error', headers: { 'content-type': 'application/json', 'x-forwarded-for': forwardedFor(req), ...(init.headers || {}) } });
   const maxAge = (s) => Math.max(60, Math.floor((Date.parse(s.refreshExpiresAt) - Date.now()) / 1000));
   const body = await readBody(req, 16 * 1024);
   if (body === null) { send(413, { error: { code: 'bad_request' } }); return true; }

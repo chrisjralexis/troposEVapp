@@ -1,0 +1,54 @@
+# Remaining developer work (living register)
+
+Work a professional team still needs to do before controlled production, with indicative effort.
+
+**About the estimates:** they are in engineer-days for an experienced full-stack engineer who knows TypeScript and PostgreSQL. They are planning ranges, not quotes, and exclude procurement, legal and vendor lead times.
+
+**Classification:**
+- **Tested:** implemented and independently tested.
+- **Partial:** implemented, partially tested.
+- **Simulated:** prototype or simulated.
+- **Blocked:** blocked externally.
+- **Not built:** not implemented.
+
+## A · Required before controlled production
+
+| # | Item | Today | Needs | Estimate |
+|---|---|---|---|---|
+| A1 | Identity provider (OIDC) with MFA for privileged roles | Partial: OIDC code path and BFF tested with a mock IdP; no real IdP | Choose and configure the IdP; register redirect URIs per app and environment; MFA policy; test login, refresh and revocation end to end | 5–8 |
+| A2 | Payment provider | Simulated: sandbox capture, refunds, reconciliation | Provider agreement; real checkout and webhooks with signature verification; settlement import; PCI scope review; production key handling | 10–15 |
+| A3 | Charger connectivity (OCPP via CitrineOS) | Simulated: OCPP simulator and CSMS frame ingestion tested | Real hardware bench tests, firmware matrix, failure recovery on site; commissioning procedure | 10–20, plus hardware |
+| A4 | Invitation and notification e-mail/SMS delivery | Not built (tokens returned in development only) | Transactional e-mail/SMS provider, templates, bounce handling | 3–5 |
+| A5 | Trial-expiry and pre-subscription seat policy (POLICY-01/02) | Decision pending | Owner decision; then about 1 day to apply in `decideEntitlement`, plus tests | 1–2 after the decision |
+| A6 | Hosting, staging and production | Partial: Docker image and container smoke test in CI; runbooks exist | Provision staging and production (database, object storage, secrets, monitoring); first deployment rehearsal; backup restore in the target environment | 8–12 |
+| A7 | Security review and penetration test | Partial: internal reviews, RLS tests, secret scanning | Independent penetration test; fix findings | 5–10, plus vendor |
+| A8 | Native apps (Driver) | Partial: web export tested; EAS configuration checked | Apple and Google developer accounts, signing, store listings, real-device testing on iOS and Android | 8–12 |
+
+## B · Product completion
+
+| # | Item | Today | Estimate |
+|---|---|---|---|
+| B1 | Host agreement and revenue-share onboarding (C2-WF-02) | Not built (statements exist) | 4–6 |
+| B2 | Planned-site nameplate registration (WORKFLOW-01) | Decision pending; guard kept | 2–3 after the decision |
+| B3 | Transition commercial catalogue entry | Not in catalogue (owner decision; no prices) | 1–2 after the decision |
+| B4 | Live public data: NASA POWER, Open Charge Map | Blocked: hosts unreachable, no OCM key; adapters fixture-tested | 3–5 once reachable, plus licence reviews |
+| B5 | OEM telematics | Simulated provider only | 10+ per OEM programme |
+| B6 | Charging interruption/reconnect, maintenance lifecycle, case assignment and failed-job-retry journeys end to end (C2-QA-01) | Partial (unit and API tests) | 4–6 |
+
+## C · Programme phases not yet executed (this brief)
+
+- C.3 Driver assessment.
+- C.4 Transition assessment.
+- C.5 ecosystem integration and UX.
+- D commercial readiness and handover.
+
+See `development-progress.md` for status.
+
+## D · Technical debt (known)
+
+| Item | Note |
+|---|---|
+| Operations views are design ports with inline styles | Kept on purpose (design fidelity). A shared token layer exists for Energy and Transition; Operations adoption would be incremental |
+| `services/core-api/src/modules/*` route modules are large | Split by sub-domain when next touched; routes are covered by the OpenAPI contract test |
+| Three moderate dependency advisories (reported in Replit Phase A) | Not re-audited in C.2.2; run `npm audit` and assess before release |
+| Entitlement enforcement defaults to report mode outside production | Intended; staging should run `ENTITLEMENT_MODE=enforce` for acceptance |

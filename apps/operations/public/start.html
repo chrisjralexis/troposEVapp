@@ -4,6 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <meta name="robots" content="noindex" />
+<link rel="icon" href="/assets/reap-mark.png" />
 <title>Tropos Experience Centre · Tropos Systems</title>
 <meta name="description" content="Tropos Systems — Intelligence. Integration. Transformation. Development and evaluation entry point for Tropos Operations, Energy, Driver and Transition." />
 <style>
@@ -55,6 +56,7 @@
     <div class="hero">
       <h1>One platform for EV charging, fleets and renewable energy assets.</h1>
       <p>Open the real applications below. They share one Tropos Core API and one synthetic database, so a change made in one app shows up in the others.</p>
+      <p id="build-info" role="status" style="margin-top:12px;font-size:12px">Checking application versions and source commit…</p>
     </div>
   </div>
 </header>
@@ -69,10 +71,10 @@
 
   <section class="apps" aria-label="Applications">
     <article class="card">
-      <div class="head"><span class="kicker">MOBILE · DRIVERS</span></div>
+      <div class="head"><span class="kicker">MOBILE · DRIVERS</span><span id="health-driver" class="pill wait" role="status">CHECKING</span></div>
       <h2>Tropos Driver</h2>
       <p>Find chargers on the map, start a simulated session, pay from the wallet, manage vehicles and receipts.</p>
-      <a class="btn" data-app="driver" href="#">Open Driver</a>
+      <a class="btn" data-app="driver" href="#">Open Tropos Driver</a>
       <ul class="roles">
         <li><a data-app="driver" data-as="driver.demo@example.invalid" href="#">Demo driver <small>wallet · 2 vehicles</small></a></li>
         <li><a data-app="driver" data-as="driver3@example.invalid" href="#">New EV owner <small>no vehicle yet</small></a></li>
@@ -80,9 +82,10 @@
       </ul>
     </article>
     <article class="card">
-      <div class="head"><span class="kicker">WEB · CHARGING & FLEETS</span></div>
+      <div class="head"><span class="kicker">WEB · CHARGING & FLEETS</span><span id="health-operations" class="pill wait" role="status">CHECKING</span></div>
       <h2>Tropos Operations</h2>
       <p>Charging network, tariffs, refunds and reconciliation; fleets and departments; public-sector insight.</p>
+      <a class="btn" href="/?role=operator">Open Tropos Operations</a>
       <ul class="roles">
         <li><a href="/?role=operator">Charge operator <small>REAP network</small></a></li>
         <li><a href="/?role=fleet">Fleet manager <small>GoG fleet</small></a></li>
@@ -92,9 +95,10 @@
       </ul>
     </article>
     <article class="card">
-      <div class="head"><span class="kicker">WEB · SOLAR & STORAGE</span></div>
+      <div class="head"><span class="kicker">WEB · SOLAR & STORAGE</span><span id="health-energy" class="pill wait" role="status">CHECKING</span></div>
       <h2>Tropos Energy</h2>
       <p>Portfolio monitoring with data provenance, equipment, inspections, work orders, warranty and client reports.</p>
+      <a class="btn" data-app="energy" data-as="energy.manager@example.invalid" href="#">Open Tropos Energy</a>
       <ul class="roles">
         <li><a data-app="energy" data-as="energy.manager@example.invalid" href="#">REAP asset manager <small>all sites</small></a></li>
         <li><a data-app="energy" data-as="technician@example.invalid" href="#">O&amp;M technician <small>1 site</small></a></li>
@@ -103,8 +107,9 @@
       </ul>
     </article>
     <article class="card">
-      <div class="head"><span class="kicker">WEB · GOVERNMENT &amp; REGIONAL</span></div>
+      <div class="head"><span class="kicker">WEB · GOVERNMENT &amp; REGIONAL</span><span id="health-transition" class="pill wait" role="status">CHECKING</span></div>
       <h2>Tropos Transition</h2>
+      <a class="btn" data-app="transition" data-as="transition.viewer@example.invalid" href="#">Open Tropos Transition</a>
       <p>Energy transition and climate intelligence: national dashboard, project register, NDC tracker, data submissions with review and approval, and regional comparison. Submitted datasets are synthetic; the Public data section shows real published statistics.</p>
       <ul class="roles">
         <li><a data-app="transition" data-as="transition.publisher@example.invalid" data-tr-as="transition.publisher@example.invalid" href="#">Ministry energy director <small>Grenada · publisher</small></a></li>

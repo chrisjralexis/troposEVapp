@@ -10,7 +10,9 @@ import { readdirSync, readFileSync, statSync, existsSync } from 'node:fs';
 import { join, dirname, resolve, relative } from 'node:path';
 
 const root = resolve(process.env.DOCS_ROOT ?? new URL('..', import.meta.url).pathname); // DOCS_ROOT: tests only
-const SKIP = new Set(['node_modules', '.git', 'dist', 'dist-demo', 'dist-live', 'playwright-report', 'test-results', '.expo']);
+// Replit's .local directory contains platform-provided skills, not Tropos docs.
+// Their links and example scripts are outside this repository's control.
+const SKIP = new Set(['node_modules', '.git', '.local', 'dist', 'dist-demo', 'dist-live', 'playwright-report', 'test-results', '.expo']);
 const files = [];
 (function walk(d) {
   for (const n of readdirSync(d)) {

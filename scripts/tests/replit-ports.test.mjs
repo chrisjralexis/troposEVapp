@@ -34,3 +34,11 @@ test('the handbook Replit table matches .replit', () => {
   const rows = Object.fromEntries([...md.matchAll(/^\| (\d{4}) \| (\d+) \|/gm)].map((m) => [m[1], m[2]]));
   assert.deepEqual(rows, replit);
 });
+
+test('the Energy browser-test listener is explicitly local-only', () => {
+  // A localPort without externalPort opts this test server out of automatic
+  // forwarding. Deleting the entire entry lets Replit rediscover and expose it.
+  const block = read('.replit').split('[[ports]]').find((part) => /^\s*localPort\s*=\s*5175\s*$/m.test(part));
+  assert.ok(block, 'reserve the browser-test port as local-only');
+  assert.doesNotMatch(block, /^\s*externalPort\s*=/m, 'do not externally forward the Energy test server');
+});
