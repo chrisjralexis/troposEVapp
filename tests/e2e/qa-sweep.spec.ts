@@ -55,8 +55,22 @@ function watch(page: Page, app: string, screen: () => string, width: number) {
 async function inspect(page: Page, app: string, screen: string, width: number) {
   visited.push({ app, screen, width });
   await page.waitForTimeout(400);
-  const o = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, w: window.innerWidth }));
-  if (o.sw > o.w + 1) findings.push({ app, screen, width, kind: 'overflow', detail: `content ${o.sw}px wide in a ${o.w}px viewport` });
+  const o = await page.evaluate(() => {
+    const w = window.innerWidth;
+    // Name the outermost element that sticks out while its parent still fits, so the cause can be fixed without
+    // reproducing the engine locally (Phase 6.6: needed for a WebKit-only overflow).
+    let culprit = '';
+    for (const e of Array.from(document.querySelectorAll('body *'))) {
+      const r = e.getBoundingClientRect(); const pr = e.parentElement?.getBoundingClientRect();
+      if (r.right > w + 1 && pr && pr.right <= w + 1) {
+        const id = e.getAttribute('data-testid') || e.id || (typeof e.className === 'string' ? e.className.split(' ')[0] : '');
+        culprit = `${e.tagName.toLowerCase()}${id ? '.' + id : ''} (${Math.round(r.width)}px, "${(e.textContent || '').trim().slice(0, 40)}", style="${(e.getAttribute('style') || '').slice(0, 80)}")`;
+        break;
+      }
+    }
+    return { sw: document.documentElement.scrollWidth, w, culprit };
+  });
+  if (o.sw > o.w + 1) findings.push({ app, screen, width, kind: 'overflow', detail: `content ${o.sw}px wide in a ${o.w}px viewport; widest: ${o.culprit}` });
   if (!(await page.locator('h1, h2, [role="heading"]').first().isVisible().catch(() => false))) findings.push({ app, screen, width, kind: 'no-heading', detail: 'no visible heading' });
   if (width === Math.max(...WIDTHS)) {
     const r = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze();
