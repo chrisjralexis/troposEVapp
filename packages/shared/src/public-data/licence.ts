@@ -22,6 +22,9 @@ export interface LicenceTerms {
   derivatives: LicencePermission;
   attribution: string | null;
   thirdPartyRestrictions: string | null;
+  /** Placing the data in the public source repository. Separate from redistribution to customers: a public
+   *  repository is a worldwide republication, so it needs its own review. Undefined = follow redistribution. */
+  publicRepository?: LicencePermission;
 }
 
 /** The uses Tropos makes of public data, from least to most exposed. */
@@ -29,7 +32,8 @@ export type DataUse =
   | 'store'     // keep a copy in Tropos Core (cache or history)
   | 'display'   // show inside a signed-in Tropos application
   | 'api'       // return through a customer-facing API
-  | 'export'    // include in a downloadable file or report
+  | 'export'    // include in a downloadable file or report, values as published
+  | 'derive'    // compute new figures from the values (rankings, ratios, aggregates)
   | 'commit';   // keep a data file in the source repository (which is public)
 
 const ok = (p: LicencePermission) => p === 'permitted' || p === 'conditional';
@@ -51,9 +55,10 @@ export function allowedUse(t: LicenceTerms, use: DataUse): { allowed: boolean; r
   if (use === 'store') return { allowed: true, reason: 'GREEN: storage permitted' };
   if (!ok(t.commercialReuse)) return { allowed: false, reason: 'commercial reuse not confirmed' };
   if (use === 'display') return { allowed: true, reason: 'GREEN: display with attribution' };
+  // Derived figures stay inside Tropos screens, but they are new works based on the data.
+  if (use === 'derive') return ok(t.derivatives) ? { allowed: true, reason: 'GREEN: derived figures permitted with attribution' } : { allowed: false, reason: 'derivative works not confirmed' };
   if (!ok(t.redistribution)) return { allowed: false, reason: 'redistribution not confirmed' };
-  // Exports combine and reshape values (a derivative); a committed file is the source's own data, unchanged.
-  if (use === 'export' && !ok(t.derivatives)) return { allowed: false, reason: 'derivative works not confirmed' };
+  if (use === 'commit' && !ok(t.publicRepository ?? t.redistribution)) return { allowed: false, reason: 'publication in the public repository not cleared' };
   return { allowed: true, reason: `GREEN: ${use} permitted with attribution` };
 }
 

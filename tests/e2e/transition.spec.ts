@@ -218,7 +218,7 @@ test('reports: monthly, quality, pipeline and evidence downloads; release histor
 
 test('Phase 6.7: public data shows only cleared indicators, with source, licence, dataset version, and "—" for unpublished years', async ({ page }) => {
   // SYNTHETIC response in the API's shape (dataset version 2099): tests the rendering rules, not real figures.
-  await page.route(/\/v1\/public-data\/observations\?/, (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
+  await page.route(/\/v1\/public-data\/profile\?/, (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
     territory: 'GD', note: 'Public reference statistics from the cited source. They describe the country, not Tropos-connected assets, and are not independently verified by Tropos.',
     indicators: [{ source: 'worldbank.wdi', code: 'EG.ELC.ACCS.ZS', name: 'Access to electricity (% of population)', unit: '%', decimals: 1,
       licence: { status: 'green', name: 'CC BY 4.0', url: 'https://datacatalog.worldbank.org/public-licenses#cc-by', evidence: 'synthetic' },
@@ -246,7 +246,7 @@ test('Phase 6.7: public data shows only cleared indicators, with source, licence
 });
 
 test('Phase 6.7: with nothing cleared, the public data section says so instead of showing empty figures', async ({ page }) => {
-  await page.route(/\/v1\/public-data\/observations\?/, (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ territory: 'GD', note: 'x', indicators: [] }) }));
+  await page.route(/\/v1\/public-data\/profile\?/, (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ territory: 'GD', note: 'x', indicators: [] }) }));
   await page.goto(`${BASE}/?as=${encodeURIComponent('transition.viewer@example.invalid')}#/public/GD`);
   await expect(page.getByRole('heading', { name: /Public reference data/ })).toBeVisible({ timeout: 20_000 });
   await expect(page.getByText(/No public indicator is cleared for display/)).toBeVisible();

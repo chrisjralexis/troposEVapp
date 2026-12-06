@@ -20,7 +20,10 @@ const OCPP_ABBR = (id: string) => id.replace(/^(reap|gp|gog)-/, '').toUpperCase(
 export interface SeedOptions { now?: Date; energyDays?: number;
   /** Demo/e2e only: leave one recent anonymous card payment with an UNKNOWN provider outcome (status 'authorised', no
    *  provider reference, no receipt) for the reconciliation-case journey. API test harnesses leave it off. */
-  unconfirmedDemoPayment?: boolean }
+  unconfirmedDemoPayment?: boolean;
+  /** Also load approved public-data snapshots kept on this machine (data/public-local/worldbank, or PUBLIC_DATA_DIR).
+   *  The demo server and the seed CLI set it; test harnesses leave it off so test runs match CI. */
+  localPublicData?: boolean }
 
 export async function seed(db: Db, opts: SeedOptions = {}) {
   const now = opts.now ?? new Date();
@@ -180,7 +183,7 @@ export async function seed(db: Db, opts: SeedOptions = {}) {
     ]);
     await q.query(`INSERT INTO case_events (case_id, tenant_id, actor_user_id, kind, body, created_at) SELECT id, tenant_id, reporter_user_id, 'created', description, created_at FROM support_cases`);
     await seedTransition(q, now);
-    await seedPublicData(q);
+    await seedPublicData(q, !!opts.localPublicData);
   });
   return { energyIntervals: (await db.query<{ n: number }>('SELECT count(*)::int AS n FROM energy_intervals')).rows[0]!.n };
 }
@@ -248,21 +251,29 @@ async function seedTransition(q: Queryable, now: Date) {
 }
 
 /**
- * Phase 6.7: load the public-data snapshots committed under data/public/worldbank/ (real World Bank data, each file
- * carrying its own CC BY 4.0 evidence; checked by scripts/check-public-data.ts). Public data is NOT synthetic and is
- * not truncated by the seed: re-seeding re-ingests idempotently. Absent directory (for example a production image) =
- * nothing to load; production loads snapshots with `npm run public-data:ingest`.
+ * Phase 6.7: load approved public-data snapshots (real World Bank data) into demo and test databases.
+ *   data/public/worldbank/        committed files; `npm run check` refuses any whose rights are not cleared for the
+ *                                 public repository (none are today)
+ *   data/public-local/worldbank/  gitignored: an approved snapshot kept on this machine only (or PUBLIC_DATA_DIR)
+ * Public data is NOT synthetic and is not truncated by the seed: re-seeding re-ingests idempotently, so the data
+ * survives demo restarts without touching synthetic operational records. Missing directories = nothing to load;
+ * production loads snapshots with `npm run public-data:ingest`.
  */
-async function seedPublicData(q: Queryable) {
+async function seedPublicData(q: Queryable, includeLocal: boolean) {
   const { readdirSync, readFileSync } = await import('node:fs');
   const { createHash } = await import('node:crypto');
   const { ingestWorldBankBundle } = await import('../services/public-data');
-  const dir = new URL('../../../../data/public/worldbank/', import.meta.url);
-  let files: string[] = [];
-  try { files = readdirSync(dir).filter((f) => f.endsWith('.json')).sort(); } catch { return; }
-  for (const f of files) {
-    const raw = readFileSync(new URL(f, dir), 'utf8');
-    await ingestWorldBankBundle(q, JSON.parse(raw), { mode: 'snapshot', sha256: createHash('sha256').update(raw).digest('hex') });
+  // Test runs stay deterministic (same as CI): the machine-local folder is read only when the caller asks for it.
+  const local = !includeLocal ? null : process.env.PUBLIC_DATA_DIR ? new URL(`file://${process.env.PUBLIC_DATA_DIR.replace(/\/?$/, '/')}`)
+    : new URL('../../../../data/public-local/worldbank/', import.meta.url);
+  const dirs = [new URL('../../../../data/public/worldbank/', import.meta.url), ...(local ? [local] : [])];
+  for (const dir of dirs) {
+    let files: string[] = [];
+    try { files = readdirSync(dir).filter((f) => f.endsWith('.json')).sort(); } catch { continue; }
+    for (const f of files) {
+      const raw = readFileSync(new URL(f, dir), 'utf8');
+      await ingestWorldBankBundle(q, JSON.parse(raw), { mode: 'snapshot', sha256: createHash('sha256').update(raw).digest('hex') });
+    }
   }
 }
 

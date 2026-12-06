@@ -693,7 +693,7 @@ type PublicInd = { source: string; code: string; name: string; unit: string; dec
 type PublicSrc = { id: string; publisher: string; datasetName: string; originalUrl: string; licence: { status: string; name: string | null }; verification: string; lastIngestedAt: string | null; qualityLimitations: string | null };
 
 function PublicData({ client, code, bearer }: { client: Client; code: string; bearer: () => Promise<string | null> }) {
-  const d = useLoad(() => client.request<{ territory: string; note: string; indicators: PublicInd[] }>('GET', `/v1/public-data/observations?territory=${encodeURIComponent(code)}`), [client, code]);
+  const d = useLoad(() => client.request<{ territory: string; note: string; indicators: PublicInd[] }>('GET', `/v1/public-data/profile?territory=${encodeURIComponent(code)}`), [client, code]);
   const src = useLoad(() => client.request<{ data: PublicSrc[]; membershipVerified: boolean }>('GET', '/v1/public-data/sources'), [client]);
   const fmtV = (v: number | null, i: PublicInd) => (v == null ? '—' : `${v.toLocaleString('en-GB', { maximumFractionDigits: i.decimals ?? 1, minimumFractionDigits: 0 })}${i.unit === '%' ? ' %' : ''}`);
   const download = async () => {

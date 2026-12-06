@@ -8,6 +8,10 @@
 // An error is a one-element array: [ { message: [ { id, key, value } ] } ].
 // `value: null` means the World Bank publishes no value for that year. It is kept as "no value", never 0.
 
+import type { LicenceTerms } from './licence';
+import { allowedUse } from './licence';
+import { sourceById } from './sources';
+
 export interface WbRow {
   indicator: string;
   territory: string;     // ISO 3166-1 alpha-2, as the API's country.id
@@ -87,28 +91,117 @@ export function wbLicenceFromMetadata(body: unknown, code: string): { type: stri
 /** Only an explicit Creative Commons Attribution 4.0 statement makes an indicator GREEN. */
 export const isCcBy4 = (licenceType: string | null | undefined) => !!licenceType && /^cc[\s-]?by[\s-]?4\.0$/i.test(licenceType.replace(/\s+/g, ' ').replace('BY-4.0', 'BY 4.0').trim());
 
+/** The parts of an indicator's World Bank metadata that Tropos keeps and shows (attribution, definition, limits). */
+export interface WbMetadata {
+  licenceType: string | null; licenceUrl: string | null;
+  /** The original data provider(s) named by the World Bank ("Source" field), for example the IEA. */
+  provider: string | null;
+  name: string | null; definition: string | null; methodology: string | null; limitations: string | null; unit: string | null; periodicity: string | null;
+}
+
+export function wbMetadata(body: unknown, code: string): WbMetadata | null {
+  const sources = isObj(body) && Array.isArray(body.source) ? body.source : Array.isArray(body) && isObj(body[0]) && Array.isArray((body[0] as any).source) ? (body[0] as any).source : null;
+  if (!sources) return null;
+  for (const s of sources) for (const c of (isObj(s) && Array.isArray(s.concept) ? s.concept : [])) for (const v of (isObj(c) && Array.isArray(c.variable) ? c.variable : [])) {
+    if (!isObj(v) || str(v.id) !== code || !Array.isArray(v.metatype)) continue;
+    const get = (re: RegExp) => { const m = (v.metatype as unknown[]).find((x) => isObj(x) && re.test(str(x.id) ?? '')); const val = isObj(m) ? str(m.value) : null; return val ? val.trim() : null; };
+    return {
+      licenceType: get(/^licen[cs]e[_ ]?type$/i), licenceUrl: get(/^licen[cs]e[_ ]?url$/i), provider: get(/^source$/i), name: get(/^indicatorname$/i),
+      definition: get(/^longdefinition$/i), methodology: get(/^statisticalconceptandmethodology$/i), limitations: get(/^limitationsandexceptions$/i),
+      unit: get(/^unitofmeasure$/i), periodicity: get(/^periodicity$/i),
+    };
+  }
+  return null;
+}
+
+/** The IEA's own data terms are not covered by a World Bank licence string, so IEA-derived series are held back
+ *  from redistribution and derived calculations until confirmed (docs/public-data/permission-requests.md #1). */
+export const isIeaDerived = (provider: string | null | undefined) => !!provider && /International Energy Agency|\bIEA\b/.test(provider);
+
+/**
+ * Licence terms for one World Bank indicator, from its own metadata:
+ * - no CC BY 4.0 statement → the source's terms (AMBER: stored for review only);
+ * - CC BY 4.0, provider not the IEA → GREEN for display, API, export and derived figures, with attribution;
+ * - CC BY 4.0, IEA-derived → GREEN for display with dual attribution only (redistribution and derivatives pending).
+ * Publication in the public repository is not cleared for any World Bank series until the dataset terms and the
+ * metadata redistribution conditions are reviewed (Phase 6.7 brief §2B).
+ */
+export function wbIndicatorTerms(meta: Pick<WbMetadata, 'licenceType' | 'licenceUrl' | 'provider'> | null): { terms: LicenceTerms; evidence: string } {
+  const src = sourceById('worldbank.wdi')!;
+  if (!meta || !isCcBy4(meta.licenceType)) {
+    return { terms: src, evidence: meta?.licenceType ? `indicator metadata states "${meta.licenceType}" (not CC BY 4.0): kept ${src.status.toUpperCase()}` : `no licence in the indicator metadata: kept ${src.status.toUpperCase()}` };
+  }
+  const iea = isIeaDerived(meta.provider);
+  return {
+    terms: {
+      ...src, status: 'green', licenceName: 'CC BY 4.0', licenceUrl: meta.licenceUrl ?? src.licenceUrl, commercialReuse: 'conditional', storageCaching: 'permitted',
+      redistribution: iea ? 'unknown' : 'conditional', derivatives: iea ? 'unknown' : 'conditional', publicRepository: 'unknown',
+      thirdPartyRestrictions: iea ? 'Underlying data from the International Energy Agency; IEA terms for redistribution and derived works not yet confirmed.' : src.thirdPartyRestrictions,
+    },
+    evidence: `indicator metadata states License_Type "${meta.licenceType}"${meta.licenceUrl ? ` (${meta.licenceUrl})` : ''}${iea ? '; provider IEA: display only until IEA terms are confirmed' : ''}`,
+  };
+}
+
+export interface SnapshotCheck { fatal: string[]; errors: string[]; indicators: string[]; countries: string[]; datasetVersions: string[] }
+
+/**
+ * Integrity check of a World Bank snapshot bundle, shared by ingestion and the commit guard. `sha256` hashes a
+ * string (passed in so this file stays free of Node-only modules).
+ * Fatal (the whole bundle is refused): wrong kind or source, a response whose body does not match its recorded
+ * SHA-256 (tampering), a request to another host or path, a duplicated request, an invalid timestamp.
+ * Errors (that response is skipped): non-200 status, unexpected query parameters, a missing metadata response.
+ */
+export function validateWbSnapshot(bundle: unknown, sha256: (s: string) => string): SnapshotCheck {
+  const out: SnapshotCheck = { fatal: [], errors: [], indicators: [], countries: [], datasetVersions: [] };
+  const b = bundle as Record<string, unknown>;
+  if (!isObj(b) || b.kind !== 'tropos.public-data.snapshot' || b.sourceId !== 'worldbank.wdi' || !Array.isArray(b.requests)) { out.fatal.push('not a World Bank snapshot bundle'); return out; }
+  const created = Date.parse(String(b.createdAt));
+  if (!Number.isFinite(created)) out.fatal.push('bundle createdAt is not a timestamp');
+  const seen = new Set<string>(); const meta = new Set<string>(); const data = new Set<string>(); const ctry = new Set<string>(); const versions = new Set<string>();
+  (b.requests as unknown[]).forEach((r, i) => {
+    const at = `request ${i + 1}`;
+    if (!isObj(r)) { out.fatal.push(`${at}: not an object`); return; }
+    const url = str(r.url) ?? '';
+    let u: URL; try { u = new URL(url); } catch { out.fatal.push(`${at}: invalid URL`); return; }
+    if (u.protocol !== 'https:' || u.hostname !== 'api.worldbank.org') { out.fatal.push(`${at}: host ${u.hostname} is not the World Bank API`); return; }
+    if (seen.has(url)) out.fatal.push(`${at}: duplicated request ${u.pathname}`);
+    seen.add(url);
+    const ts = Date.parse(String(r.retrievedAt));
+    if (!Number.isFinite(ts) || (Number.isFinite(created) && (ts > created + 60_000 || ts < created - 6 * 3600_000))) out.fatal.push(`${at}: retrievedAt missing or outside the bundle's retrieval window`);
+    const body = str(r.body);
+    if (body !== null && str(r.sha256) !== sha256(body)) out.fatal.push(`${at}: body does not match its recorded SHA-256 (altered after retrieval)`);
+    if (r.status !== 200 || body === null) { out.errors.push(`${at}: HTTP ${String(r.status)}, no usable body`); return; }
+    if (u.searchParams.get('format') !== 'json') out.errors.push(`${at}: format=json missing`);
+    const md = /^\/v2\/sources\/2\/series\/([A-Z0-9.]+)\/metadata$/.exec(u.pathname);
+    const dd = /^\/v2\/country\/([A-Z]{2})\/indicator\/([A-Z0-9.]+)$/.exec(u.pathname);
+    if (md) { meta.add(md[1]!); return; }
+    if (!dd) { out.fatal.push(`${at}: path ${u.pathname} is not a World Bank indicator or metadata request`); return; }
+    if (!/^\d{4}:\d{4}$/.test(u.searchParams.get('date') ?? '') || !(Number(u.searchParams.get('per_page')) >= 100)) out.errors.push(`${at}: date range or per_page missing (risk of a truncated series)`);
+    data.add(dd[2]!); ctry.add(dd[1]!);
+    try { const j = JSON.parse(body); if (Array.isArray(j) && isObj(j[0]) && str(j[0].lastupdated)) versions.add(str(j[0].lastupdated)!); } catch { /* reported by the parser */ }
+  });
+  for (const code of data) if (!meta.has(code)) out.errors.push(`${code}: no metadata response in the bundle (licence and attribution cannot be confirmed)`);
+  out.indicators = [...data].sort(); out.countries = [...ctry].sort(); out.datasetVersions = [...versions].sort();
+  return out;
+}
+
 /**
  * Why a World Bank snapshot bundle may NOT be committed to the (public) repository; empty = allowed.
- * A bundle must carry its own evidence: for every indicator it contains, that indicator's metadata response stating
- * CC BY 4.0. Anything else (other hosts, failed requests, indicators without evidence) blocks the commit.
+ * The bundle must pass the integrity check, and every indicator in it must be cleared for 'commit' by its own
+ * metadata (wbIndicatorTerms). Today no World Bank series is cleared for the public repository.
  */
-export function wbBundleCommitViolations(bundle: unknown, sourceStatus: 'green' | 'amber' | 'red' | null): string[] {
+export function wbBundleCommitViolations(bundle: unknown, sourceStatus: 'green' | 'amber' | 'red' | null, sha256: (s: string) => string): string[] {
   const v: string[] = [];
   if (sourceStatus === 'red' || sourceStatus === null) v.push(`source status ${sourceStatus ?? 'unknown'}: no data files may be committed`);
-  const b = bundle as { kind?: unknown; sourceId?: unknown; requests?: unknown };
-  if (!isObj(b) || b.kind !== 'tropos.public-data.snapshot' || b.sourceId !== 'worldbank.wdi' || !Array.isArray(b.requests)) return [...v, 'not a World Bank snapshot bundle'];
-  const cleared = new Set<string>();
-  for (const r of b.requests as Record<string, unknown>[]) {
-    const m = /^https:\/\/api\.worldbank\.org\/v2\/sources\/2\/series\/([A-Z0-9.]+)\/metadata\?/.exec(String(r?.url ?? ''));
-    if (!m || r.status !== 200 || typeof r.body !== 'string') continue;
-    try { if (isCcBy4(wbLicenceFromMetadata(JSON.parse(r.body), m[1]!)?.type)) cleared.add(m[1]!); } catch { /* unreadable metadata clears nothing */ }
-  }
-  for (const r of b.requests as Record<string, unknown>[]) {
-    const url = String(r?.url ?? '');
-    if (/\/metadata\?/.test(url) && url.startsWith('https://api.worldbank.org/')) continue;
-    const m = /^https:\/\/api\.worldbank\.org\/v2\/country\/[A-Z]{2}\/indicator\/([A-Z0-9.]+)\?/.exec(url);
-    if (!m) { v.push(`request outside the World Bank data API: ${url.slice(0, 80)}`); continue; }
-    if (!cleared.has(m[1]!)) v.push(`${m[1]}: no CC BY 4.0 statement in this bundle's metadata for it`);
+  const chk = validateWbSnapshot(bundle, sha256);
+  if (chk.fatal.length) return [...v, ...chk.fatal];
+  const reqs = (bundle as { requests: Record<string, unknown>[] }).requests;
+  for (const code of chk.indicators) {
+    const r = reqs.find((x) => String(x.url).includes(`/series/${code}/metadata?`));
+    let meta: WbMetadata | null = null;
+    try { meta = r && typeof r.body === 'string' ? wbMetadata(JSON.parse(r.body), code) : null; } catch { meta = null; }
+    const use = allowedUse(wbIndicatorTerms(meta).terms, 'commit');
+    if (!use.allowed) v.push(`${code}: ${use.reason}`);
   }
   return [...new Set(v)];
 }

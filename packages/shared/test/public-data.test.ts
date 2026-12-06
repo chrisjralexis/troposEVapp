@@ -24,8 +24,10 @@ describe('licence policy', () => {
     expect(allowedUse({ ...green, redistribution: 'unknown' }, 'api').allowed).toBe(false);
     expect(allowedUse({ ...green, redistribution: 'unknown' }, 'display').allowed).toBe(true);
     expect(allowedUse({ ...green, commercialReuse: 'not_permitted' }, 'display').allowed).toBe(false);
-    expect(allowedUse({ ...green, derivatives: 'unknown' }, 'export').allowed).toBe(false);
-    expect(allowedUse({ ...green, derivatives: 'unknown' }, 'commit').allowed).toBe(true);
+    expect(allowedUse({ ...green, derivatives: 'unknown' }, 'export').allowed).toBe(true); // values as published
+    expect(allowedUse({ ...green, derivatives: 'unknown' }, 'derive').allowed).toBe(false); // rankings, ratios, aggregates
+    expect(allowedUse({ ...green, publicRepository: 'unknown' }, 'commit').allowed).toBe(false);
+    expect(allowedUse({ ...green, publicRepository: 'unknown' }, 'export').allowed).toBe(true);
   });
   it('the register: every source has an explicit status; unknown terms are never GREEN; IRENA is RED for commercial use', () => {
     for (const s of PUBLIC_SOURCES) {
@@ -76,17 +78,51 @@ describe('World Bank parsing (synthetic fixtures)', () => {
   });
 });
 
-describe('committed public data files (synthetic bundles)', () => {
-  const metaReq = (i: string, lic: string) => ({ url: `https://api.worldbank.org/v2/sources/2/series/${i}/metadata?format=json`, status: 200, body: JSON.stringify({ source: [{ concept: [{ variable: [{ id: i, metatype: [{ id: 'License_Type', value: lic }] }] }] }] }) });
-  const dataReq = (i: string) => ({ url: `https://api.worldbank.org/v2/country/GD/indicator/${i}?format=json`, status: 200, body: '[]' });
-  const b = (requests: unknown[]) => ({ kind: 'tropos.public-data.snapshot', sourceId: 'worldbank.wdi', createdAt: 'x', requests });
-  it('allows a bundle only when every indicator in it carries CC BY 4.0 evidence', async () => {
+describe('snapshot integrity, per-indicator terms and the commit guard (synthetic bundles)', () => {
+  // A stand-in hash (the validator takes the function as a parameter); tests only need it to be deterministic.
+  const h = (x: string) => `h${x.length}:${[...x].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7)}`;
+  const at = '2099-02-01T00:00:00.000Z';
+  const req = (url: string, body: string) => ({ url, status: 200, retrievedAt: at, sha256: h(body), body });
+  const metaReq = (i: string, lic: string, provider = 'Synthetic provider') => req(`https://api.worldbank.org/v2/sources/2/series/${i}/metadata?format=json`,
+    JSON.stringify({ source: [{ concept: [{ variable: [{ id: i, metatype: [{ id: 'License_Type', value: lic }, { id: 'License_URL', value: 'https://datacatalog.worldbank.org/public-licenses#cc-by' }, { id: 'Source', value: provider }, { id: 'Longdefinition', value: 'Synthetic definition' }] }] }] }] }));
+  const dataReq = (i: string, c = 'GD') => req(`https://api.worldbank.org/v2/country/${c}/indicator/${i}?format=json&date=2000:2099&per_page=200`, JSON.stringify([{ page: 1, pages: 1, lastupdated: '2099-01-01' }, []]));
+  const b = (requests: unknown[]) => ({ kind: 'tropos.public-data.snapshot', sourceId: 'worldbank.wdi', createdAt: at, requests });
+
+  it('accepts a consistent bundle and lists what it contains', async () => {
+    const { validateWbSnapshot } = await import('../src/public-data');
+    const c = validateWbSnapshot(b([metaReq('A.B', 'CC BY-4.0'), dataReq('A.B'), dataReq('A.B', 'BB')]), h);
+    expect(c).toMatchObject({ fatal: [], errors: [], indicators: ['A.B'], countries: ['BB', 'GD'], datasetVersions: ['2099-01-01'] });
+  });
+  it('refuses tampering: an altered body, a foreign host, a duplicated request, an odd path or timestamp', async () => {
+    const { validateWbSnapshot } = await import('../src/public-data');
+    const altered = { ...dataReq('A.B'), body: dataReq('A.B').body.replace('2099', '2098') };
+    expect(validateWbSnapshot(b([metaReq('A.B', 'CC BY-4.0'), altered]), h).fatal[0]).toMatch(/does not match its recorded SHA-256/);
+    expect(validateWbSnapshot(b([{ ...dataReq('A.B'), url: 'https://example.invalid/v2/country/GD/indicator/A.B?format=json' }]), h).fatal[0]).toMatch(/not the World Bank API/);
+    expect(validateWbSnapshot(b([dataReq('A.B'), dataReq('A.B')]), h).fatal[0]).toMatch(/duplicated/);
+    expect(validateWbSnapshot(b([req('https://api.worldbank.org/v2/other?format=json', '[]')]), h).fatal[0]).toMatch(/not a World Bank indicator/);
+    expect(validateWbSnapshot(b([{ ...dataReq('A.B'), retrievedAt: '1999-01-01T00:00:00Z' }]), h).fatal[0]).toMatch(/retrieval window/);
+    expect(validateWbSnapshot({ hello: 1 }, h).fatal).toContain('not a World Bank snapshot bundle');
+  });
+  it('flags missing metadata and truncation risks without refusing the whole bundle', async () => {
+    const { validateWbSnapshot } = await import('../src/public-data');
+    const c = validateWbSnapshot(b([dataReq('A.B'), req('https://api.worldbank.org/v2/country/GD/indicator/A.B?format=json', '[]')]), h);
+    expect(c.fatal).toEqual([]);
+    expect(c.errors.join('\n')).toMatch(/per_page missing[\s\S]*no metadata response/);
+  });
+  it('per-indicator terms: CC BY 4.0 → display/API/export/derive; IEA-derived → display only; no licence → AMBER; nothing → public repository', async () => {
+    const { wbIndicatorTerms, allowedUse: use } = await import('../src/public-data');
+    const plain = wbIndicatorTerms({ licenceType: 'CC BY-4.0', licenceUrl: null, provider: 'World Population Prospects, United Nations (UN)' }).terms;
+    expect(['display', 'api', 'export', 'derive', 'commit'].map((u) => use(plain, u as any).allowed)).toEqual([true, true, true, true, false]);
+    const iea = wbIndicatorTerms({ licenceType: 'CC BY-4.0', licenceUrl: null, provider: 'IEA Energy Statistics Data Browser, International Energy Agency (IEA)' });
+    expect(['display', 'api', 'export', 'derive', 'commit'].map((u) => use(iea.terms, u as any).allowed)).toEqual([true, false, false, false, false]);
+    expect(iea.evidence).toMatch(/provider IEA: display only/);
+    expect(wbIndicatorTerms({ licenceType: 'Custom license', licenceUrl: null, provider: null }).terms.status).toBe('amber');
+  });
+  it('the commit guard refuses every World Bank bundle today (public-repository publication not cleared), and any tampered one', async () => {
     const { wbBundleCommitViolations } = await import('../src/public-data');
-    expect(wbBundleCommitViolations(b([metaReq('A.B', 'CC BY-4.0'), dataReq('A.B')]), 'green')).toEqual([]);
-    expect(wbBundleCommitViolations(b([metaReq('A.B', 'Custom'), dataReq('A.B')]), 'green')[0]).toMatch(/A\.B: no CC BY 4\.0/);
-    expect(wbBundleCommitViolations(b([dataReq('A.B')]), 'green')).toHaveLength(1);
-    expect(wbBundleCommitViolations(b([metaReq('A.B', 'CC BY-4.0'), { url: 'https://example.invalid/x', status: 200, body: '' }]), 'green')[0]).toMatch(/outside/);
-    expect(wbBundleCommitViolations(b([]), 'red')[0]).toMatch(/RED|red/);
-    expect(wbBundleCommitViolations({ hello: 1 }, 'green')).toContain('not a World Bank snapshot bundle');
+    expect(wbBundleCommitViolations(b([metaReq('A.B', 'CC BY-4.0'), dataReq('A.B')]), 'green', h)[0]).toMatch(/A\.B: publication in the public repository not cleared/);
+    expect(wbBundleCommitViolations(b([metaReq('A.B', 'Custom'), dataReq('A.B')]), 'green', h)[0]).toMatch(/A\.B: licence status AMBER/);
+    expect(wbBundleCommitViolations(b([]), 'red', h)[0]).toMatch(/red/);
+    expect(wbBundleCommitViolations({ hello: 1 }, 'green', h)).toContain('not a World Bank snapshot bundle');
   });
 });

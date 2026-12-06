@@ -62,7 +62,8 @@ async function main() {
   }
   const empty = (await deps.db.query<{ n: number }>('SELECT count(*)::int n FROM tenants')).rows[0]!.n === 0;
   if (deps.cfg.AUTO_SEED === 'on' && (empty || deps.db.kind === 'pglite')) {
-    const r = await seed(deps.db, { unconfirmedDemoPayment: true });
+    // Approved machine-local public-data snapshots load in the demo, never in the test profile (runs match CI).
+    const r = await seed(deps.db, { unconfirmedDemoPayment: true, localPublicData: deps.cfg.TROPOS_ENV !== 'test' });
     deps.log.info('synthetic seed loaded', { energyIntervals: r.energyIntervals });
   }
   // Outside the demo profile, synthetic fixture accounts are always locked (no demo sign-in).

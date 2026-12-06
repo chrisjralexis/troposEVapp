@@ -101,6 +101,10 @@
       "count": 12,
       "pattern": "the caller's own data (export, preferences, erasure request); privacy governance for platform admins"
     },
+    "src/modules/public-data.ts": {
+      "count": 1,
+      "pattern": "public-data quality: ingestion runs and revision counts, read only after a platform_admin check (runs are not granted to the app role)"
+    },
     "src/modules/recon-cases.ts": {
       "count": 9,
       "pattern": "Phase 6.2 reconciliation cases: payment and case lookups by id are checked against payments.reconcile for the payment's organisation before anything is returned (404 otherwise); unconfirmed list filtered to that organisation; case, event and payment writes after the same check, in one transaction, under the append-only and state-machine triggers of migration 0033; a capture is applied only on matching provider evidence by a second person (as for every other payment mutation, payments are written on the reviewed system path); Phase 6.5: the exception list (late captures after failure) reads payments and webhooks for the one organisation the caller holds payments.reconcile for, after that check; exception cases follow the same evidence, four-eyes and single-application rules, and a correction failed \u2192 captured is applied once under the row lock and audited"

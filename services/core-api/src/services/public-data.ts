@@ -5,24 +5,32 @@
 // - Idempotent: re-ingesting the same bundle inserts nothing; the unique key is (source, indicator, territory,
 //   boundary, period, dataset version).
 // - History kept: a later dataset version with a different value adds a row and marks the previous one superseded.
-//   The same value in a later version is "unchanged" (the first version that published it is kept).
+//   The same value in a later version is "unchanged" (the first version that published it is kept). An OLDER
+//   dataset version never supersedes a newer one, and a different value for an already-recorded version is a
+//   reported conflict, never applied (Phase 6.7.1 closeout).
+// - Integrity: the bundle passes validateWbSnapshot (per-response SHA-256, host, path, query, timestamps) or is
+//   refused whole; optionally the file SHA-256 must match an expected value.
+// - Concurrency: an advisory lock per source serialises imports; migration 0038's deferred constraint guarantees
+//   one current row per key at commit.
 // - Untrusted input: the bundle and every response are validated; rejected records are counted and reported, and a
 //   request for an indicator or host not in the register is refused.
-// - Licence first: an indicator is stored only if the licence policy allows storage, and is visible to the
-//   application only if it allows display (customer_visible). The licence evidence is recorded with the indicator.
+// - Licence first: an indicator is stored only if the licence policy allows storage; display, API, export and
+//   derived figures each have their own flag from the same policy. The evidence and the original provider (for
+//   example the IEA) are recorded with the indicator.
 // - Missing stays missing: a year the World Bank publishes without a value is stored as value NULL, provenance
 //   'unavailable'.
 // This module runs only from the CLI or seed (privileged path); requests never reach it.
-import { allowedUse, isCcBy4, parseWbIndicator, PUBLIC_SOURCES, sourceById, territoryByIso2, wbLicenceFromMetadata, WB_INDICATORS, type LicenceTerms } from '@tropos/shared';
+import { createHash } from 'node:crypto';
+import { allowedUse, parseWbIndicator, PUBLIC_SOURCES, sourceById, territoryByIso2, validateWbSnapshot, wbIndicatorTerms, wbMetadata, WB_INDICATORS, type DataUse, type WbMetadata } from '@tropos/shared';
 import type { Queryable } from '../db/db';
 
 export interface SnapshotRequest { url: string; status: number; retrievedAt: string; sha256: string | null; body: string | null; error?: string }
 export interface SnapshotBundle { kind: 'tropos.public-data.snapshot'; sourceId: string; createdAt: string; requests: SnapshotRequest[] }
 
-export interface IngestResult { runId: number; status: 'succeeded' | 'partial' | 'failed' | 'refused'; seen: number; inserted: number; unchanged: number; revised: number; rejected: number; report: IngestReport }
+export interface IngestResult { runId: number; status: 'succeeded' | 'partial' | 'failed' | 'refused'; seen: number; inserted: number; unchanged: number; revised: number; rejected: number; older: number; conflicts: number; report: IngestReport }
 export interface IngestReport {
   errors: string[];
-  indicators: Record<string, { licence: string; evidence: string; customerVisible: boolean; exportable: boolean }>;
+  indicators: Record<string, { licence: string; evidence: string; customerVisible: boolean; exportable: boolean; api: boolean; derive: boolean }>;
   coverage: Record<string, Record<string, { years: number; withValue: number; first: string | null; last: string | null }>>; // territory → indicator
 }
 
@@ -56,67 +64,74 @@ export async function syncRegister(q: Queryable) {
   }
 }
 
-/** Licence terms for one World Bank indicator: GREEN with CC BY 4.0 conditions only when its own metadata says so. */
-export function wbIndicatorTerms(metaLicence: { type: string; url: string | null } | null): { terms: LicenceTerms; evidence: string } {
-  const src = sourceById('worldbank.wdi')!;
-  if (metaLicence && isCcBy4(metaLicence.type)) {
-    return {
-      terms: { ...src, status: 'green', licenceName: 'CC BY 4.0', licenceUrl: metaLicence.url ?? src.licenceUrl, commercialReuse: 'conditional', redistribution: 'conditional', storageCaching: 'permitted', derivatives: 'conditional' },
-      evidence: `indicator metadata states License_Type "${metaLicence.type}"${metaLicence.url ? ` (${metaLicence.url})` : ''}`,
-    };
-  }
-  return { terms: src, evidence: metaLicence ? `indicator metadata states "${metaLicence.type}" (not CC BY 4.0): kept ${src.status.toUpperCase()}` : `no licence in the indicator metadata: kept ${src.status.toUpperCase()}` };
-}
-
 const WB_DATA_URL = /^https:\/\/api\.worldbank\.org\/v2\/country\/([A-Z]{2})\/indicator\/([A-Z0-9.]+)\?/;
 const WB_META_URL = /^https:\/\/api\.worldbank\.org\/v2\/sources\/2\/series\/([A-Z0-9.]+)\/metadata\?/;
+const sha256 = (x: string) => createHash('sha256').update(x).digest('hex');
 
-export async function ingestWorldBankBundle(q: Queryable, bundle: unknown, opts: { mode: 'live' | 'snapshot' | 'fixture'; sha256?: string }): Promise<IngestResult> {
+export interface IngestOptions {
+  mode: 'live' | 'snapshot' | 'fixture';
+  /** SHA-256 of the bundle file as read (recorded with the run). */
+  sha256?: string;
+  /** When given, the bundle is refused unless its file SHA-256 equals this (for example the value published with
+   *  the GitHub artifact). */
+  expectSha256?: string;
+}
+
+export async function ingestWorldBankBundle(q: Queryable, bundle: unknown, opts: IngestOptions): Promise<IngestResult> {
   const report: IngestReport = { errors: [], indicators: {}, coverage: {} };
-  const counts = { seen: 0, inserted: 0, unchanged: 0, revised: 0, rejected: 0 };
+  const counts = { seen: 0, inserted: 0, unchanged: 0, revised: 0, rejected: 0, older: 0, conflicts: 0 };
   const b = bundle as Partial<SnapshotBundle>;
   const src = sourceById('worldbank.wdi')!;
-  const refuse = async (why: string) => {
-    report.errors.push(why);
+  // Imports of one source run one at a time (released at commit). Together with the deferred one-current-row
+  // constraint (0038), two concurrent imports can neither interleave revisions nor leave two current values.
+  await q.query(`SELECT pg_advisory_xact_lock(hashtext('tropos.public-data:' || $1))`, [src.id]);
+  const refuse = async (why: string[]) => {
+    report.errors.push(...why);
     const r = await q.query<{ id: number }>(`INSERT INTO public_ingestion_runs (source_id, mode, snapshot_sha256, status, finished_at, report) VALUES ('worldbank.wdi', $1, $2, 'refused', now(), $3) RETURNING id`, [opts.mode, opts.sha256 ?? null, JSON.stringify(report)]);
     return { runId: Number(r.rows[0]!.id), status: 'refused' as const, ...counts, report };
   };
   await syncRegister(q);
-  if (b?.kind !== 'tropos.public-data.snapshot' || b.sourceId !== src.id || !Array.isArray(b.requests)) return refuse('not a World Bank snapshot bundle');
+  if (opts.expectSha256 && opts.sha256 !== opts.expectSha256.toLowerCase()) return refuse([`file SHA-256 ${opts.sha256 ?? 'unknown'} is not the expected ${opts.expectSha256}`]);
+  // Integrity first: a bundle with any altered response, foreign host or duplicated request is refused whole, so a
+  // tampered or inconsistent snapshot can never replace good data.
+  const check = validateWbSnapshot(bundle, sha256);
+  if (check.fatal.length) return refuse(check.fatal);
+  report.errors.push(...check.errors);
   const suspended = (await q.query<{ suspended: boolean }>(`SELECT suspended FROM public_data_sources WHERE id = $1`, [src.id])).rows[0]?.suspended;
-  if (suspended) return refuse('source is suspended');
-  const run = Number((await q.query<{ id: number }>(`INSERT INTO public_ingestion_runs (source_id, mode, snapshot_sha256, status) VALUES ('worldbank.wdi', $1, $2, 'running') RETURNING id`, [opts.mode, opts.sha256 ?? null])).rows[0]!.id);
+  if (suspended) return refuse(['source is suspended']);
+  const run = Number((await q.query<{ id: number }>(`INSERT INTO public_ingestion_runs (source_id, mode, snapshot_sha256, status, bundle_created_at) VALUES ('worldbank.wdi', $1, $2, 'running', $3) RETURNING id`, [opts.mode, opts.sha256 ?? null, b.createdAt])).rows[0]!.id);
   const known = new Set(WB_INDICATORS.map((i) => i.code));
   const unitOf = new Map(WB_INDICATORS.map((i) => [i.code, i.unit]));
 
-  // 1) Licence per indicator, from the metadata responses in the bundle.
+  // 1) Licence and attribution per indicator, from the metadata responses in the bundle.
   const termsByIndicator = new Map<string, ReturnType<typeof wbIndicatorTerms>>();
-  for (const r of b.requests) {
+  for (const r of b.requests!) {
     const m = WB_META_URL.exec(r?.url ?? '');
-    if (!m || !known.has(m[1]!)) continue;
-    let body: unknown = null;
-    try { body = r.status === 200 && r.body ? JSON.parse(r.body) : null; } catch { report.errors.push(`${m[1]} metadata: not JSON`); }
-    termsByIndicator.set(m[1]!, wbIndicatorTerms(body ? wbLicenceFromMetadata(body, m[1]!) : null));
+    if (!m || !known.has(m[1]!) || r.status !== 200 || !r.body) continue;
+    let meta: WbMetadata | null = null;
+    try { meta = wbMetadata(JSON.parse(r.body), m[1]!); } catch { report.errors.push(`${m[1]} metadata: not JSON`); }
+    const t = wbIndicatorTerms(meta);
+    termsByIndicator.set(m[1]!, t);
+    const use = (u: DataUse) => allowedUse(t.terms, u).allowed;
+    await q.query(
+      `UPDATE public_indicators SET licence_status=$3, licence_name=$4, licence_url=$5, licence_evidence=$6, customer_visible=$7, exportable=$8,
+         api_permitted=$9, derivatives_permitted=$10, provider=$11, definition=$12, methodology=$13, limitations=$14, metadata_ref=$15, periodicity=$16
+       WHERE source_id=$1 AND code=$2`,
+      [src.id, m[1], t.terms.status, t.terms.licenceName, t.terms.licenceUrl, `${t.evidence}; run ${run}`, use('display'), use('export'), use('api'), use('derive'),
+        meta?.provider ?? null, meta?.definition ?? null, meta?.methodology ?? null, meta?.limitations ?? null, r.url, meta?.periodicity ?? null]);
+    report.indicators[m[1]!] = { licence: t.terms.status, evidence: t.evidence, customerVisible: use('display'), exportable: use('export'), api: use('api'), derive: use('derive') };
   }
-  // An indicator's licence changes only when this bundle carries its metadata; otherwise the status recorded by an
-  // earlier run (with its evidence) stands, so a partial snapshot never erases evidence.
+  // An indicator's licence changes only when this bundle carries its metadata; otherwise the terms recorded by an
+  // earlier run stand (rebuilt from the stored licence and provider), so a partial snapshot never erases evidence
+  // and never upgrades it either.
   for (const code of known) {
-    if (!termsByIndicator.has(code)) {
-      const cur = (await q.query<{ licence_status: string; licence_name: string | null; licence_url: string | null }>(`SELECT licence_status, licence_name, licence_url FROM public_indicators WHERE source_id=$1 AND code=$2`, [src.id, code])).rows[0];
-      termsByIndicator.set(code, cur?.licence_status === 'green' && cur.licence_name === 'CC BY 4.0'
-        ? wbIndicatorTerms({ type: 'CC BY 4.0', url: cur.licence_url })
-        : wbIndicatorTerms(null));
-      continue;
-    }
-    const t = termsByIndicator.get(code)!;
-    const visible = allowedUse(t.terms, 'display').allowed, exportable = allowedUse(t.terms, 'export').allowed;
-    await q.query(`UPDATE public_indicators SET licence_status=$3, licence_name=$4, licence_url=$5, licence_evidence=$6, customer_visible=$7, exportable=$8 WHERE source_id=$1 AND code=$2`,
-      [src.id, code, t.terms.status, t.terms.licenceName, t.terms.licenceUrl, `${t.evidence}; run ${run}`, visible, exportable]);
-    report.indicators[code] = { licence: t.terms.status, evidence: t.evidence, customerVisible: visible, exportable };
+    if (termsByIndicator.has(code)) continue;
+    const cur = (await q.query<{ licence_status: string; licence_name: string | null; licence_url: string | null; provider: string | null }>(`SELECT licence_status, licence_name, licence_url, provider FROM public_indicators WHERE source_id=$1 AND code=$2`, [src.id, code])).rows[0];
+    termsByIndicator.set(code, wbIndicatorTerms(cur?.licence_status === 'green' && cur.licence_name === 'CC BY 4.0' ? { licenceType: 'CC BY 4.0', licenceUrl: cur.licence_url, provider: cur.provider } : null));
   }
 
   // 2) Observations.
-  for (const r of b.requests) {
+  for (const r of b.requests!) {
     const url = typeof r?.url === 'string' ? r.url : '';
     if (WB_META_URL.test(url)) continue;
     const m = WB_DATA_URL.exec(url);
@@ -132,32 +147,41 @@ export async function ingestWorldBankBundle(q: Queryable, bundle: unknown, opts:
     for (const e of p.errors) report.errors.push(`${code} ${country}: ${e}`);
     counts.rejected += p.errors.length;
     if (!p.lastUpdated) continue;
+    const version = p.lastUpdated;
     const cov = ((report.coverage[country] ??= {})[code] ??= { years: 0, withValue: 0, first: null, last: null });
     for (const row of p.rows) {
       counts.seen++;
       cov.years++;
       if (row.value !== null) { cov.withValue++; cov.first = !cov.first || row.period < cov.first ? row.period : cov.first; cov.last = !cov.last || row.period > cov.last ? row.period : cov.last; }
       const flags = [row.obsStatus ? `obs_status:${row.obsStatus}` : null].filter(Boolean) as string[];
-      const cur = (await q.query<{ id: number; value: string | null }>(
-        `SELECT id, value::text AS value FROM public_observations WHERE source_id=$1 AND indicator_code=$2 AND territory=$3 AND boundary='national' AND period=$4 AND superseded_by IS NULL`,
+      const cur = (await q.query<{ id: number; value: string | null; dataset_version: string }>(
+        `SELECT id, value::text AS value, dataset_version FROM public_observations WHERE source_id=$1 AND indicator_code=$2 AND territory=$3 AND boundary='national' AND period=$4 AND superseded_by IS NULL`,
         [src.id, code, country, row.period])).rows[0];
       const same = cur && (cur.value === null ? row.value === null : row.value !== null && Number(cur.value) === row.value);
+      // Dataset versions are ISO dates, so text order is time order. An older snapshot never replaces newer data.
+      if (cur && version < cur.dataset_version) { counts.older++; continue; }
       if (same) { counts.unchanged++; continue; }
+      if (cur && version === cur.dataset_version) {
+        // Same dataset version, different value: one of the two copies is wrong. Keep the recorded one, report it.
+        counts.conflicts++; counts.rejected++;
+        report.errors.push(`${code} ${country} ${row.period}: version ${version} already recorded with value ${cur.value ?? 'none'}; this bundle says ${row.value ?? 'none'} (conflict, not applied)`);
+        continue;
+      }
       const ins = await q.query<{ id: number }>(
         `INSERT INTO public_observations (source_id, indicator_code, territory, period, value, unit, provenance, original_ref, publication_date, retrieved_at, method_version, quality_flags, dataset_version, licence_ref, run_id)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)
-         ON CONFLICT (source_id, indicator_code, territory, boundary, period, dataset_version) DO NOTHING RETURNING id`,
-        [src.id, code, country, row.period, row.value, unitOf.get(code), row.value === null ? 'unavailable' : 'publicly_reported', url, p.lastUpdated, r.retrievedAt,
-          `WDI ${p.lastUpdated}`, flags, p.lastUpdated, terms.licenceName ?? terms.status, run]);
-      const newId = ins.rows[0]?.id;
-      if (!newId) { counts.unchanged++; continue; } // same dataset version already recorded
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING id`,
+        [src.id, code, country, row.period, row.value, unitOf.get(code), row.value === null ? 'unavailable' : 'publicly_reported', url, version, r.retrievedAt,
+          `WDI ${version}`, flags, version, terms.licenceName ?? terms.status, run]);
+      const newId = ins.rows[0]!.id;
       if (cur) { await q.query(`UPDATE public_observations SET superseded_by=$1 WHERE id=$2`, [newId, cur.id]); counts.revised++; }
       else counts.inserted++;
     }
   }
+  (report as IngestReport & { older?: number; conflicts?: number }).older = counts.older;
+  (report as IngestReport & { older?: number; conflicts?: number }).conflicts = counts.conflicts;
   const status = report.errors.length === 0 ? 'succeeded' : counts.seen > 0 ? 'partial' : 'failed';
   await q.query(`UPDATE public_ingestion_runs SET status=$2, finished_at=now(), seen=$3, inserted=$4, unchanged=$5, revised=$6, rejected=$7, report=$8 WHERE id=$1`,
-    [run, status, counts.seen, counts.inserted, counts.unchanged, counts.revised, counts.rejected, JSON.stringify(report)]);
+    [run, status, counts.seen, counts.inserted, counts.unchanged + counts.older, counts.revised, counts.rejected, JSON.stringify(report)]);
   if (counts.seen > 0) await q.query(`UPDATE public_data_sources SET last_ingested_at=now() WHERE id=$1`, [src.id]);
   return { runId: run, status, ...counts, report };
 }

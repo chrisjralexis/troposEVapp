@@ -1,14 +1,18 @@
-// Public reference data (Phase 6.7): read-only API over the public_* tables (migration 0037).
+// Public reference data (Phase 6.7): read-only API over the public_* tables (migrations 0037, 0038).
 //
 // - Signed-in users only; the data is the same for every organisation (not tenant data).
-// - Observations are read as the application role, so row-level security returns only indicators whose licence
-//   allows display (customer_visible). The licence is checked again here for exports (exportable), so a CSV never
-//   contains an indicator that may be shown but not redistributed.
+// - Each use has its own licence flag, set from the shared policy at ingestion (licensing matrix):
+//     /profile and /compare   display in Tropos screens      customer_visible (also enforced by row-level security)
+//     /observations           customer API (redistribution)  api_permitted
+//     /observations.csv       export                         exportable
+//     rankings in /compare    derived figures                derivatives_permitted
+//   Phase 6.7.1 closeout: /observations used to return every display-cleared indicator, so an indicator cleared for
+//   display only (IEA-derived World Bank series) was redistributed through the API. It now needs api_permitted.
 // - Every value carries its source, attribution, licence, dataset version and retrieval time; a missing value is
 //   null with provenance 'unavailable' (rendered "—"), never 0.
 // - Public figures are reference statistics, not activity on Tropos-connected assets: responses say so.
 import type { Hono } from 'hono';
-import { attributionLine, CARIBBEAN_TERRITORIES, csvCell, membershipVerified, PUBLIC_SOURCES, sourceById, WB_INDICATORS } from '@tropos/shared';
+import { CARIBBEAN_TERRITORIES, csvCell, membershipVerified, PUBLIC_SOURCES, WB_INDICATORS } from '@tropos/shared';
 import type { Deps, Env } from './common';
 import { iso, requireAuth } from './common';
 import { ctxFor } from '../auth/principal';
@@ -16,6 +20,27 @@ import { ApiError } from '../http/errors';
 
 type Row = Record<string, unknown>;
 const NOTE = 'Public reference statistics from the cited source. They describe the country, not Tropos-connected assets, and are not independently verified by Tropos.';
+
+/**
+ * Attribution for one indicator: the publisher and dataset with its licence and version, the original data provider
+ * named in the indicator's own metadata (for example the IEA behind World Bank energy series), and a no-endorsement
+ * statement (CC BY 4.0 forbids implying endorsement).
+ */
+export function indicatorAttribution(i: Row, datasetVersion: string | null): string {
+  const provider = i.provider ? String(i.provider).split(';')[0]!.replace(/,\s*uri:.*$/, '').trim() : null;
+  return `Source: ${i.publisher}, ${i.dataset_name}${i.licence_name ? ` (${i.licence_name})` : ''}${datasetVersion ? `, dataset version ${datasetVersion}` : ''}.`
+    + (provider ? ` Original data: ${provider}.` : '')
+    + ' Shown by Tropos without endorsement by the publisher or the data provider.';
+}
+
+const indicatorDto = (i: Row, version: string | null) => ({
+  source: i.source_id, code: i.code, name: i.name, unit: i.unit, decimals: i.decimals ?? null,
+  definition: i.definition ?? null, methodology: i.methodology ?? null, limitations: i.limitations ?? null, periodicity: i.periodicity ?? null,
+  provider: i.provider ?? null, originalUrl: i.original_url ?? null, metadataRef: i.metadata_ref ?? null,
+  licence: { status: i.licence_status, name: i.licence_name ?? null, url: i.licence_url ?? null, evidence: i.licence_evidence ?? null },
+  uses: { display: !!i.customer_visible, api: !!i.api_permitted, export: !!i.exportable, derive: !!i.derivatives_permitted },
+  attribution: indicatorAttribution(i, version), exportable: !!i.exportable,
+});
 
 const obsDto = (r: Row) => ({
   territory: r.territory, indicator: r.indicator_code, period: r.period, value: r.value == null ? null : Number(r.value), unit: r.unit,
@@ -52,30 +77,118 @@ export function registerPublicData(app: Hono<Env>, deps: Deps) {
     });
   });
 
-  /** Observations for one territory (current values; `history=1` adds superseded versions). */
-  app.get('/v1/public-data/observations', async (c) => {
+  const territoryParam = (c: { req: { query: (k: string) => string | undefined } }) => {
+    const t = (c.req.query('territory') ?? '').toUpperCase();
+    if (!CARIBBEAN_TERRITORIES.some((x) => x.iso2 === t)) throw new ApiError('bad_request', 'territory must be a supported ISO 3166-1 alpha-2 code');
+    return t;
+  };
+  /** Indicators allowed for one use (flag column), with their current (or full) observations for a territory. */
+  const forUse = (flag: 'customer_visible' | 'api_permitted') => async (c: any) => {
     const p = requireAuth(c);
-    const territory = (c.req.query('territory') ?? '').toUpperCase();
-    if (!CARIBBEAN_TERRITORIES.some((t) => t.iso2 === territory)) throw new ApiError('bad_request', 'territory must be a supported ISO 3166-1 alpha-2 code');
-    const indicator = c.req.query('indicator');
+    const territory = territoryParam(c);
+    const indicator = c.req.query('indicator') as string | undefined;
     const history = c.req.query('history') === '1';
     const { obs, ind } = await deps.db.tx(ctxFor(p), async (q) => ({
       obs: (await q.query<Row>(
         `SELECT * FROM public_observations WHERE territory=$1 AND ($2::text IS NULL OR indicator_code=$2) AND ($3 OR superseded_by IS NULL)
          ORDER BY indicator_code, period, id`, [territory, indicator ?? null, history])).rows,
-      ind: (await q.query<Row>(`SELECT i.*, s.publisher, s.attribution FROM public_indicators i JOIN public_data_sources s ON s.id = i.source_id WHERE i.customer_visible AND NOT s.suspended ORDER BY i.code`)).rows,
+      ind: (await q.query<Row>(`SELECT i.*, s.publisher, s.dataset_name, s.original_url FROM public_indicators i JOIN public_data_sources s ON s.id = i.source_id
+         WHERE i.${flag} AND i.customer_visible AND NOT s.suspended ORDER BY i.code`)).rows,
     }));
+    c.header('cache-control', 'no-store');
     return c.json({
-      territory, note: NOTE,
+      territory, note: NOTE, use: flag === 'api_permitted' ? 'api' : 'display',
       indicators: ind.filter((i) => !indicator || i.code === indicator).map((i) => {
-        const src = sourceById(String(i.source_id));
-        return {
-          source: i.source_id, code: i.code, name: i.name, unit: i.unit, decimals: i.decimals ?? null,
-          licence: { status: i.licence_status, name: i.licence_name ?? null, url: i.licence_url ?? null, evidence: i.licence_evidence ?? null },
-          attribution: src ? attributionLine(src, String(i.publisher)) : String(i.attribution ?? i.publisher), exportable: !!i.exportable,
-          observations: obs.filter((o) => o.indicator_code === i.code && o.source_id === i.source_id).map(obsDto),
-        };
+        const o = obs.filter((x) => x.indicator_code === i.code && x.source_id === i.source_id);
+        const cur = o.filter((x) => x.superseded_by == null);
+        return { ...indicatorDto(i, cur.length ? String(cur[cur.length - 1]!.dataset_version) : null), observations: o.map(obsDto) };
       }),
+    });
+  };
+
+  /** Customer API: only indicators whose licence allows redistribution through an API. */
+  app.get('/v1/public-data/observations', forUse('api_permitted'));
+  /** Tropos screens: indicators whose licence allows display (with attribution); not a redistribution interface. */
+  app.get('/v1/public-data/profile', forUse('customer_visible'));
+
+  /**
+   * Regional comparison: one indicator, one observation year, several territories. Each territory gets its value
+   * for that year, or a reason there is none ('unavailable' = published without a value, 'no_series' = the source
+   * has no series for it, e.g. Montserrat). No regional average is computed: national percentages cannot be averaged
+   * without population or energy weights and full coverage. `rankable` tells the screen whether ordering the values
+   * (a derived figure) is allowed by the licence.
+   */
+  app.get('/v1/public-data/compare', async (c) => {
+    const p = requireAuth(c);
+    const indicator = c.req.query('indicator') ?? '';
+    const wanted = (c.req.query('territories') ?? '').toUpperCase().split(',').map((x) => x.trim()).filter(Boolean);
+    const terrs = wanted.length ? wanted : CARIBBEAN_TERRITORIES.map((t) => t.iso2);
+    if (terrs.some((t) => !CARIBBEAN_TERRITORIES.some((x) => x.iso2 === t)) || terrs.length > 40) throw new ApiError('bad_request', 'territories must be supported ISO 3166-1 alpha-2 codes');
+    const year = c.req.query('year');
+    if (year && !/^\d{4}$/.test(year)) throw new ApiError('bad_request', 'year must be YYYY');
+    const { obs, ind } = await deps.db.tx(ctxFor(p), async (q) => ({
+      ind: (await q.query<Row>(`SELECT i.*, s.publisher, s.dataset_name, s.original_url FROM public_indicators i JOIN public_data_sources s ON s.id = i.source_id
+         WHERE i.code=$1 AND i.customer_visible AND NOT s.suspended`, [indicator])).rows[0],
+      obs: (await q.query<Row>(`SELECT * FROM public_observations WHERE indicator_code=$1 AND territory = ANY($2) AND superseded_by IS NULL ORDER BY period`, [indicator, terrs])).rows,
+    }));
+    if (!ind) throw new ApiError('not_found', 'indicator not available for display');
+    const withValue = obs.filter((o) => o.value != null);
+    // Default year: the latest year in which at least one selected territory has a published value.
+    const chosen = year ?? (withValue.length ? String(withValue.map((o) => o.period).sort().pop()) : null);
+    const newest = withValue.length ? Number(withValue.map((o) => o.period).sort().pop()) : null;
+    const rows = terrs.map((t) => {
+      const mine = obs.filter((o) => o.territory === t);
+      const at = mine.find((o) => o.period === chosen);
+      const latest = [...mine].reverse().find((o) => o.value != null);
+      const meta = CARIBBEAN_TERRITORIES.find((x) => x.iso2 === t)!;
+      return {
+        territory: t, name: meta.name, wbCovered: !!meta.wbCode,
+        status: !mine.length ? 'no_series' : at && at.value != null ? 'value' : 'unavailable',
+        value: at && at.value != null ? Number(at.value) : null,
+        latest: latest ? { period: latest.period, value: Number(latest.value) } : null,
+        // Stale: the territory's latest value is more than 3 years older than the newest value in the selection.
+        stale: !!latest && newest != null && newest - Number(latest.period) > 3,
+      };
+    });
+    const versions = [...new Set(obs.map((o) => String(o.dataset_version)))];
+    c.header('cache-control', 'no-store');
+    return c.json({
+      indicator: indicatorDto(ind, versions.sort().pop() ?? null), year: chosen, rows,
+      coverage: { selected: terrs.length, withValue: rows.filter((r) => r.status === 'value').length, noSeries: rows.filter((r) => r.status === 'no_series').length },
+      rankable: !!ind.derivatives_permitted,
+      note: 'Same indicator and the same observation year for every territory. No regional average is computed. The selection is not complete CARICOM coverage unless every member is listed with a value.',
+    });
+  });
+
+  /** Public-data quality. Everyone signed in sees the summary (no raw data); platform admins also see the runs
+   *  with their error lists. */
+  app.get('/v1/public-data/quality', async (c) => {
+    const p = requireAuth(c);
+    const admin = p.memberships.some((m) => m.role === 'platform_admin');
+    const { counts, inds } = await deps.db.tx(ctxFor(p), async (q) => ({
+      counts: (await q.query<Row>(`SELECT indicator_code, territory, count(*)::int AS years, count(value)::int AS with_value, max(period) FILTER (WHERE value IS NOT NULL) AS latest
+         FROM public_observations WHERE superseded_by IS NULL GROUP BY indicator_code, territory`)).rows,
+      inds: (await q.query<Row>(`SELECT code, name, licence_status, customer_visible, api_permitted, exportable, derivatives_permitted, provider FROM public_indicators ORDER BY code`)).rows,
+    }));
+    // Ingestion runs are not readable by the application role (they hold raw error text); platform admins only,
+    // checked above, through the reviewed privileged path.
+    const adm = admin ? await deps.db.sys(async (q) => ({
+      revisions: (await q.query<Row>(`SELECT count(*)::int AS n FROM public_observations WHERE superseded_by IS NOT NULL`)).rows[0]?.n ?? 0,
+      latestRun: (await q.query<Row>(`SELECT finished_at, status, seen FROM public_ingestion_runs WHERE status IN ('succeeded','partial') ORDER BY id DESC LIMIT 1`)).rows[0],
+      runList: (await q.query<Row>(`SELECT id, source_id, mode, status, started_at, finished_at, seen, inserted, unchanged, revised, rejected, snapshot_sha256, report->'errors' AS errors FROM public_ingestion_runs ORDER BY id DESC LIMIT 20`)).rows,
+    })) : null;
+    const revisions = adm?.revisions ?? null, latestRun = adm?.latestRun, runList = adm?.runList ?? [];
+    return c.json({
+      sources: PUBLIC_SOURCES.length,
+      indicators: inds.map((i) => ({ code: i.code, name: i.name, licenceStatus: i.licence_status, uses: { display: !!i.customer_visible, api: !!i.api_permitted, export: !!i.exportable, derive: !!i.derivatives_permitted }, provider: i.provider ?? null })),
+      cleared: inds.filter((i) => i.customer_visible).length, uncleared: inds.filter((i) => !i.customer_visible).length,
+      records: counts.reduce((a, r) => a + Number(r.years), 0), withValue: counts.reduce((a, r) => a + Number(r.with_value), 0),
+      missing: counts.reduce((a, r) => a + Number(r.years) - Number(r.with_value), 0),
+      territories: [...new Set(counts.filter((r) => Number(r.with_value) > 0).map((r) => r.territory))].sort(),
+      latestYear: counts.map((r) => r.latest).filter(Boolean).sort().pop() ?? null,
+      // Visible figures only: counts come through row-level security, so uncleared indicators are not counted.
+      admin: admin ? { revisions, latestRun: latestRun ? { finishedAt: iso(latestRun.finished_at), status: latestRun.status, seen: latestRun.seen } : null,
+        runs: runList.map((r) => ({ id: Number(r.id), source: r.source_id, mode: r.mode, status: r.status, startedAt: iso(r.started_at), finishedAt: iso(r.finished_at), seen: r.seen, inserted: r.inserted, unchanged: r.unchanged, revised: r.revised, rejected: r.rejected, sha256: r.snapshot_sha256, errors: Array.isArray(r.errors) ? (r.errors as string[]).slice(0, 20) : [] })) } : null,
     });
   });
 
@@ -85,10 +198,10 @@ export function registerPublicData(app: Hono<Env>, deps: Deps) {
     const territory = (c.req.query('territory') ?? '').toUpperCase();
     if (!CARIBBEAN_TERRITORIES.some((t) => t.iso2 === territory)) throw new ApiError('bad_request', 'territory must be a supported ISO 3166-1 alpha-2 code');
     const rows = (await deps.db.tx(ctxFor(p), (q) => q.query<Row>(
-      `SELECT o.*, i.name, i.licence_name, s.attribution, s.publisher FROM public_observations o
+      `SELECT o.*, i.name, i.licence_name, i.provider, s.publisher, s.dataset_name FROM public_observations o
        JOIN public_indicators i ON i.source_id = o.source_id AND i.code = o.indicator_code JOIN public_data_sources s ON s.id = o.source_id
        WHERE o.territory=$1 AND o.superseded_by IS NULL AND i.exportable AND NOT s.suspended ORDER BY o.indicator_code, o.period`, [territory]))).rows;
-    const attributions = [...new Set(rows.map((r) => String(r.attribution ?? r.publisher)))];
+    const attributions = [...new Set(rows.map((r) => indicatorAttribution(r, String(r.dataset_version))))];
     // Comment lines are fixed register text (not user input), written as-is; data cells go through csvCell.
     const comments = [...attributions.map((a) => `# ${a.replace(/[\r\n]/g, ' ')}`), '# Public reference statistics; not Tropos-connected activity. Empty value = not published by the source (not zero).'];
     const lines = [

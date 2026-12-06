@@ -29,15 +29,20 @@ if (cmd === 'public-data-ingest') {
   // Phase 6.7: record a public-data snapshot bundle (scripts/public-data/fetch-worldbank.mts). Adds versioned rows only;
   // never deletes or overwrites history. Licence checks decide what is stored and what users may see.
   const file = process.argv[3];
-  if (!file) throw new Error('usage: npm run public-data:ingest -w @tropos/core-api -- <bundle.json>');
+  if (!file) throw new Error('usage: npm run public-data:ingest -w @tropos/core-api -- <bundle.json> [--expect-sha256 <hex>]');
   const { readFileSync } = await import('node:fs');
   const { createHash } = await import('node:crypto');
   const { ingestWorldBankBundle } = await import('../services/public-data');
+  // --expect-sha256 <hex>: refuse the file unless it is byte-for-byte the published snapshot (e.g. the GitHub artifact).
+  const ei = process.argv.indexOf('--expect-sha256');
+  const expectSha256 = ei > 0 ? process.argv[ei + 1] : undefined;
   const raw = readFileSync(file, 'utf8');
+  const sha = createHash('sha256').update(raw).digest('hex');
+  console.log(`file SHA-256 ${sha}`);
   await migrate(db);
-  const r = await db.sys((q) => ingestWorldBankBundle(q, JSON.parse(raw), { mode: 'snapshot', sha256: createHash('sha256').update(raw).digest('hex') }));
-  console.log(`public-data ingest run ${r.runId}: ${r.status}; seen ${r.seen}, inserted ${r.inserted}, unchanged ${r.unchanged}, revised ${r.revised}, rejected ${r.rejected}`);
-  for (const [code, i] of Object.entries(r.report.indicators)) console.log(`  ${code}: ${i.licence.toUpperCase()} visible=${i.customerVisible} exportable=${i.exportable} (${i.evidence})`);
+  const r = await db.sys((q) => ingestWorldBankBundle(q, JSON.parse(raw), { mode: 'snapshot', sha256: sha, expectSha256 }));
+  console.log(`public-data ingest run ${r.runId}: ${r.status}; seen ${r.seen}, inserted ${r.inserted}, unchanged ${r.unchanged}, revised ${r.revised}, older ignored ${r.older}, conflicts ${r.conflicts}, rejected ${r.rejected}`);
+  for (const [code, i] of Object.entries(r.report.indicators)) console.log(`  ${code}: ${i.licence.toUpperCase()} display=${i.customerVisible} api=${i.api} export=${i.exportable} derive=${i.derive} (${i.evidence})`);
   for (const e of r.report.errors.slice(0, 20)) console.log(`  ! ${e}`);
   await db.close();
   process.exit(r.status === 'succeeded' || r.status === 'partial' ? 0 : 1);
@@ -48,7 +53,7 @@ if (cmd === 'reset') {
 const applied = await migrate(db);
 console.log(applied.length ? `applied: ${applied.join(', ')}` : 'schema up to date');
 if (cmd === 'seed' || cmd === 'reset') {
-  console.log('seeded', await seed(db, { unconfirmedDemoPayment: true }));
+  console.log('seeded', await seed(db, { unconfirmedDemoPayment: true, localPublicData: true }));
   if (profile !== 'demo') console.log('synthetic accounts locked:', await lockSyntheticAccounts(db));
 }
 if (cmd === 'bootstrap-admin') {

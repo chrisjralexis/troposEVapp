@@ -7,7 +7,7 @@
 
 **Row-level security (RLS):** every request transaction switches to the non-owner role `tropos_app` (`SET LOCAL ROLE`) with the caller's tenant list and user id set (services/core-api/src/db/db.ts); the owner role is used for migrations and the reviewed `db.sys()` paths. "RLS" below lists each table's policies; tables without RLS hold no customer data or are reachable only through reviewed privileged paths (docs/security/privileged-paths.json).
 
-**Tables:** 92. **Migrations:** 37.
+**Tables:** 92. **Migrations:** 38.
 
 ## Contents
 
@@ -2008,6 +2008,14 @@ Created in `0037_public_data` · RLS: off
 | `licence_evidence` | text | yes |  |  |
 | `customer_visible` | boolean |  | `false` |  |
 | `exportable` | boolean |  | `false` |  |
+| `api_permitted` | boolean |  | `false` | Licence allows returning values through the customer API (redistribution). Display-only indicators are shown in Tropos screens but not served by /v1/public-data/observations. |
+| `derivatives_permitted` | boolean |  | `false` |  |
+| `provider` | text | yes |  | Original data provider named in the publisher's metadata (for example the IEA behind World Bank energy series); shown in the attribution. |
+| `definition` | text | yes |  |  |
+| `methodology` | text | yes |  |  |
+| `limitations` | text | yes |  |  |
+| `metadata_ref` | text | yes |  |  |
+| `periodicity` | text | yes |  |  |
 
 **Keys:** FK FOREIGN KEY (source_id) REFERENCES public_data_sources(id); PK PRIMARY KEY (source_id, code)
 
@@ -2034,6 +2042,7 @@ Created in `0037_public_data` · RLS: off
 | `revised` | integer |  | `0` |  |
 | `rejected` | integer |  | `0` |  |
 | `report` | jsonb |  | `'{}'::jsonb` |  |
+| `bundle_created_at` | timestamp with time zone | yes |  |  |
 
 **Keys:** FK FOREIGN KEY (source_id) REFERENCES public_data_sources(id); PK PRIMARY KEY (id)
 
