@@ -17,7 +17,7 @@ beforeAll(async () => {
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
   jwksUrl = `http://127.0.0.1:${(server.address() as any).port}/jwks`;
   sign = (claims, sub) => new SignJWT(claims).setProtectedHeader({ alg: 'RS256', kid: 'k1' }).setSubject(sub).setIssuer('https://idp.example.invalid').setAudience('tropos').setIssuedAt().setExpirationTime('5m').sign(privateKey);
-  const deps = await buildDeps({ TROPOS_ENV: 'test', AUTH_MODE: 'oidc', OIDC_ISSUER: 'https://idp.example.invalid', OIDC_AUDIENCE: 'tropos', OIDC_JWKS_URL: jwksUrl, SIMULATION: 'on' } as never);
+  const deps = await buildDeps({ TROPOS_ENV: 'test', AUTH_MODE: 'oidc', OIDC_ISSUER: 'https://idp.example.invalid', OIDC_AUDIENCE: 'tropos', OIDC_JWKS_URL: jwksUrl, SIMULATION: 'on', AUTH_RATE_LIMIT_PER_MIN: 200 } as never);
   await migrate(deps.db); await seed(deps.db, { energyDays: 2 });
   await deps.db.sys((q) => q.query(`UPDATE users SET auth_subject = 'idp|' || id`));
   app = createApp(deps);
@@ -96,7 +96,7 @@ describe('Tropos sessions (access + rotating refresh tokens)', () => {
     expect((await get('/v1/me', drv.accessToken)).status).toBe(401);
     expect((await post('/v1/auth/session', { idToken: await sign({}, 'idp|usr_fleetdriver') })).status).toBe(401); // old identity unlinked
     // Re-link with a new IdP identity.
-    const acc = await post('/v1/invitations/accept', { token: recJ.token, displayName: 'Fleet Driver' }, await sign({}, 'idp|new-identity'));
+    const acc = await post('/v1/invitations/accept', { token: recJ.token, displayName: 'Fleet Driver' }, await sign({ email: 'fleet.driver@example.invalid', email_verified: true }, 'idp|new-identity'));
     expect(acc.status).toBe(201);
     const s2 = (await (await post('/v1/auth/session', { idToken: await sign({}, 'idp|new-identity') })).json()) as any;
     const me = (await (await get('/v1/me', s2.accessToken)).json()) as any;
@@ -112,14 +112,40 @@ describe('Tropos sessions (access + rotating refresh tokens)', () => {
 describe('staging bootstrap', () => {
   it('first platform admin: CLI invitation → IdP sign-in → accept → MFA session; synthetic accounts are locked', async () => {
     const inv = await bootstrapAdmin(db, 'ops.lead@reap.example.invalid');
-    expect((await post('/v1/invitations/accept', { token: inv.token, displayName: 'REAP Ops Lead' }, await sign({}, 'idp|reap-lead'))).status).toBe(201);
+    expect((await post('/v1/invitations/accept', { token: inv.token, displayName: 'REAP Ops Lead' }, await sign({ email: 'ops.lead@reap.example.invalid', email_verified: true }, 'idp|reap-lead'))).status).toBe(201);
     expect((await post('/v1/auth/session', { idToken: await sign({ amr: ['pwd'] }, 'idp|reap-lead') })).status).toBe(403); // MFA required
     const s = (await (await post('/v1/auth/session', { idToken: await sign({ amr: ['pwd', 'otp'] }, 'idp|reap-lead') })).json()) as any;
     const me = (await (await get('/v1/me', s.accessToken)).json()) as any;
     expect(me.memberships[0].role).toBe('platform_admin');
     // The invitation is single-use.
-    expect((await post('/v1/invitations/accept', { token: inv.token, displayName: 'x x' }, await sign({}, 'idp|other'))).status).toBe(422);
+    expect((await post('/v1/invitations/accept', { token: inv.token, displayName: 'x x' }, await sign({ email: 'ops.lead@reap.example.invalid', email_verified: true }, 'idp|reap-lead'))).status).toBe(422);
     expect(await lockSyntheticAccounts(db)).toBeGreaterThan(5);
     expect((await get('/v1/me', await sign({}, 'idp|usr_driver'))).status).toBe(401);
+  });
+});
+
+// Phase C.3 INV-02: an invitation is accepted only by the identity it was sent to. The IdP token must carry the
+// invited e-mail address (not marked unverified), and an account already bound to another IdP subject is refused.
+describe('C.3 INV-02: invitation identity binding (mock IdP)', () => {
+  const invite = async (email: string) => {
+    const pa = (await (await post('/v1/auth/session', { idToken: await sign({ amr: ['otp'] }, 'idp|reap-lead') })).json()) as any; // bootstrapped admin (synthetic accounts are locked above)
+    const r = await post('/v1/invitations', { tenantId: 'ten_gog', email, role: 'fleet_driver' }, pa.accessToken);
+    expect(r.status).toBe(201);
+    return ((await r.json()) as any).token as string;
+  };
+  it('REPRODUCED and fixed: a signed-in identity with a different e-mail cannot accept someone else\'s invitation', async () => {
+    const token = await invite('c3.invitee@example.invalid');
+    expect((await post('/v1/invitations/accept', { token, displayName: 'Attacker' }, await sign({ email: 'attacker@example.invalid', email_verified: true }, 'idp|attacker'))).status).toBe(403);
+    expect((await post('/v1/invitations/accept', { token, displayName: 'No email' }, await sign({}, 'idp|no-email'))).status).toBe(403);
+    expect((await post('/v1/invitations/accept', { token, displayName: 'Unverified' }, await sign({ email: 'c3.invitee@example.invalid', email_verified: false }, 'idp|unverified'))).status).toBe(403);
+    // The invitation is still usable by the right person (refusals did not consume it).
+    expect((await post('/v1/invitations/accept', { token, displayName: 'Invitee' }, await sign({ email: 'C3.Invitee@example.invalid', email_verified: true }, 'idp|invitee'))).status).toBe(201);
+  });
+  it('REPRODUCED and fixed: an existing account bound to another IdP subject is not taken over or silently left inconsistent', async () => {
+    const token = await invite('c3.invitee@example.invalid'); // same person, new invitation
+    const r = await post('/v1/invitations/accept', { token, displayName: 'Other login' }, await sign({ email: 'c3.invitee@example.invalid', email_verified: true }, 'idp|second-login'));
+    expect(r.status).toBe(409);
+    const ok = await post('/v1/invitations/accept', { token, displayName: 'Invitee' }, await sign({ email: 'c3.invitee@example.invalid', email_verified: true }, 'idp|invitee'));
+    expect(ok.status).toBe(201);
   });
 });

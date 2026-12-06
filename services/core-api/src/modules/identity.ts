@@ -57,7 +57,10 @@ export function registerIdentity(app: Hono<Env>, deps: Deps) {
     const inv = (await deps.db.sys((q) => q.query<Row>('SELECT * FROM invitations WHERE id=$1', [c.req.param('id')]))).rows[0];
     if (!inv || !hasPerm(p, 'users.manage', inv.tenant_id as string)) throw notFound('invitation');
     await deps.db.sys(async (q) => {
-      await q.query(`UPDATE invitations SET revoked_at=$2 WHERE id=$1 AND accepted_at IS NULL`, [inv.id, deps.now().toISOString()]);
+      // Guarded update (C.3 INV-01): if an acceptance committed first, say so instead of reporting a revocation that
+      // did not happen. The row lock serialises this with an acceptance in progress.
+      const upd = await q.query<Row>(`UPDATE invitations SET revoked_at=coalesce(revoked_at,$2) WHERE id=$1 AND accepted_at IS NULL RETURNING id`, [inv.id, deps.now().toISOString()]);
+      if (!upd.rows[0]) throw new ApiError('conflict', 'this invitation has already been accepted; remove the membership instead');
       await audit(q, c, { tenantId: inv.tenant_id as string, action: 'user.invitation.revoked', category: 'auth', targetType: 'invitation', targetId: inv.id as string });
     });
     return c.json({ id: inv.id, state: 'revoked' });
@@ -66,20 +69,37 @@ export function registerIdentity(app: Hono<Env>, deps: Deps) {
   const Accept = z.object({ token: z.string().min(20).max(100), displayName: z.string().min(2).max(80) });
   app.post('/v1/invitations/accept', async (c) => {
     const req = await body(c, Accept);
-    const inv = (await deps.db.sys((q) => q.query<Row>('SELECT * FROM invitations WHERE token_hash=$1', [sha(req.token)]))).rows[0];
-    if (!inv || inv.revoked_at || inv.accepted_at || Date.parse(iso(inv.expires_at)!) < deps.now().getTime()) throw new ApiError('unprocessable', 'invitation is invalid, used, revoked or expired');
-    // OIDC: the invitee must be signed in with the identity provider; their subject is linked.
-    let authSubject: string | null = null;
+    // OIDC: the invitee must be signed in with the identity provider, AS THE INVITED PERSON (C.3 INV-02): the token's
+    // e-mail must be the invited address and not marked unverified. Before, any signed-in identity holding the link
+    // could accept, and its subject could be bound to the invitee's existing account.
+    let authSubject: string | null = null, idpEmail: string | null = null;
     if (deps.cfg.AUTH_MODE === 'oidc') {
       const h = c.req.header('authorization');
       if (!h?.startsWith('Bearer ')) throw new ApiError('unauthenticated', 'sign in with the identity provider to accept');
-      authSubject = (await deps.auth.verify(h.slice(7))).sub;
+      const v = await deps.auth.verify(h.slice(7));
+      authSubject = v.sub;
+      if (!v.email || v.emailVerified === false) throw new ApiError('forbidden', 'sign in with a verified e-mail address to accept this invitation');
+      idpEmail = v.email;
     }
-    const result = await deps.db.sys(async (q) => {
-      const existing = (await q.query<Row>('SELECT id, session_epoch FROM users WHERE lower(email)=lower($1)', [inv.email])).rows[0];
+    const sha0 = sha(req.token);
+    const { result, inv } = await deps.db.sys(async (q) => {
+      // Read and lock the invitation INSIDE the accepting transaction (C.3 INV-01): concurrent acceptances of the same
+      // link, or a revocation racing an acceptance, are serialised; only one can succeed, and a revoked link cannot.
+      const inv = (await q.query<Row>('SELECT * FROM invitations WHERE token_hash=$1 FOR UPDATE', [sha0])).rows[0];
+      if (!inv || inv.revoked_at || inv.accepted_at || Date.parse(iso(inv.expires_at)!) < deps.now().getTime()) throw new ApiError('unprocessable', 'invitation is invalid, used, revoked or expired');
+      if (idpEmail !== null && idpEmail.trim().toLowerCase() !== String(inv.email).trim().toLowerCase())
+        throw new ApiError('forbidden', 'this invitation was sent to a different e-mail address; sign in as the invited person');
+      const existing = (await q.query<Row>('SELECT id, session_epoch, auth_subject FROM users WHERE lower(email)=lower($1)', [inv.email])).rows[0];
       // Platform staff never become members of customer organisations: their access is by approved grant only.
       if (existing && inv.tenant_id !== 'ten_platform' && (await q.query<Row>(`SELECT 1 FROM memberships WHERE user_id=$1 AND role='platform_admin'`, [existing.id])).rows[0])
         throw new ApiError('forbidden', 'platform administrators cannot join customer organisations; request support access instead');
+      if (authSubject) {
+        // One person, one IdP identity: an account bound to another subject is not re-bound here (account recovery
+        // clears the binding first), and a subject already linked to a different account cannot be reused.
+        if (existing?.auth_subject && existing.auth_subject !== authSubject) throw new ApiError('conflict', 'this account is linked to a different sign-in; use that sign-in or ask an administrator to recover the account');
+        const other = (await q.query<Row>('SELECT id FROM users WHERE auth_subject=$1 AND id <> coalesce($2, \'\')', [authSubject, existing?.id ?? null])).rows[0];
+        if (other) throw new ApiError('conflict', 'this sign-in is already linked to another Tropos account');
+      }
       const userId = (existing?.id as string) ?? newId('usr').toLowerCase();
       // COMM-02 / C2-LIC-02: a person new to this organisation takes a licensed seat (checked under the entitlement
       // lock, in this transaction, so concurrent acceptances cannot exceed it). Someone who already holds any role
@@ -90,9 +110,10 @@ export function registerIdentity(app: Hono<Env>, deps: Deps) {
       else if (authSubject) await q.query('UPDATE users SET auth_subject=coalesce(auth_subject,$2) WHERE id=$1', [userId, authSubject]);
       await q.query(`INSERT INTO memberships (tenant_id,user_id,role,site_ids,granted_by) VALUES ($1,$2,$3,$4,$5) ON CONFLICT (tenant_id,user_id,role) DO UPDATE SET site_ids=EXCLUDED.site_ids`,
         [inv.tenant_id, userId, inv.role, inv.site_ids, inv.invited_by]);
-      await q.query('UPDATE invitations SET accepted_at=$2, accepted_user_id=$3 WHERE id=$1', [inv.id, deps.now().toISOString(), userId]);
+      const upd = await q.query<Row>('UPDATE invitations SET accepted_at=$2, accepted_user_id=$3 WHERE id=$1 AND accepted_at IS NULL AND revoked_at IS NULL RETURNING id', [inv.id, deps.now().toISOString(), userId]);
+      if (!upd.rows[0]) throw new ApiError('unprocessable', 'invitation is invalid, used, revoked or expired');
       await audit(q, { userId, role: inv.role as string, cid: c.get('cid') }, { tenantId: inv.tenant_id as string, action: 'user.invitation.accepted', category: 'auth', targetType: 'user', targetId: userId });
-      return { userId, epoch: num(existing?.session_epoch) };
+      return { result: { userId, epoch: num(existing?.session_epoch) }, inv };
     });
     const token = deps.cfg.AUTH_MODE === 'dev' && deps.auth.issueDevToken ? await deps.auth.issueDevToken(result.userId, result.epoch) : undefined;
     return c.json({ userId: result.userId, tenantId: inv.tenant_id, role: inv.role, ...(token ? { token } : {}) }, 201);

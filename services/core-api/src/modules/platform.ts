@@ -55,7 +55,7 @@ export function registerPlatform(app: Hono<Env>, deps: Deps) {
           (SELECT count(*) FROM sites s WHERE s.tenant_id=t.id) AS sites,
           (SELECT count(*) FROM chargers ch WHERE ch.tenant_id=t.id) AS chargers,
           (SELECT count(*) FROM energy_sites e WHERE e.tenant_id=t.id) AS energy_sites,
-          (SELECT count(*) FROM vehicles v WHERE v.tenant_id=t.id) AS vehicles
+          (SELECT count(*) FROM vehicles v WHERE v.tenant_id=t.id AND v.archived_at IS NULL AND v.owner_user_id IS NULL) AS vehicles
         FROM tenants t ORDER BY t.name`)).rows,
       openIncidents: Number((await q.query<Row>(`SELECT count(*) n FROM incidents WHERE status <> 'resolved'`)).rows[0]!.n),
       pendingApprovals: Number((await q.query<Row>(`SELECT count(*) n FROM approval_requests WHERE state='pending' AND expires_at > $1`, [deps.now().toISOString()])).rows[0]!.n),

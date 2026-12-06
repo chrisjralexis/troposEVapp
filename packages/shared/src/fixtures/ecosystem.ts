@@ -54,7 +54,9 @@ export const USERS: readonly UserFixture[] = [
 ];
 
 /** Which tenant operates each Driver network. */
-export const NETWORK_TENANT = { reap: 'ten_reap', green: 'ten_green', gog: 'ten_gog' } as const;
+// Demo network → operator tenant. 'other' is the Driver's neutral style for unknown networks (DRV-01); no demo
+// site uses it, so it maps to no tenant and is never seeded.
+export const NETWORK_TENANT: Record<'reap' | 'green' | 'gog', string> & { other?: never } = { reap: 'ten_reap', green: 'ten_green', gog: 'ten_gog' };
 
 export interface VehicleFixture {
   id: string;

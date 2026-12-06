@@ -29,7 +29,8 @@ export interface Principal {
   grants?: { id: string; tenantId: string; permissions: Permission[]; expiresAt: string }[];
 }
 
-export interface VerifiedToken { sub: string; kind: 'dev' | 'oidc'; /** authentication methods (OIDC amr claim) */ amr?: string[]; /** dev tokens: session epoch at issue */ epoch?: number }
+export interface VerifiedToken { sub: string; kind: 'dev' | 'oidc'; /** authentication methods (OIDC amr claim) */ amr?: string[]; /** dev tokens: session epoch at issue */ epoch?: number;
+  /** OIDC `email` and `email_verified` claims, used to bind an invitation to the invited person (C.3 INV-02). */ email?: string; emailVerified?: boolean }
 
 export interface AuthProvider {
   /** Verify a bearer token and return the identity-provider subject / dev user id. */
@@ -52,7 +53,7 @@ export function createAuthProvider(cfg: Config): AuthProvider {
         const { payload } = await jwtVerify(token, jwks, { issuer: cfg.OIDC_ISSUER, audience: cfg.OIDC_AUDIENCE, algorithms: ['RS256', 'ES256', 'EdDSA'] });
         if (!payload.sub) throw new Error('token without sub');
         const amr = Array.isArray(payload.amr) ? (payload.amr as string[]) : undefined;
-        return { sub: payload.sub, kind: 'oidc', amr };
+        return { sub: payload.sub, kind: 'oidc', amr, email: typeof payload.email === 'string' ? payload.email : undefined, emailVerified: typeof payload.email_verified === 'boolean' ? payload.email_verified : undefined };
       },
     };
   }

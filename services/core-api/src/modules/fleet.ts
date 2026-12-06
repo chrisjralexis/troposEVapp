@@ -33,7 +33,7 @@ export function readiness(input: { soc: number | null; fresh: 'live' | 'stale' |
 export async function loadFleet(deps: Deps, p: Principal) {
   const now = deps.now();
   const rows = await deps.db.tx(ctxFor(p, 'vehicles.read'), async (q) => ({
-    v: (await q.query<Row>(`SELECT v.*, d.name AS department FROM vehicles v LEFT JOIN departments d ON d.id=v.department_id WHERE v.owner_user_id IS NULL ORDER BY v.id`)).rows,
+    v: (await q.query<Row>(`SELECT v.*, d.name AS department FROM vehicles v LEFT JOIN departments d ON d.id=v.department_id WHERE v.owner_user_id IS NULL AND v.archived_at IS NULL ORDER BY v.id` /* FLT-01: archived vehicles are not in the active fleet */)).rows,
     a: (await q.query<Row>(`SELECT a.*, a.user_id FROM vehicle_assignments a WHERE a.valid_to IS NULL`)).rows,
     t: (await q.query<Row>(`SELECT DISTINCT ON (t.vehicle_id) t.* FROM vehicle_telemetry t JOIN consents k ON k.id=t.consent_id AND k.revoked_at IS NULL ORDER BY t.vehicle_id, t.observed_at DESC`)).rows,
     s: (await q.query<Row>(`SELECT s.vehicle_id, s.state, s.site_id, s.connector_no, c.ocpp_id, s.last_power_w FROM charging_sessions s JOIN chargers c ON c.id=s.charger_id WHERE s.state = ANY($1) AND s.vehicle_id IS NOT NULL`, [ACTIVE_STATES])).rows,
@@ -74,7 +74,7 @@ export function registerFleet(app: Hono<Env>, deps: Deps) {
   app.post('/v1/fleet/assignments', async (c) => {
     const p = requireAuth(c);
     const req = await body(c, Assign);
-    const v = (await deps.db.sys((q) => q.query<Row>('SELECT id, tenant_id, plate FROM vehicles WHERE id=$1 AND owner_user_id IS NULL', [req.vehicleId]))).rows[0];
+    const v = (await deps.db.sys((q) => q.query<Row>('SELECT id, tenant_id, plate FROM vehicles WHERE id=$1 AND owner_user_id IS NULL AND archived_at IS NULL' /* FLT-01: no new assignment to an archived vehicle */, [req.vehicleId]))).rows[0];
     if (!v || !hasPerm(p, 'vehicles.write', v.tenant_id as string)) throw notFound('vehicle');
     // The driver must already be a fleet_driver member of the vehicle's organisation.
     const m = (await deps.db.sys((q) => q.query<Row>(`SELECT 1 FROM memberships WHERE user_id=$1 AND tenant_id=$2 AND role='fleet_driver'`, [req.userId, v.tenant_id]))).rows[0];
@@ -122,7 +122,8 @@ export function registerFleet(app: Hono<Env>, deps: Deps) {
          min(s.currency) AS cur, count(DISTINCT s.currency) AS ncur, (SELECT t.currency FROM tenants t WHERE t.id=v.tenant_id) AS tcur
        FROM vehicles v LEFT JOIN departments d ON d.id=v.department_id
        LEFT JOIN charging_sessions s ON s.vehicle_id=v.id AND s.state='completed' AND s.ended_at >= $1 AND s.ended_at < $2
-       WHERE v.owner_user_id IS NULL GROUP BY v.id, v.plate, v.model, v.km_per_kwh, d.name ORDER BY v.id`, [from.toISOString(), to.toISOString()]))).rows;
+       -- FLT-01: vehicles archived before the period are not listed; one archived during it keeps its sessions in the totals.
+       WHERE v.owner_user_id IS NULL AND (v.archived_at IS NULL OR v.archived_at >= $1) GROUP BY v.id, v.plate, v.model, v.km_per_kwh, d.name ORDER BY v.id`, [from.toISOString(), to.toISOString()]))).rows;
     const data = rows.map((r) => {
       const kwh = num(r.wh) / 1000;
       const km = kwh * num(r.km_per_kwh);
@@ -148,7 +149,7 @@ export function registerFleet(app: Hono<Env>, deps: Deps) {
     const to = per.to ? localStart(per.to) : localEndOfToday(deps.now()) // default: through the end of today (local);
     const from = per.from ? localStart(per.from) : localMonthStart(to, undefined, true);
     const rows = (await deps.db.tx(ctxFor(p, 'reports.tenant'), (q) => q.query<Row>(
-      `SELECT d.*, (SELECT count(*) FROM vehicles v WHERE v.department_id=d.id) AS vehicles,
+      `SELECT d.*, (SELECT count(*) FROM vehicles v WHERE v.department_id=d.id AND v.archived_at IS NULL) AS vehicles,
          coalesce((SELECT sum(s.gross_minor) FROM charging_sessions s JOIN vehicles v ON v.id=s.vehicle_id WHERE v.department_id=d.id AND s.state='completed' AND s.currency=d.currency AND s.ended_at >= $1 AND s.ended_at < $2),0) AS spend,
          (SELECT count(*) FROM charging_sessions s JOIN vehicles v ON v.id=s.vehicle_id WHERE v.department_id=d.id AND s.state='completed' AND s.currency<>d.currency AND s.ended_at >= $1 AND s.ended_at < $2) AS other_currency_sessions,
          coalesce((SELECT sum(s.meter_stop_wh - s.meter_start_wh) FROM charging_sessions s JOIN vehicles v ON v.id=s.vehicle_id WHERE v.department_id=d.id AND s.state='completed' AND s.ended_at >= $1 AND s.ended_at < $2),0) AS wh

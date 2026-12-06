@@ -93,7 +93,7 @@ export function registerVehicles(app: Hono<Env>, deps: Deps) {
     const p = requireAuth(c);
     if (!hasPerm(p, 'consents.manage_own')) throw new ApiError('forbidden', 'not permitted');
     const req = await body(c, ConsentGrantRequest);
-    const v = (await deps.db.tx(ctxFor(p), (q) => q.query<Row>('SELECT * FROM vehicles WHERE id=$1 AND owner_user_id=$2', [req.vehicleId, p.userId]))).rows[0];
+    const v = (await deps.db.tx(ctxFor(p), (q) => q.query<Row>('SELECT * FROM vehicles WHERE id=$1 AND owner_user_id=$2 AND archived_at IS NULL', [req.vehicleId, p.userId]))).rows[0];
     if (!v) throw notFound('vehicle');
     if (req.provider !== 'sim.oem' && deps.cfg.SIMULATION === 'on') throw new ApiError('unprocessable', 'only the simulated OEM provider is available in this sandbox');
     const id = newId('cns');

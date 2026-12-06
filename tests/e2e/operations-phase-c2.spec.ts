@@ -42,7 +42,9 @@ test('C.2 new charging customer operates its own five-site ten-charger register'
   await page.screenshot({ path: 'generated-artifacts/phase-c2-new-network-finance.png', fullPage: true });
 });
 
-test('C.2 new fleet customer has real department budgets but no invented vehicle onboarding', async ({ page, request }) => {
+// C.2.2D closed the onboarding gap this test documented: the customer now has a real registration panel, still with
+// no invented or seeded vehicles. (Previously it asserted that no Register button existed.)
+test('C.2 new fleet customer has real department budgets, no invented vehicles, and real vehicle registration', async ({ page, request }) => {
   const customer = await onboard(request, 'fleet', 'fleet_manager');
   for (let i = 0; i < 3; i++) await customer.ownerCall('/v1/departments', {
     tenantId: customer.tenantId, name: `SYNTHETIC fleet department ${i}`, budgetMinor: 100000 + i * 10000,
@@ -51,10 +53,10 @@ test('C.2 new fleet customer has real department budgets but no invented vehicle
   await signedIn(page);
   await page.getByRole('button', { name: /^Vehicles/ }).first().click();
   await expect(page.locator('body')).not.toContainText('C2-TEST-0');
-  await expect(page.getByRole('button', { name: /^(Add|Register) vehicle/ })).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Register a vehicle' }).getByRole('button', { name: 'Register vehicle' })).toBeVisible({ timeout: 20_000 });
   const ready = await customer.call('get', '/v1/fleet/readiness');
   expect(ready.data).toHaveLength(0);
-  await page.screenshot({ path: 'generated-artifacts/phase-c2-new-fleet-onboarding-gap.png', fullPage: true });
+  await page.screenshot({ path: 'generated-artifacts/phase-c2-new-fleet-onboarding.png', fullPage: true });
 });
 
 test('C.2 new institutional customer sees aggregates and no private fleet or payment records', async ({ page, request }) => {

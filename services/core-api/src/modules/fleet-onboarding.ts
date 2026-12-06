@@ -21,7 +21,7 @@ import { audit, body, newId, requireAuth } from './common';
 import { hasPerm, type Principal } from '../auth/principal';
 import { ApiError, notFound } from '../http/errors';
 import type { Queryable } from '../db/db';
-import { assertWithinLimit } from './saas';
+import { assertWithinLimit, decideEntitlement, REASON_TEXT } from './saas';
 import { parseCsv } from './energy-import';
 
 type Row = Record<string, unknown>;
@@ -110,6 +110,10 @@ export function registerFleetOnboarding(app: Hono<Env>, deps: Deps) {
     if (!cur || !hasPerm(p, 'vehicles.write', cur.tenant_id as string)) throw notFound('vehicle');
     const now = deps.now().toISOString();
     await deps.db.tx({ tenantIds: [cur.tenant_id as string], userId: p.userId }, async (q) => {
+      // FLT-02: never archive a vehicle in the middle of charging (its session, receipt and billing must complete on
+      // an active record). The same rule as a driver removing a personal vehicle.
+      if ((await q.query<Row>(`SELECT 1 FROM charging_sessions WHERE vehicle_id=$1 AND state IN ('requested','authorising','handshake','charging','suspended','finishing','interrupted') LIMIT 1`, [cur.id])).rows[0])
+        throw new ApiError('conflict', 'this vehicle has a charging session in progress; archive it after the session ends', { reason: 'active_session' });
       await q.query(`UPDATE vehicle_assignments SET valid_to=$2 WHERE vehicle_id=$1 AND valid_to IS NULL`, [cur.id, now]);
       await q.query(`UPDATE vehicles SET archived_at=$2 WHERE id=$1`, [cur.id, now]);
       await audit(q, c, { tenantId: cur.tenant_id as string, action: 'fleet.vehicle.archived', category: 'config', targetType: 'vehicle', targetId: cur.id as string });
@@ -152,11 +156,26 @@ export function registerFleetOnboarding(app: Hono<Env>, deps: Deps) {
       });
     }
     let created: string[] = [];
+    let licence: { allowed: boolean; reason: string; used: number | null; limit: number | null; adding: number } | null = null;
+    const warnings: string[] = [];
     const report = async (q: Queryable) => {
       const depts = (await q.query<Row>(`SELECT id, name FROM departments WHERE tenant_id=$1`, [req.tenantId])).rows;
       for (const x of parsed) {
         if (x.department) { const d = depts.find((d) => String(d.name).toLowerCase() === x.department.toLowerCase()); if (d) x.v.departmentId = d.id as string; else errors.push({ line: x.line, message: `department "${x.department}" not found` }); }
         for (const m of await problems(q, req.tenantId, { plate: x.v.plate, vin: x.v.vin })) errors.push({ line: x.line, message: m });
+      }
+      // Licence preview (C.3 follow-up): product right and headroom for the WHOLE file, so the customer learns before
+      // confirming. Advisory: the import itself re-checks each row under the entitlement lock in its transaction.
+      if (parsed.length) {
+        const d = await decideEntitlement(q, req.tenantId, 'vehicle', deps.now(), deps.cfg.ENTITLEMENT_GRACE_DAYS, ['ops.fleet'], parsed.length);
+        licence = { allowed: d.allowed, reason: d.reason, used: d.used ?? null, limit: d.limit ?? null, adding: parsed.length };
+        if (!d.allowed) {
+          const msg = `licence: ${REASON_TEXT[d.reason]}${d.reason === 'limit_reached' ? ` (${d.used} in use + ${parsed.length} in this file > ${d.limit} licensed)` : ''}`;
+          // Enforce mode: a dry run, or an import that is refused anyway, lists it with the other problems. A real import
+          // whose only problem is the licence goes on to the transaction, which refuses it with the documented 409.
+          if (deps.cfg.ENTITLEMENT_MODE !== 'enforce') warnings.push(msg);
+          else if (req.dryRun || errors.length) errors.push({ line: 1, message: msg });
+        }
       }
     };
     try {
@@ -174,7 +193,7 @@ export function registerFleetOnboarding(app: Hono<Env>, deps: Deps) {
       throw e;
     }
     errors.sort((a, b) => a.line - b.line);
-    const body0 = { rows: Math.max(0, rows.length - 1), valid: errors.length ? 0 : parsed.length, created: created.length, dryRun: req.dryRun, errors: errors.slice(0, 200), telematics: { connected: false, note: TELEMATICS_NOTE } };
+    const body0 = { rows: Math.max(0, rows.length - 1), valid: errors.length ? 0 : parsed.length, created: created.length, dryRun: req.dryRun, errors: errors.slice(0, 200), licence, warnings, telematics: { connected: false, note: TELEMATICS_NOTE } };
     // Problems use the standard error envelope (422) with the full report in `details`, so clients read it the same
     // way as every other refusal; a clean dry run is 200 and an import 201.
     if (errors.length) throw new ApiError('unprocessable', `${errors.length} problem${errors.length === 1 ? '' : 's'} in the file; nothing was imported`, body0);

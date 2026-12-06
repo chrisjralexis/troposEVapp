@@ -388,9 +388,9 @@ paths:
     get: { summary: 'Invitations in administered organisations (users.manage)', responses: { '200': { description: ok } } }
     post: { summary: 'Invite a user with a role (and optional site scope). Token returned only outside production; only its hash is stored', responses: { '201': { description: created }, '403': { description: role not delegable } } }
   /v1/invitations/{id}/revoke:
-    post: { summary: 'Revoke a pending invitation', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: revoked } } }
+    post: { summary: 'Revoke a pending invitation', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: revoked }, '409': { description: already accepted (an acceptance committed first) } } }
   /v1/invitations/accept:
-    post: { summary: 'Accept an invitation (dev - returns a token; OIDC - links the signed-in IdP subject)', security: [{}, { bearer: [] }], responses: { '201': { description: user and membership created }, '422': { description: invalid, used, revoked or expired } } }
+    post: { summary: 'Accept an invitation (dev - returns a token; OIDC - links the signed-in IdP subject; the token''s verified e-mail must be the invited address); single use under concurrency', security: [{}, { bearer: [] }], responses: { '201': { description: user and membership created }, '403': { description: OIDC e-mail missing, unverified or not the invited address }, '409': { description: account linked to another IdP subject, or subject linked to another account }, '422': { description: invalid, used, revoked or expired } } }
   /v1/memberships:
     post: { summary: 'Grant a role in an organisation (no self-changes; org admins cannot grant platform or government roles)', responses: { '201': { description: granted } } }
   /v1/memberships/revoke:
@@ -430,9 +430,9 @@ paths:
   /v1/fleet/vehicles/{id}/update:
     post: { summary: 'Edit a fleet vehicle (same validation and duplicate rules); audited', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: updated }, '404': { description: not found or not yours }, '409': { description: duplicate } } }
   /v1/fleet/vehicles/{id}/archive:
-    post: { summary: 'Archive a fleet vehicle: ends its assignment, frees its plate and VIN and its licence slot; history kept; audited', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: archived }, '404': { description: not found or not yours } } }
+    post: { summary: 'Archive a fleet vehicle: ends its assignment, frees its plate and VIN and its licence slot; history kept; audited', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: archived }, '404': { description: not found or not yours }, '409': { description: a charging session is in progress (reason active_session) } } }
   /v1/fleet/vehicles/import:
-    post: { summary: 'CSV fleet import: every row validated (schema, duplicates in file and organisation, department names, licence headroom); dryRun reports only; otherwise all rows or none, in one transaction; max 500 rows', responses: { '200': { description: dry-run report }, '201': { description: imported }, '403': { description: not permitted or product not licensed }, '409': { description: licence limit reached (nothing imported) }, '422': { description: line-numbered problems (nothing imported) } } }
+    post: { summary: 'CSV fleet import: every row validated (schema, duplicates in file and organisation, department names, licence headroom); dryRun reports only; otherwise all rows or none, in one transaction; max 500 rows', responses: { '200': { description: dry-run report (includes licence headroom and warnings) }, '201': { description: imported }, '403': { description: not permitted or product not licensed }, '409': { description: licence limit reached (nothing imported) }, '422': { description: line-numbered problems (nothing imported) } } }
   /v1/fleet/assignments:
     post: { summary: 'Assign a vehicle to a fleet driver with departure time and required SoC (vehicles.write); the driver sees it in Tropos Driver', responses: { '201': { description: assigned } } }
   /v1/fleet/assignments/{vehicleId}/end:
