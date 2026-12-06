@@ -1,0 +1,147 @@
+// Phase 6.6: exploratory sweep of every screen in the four user-facing applications (plus the Experience Centre),
+// at phone (390 px) and desktop (1440 px) width. For each screen it records:
+//   - uncaught page errors and console errors;
+//   - failed API requests (HTTP status >= 400 or network failure);
+//   - horizontal overflow of the page (content wider than the viewport);
+//   - whether a heading is visible (the screen rendered something).
+// The screen list is derived from the code (Operations navFor, Energy SITE_TABS, Transition sections, Driver tabs) and
+// is the source of docs/qa/screen-coverage.md. Findings fail the test, so the sweep doubles as a regression gate.
+// Set QA_SWEEP_OUT=/path/report.json to keep a machine-readable report (outside the repository).
+import { test, expect, type Page } from '@playwright/test';
+import { writeFileSync } from 'node:fs';
+import { navFor } from '../../apps/operations/src/model/screens';
+
+const OPS = 'http://127.0.0.1:3000';
+const ENERGY = 'http://127.0.0.1:5174';
+const TRANSITION = 'http://127.0.0.1:5176';
+const DRIVER = 'http://127.0.0.1:8081/';
+const WIDTHS = [390, 1440] as const;
+
+interface Finding { app: string; screen: string; width: number; kind: 'page-error' | 'console-error' | 'http' | 'overflow' | 'no-heading'; detail: string }
+const findings: Finding[] = [];
+const visited: { app: string; screen: string; width: number }[] = [];
+
+// Responses that are part of the design (an authenticated probe answering 401 before sign-in, optional endpoints a
+// role may not use) are listed here with the reason; anything else is a finding.
+const EXPECTED_HTTP = [
+  { re: /\/bff\/(session|refresh)/, why: 'session probe before sign-in' },
+  { re: /\/v1\/me$/, status: 401, why: 'session probe before sign-in' },
+];
+
+function watch(page: Page, app: string, screen: () => string, width: number) {
+  page.on('pageerror', (e) => findings.push({ app, screen: screen(), width, kind: 'page-error', detail: e.message.slice(0, 200) }));
+  page.on('console', (m) => {
+    if (m.type() !== 'error') return;
+    const t = m.text();
+    if (/Failed to load resource: the server responded with a status of (401|404)/.test(t)) return; // reported via the response listener
+    findings.push({ app, screen: screen(), width, kind: 'console-error', detail: t.slice(0, 200) });
+  });
+  page.on('response', (r) => {
+    if (r.status() < 400) return;
+    const url = r.url();
+    if (EXPECTED_HTTP.some((x) => x.re.test(url) && (!x.status || x.status === r.status()))) return;
+    findings.push({ app, screen: screen(), width, kind: 'http', detail: `${r.status()} ${r.request().method()} ${url.replace(/^https?:\/\/[^/]+/, '')}` });
+  });
+  page.on('requestfailed', (r) => { if (!/favicon|tile|openstreetmap|fonts\./.test(r.url())) findings.push({ app, screen: screen(), width, kind: 'http', detail: `failed ${r.url().replace(/^https?:\/\/[^/]+/, '')}: ${r.failure()?.errorText}` }); });
+}
+
+async function inspect(page: Page, app: string, screen: string, width: number) {
+  visited.push({ app, screen, width });
+  await page.waitForTimeout(400);
+  const o = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, w: window.innerWidth }));
+  if (o.sw > o.w + 1) findings.push({ app, screen, width, kind: 'overflow', detail: `content ${o.sw}px wide in a ${o.w}px viewport` });
+  if (!(await page.locator('h1, h2, [role="heading"]').first().isVisible().catch(() => false))) findings.push({ app, screen, width, kind: 'no-heading', detail: 'no visible heading' });
+}
+
+test.describe.configure({ mode: 'serial' });
+test.setTimeout(600_000);
+
+for (const width of WIDTHS) {
+  test(`QA sweep: Operations, every role and screen at ${width}px`, async ({ page }) => {
+    let cur = '';
+    watch(page, 'operations', () => cur, width);
+    await page.setViewportSize({ width, height: 900 });
+    for (const role of ['operator', 'fleet', 'orgrole', 'ministry', 'host', 'admin', 'driver', 'energy']) {
+      for (const [view] of navFor(role)) {
+        cur = `${role}/${view}`;
+        await page.goto(`${OPS}/?role=${role}&view=${view}`);
+        await expect(page.getByTestId('data-notice')).toContainText(/Tropos Core|Sandbox/, { timeout: 20_000 }).catch(() => {});
+        await inspect(page, 'operations', cur, width);
+      }
+    }
+    cur = 'experience-centre';
+    await page.goto(`${OPS}/start.html`);
+    await inspect(page, 'experience-centre', cur, width);
+  });
+
+  test(`QA sweep: Energy, portfolio and every site section at ${width}px`, async ({ page }) => {
+    let cur = 'sign-in';
+    watch(page, 'energy', () => cur, width);
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(`${ENERGY}/?as=energy.manager%40example.invalid`);
+    await expect(page.getByRole('heading', { name: 'Portfolio' })).toBeVisible({ timeout: 20_000 });
+    cur = 'portfolio'; await inspect(page, 'energy', cur, width);
+    for (const site of ['esite_coral_resort', 'esite_harbour_cold', 'esite_reap_200kwac']) {
+      for (const tab of ['overview', 'performance', 'equipment', 'maintenance', 'inspections', 'documents', 'reports', 'data']) {
+        cur = `${site}/${tab}`;
+        await page.evaluate((h) => { location.hash = h; }, `#/site/${site}/${tab}`);
+        await page.waitForTimeout(300);
+        await inspect(page, 'energy', cur, width);
+      }
+    }
+  });
+
+  test(`QA sweep: Transition, every section at ${width}px`, async ({ page }) => {
+    let cur = 'sign-in';
+    watch(page, 'transition', () => cur, width);
+    await page.setViewportSize({ width, height: 900 });
+    for (const [as, sections] of [
+      ['transition.viewer', ['dashboard/GD', 'analytics/GD', 'quality/GD', 'register/GD', 'ndc/GD', 'submissions/GD', 'methodology/GD', 'reports/GD']],
+      ['transition.reviewer', ['review/GD']],
+      ['transition.regional', ['regional']],
+    ] as const) {
+      await page.goto(`${TRANSITION}/?as=${as}%40example.invalid#/${sections[0]}`);
+      await page.waitForTimeout(800);
+      for (const s of sections) {
+        cur = `${as}:${s}`;
+        await page.evaluate((h) => { location.hash = h; }, `#/${s}`);
+        await page.waitForTimeout(500);
+        await inspect(page, 'transition', cur, width);
+      }
+    }
+  });
+
+  test(`QA sweep: Driver, main screens at ${width}px`, async ({ page }) => {
+    let cur = 'sign-in';
+    watch(page, 'driver', () => cur, width);
+    await page.setViewportSize({ width, height: width < 500 ? 844 : 900 });
+    await page.goto(DRIVER);
+    await page.getByText('Sign in', { exact: true }).click();
+    await page.getByText(/^Continue/).click();
+    await expect(page.getByText('SANDBOX', { exact: true })).toBeVisible({ timeout: 20_000 });
+    for (const [name, open] of [
+      ['home', 'Home'], ['map', 'Map'], ['history', 'History'], ['account', 'Account'],
+      ['garage', 'Garage'], ['account-2', 'Account'], ['wallet', 'Wallet & payment'], ['account-3', 'Account'], ['privacy', 'Privacy & data'],
+    ] as const) {
+      cur = name;
+      const t = page.getByText(open, { exact: true }).last();
+      if (await t.isVisible().catch(() => false)) await t.click();
+      else findings.push({ app: 'driver', screen: name, width, kind: 'no-heading', detail: `navigation entry "${open}" not found` });
+      await page.waitForTimeout(500);
+      await inspect(page, 'driver', cur, width);
+    }
+  });
+}
+
+test.afterAll(() => {
+  if (process.env.QA_SWEEP_OUT) writeFileSync(process.env.QA_SWEEP_OUT, JSON.stringify({ visited, findings }, null, 2));
+  // Summary in the test log (synthetic data only; no secrets).
+  console.log(`QA sweep: ${visited.length} screen visits, ${findings.length} findings`);
+  for (const f of findings) console.log(`  [${f.kind}] ${f.app} ${f.screen} @${f.width}: ${f.detail}`);
+});
+
+// The gate: runs last (serial mode) and fails if any screen produced a finding.
+test('QA sweep: no findings on any screen', () => {
+  expect(visited.length).toBeGreaterThan(100);
+  expect(findings, findings.map((f) => `[${f.kind}] ${f.app} ${f.screen} @${f.width}: ${f.detail}`).join('\n')).toEqual([]);
+});

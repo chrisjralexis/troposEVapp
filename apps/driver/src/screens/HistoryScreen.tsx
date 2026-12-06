@@ -18,7 +18,7 @@ export default function HistoryScreen() {
       contentContainerStyle={{ paddingTop: insets.top + 22, paddingBottom: insets.bottom + 100, paddingHorizontal: 20 }}
       showsVerticalScrollIndicator={false}
     >
-      <Text style={styles.title}>History</Text>
+      <Text style={styles.title} accessibilityRole="header">History</Text>
 
       <View style={styles.filterRow}>
         {FILTERS.map((f) => {

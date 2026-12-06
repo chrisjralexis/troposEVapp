@@ -229,8 +229,8 @@ function Dashboard({ client, code }: { client: Client; code: string }) {
       {x.period ? <MixChart mix={x.generationMix} period={x.period} /> : null}
       <TrendChart trend={x.trend} />
       <section className="card"><h2>Reporting status</h2>
-        <table><thead><tr><th>Dataset</th><th>Latest published period</th><th>Version</th><th>Data</th></tr></thead>
-          <tbody>{x.reportingStatus.map((r: any) => <tr key={r.kind}><td>{r.kind}</td><td>{r.latestPublishedPeriod ?? '—'}</td><td>{r.version ?? '—'}</td><td>{r.synthetic == null ? '—' : r.synthetic ? <span className="pill warn">SYNTHETIC</span> : 'submitted'}</td></tr>)}</tbody></table>
+        <div className="table-scroll" tabIndex={0}><table><thead><tr><th>Dataset</th><th>Latest published period</th><th>Version</th><th>Data</th></tr></thead>
+          <tbody>{x.reportingStatus.map((r: any) => <tr key={r.kind}><td>{r.kind}</td><td>{r.latestPublishedPeriod ?? '—'}</td><td>{r.version ?? '—'}</td><td>{r.synthetic == null ? '—' : r.synthetic ? <span className="pill warn">SYNTHETIC</span> : 'submitted'}</td></tr>)}</tbody></table></div>
       </section>
     </>
   );
@@ -284,18 +284,18 @@ function Analytics({ client, code }: { client: Client; code: string }) {
             points={pts.map((p) => ({ period: label(p), value: val(p, 'diesel_generation_co2'), note: why(p, 'diesel_generation_co2') }))} />
           {x.granularity === 'monthly' ? (
             <section className="card"><h2>Year-on-year and by electricity system</h2>
-              <table><thead><tr><th>Month</th><th className="num">Renewable share</th><th className="num">Same month, previous year</th><th className="num">Change (points)</th>{(x.systems as any[]).map((s) => <th key={s.id} className="num">{s.name}</th>)}</tr></thead>
+              <div className="table-scroll" tabIndex={0}><table><thead><tr><th>Month</th><th className="num">Renewable share</th><th className="num">Same month, previous year</th><th className="num">Change (points)</th>{(x.systems as any[]).map((s) => <th key={s.id} className="num">{s.name}</th>)}</tr></thead>
                 <tbody>{pts.map((p) => { const a = val(p, 're_generation_share'), b = p.previousYear?.reGenerationShare ?? null;
                   return <tr key={p.period}><td>{p.period}</td><td className="num">{fmt(a, 1)}</td><td className="num">{fmt(b, 1)}</td><td className="num">{a != null && b != null ? fmt(Math.round((a - b) * 10) / 10, 1) : '—'}</td>
-                    {(x.systems as any[]).map((s) => <td key={s.id} className="num">{p.bySystem?.[s.id]?.value == null ? <span title={p.bySystem?.[s.id]?.reason ?? 'no data'}>—</span> : fmt(p.bySystem[s.id].value, 1)}</td>)}</tr>; })}</tbody></table>
+                    {(x.systems as any[]).map((s) => <td key={s.id} className="num">{p.bySystem?.[s.id]?.value == null ? <span title={p.bySystem?.[s.id]?.reason ?? 'no data'}>—</span> : fmt(p.bySystem[s.id].value, 1)}</td>)}</tr>; })}</tbody></table></div>
               <p className="sub">"—" means no data or incomplete coverage for that month (hover for the reason). Changes are shown only when both months are complete.</p>
             </section>
           ) : (
             <section className="card"><h2>Annual and year-to-date</h2>
-              <table><thead><tr><th>Year</th><th>Basis</th><th className="num">Renewable share</th><th className="num">Supply share</th><th className="num">Supplied (MWh)</th><th className="num">Capacity share</th><th>Comparable period, previous year</th></tr></thead>
+              <div className="table-scroll" tabIndex={0}><table><thead><tr><th>Year</th><th>Basis</th><th className="num">Renewable share</th><th className="num">Supply share</th><th className="num">Supplied (MWh)</th><th className="num">Capacity share</th><th>Comparable period, previous year</th></tr></thead>
                 <tbody>{pts.map((p) => <tr key={p.period}><td>{p.period}</td><td>{BASIS[p.basis] ?? p.basis}{p.basis === 'year_to_date' ? ` (January–${p.through?.slice(5)})` : ''}{p.notes?.[0] && p.basis === 'year_to_date' ? <div className="sub">{p.notes[0]}</div> : null}</td>
                   <td className="num">{fmt(val(p, 're_generation_share'), 1)}</td><td className="num">{fmt(val(p, 're_supply_share'), 1)}</td><td className="num">{fmt(val(p, 'electricity_supplied'))}</td><td className="num">{fmt(val(p, 're_capacity_share'), 1)}</td>
-                  <td>{p.ytdComparison ? <>{p.ytdComparison.period}: {fmt(p.ytdComparison.indicators.re_generation_share?.status === 'calculated' ? p.ytdComparison.indicators.re_generation_share.value : null, 1)} %</> : '—'}</td></tr>)}</tbody></table>
+                  <td>{p.ytdComparison ? <>{p.ytdComparison.period}: {fmt(p.ytdComparison.indicators.re_generation_share?.status === 'calculated' ? p.ytdComparison.indicators.re_generation_share.value : null, 1)} %</> : '—'}</td></tr>)}</tbody></table></div>
               <p className="sub">A year-to-date figure is never a full year; it is compared only with the same months of the previous year.</p>
             </section>
           )}
@@ -320,15 +320,15 @@ function Approvals({ client, code, notify }: { client: Client; code: string; not
   return (
     <section className="card"><h2>Approvals in this jurisdiction</h2>
       <p className="sub">{x.note}{x.demonstration ? ' This is a demonstration jurisdiction: every decision here is SYNTHETIC.' : ''}</p>
-      <table><thead><tr><th>Definition or factor</th><th>Global status</th><th>Here ({x.period})</th></tr></thead>
+      <div className="table-scroll" tabIndex={0}><table><thead><tr><th>Definition or factor</th><th>Global status</th><th>Here ({x.period})</th></tr></thead>
         <tbody>{x.subjects.filter((s: any) => s.globalStatus !== 'retired').map((s: any) => <tr key={`${s.subject}@${s.version}`}><td className="mono">{s.subject}@{s.version}</td><td>{s.globalStatus}</td>
-          <td>{s.approval.status === 'approved' ? <><span className="pill ok">APPROVED</span> {s.approval.institution} · {s.approval.reference} · {s.approval.decidedOn}{s.approval.synthetic ? <> <span className="pill warn">SYNTHETIC</span></> : null}</> : <span className="pill">{s.approval.status.replace('_', ' ').toUpperCase()}</span>}</td></tr>)}</tbody></table>
+          <td>{s.approval.status === 'approved' ? <><span className="pill ok">APPROVED</span> {s.approval.institution} · {s.approval.reference} · {s.approval.decidedOn}{s.approval.synthetic ? <> <span className="pill warn">SYNTHETIC</span></> : null}</> : <span className="pill">{s.approval.status.replace('_', ' ').toUpperCase()}</span>}</td></tr>)}</tbody></table></div>
       <h3 style={{ fontSize: 14 }}>Decision record (append-only)</h3>
       {x.decisions.length === 0 ? <p className="sub">No decisions recorded.</p> : (
-        <table><thead><tr><th>#</th><th>Subject</th><th>Decision</th><th>Institution · reference</th><th>Effective</th><th>State</th></tr></thead>
+        <div className="table-scroll" tabIndex={0}><table><thead><tr><th>#</th><th>Subject</th><th>Decision</th><th>Institution · reference</th><th>Effective</th><th>State</th></tr></thead>
           <tbody>{x.decisions.map((r: any) => <tr key={r.id}><td>{r.id}</td><td className="mono">{r.subject}@{r.version}</td><td>{r.decision}{r.synthetic ? ' (synthetic)' : ''}</td><td>{r.institution} · {r.reference}{r.evidenceRef ? <div className="sub">{r.evidenceRef}</div> : null}</td>
             <td>{r.effectiveFrom}{r.effectiveTo ? ` to ${r.effectiveTo}` : ' onwards'}</td>
-            <td>{r.state === 'confirmed' ? 'confirmed' : x.canConfirm && !r.proposedByYou ? <button onClick={() => confirm(r.id)}>Confirm</button> : 'awaiting confirmation by another publisher'}</td></tr>)}</tbody></table>
+            <td>{r.state === 'confirmed' ? 'confirmed' : x.canConfirm && !r.proposedByYou ? <button onClick={() => confirm(r.id)}>Confirm</button> : 'awaiting confirmation by another publisher'}</td></tr>)}</tbody></table></div>
       )}
       {x.canPropose ? (
         <details style={{ marginTop: 10 }}><summary>Record an institution's approval</summary>
@@ -362,13 +362,13 @@ function Quality({ client, code }: { client: Client; code: string }) {
         <p className="sub">{x.deadlinesNote}</p>
       </section>
       <section className="card"><h2>Expected datasets</h2>
-        <table><thead><tr><th>Dataset</th><th>Period</th><th>Due by</th><th>State</th></tr></thead>
-          <tbody>{[...overdue, ...x.datasets.filter((r: any) => !r.overdue && r.state !== 'published').slice(0, 10)].map((r: any) => <tr key={`${r.kind}${r.period}`}><td>{r.kind}</td><td>{r.period}</td><td>{r.dueBy}</td><td>{r.overdue ? <span className="pill warn">OVERDUE</span> : null} {r.state}</td></tr>)}</tbody></table>
+        <div className="table-scroll" tabIndex={0}><table><thead><tr><th>Dataset</th><th>Period</th><th>Due by</th><th>State</th></tr></thead>
+          <tbody>{[...overdue, ...x.datasets.filter((r: any) => !r.overdue && r.state !== 'published').slice(0, 10)].map((r: any) => <tr key={`${r.kind}${r.period}`}><td>{r.kind}</td><td>{r.period}</td><td>{r.dueBy}</td><td>{r.overdue ? <span className="pill warn">OVERDUE</span> : null} {r.state}</td></tr>)}</tbody></table></div>
         <p className="sub">{x.datasets.filter((r: any) => r.state === 'published').length} expected dataset(s) are published.</p>
       </section>
       <section className="card"><h2>Coverage gaps and unavailable indicators</h2>
-        <table><thead><tr><th>Period</th><th>Indicator</th><th>Coverage</th><th>Why</th></tr></thead>
-          <tbody>{x.coverageGaps.map((g: any, i: number) => <tr key={i}><td>{g.period}</td><td className="mono">{g.indicator}</td><td><Coverage c={g.level} /></td><td className="sub">{g.reason}</td></tr>)}</tbody></table>
+        <div className="table-scroll" tabIndex={0}><table><thead><tr><th>Period</th><th>Indicator</th><th>Coverage</th><th>Why</th></tr></thead>
+          <tbody>{x.coverageGaps.map((g: any, i: number) => <tr key={i}><td>{g.period}</td><td className="mono">{g.indicator}</td><td><Coverage c={g.level} /></td><td className="sub">{g.reason}</td></tr>)}</tbody></table></div>
         {x.unavailableIndicators.period ? <p className="sub">Latest complete year {x.unavailableIndicators.period}: {x.unavailableIndicators.indicators.length ? x.unavailableIndicators.indicators.map((i: any) => i.indicator).join(', ') + ' unavailable' : 'every indicator available'}.</p> : null}
       </section>
       <section className="card"><h2>Awaiting review, revisions and stated uncertainty</h2>
@@ -393,18 +393,18 @@ function Register({ client, code }: { client: Client; code: string }) {
       </div>
       <p className="sub">{t.note}</p>
       <h3 style={{ fontSize: 14 }}>By stage</h3>
-      <table><thead><tr><th>Stage</th><th className="num">Projects</th><th className="num">MW AC</th><th className="num">MWp DC</th><th className="num">Storage MW / MWh</th></tr></thead>
-        <tbody>{d.data.stages.map((x: any) => <tr key={x.stage}><td>{x.stage.replace(/_/g, ' ')}</td><td className="num">{x.projects}</td><td className="num">{n(x.acMw)}</td><td className="num">{n(x.dcMwp)}</td><td className="num">{x.storageMw == null ? '—' : `${x.storageMw} / ${n(x.storageMwh)}`}</td></tr>)}</tbody></table>
+      <div className="table-scroll" tabIndex={0}><table><thead><tr><th>Stage</th><th className="num">Projects</th><th className="num">MW AC</th><th className="num">MWp DC</th><th className="num">Storage MW / MWh</th></tr></thead>
+        <tbody>{d.data.stages.map((x: any) => <tr key={x.stage}><td>{x.stage.replace(/_/g, ' ')}</td><td className="num">{x.projects}</td><td className="num">{n(x.acMw)}</td><td className="num">{n(x.dcMwp)}</td><td className="num">{x.storageMw == null ? '—' : `${x.storageMw} / ${n(x.storageMwh)}`}</td></tr>)}</tbody></table></div>
       {d.data.pipelineScenario?.baseline ? (
         <div className="card" style={{ margin: '12px 0', borderStyle: 'dashed' }} role="note" aria-label="Pipeline scenario">
           <b>{d.data.pipelineScenario.label}</b>
           <div className="sub">Baseline {d.data.pipelineScenario.baseline.period}: renewable capacity share {d.data.pipelineScenario.baseline.share} % ({n(d.data.pipelineScenario.baseline.reMw)} of {n(d.data.pipelineScenario.baseline.totalMw)} MW AC, operational).{d.data.pipelineScenario.target ? ` Target ${d.data.pipelineScenario.target.code}: ${d.data.pipelineScenario.target.value} ${d.data.pipelineScenario.target.unit} by ${d.data.pipelineScenario.target.year}.` : ''}</div>
-          <table><thead><tr><th>Year</th><th className="num">Renewable MW added (cumulative, if built as planned)</th><th className="num">Projected renewable capacity share</th></tr></thead>
-            <tbody>{d.data.pipelineScenario.steps.map((x: any) => <tr key={x.year}><td>{x.year}</td><td className="num">{x.addedReMw}</td><td className="num">{x.projectedReCapacityShare} % <span className="pill warn">PROJECTION</span></td></tr>)}</tbody></table>
+          <div className="table-scroll" tabIndex={0}><table><thead><tr><th>Year</th><th className="num">Renewable MW added (cumulative, if built as planned)</th><th className="num">Projected renewable capacity share</th></tr></thead>
+            <tbody>{d.data.pipelineScenario.steps.map((x: any) => <tr key={x.year}><td>{x.year}</td><td className="num">{x.addedReMw}</td><td className="num">{x.projectedReCapacityShare} % <span className="pill warn">PROJECTION</span></td></tr>)}</tbody></table></div>
           <ul className="sub">{d.data.pipelineScenario.assumptions.map((a: string) => <li key={a}>{a}</li>)}</ul>
         </div>) : null}
-      <table><thead><tr><th>Project</th><th>System</th><th>Technology</th><th>Segment</th><th>Status</th><th className="num">MW AC</th><th className="num">MWp DC</th><th className="num">Storage MW / MWh</th><th>Year</th><th>Data</th></tr></thead>
-        <tbody>{d.data.projects.map((p: any, i: number) => <tr key={i}><td>{p.name}</td><td>{p.systemId}</td><td>{p.technology}</td><td>{p.segment.replace(/_/g, ' ')}</td><td>{p.status.replace(/_/g, ' ')}{p.plannedCommissioning ? <div className="sub">planned {p.plannedCommissioning}</div> : null}{p.responsibleOrg ? <div className="sub">{p.responsibleOrg}</div> : null}{p.milestones?.length ? <div className="sub">{p.milestones.map((m: any) => `${m.name} ${m.period} (${m.status})`).join('; ')}</div> : null}</td><td className="num">{n(p.acMw)}</td><td className="num">{n(p.dcMwp)}</td><td className="num">{p.storageMw == null ? '—' : `${p.storageMw} / ${n(p.storageMwh)}`}</td><td>{p.commissionedYear ?? '—'}</td><td><Status s={p.dataStatus} /></td></tr>)}</tbody></table>
+      <div className="table-scroll" tabIndex={0}><table><thead><tr><th>Project</th><th>System</th><th>Technology</th><th>Segment</th><th>Status</th><th className="num">MW AC</th><th className="num">MWp DC</th><th className="num">Storage MW / MWh</th><th>Year</th><th>Data</th></tr></thead>
+        <tbody>{d.data.projects.map((p: any, i: number) => <tr key={i}><td>{p.name}</td><td>{p.systemId}</td><td>{p.technology}</td><td>{p.segment.replace(/_/g, ' ')}</td><td>{p.status.replace(/_/g, ' ')}{p.plannedCommissioning ? <div className="sub">planned {p.plannedCommissioning}</div> : null}{p.responsibleOrg ? <div className="sub">{p.responsibleOrg}</div> : null}{p.milestones?.length ? <div className="sub">{p.milestones.map((m: any) => `${m.name} ${m.period} (${m.status})`).join('; ')}</div> : null}</td><td className="num">{n(p.acMw)}</td><td className="num">{n(p.dcMwp)}</td><td className="num">{p.storageMw == null ? '—' : `${p.storageMw} / ${n(p.storageMwh)}`}</td><td>{p.commissionedYear ?? '—'}</td><td><Status s={p.dataStatus} /></td></tr>)}</tbody></table></div>
     </section>
   );
 }
@@ -416,7 +416,7 @@ function Ndc({ client, code }: { client: Client; code: string }) {
     <section className="card">
       <h2>NDC tracker</h2><Basis b={d.data.dataBasis} />
       <p className="sub">Energy-sector indicators are shown against energy targets only. Economy-wide progress requires the national greenhouse-gas inventory and is never inferred here.</p>
-      <table><thead><tr><th>Code</th><th>Target</th><th>Scope</th><th>Baseline → target</th><th>Latest comparable value (calculated)</th><th>Gap · progress</th><th>Implementation (declared by the institution)</th></tr></thead>
+      <div className="table-scroll" tabIndex={0}><table><thead><tr><th>Code</th><th>Target</th><th>Scope</th><th>Baseline → target</th><th>Latest comparable value (calculated)</th><th>Gap · progress</th><th>Implementation (declared by the institution)</th></tr></thead>
         <tbody>{d.data.targets.map((t: any) => (
           <tr key={t.code}><td className="mono">{t.code}</td><td>{t.description}<div className="sub">{t.ndcVersion} · {t.conditionality} · {t.responsibleAgency ?? '—'}{t.evidenceRef ? ` · evidence: ${t.evidenceRef}` : ''}</div></td><td>{t.scope.replace(/_/g, ' ')}</td>
             <td>{t.baselineYear ?? '—'}{t.baselineValue != null ? ` (${t.baselineValue}${t.target?.unit === '%' ? ' %' : ''})` : ''} → {t.targetYear}{t.target ? `: ${t.target.value} ${t.target.unit}` : ''}{t.direction ? <div className="sub">{t.direction}</div> : null}</td>
@@ -424,22 +424,22 @@ function Ndc({ client, code }: { client: Client; code: string }) {
               {t.progress.laterUnavailable ? <div className="sub">{t.progress.laterUnavailable.period}: unavailable ({t.progress.laterUnavailable.reason})</div> : null}</> : <span className="sub">{t.progress.reason ?? t.progress.note}</span>}</td>
             <td>{t.progress.gap != null ? <>{n(t.progress.gap)} {t.progress.unit} to go{t.progress.progressPct != null ? <div className="sub">{n(t.progress.progressPct)} % of the way from the {t.progress.baseline?.source === 'observed' ? 'observed' : 'declared'} baseline</div> : null}</> : '—'}</td>
             <td>{t.implementationStatus.replace(/_/g, ' ')}<div className="sub">declared, not calculated</div>
-              {t.actions?.length ? <div className="sub">Actions: {t.actions.map((a: any) => `${a.title} (${a.status.replace(/_/g, ' ')}, declared)`).join('; ')}</div> : null}</td></tr>))}</tbody></table>
+              {t.actions?.length ? <div className="sub">Actions: {t.actions.map((a: any) => `${a.title} (${a.status.replace(/_/g, ' ')}, declared)`).join('; ')}</div> : null}</td></tr>))}</tbody></table></div>
       <h3 style={{ fontSize: 14 }}>Trajectories, interim milestones and projections</h3>
-      <table><thead><tr><th>Target</th><th>Observed (complete years)</th><th>Year to date (not comparable)</th><th>Interim milestones (declared)</th><th>Projections (scenarios, not observations)</th><th>Contributions</th></tr></thead>
+      <div className="table-scroll" tabIndex={0}><table><thead><tr><th>Target</th><th>Observed (complete years)</th><th>Year to date (not comparable)</th><th>Interim milestones (declared)</th><th>Projections (scenarios, not observations)</th><th>Contributions</th></tr></thead>
         <tbody>{d.data.targets.filter((t: any) => t.group === 'energy_and_transport').map((t: any) => { const tr = t.progress?.trajectory ?? [];
           return <tr key={t.code}><td className="mono">{t.code}</td>
             <td>{tr.filter((x: any) => x.kind === 'observed_complete_year').map((x: any) => `${x.period}: ${x.value == null ? '—' : x.value}`).join(' · ') || '—'}</td>
             <td>{tr.filter((x: any) => x.kind === 'observed_year_to_date').map((x: any) => `${x.period}: ${x.value == null ? '—' : x.value}`).join(' · ') || '—'}</td>
             <td>{(t.milestones ?? []).map((m: any) => `${m.period}: ${m.value} ${m.unit}`).join(' · ') || '—'}</td>
             <td>{(t.projections ?? []).map((m: any) => `${m.period}: ${m.value} ${m.unit} (${m.scenario})`).join(' · ') || '—'}</td>
-            <td>{(t.contributions ?? []).map((m: any) => `${m.title}: ${m.value ?? '—'} ${m.unit ?? ''} (${m.status})`).join(' · ') || '—'}</td></tr>; })}</tbody></table>
+            <td>{(t.contributions ?? []).map((m: any) => `${m.title}: ${m.value ?? '—'} ${m.unit ?? ''} (${m.status})`).join(' · ') || '—'}</td></tr>; })}</tbody></table></div>
       <p className="sub">Economy-wide and other-sector commitments are listed above but tracked separately: they need the national greenhouse-gas inventory.</p>
       {d.data.policy ? (<>
         <h3 style={{ fontSize: 14 }}>Policies, deadlines and actions {d.data.policy.dataset.synthetic ? <span className="pill warn">SYNTHETIC</span> : null}</h3>
-        <table><thead><tr><th>Type</th><th>Title</th><th>Version or date</th><th>Status (declared)</th><th>Responsible</th></tr></thead>
+        <div className="table-scroll" tabIndex={0}><table><thead><tr><th>Type</th><th>Title</th><th>Version or date</th><th>Status (declared)</th><th>Responsible</th></tr></thead>
           <tbody>{[...d.data.policy.policies, ...d.data.policy.deadlines, ...d.data.policy.actions].map((x: any) => <tr key={`${x.type}${x.ref}`}><td>{x.type}</td><td>{x.title}</td><td>{x.policyVersion ? `v${x.policyVersion}` : ''} {x.date ?? ''}</td>
-            <td>{x.status.replace(/_/g, ' ')}{x.overdue ? <> <span className="pill warn">OVERDUE</span></> : null}</td><td>{x.responsible ?? '—'}</td></tr>)}</tbody></table>
+            <td>{x.status.replace(/_/g, ' ')}{x.overdue ? <> <span className="pill warn">OVERDUE</span></> : null}</td><td>{x.responsible ?? '—'}</td></tr>)}</tbody></table></div>
         <p className="sub">{d.data.policy.distinctions.observations}; projections are {d.data.policy.distinctions.projections}; {d.data.policy.distinctions.declaredStatus}.</p>
       </>) : null}
     </section>
@@ -506,7 +506,7 @@ function Submissions({ client, j, canSubmit, notify }: { client: Client; j: { co
               {preview.indicatorPreview.length ? <ul className="sub">{preview.indicatorPreview.map((i: any) => <li key={i.indicator}><span className="mono">{i.indicator}</span>: {i.status === 'calculated' ? 'would be calculated' : `${i.status} — ${i.reason}`}</li>)}</ul> : null}
             </div>) : null}
           {issues ? <div role="alert" style={{ marginTop: 10 }}><b>Not stored: {issues.length} issue(s)</b>
-            <table><thead><tr><th>Line</th><th>Problem</th><th>How to fix it</th></tr></thead><tbody>{issues.slice(0, 50).map((i, k) => <tr key={k}><td>{i.line}</td><td>{i.message}</td><td className="sub">{i.guidance ?? ''}</td></tr>)}</tbody></table></div> : null}
+            <div className="table-scroll" tabIndex={0}><table><thead><tr><th>Line</th><th>Problem</th><th>How to fix it</th></tr></thead><tbody>{issues.slice(0, 50).map((i, k) => <tr key={k}><td>{i.line}</td><td>{i.message}</td><td className="sub">{i.guidance ?? ''}</td></tr>)}</tbody></table></div></div> : null}
           {step(5, 'Describe and submit')}
           <div className="row" style={{ alignItems: 'flex-end' }}>
             <label style={{ flex: 1, minWidth: 220 }}>Title<input value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} /></label>
@@ -527,11 +527,11 @@ function DatasetTable({ client, rows, title, actions, loading, error }: { client
   return (
     <section className="card"><h2>{title}</h2>
       {error ? <p className="sub" role="alert">{error}</p> : loading && rows.length === 0 ? <p className="sub" role="status">Loading…</p> : rows.length === 0 ? <p className="sub">Nothing here.</p> : (
-        <table><thead><tr><th>Dataset</th><th>Kind</th><th>Year</th><th>Version</th><th>State</th><th>Data</th><th /></tr></thead>
+        <div className="table-scroll" tabIndex={0}><table><thead><tr><th>Dataset</th><th>Kind</th><th>Year</th><th>Version</th><th>State</th><th>Data</th><th /></tr></thead>
           <tbody>{rows.map((d) => (
             <tr key={d.id}><td>{d.title}<div className="sub">{d.source}</div></td><td>{d.kind}</td><td>{d.period}</td><td>{d.version}</td><td><span className={`pill ${d.state === 'published' ? 'ok' : ''}`}>{d.state}</span></td>
               <td>{d.synthetic ? <span className="pill warn">SYNTHETIC</span> : 'submitted'}</td>
-              <td className="row" style={{ border: 0 }}><button onClick={() => setOpen(open === d.id ? null : d.id)} aria-expanded={open === d.id}>{open === d.id ? 'Hide' : 'History'}</button>{actions?.(d)}</td></tr>))}</tbody></table>
+              <td className="row" style={{ border: 0 }}><button onClick={() => setOpen(open === d.id ? null : d.id)} aria-expanded={open === d.id}>{open === d.id ? 'Hide' : 'History'}</button>{actions?.(d)}</td></tr>))}</tbody></table></div>
       )}
       {open && !detail.data ? <p className="sub" role="status">{detail.error ?? 'Loading history…'}</p> : null}
       {open && detail.data ? (
@@ -578,17 +578,17 @@ function Methodology({ methods, factors }: { methods: any[]; factors?: any[] }) 
   return (
     <section className="card"><h2>Indicator and methodology register</h2>
       <p className="sub">Every figure cites one of these definitions and its version. No definition is approved by a national authority: "draft" means proposed by Tropos; "retired" versions stay listed so that releases issued with them remain reproducible.</p>
-      <table><thead><tr><th>Indicator</th><th>Numerator</th><th>Denominator</th><th>Boundary, coverage and exclusions</th><th>Status</th></tr></thead>
+      <div className="table-scroll" tabIndex={0}><table><thead><tr><th>Indicator</th><th>Numerator</th><th>Denominator</th><th>Boundary, coverage and exclusions</th><th>Status</th></tr></thead>
         <tbody>{methods.map((m) => { const id = `${m.indicator}@${m.version}`; return (
           <tr key={id} id={`m-${id}`} aria-current={focus === id ? 'true' : undefined} style={focus === id ? { outline: '2px solid var(--accent, #00b894)' } : undefined}>
             <td><b>{m.name}</b><div className="mono">{id} · {m.unit}{m.quantity ? ` · ${m.quantity.replace(/_/g, ' ')}` : ''}</div>{m.supersededBy ? <div className="sub">Replaced by {m.supersededBy}</div> : null}</td>
             <td>{m.numerator}</td><td>{m.denominator ?? '—'}</td>
             <td>{m.boundary}{m.coverage ? <div className="sub"><b>Coverage:</b> {m.coverage}</div> : null}<ul className="sub">{m.exclusions.map((x: string) => <li key={x}>{x}</li>)}</ul>{m.factor ? <div className="sub">Factor: {m.factor}</div> : null}</td>
-            <td><span className="pill warn">{m.status}</span></td></tr>); })}</tbody></table>
+            <td><span className="pill warn">{m.status}</span></td></tr>); })}</tbody></table></div>
       {factors?.length ? (<>
         <h3 style={{ fontSize: 14 }}>Emission factors</h3>
-        <table><thead><tr><th>Factor</th><th className="num">Value</th><th>Source and applicability</th><th>Status</th></tr></thead>
-          <tbody>{factors.map((f) => <tr key={f.id}><td className="mono">{f.id}</td><td className="num">{f.value} {f.unit}</td><td>{f.source}<div className="sub">{f.applicability}</div></td><td><span className="pill warn">{f.status}</span></td></tr>)}</tbody></table>
+        <div className="table-scroll" tabIndex={0}><table><thead><tr><th>Factor</th><th className="num">Value</th><th>Source and applicability</th><th>Status</th></tr></thead>
+          <tbody>{factors.map((f) => <tr key={f.id}><td className="mono">{f.id}</td><td className="num">{f.value} {f.unit}</td><td>{f.source}<div className="sub">{f.applicability}</div></td><td><span className="pill warn">{f.status}</span></td></tr>)}</tbody></table></div>
       </>) : null}
     </section>
   );
@@ -618,8 +618,8 @@ function Reports({ client, code, bearer }: { client: Client; code: string; beare
         <>
           <Basis b={r.data.dataBasis} />
           {r.data.periodNotes?.length ? <ul className="sub">{r.data.periodNotes.map((t: string) => <li key={t}>{t}</li>)}</ul> : null}
-          <table style={{ marginTop: 10 }}><thead><tr><th>Indicator</th><th className="num">Value</th><th>Input</th><th>Coverage</th><th>Method</th></tr></thead>
-            <tbody>{r.data.indicators.map((i: any) => <tr key={i.indicator}><td>{i.name}{i.reason ? <div className="sub">{i.status === 'partial' ? 'Partial' : 'Unavailable'}: {i.reason}</div> : null}</td><td className="num">{i.value == null ? '—' : `${i.value.toLocaleString('en-GB')} ${i.unit}`}</td><td><Status s={i.inputStatus} /></td><td><Coverage c={i.coverage?.level} /></td><td><MethodLink m={i.method} /></td></tr>)}</tbody></table>
+          <div className="table-scroll" tabIndex={0}><table style={{ marginTop: 10 }}><thead><tr><th>Indicator</th><th className="num">Value</th><th>Input</th><th>Coverage</th><th>Method</th></tr></thead>
+            <tbody>{r.data.indicators.map((i: any) => <tr key={i.indicator}><td>{i.name}{i.reason ? <div className="sub">{i.status === 'partial' ? 'Partial' : 'Unavailable'}: {i.reason}</div> : null}</td><td className="num">{i.value == null ? '—' : `${i.value.toLocaleString('en-GB')} ${i.unit}`}</td><td><Status s={i.inputStatus} /></td><td><Coverage c={i.coverage?.level} /></td><td><MethodLink m={i.method} /></td></tr>)}</tbody></table></div>
           <h3 style={{ fontSize: 14 }}>Datasets and approvals (evidence package)</h3>
           <ul className="sub">{r.data.datasets.map((d: any) => <li key={d.id}>{d.title} · v{d.version} · {d.source} · {d.approvals.map((a: any) => `${a.step} by ${a.role}`).join(', ')}{d.release?.manifestSha256 ? <> · release manifest <span className="mono">{d.release.manifestSha256.slice(0, 12)}…</span></> : ' · no release manifest (published before manifests were recorded)'}</li>)}</ul>
           <p className="sub print-only">{r.data.disclaimer}</p>
@@ -628,21 +628,21 @@ function Reports({ client, code, bearer }: { client: Client; code: string; beare
     </section>
     <section className="card no-print" aria-label="Report downloads"><h2>Reports and exports</h2>
       <p className="sub">Each download is limited to this jurisdiction, is recorded in the audit log and ends with its data basis and disclaimer. Unknown values are left empty, never 0.</p>
-      <table><thead><tr><th>Report</th><th>Contents</th><th></th></tr></thead><tbody>
+      <div className="table-scroll" tabIndex={0}><table><thead><tr><th>Report</th><th>Contents</th><th></th></tr></thead><tbody>
         <tr><td>Monthly national report</td><td className="sub">Every month of {year}: indicators with coverage, method and source datasets; missing months are marked as gaps.</td><td><button onClick={() => save(`${base}/series?granularity=monthly&from=${year}-01&to=${year}-12&format=csv`, `tropos-transition-${code}-${year}-monthly.csv`)}>Monthly CSV</button></td></tr>
         <tr><td>Annual series</td><td className="sub">Each year with its basis (annual dataset, twelve months, or year to date).</td><td><button onClick={() => save(`${base}/series?granularity=annual&format=csv`, `tropos-transition-${code}-annual.csv`)}>Annual CSV</button></td></tr>
         <tr><td>Data-quality report</td><td className="sub">Expected datasets and illustrative deadlines, coverage gaps, method approvals, revisions, unavailable indicators.</td><td><button onClick={() => save(`${base}/quality?format=csv`, `tropos-transition-${code}-data-quality.csv`)}>Quality CSV</button></td></tr>
         <tr><td>Project pipeline report</td><td className="sub">Projects by stage; installed and pipeline listed separately; the scenario is labelled as such.</td><td><button onClick={() => save(`${base}/register?format=csv`, `tropos-transition-${code}-pipeline.csv`)}>Pipeline CSV</button></td></tr>
         <tr><td>Methodology and evidence package</td><td className="sub">The {period} report with the method register, factors, recorded approvals and the full release manifests.</td><td><button disabled={!valid} onClick={() => save(`${base}/report?period=${period}&format=evidence`, `tropos-transition-${code}-${period}-evidence.json`)}>Evidence JSON</button></td></tr>
-      </tbody></table>
+      </tbody></table></div>
       {msg ? <p className="sub" role="alert">{msg}</p> : null}
     </section>
     <section className="card no-print" aria-label="Release history"><h2>Release history</h2>
       <p className="sub">{hist.data?.note ?? ''}</p>
-      {hist.data ? <table><thead><tr><th>Period</th><th>Dataset</th><th>Version</th><th>State</th><th>Manifest</th><th></th></tr></thead>
+      {hist.data ? <div className="table-scroll" tabIndex={0}><table><thead><tr><th>Period</th><th>Dataset</th><th>Version</th><th>State</th><th>Manifest</th><th></th></tr></thead>
         <tbody>{hist.data.releases.map((x: any) => <tr key={x.datasetId}><td>{x.period}</td><td>{x.title}{x.synthetic ? <> <span className="pill warn">SYNTHETIC</span></> : null}</td><td>v{x.version}</td><td>{x.state}</td>
           <td>{x.legacy ? <span className="sub">Legacy: no manifest</span> : <><span className="mono">{x.manifestSha256.slice(0, 12)}…</span> {x.verified ? <span className="pill ok">verified</span> : <span className="pill warn">hash mismatch</span>}</>}</td>
-          <td>{x.legacy ? null : <button onClick={() => save(`/v1/transition/releases/${x.datasetId}`, `tropos-release-${x.datasetId}.json`)}>Manifest</button>}</td></tr>)}</tbody></table> : <p className="sub">{hist.error ?? 'Loading…'}</p>}
+          <td>{x.legacy ? null : <button onClick={() => save(`/v1/transition/releases/${x.datasetId}`, `tropos-release-${x.datasetId}.json`)}>Manifest</button>}</td></tr>)}</tbody></table></div> : <p className="sub">{hist.error ?? 'Loading…'}</p>}
     </section>
     <section className="card no-print" aria-label="Public release page"><h2>Public release page <span className="pill">disabled</span></h2>
       <p className="sub">Design only. A public page would show the published indicators, their data basis, method versions and release hashes, with no row-level data and no names. It stays disabled until the jurisdiction's institutions decide to publish, agree what appears and where it is hosted (docs/72-transition-reporting.md).</p>
@@ -665,10 +665,10 @@ function Regional({ client }: { client: Client }) {
           {!r.data.harmonised ? <p className="sub" role="note">Not harmonised: datasets were submitted under different methodology registers ({r.data.methodologyVersions.join(', ')}).</p> : null}
           {r.data.compatibility ? <div role="note" aria-label="Comparability" className="sub" style={{ marginTop: 8 }}><strong>{r.data.compatibility.comparable ? 'Comparable: same method versions and period construction.' : 'Compare with care:'}</strong>
             {r.data.compatibility.issues.length ? <ul>{r.data.compatibility.issues.map((t: string) => <li key={t}>{t}</li>)}</ul> : null} {r.data.compatibility.boundaryNote}</div> : null}
-          <table style={{ marginTop: 10 }}><thead><tr><th>Jurisdiction</th><th>Renewable generation share</th><th>Renewable capacity share</th><th>Fossil-fuel share of generation</th><th>Electric vehicles</th><th>Boundary and period</th></tr></thead>
+          <div className="table-scroll" tabIndex={0}><table style={{ marginTop: 10 }}><thead><tr><th>Jurisdiction</th><th>Renewable generation share</th><th>Renewable capacity share</th><th>Fossil-fuel share of generation</th><th>Electric vehicles</th><th>Boundary and period</th></tr></thead>
             <tbody>{r.data.jurisdictions.map((j: any) => j.included
               ? <tr key={j.jurisdiction}><td>{j.name}{j.synthetic ? <> <span className="pill warn">SYNTHETIC</span></> : null}</td><td>{v(j.reGenerationShare)}</td><td>{v(j.reCapacityShare)}</td><td>{v(j.fossilGenerationShare)}</td><td>{v(j.evStock)}</td><td className="sub">{j.compatibility ? <>{j.compatibility.boundary.join(', ')} · {j.compatibility.periodBasis} · generation share v{j.compatibility.methods.re_generation_share ?? '—'}</> : '—'}</td></tr>
-              : <tr key={j.jurisdiction}><td>{j.name}</td><td colSpan={5} className="sub">{j.reason}</td></tr>)}</tbody></table>
+              : <tr key={j.jurisdiction}><td>{j.name}</td><td colSpan={5} className="sub">{j.reason}</td></tr>)}</tbody></table></div>
         </>
       ) : <p className="sub">{r.error ?? 'Loading…'}</p>}
     </section>

@@ -21,7 +21,7 @@ function NetworkRow({ site }: { site: DerivedSite }) {
   return (
     <View style={styles.netRow}>
       <View style={[styles.netDot, { backgroundColor: net.color }]} />
-      <Text style={[styles.netName, { color: net.deep }]}>{net.name.toUpperCase()}</Text>
+      <Text style={[styles.netName, { color: net.deep }]} accessibilityRole="header" accessibilityLabel={`${net.name} charger map`}>{net.name.toUpperCase()}</Text>
       {site.access === 'restricted' && (
         <View style={styles.fleetChip}>
           <Text style={styles.fleetChipText}>FLEET</Text>
