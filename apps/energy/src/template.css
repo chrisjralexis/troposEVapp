@@ -16,6 +16,9 @@ button:focus-visible,a:focus-visible{outline:2px solid #2A6467;outline-offset:2p
 /* Form labels are one-column grids; an `auto` column takes the select's longest option (WebKit: 620 px), so the
    column itself must be allowed to shrink for max-width:100% to mean the label's width. */
 .en-main label { min-width: 0; grid-template-columns: minmax(0, 1fr); }
+/* WebKit draws a <select> at its longest option even under max-width; an explicit width makes it fill (and stay
+   within) its label. Only controls inside form labels; checkboxes and radios keep their size. */
+.en-main label > select, .en-main label > input:not([type=checkbox]):not([type=radio]), .en-main label > textarea { width: 100%; }
 /* A long unbroken token (file name, column list, identifier) wraps instead of widening the page; it breaks only when it
    would otherwise overflow, so layouts that fit are unchanged. */
 .en-main { overflow-wrap: break-word; }
