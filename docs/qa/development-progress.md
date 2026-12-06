@@ -8,10 +8,10 @@
 |---|---|
 | Branch | `feature/tropos-c4-transition-assurance` (draft PR stacked on #20) |
 | Based on | `f49beb5` (C.3 tip) |
-| Last completed | C.4.0–C.4.3 (see `phase-c4-defects.md`) |
-| Next action | **C.4.4** public-data licensing review, then C.4.5 (Transition UI and accessibility, including A11Y-768-03) and C.4.6 (cross-ecosystem safeguards, Transition staging profile, full verification, report, PR) |
+| Last completed | **C.4** (C.4.0–C.4.6): see `phase-c4-transition-report.md` |
+| Next action | Confirm the final CI run is green on the draft PR, then **C.5** (scope in the C.4 report §14) |
 
-## Checkpoint C.4 (in progress, 6 December 2026)
+## Checkpoint C.4 (6–7 December 2026)
 
 | Microphase | Result | Commit |
 |---|---|---|
@@ -19,10 +19,21 @@
 | C.4.1 | MRV-01, MRV-02 and MRV-03 reproduced and fixed | `17f6079` |
 | C.4.2 | Methodology verification matrix (13 hand-calculated cases; mutation-checked); NDC baseline caveat | `a83ec25` |
 | C.4.3 | Institutional journey and negative tests; GOV-01 (64 KB limit) reproduced and fixed; onboarding checklist | `5f4081f` |
+| C.4.4 | Restricted public data checked for every product's users and routes; licensing review (no status changed; licence pages unreachable) | `1a04074` |
+| C.4.5 | A11Y-768-03 and UX-C4-01 fixed; Transition sweep 0 findings at 8 widths and 5 roles | `c1d1295` |
+| C.4.6 | SAFE-01/02 reproduced on PostgreSQL and fixed; `email_verified` fails closed; Transition staging profile and smoke | `c35a28b` |
 
-**Checks at the C.4.3 commit:**
-- `npm run check`: Core 599 + 2 skipped, shared 120, api-client 9, Driver 53.
-- PostgreSQL (C.4 and Transition files): pass.
+**Checks at `c35a28b`:**
+- `npm run check`: Core 603 + 2 skipped, shared 120, api-client 9, Driver 53.
+- PostgreSQL 16: 604 + 1 skipped.
+- Staging smoke (including Transition): pass.
+- Backup → restore → verify: pass.
+- Runners: C.1 55/0/1 and C.2 137/0/1.
+- `npm audit`: 3 moderate (Expo toolchain, carried).
+
+- Full browser suite (Chromium): 180 passed, 4 skipped, 0 failed.
+
+CI results are recorded in the PR and in the report.
 
 ## Checkpoint C.3 (6 December 2026)
 
