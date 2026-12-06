@@ -158,3 +158,18 @@ This register replaces the scattered risk notes in the phase reports.
 | R-76 | Driver: a dropped connection during token refresh deleted the session | **Closed** | api-client `auth` |
 | R-65, R-66 | Public history; repository settings unverified | **Open**, owner (unchanged) | |
 | R-77 | Provider assumptions for exception cases (webhook authenticity vs settlement; "not found" lag) not verified with a real provider | **Open**, before payments go live | docs/phase6.5-progress.md §4 |
+
+## Phase 6.7 update (6 Dec 2026)
+
+| ID | Risk | Now | Evidence |
+|---|---|---|---|
+| R-78 | Public data redistributed beyond its licence (the observations API returned display-only indicators) | **Closed** for the API, CSV and comparisons (per-use flags, RLS, tests) | Core `public-data` |
+| R-79 | IEA-derived World Bank energy series used beyond display (API, export, derived figures) | **Open, controlled**: display only until IEA terms are confirmed | permission request #1 |
+| R-80 | Raw public-data bundle published in the public repository without rights review | **Controlled**: commit guard refuses every World Bank bundle; approved copy kept machine-local | `check-public-data.ts` |
+| R-81 | CARICOM/OECS membership (incl. Martinique, French Guiana) not verified against the official pages | **Open**: disclosed on screen and in data | `territories.ts` |
+| R-82 | Public figures read as current or as Tropos activity | **Mitigated**: every figure shows its year, "historical, not current" labels, section banner, no averages | e2e `transition` |
+| R-83 | Development sessions cannot reach public-data APIs (network policy) | **Open**: snapshots retrieved in GitHub Actions; ingestion offline | docs/public-data/README.md |
+| R-84 | A late, older snapshot supersedes a value a newer snapshot confirmed (Phase 6.7.3 finding A) | **Fixed**: confirmations (0039), newest-confirmed-version rule shared by every adapter | `public-data.test.ts`, `public-data-restore.test.ts` |
+| R-85 | Display-only or unconfirmed data reaches browsers or the public repository through a permission fallback (finding B) | **Fixed**: per-use permissions, no fallbacks, fail closed; IEA series reference-only | shared licence tests; Core IEA test |
+| R-86 | NASA POWER and Open Charge Map adapters built on unverified assumptions (docs unreachable) | **Open**: marked `verifiedAgainstDocs: false`; units and fields checked strictly; sources AMBER so no real data is stored | docs/public-data/nasa-power.md, open-charge-map.md |
+| R-87 | A third-party charging listing treated as a manageable asset or as live availability | **Controlled**: separate table, no FKs, read-only, `controllable:false`, "not live" wording; control routes reject listing ids | `public-data-ocm.test.ts`, e2e |

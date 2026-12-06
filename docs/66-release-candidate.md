@@ -223,3 +223,20 @@ main e4e9e09 ⊂ #1 380a2c9 ⊂ #2 d8d1a97 ⊂ #3 641fccb ⊂ #4 6ab5aa7 ⊂ #5 
 - migration rollback is not supported once system-attributed rows exist; restore from backup instead.
 
 **Not done here:** no merge, no tag, no environment, no purchase, no account registration.
+
+## 10 · Phase 6.6 and 6.7 update (6 Dec 2026)
+
+**Stack:**
+- #17 (`feature/tropos-phase6.6-quality-ux`) is stacked on #16.
+- The Phase 6.7 draft PR (`feature/tropos-phase6.7-public-data`) is stacked on #17.
+- Phase 6.6 is merged into 6.7 with an ordinary merge commit.
+- Nothing is merged to `main`.
+
+**Migrations:**
+- 0036 (payment under review) is additive;
+- 0037–0041 (public data) are additive;
+- application rollback over all three is safe.
+
+**Public data in staging or production:** load snapshots with `npm run public-data:ingest -- <bundle> --expect-sha256 <hex>` (docs/public-data/README.md). Never commit the raw bundle unless `npm run check` accepts it.
+
+The step plan in §9 applies unchanged, with the migration range extended to 0041.

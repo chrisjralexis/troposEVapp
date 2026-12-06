@@ -7,7 +7,7 @@
 
 **Row-level security (RLS):** every request transaction switches to the non-owner role `tropos_app` (`SET LOCAL ROLE`) with the caller's tenant list and user id set (services/core-api/src/db/db.ts); the owner role is used for migrations and the reviewed `db.sys()` paths. "RLS" below lists each table's policies; tables without RLS hold no customer data or are reachable only through reviewed privileged paths (docs/security/privileged-paths.json).
 
-**Tables:** 88. **Migrations:** 36.
+**Tables:** 95. **Migrations:** 41.
 
 ## Contents
 
@@ -16,7 +16,7 @@
 - **Charging and vehicles:** [`charger_commands`](#charger_commands), [`chargers`](#chargers), [`charging_plans`](#charging_plans), [`charging_sessions`](#charging_sessions), [`connectors`](#connectors), [`consents`](#consents), [`csms_messages`](#csms_messages), [`csms_transactions`](#csms_transactions), [`depots`](#depots), [`driver_favourites`](#driver_favourites), [`session_meter_values`](#session_meter_values), [`sites`](#sites), [`vehicle_assignments`](#vehicle_assignments), [`vehicle_telemetry`](#vehicle_telemetry), [`vehicles`](#vehicles)
 - **Energy and maintenance:** [`alarms`](#alarms), [`device_readings`](#device_readings), [`documents`](#documents), [`energy_devices`](#energy_devices), [`energy_intervals`](#energy_intervals), [`energy_sites`](#energy_sites), [`inspection_findings`](#inspection_findings), [`inspections`](#inspections), [`integration_connections`](#integration_connections), [`maintenance_plans`](#maintenance_plans), [`portfolios`](#portfolios), [`report_acknowledgements`](#report_acknowledgements), [`report_schedules`](#report_schedules), [`telemetry_raw`](#telemetry_raw), [`warranty_claims`](#warranty_claims), [`work_orders`](#work_orders)
 - **Identity, organisations and access:** [`approval_requests`](#approval_requests), [`auth_refresh_history`](#auth_refresh_history), [`auth_sessions`](#auth_sessions), [`data_requests`](#data_requests), [`departments`](#departments), [`invitations`](#invitations), [`memberships`](#memberships), [`privacy_preferences`](#privacy_preferences), [`retention_policies`](#retention_policies), [`support_access_grants`](#support_access_grants), [`tenants`](#tenants), [`users`](#users)
-- **Platform, audit and operations:** [`audit_events`](#audit_events), [`audit_seals`](#audit_seals), [`case_events`](#case_events), [`idempotency_keys`](#idempotency_keys), [`incident_events`](#incident_events), [`incidents`](#incidents), [`jobs`](#jobs), [`notifications`](#notifications), [`push_tokens`](#push_tokens), [`rate_limit_buckets`](#rate_limit_buckets), [`schema_migrations`](#schema_migrations), [`security_events`](#security_events), [`support_cases`](#support_cases), [`territories`](#territories), [`territory_versions`](#territory_versions)
+- **Platform, audit and operations:** [`audit_events`](#audit_events), [`audit_seals`](#audit_seals), [`case_events`](#case_events), [`idempotency_keys`](#idempotency_keys), [`incident_events`](#incident_events), [`incidents`](#incidents), [`jobs`](#jobs), [`notifications`](#notifications), [`public_charging_site_confirmations`](#public_charging_site_confirmations), [`public_charging_sites`](#public_charging_sites), [`public_data_sources`](#public_data_sources), [`public_indicators`](#public_indicators), [`public_ingestion_runs`](#public_ingestion_runs), [`public_observation_confirmations`](#public_observation_confirmations), [`public_observations`](#public_observations), [`push_tokens`](#push_tokens), [`rate_limit_buckets`](#rate_limit_buckets), [`schema_migrations`](#schema_migrations), [`security_events`](#security_events), [`support_cases`](#support_cases), [`territories`](#territories), [`territory_versions`](#territory_versions)
 
 ## Tropos Transition
 
@@ -1951,6 +1951,208 @@ Created in `0007_closed_beta` · RLS: own_rows (ALL)
 | `read_at` | timestamp with time zone | yes |  |  |
 
 **Keys:** FK FOREIGN KEY (user_id) REFERENCES users(id); PK PRIMARY KEY (id)
+
+### public_charging_site_confirmations
+
+_No description yet: add a COMMENT ON TABLE in a new migration._
+
+Created in `0041_public_charging_sites` · RLS: public_charging_site_confirmations_read (SELECT) · Triggers: public_charging_confirmations_guard → public_charging_confirmation_guard()
+
+| Column | Type | Null | Default | Description |
+|---|---|:-:|---|---|
+| `listing_id` | bigint |  |  |  |
+| `dataset_version` | text |  |  |  |
+| `run_id` | bigint |  |  |  |
+| `retrieved_at` | timestamp with time zone |  |  |  |
+
+**Keys:** FK FOREIGN KEY (listing_id) REFERENCES public_charging_sites(id); FK FOREIGN KEY (run_id) REFERENCES public_ingestion_runs(id); PK PRIMARY KEY (listing_id, dataset_version)
+
+### public_charging_sites
+
+Third-party publicly reported charging locations (Phase 6.7.3). Never Tropos-managed assets; read-only; no control, payment or reservation.
+
+Created in `0041_public_charging_sites` · RLS: public_charging_sites_read (SELECT) · Triggers: public_charging_sites_guard → public_charging_site_guard()
+
+| Column | Type | Null | Default | Description |
+|---|---|:-:|---|---|
+| `id` | bigint |  | `nextval('public_charging_sites_id_seq'::regclass)` |  |
+| `source_id` | text |  |  |  |
+| `source_record_id` | text |  |  |  |
+| `territory` | text |  |  |  |
+| `name` | text | yes |  |  |
+| `town` | text | yes |  |  |
+| `latitude` | numeric |  |  |  |
+| `longitude` | numeric |  |  |  |
+| `connectors` | jsonb |  | `'[]'::jsonb` |  |
+| `access` | jsonb |  | `'{}'::jsonb` |  |
+| `operator` | text | yes |  |  |
+| `data_provider` | text | yes |  |  |
+| `provider_licence` | text | yes |  |  |
+| `provider_url` | text | yes |  |  |
+| `reported_operational` | boolean | yes |  |  |
+| `number_of_points` | integer | yes |  |  |
+| `date_last_verified` | timestamp with time zone | yes |  |  |
+| `date_last_status_update` | timestamp with time zone | yes |  |  |
+| `display_permitted` | boolean |  |  |  |
+| `content_hash` | text |  |  |  |
+| `dataset_version` | text |  |  |  |
+| `retrieved_at` | timestamp with time zone |  |  |  |
+| `original_ref` | text |  |  |  |
+| `run_id` | bigint |  |  |  |
+| `superseded_by` | bigint | yes |  |  |
+| `recorded_at` | timestamp with time zone |  | `now()` |  |
+
+**Keys:** FK FOREIGN KEY (run_id) REFERENCES public_ingestion_runs(id); FK FOREIGN KEY (source_id) REFERENCES public_data_sources(id); FK FOREIGN KEY (superseded_by) REFERENCES public_charging_sites(id); PK PRIMARY KEY (id); unique UNIQUE (source_id, source_record_id, dataset_version); unique index public_charging_sites_source_id_source_record_id_dataset_ve_key
+
+**Checks:** (((latitude >= ('-90'::integer)::numeric) AND (latitude <= (90)::numeric))); (((longitude >= ('-180'::integer)::numeric) AND (longitude <= (180)::numeric))); ((source_record_id ~ '^[A-Z]{2,5}-[0-9]{1,12}$'::text)); ((territory ~ '^[A-Z]{2}$'::text))
+
+### public_data_sources
+
+_No description yet: add a COMMENT ON TABLE in a new migration._
+
+Created in `0037_public_data` · RLS: off
+
+| Column | Type | Null | Default | Description |
+|---|---|:-:|---|---|
+| `id` | text |  |  |  |
+| `publisher` | text |  |  |  |
+| `dataset_name` | text |  |  |  |
+| `original_url` | text |  |  |  |
+| `access_url` | text | yes |  |  |
+| `licence_name` | text | yes |  |  |
+| `licence_url` | text | yes |  |  |
+| `licence_status` | text |  |  |  |
+| `commercial_reuse` | text |  |  |  |
+| `redistribution` | text |  |  |  |
+| `storage_caching` | text |  |  |  |
+| `derivatives` | text |  |  |  |
+| `attribution` | text | yes |  |  |
+| `third_party_restrictions` | text | yes |  |  |
+| `geographic_coverage` | text | yes |  |  |
+| `temporal_coverage` | text | yes |  |  |
+| `update_frequency` | text | yes |  |  |
+| `last_ingested_at` | timestamp with time zone | yes |  |  |
+| `last_licence_review` | date | yes |  |  |
+| `verification` | text |  |  |  |
+| `quality_limitations` | text | yes |  |  |
+| `reviewer` | text | yes |  |  |
+| `suspended` | boolean |  | `false` |  |
+| `updated_at` | timestamp with time zone |  | `now()` |  |
+
+**Keys:** PK PRIMARY KEY (id)
+
+**Checks:** ((commercial_reuse = ANY (ARRAY['permitted'::text, 'conditional'::text, 'not_permitted'::text, 'unknown'::text]))); ((derivatives = ANY (ARRAY['permitted'::text, 'conditional'::text, 'not_permitted'::text, 'unknown'::text]))); ((id ~ '^[a-z0-9][a-z0-9._-]{1,60}$'::text)); ((licence_status = ANY (ARRAY['green'::text, 'amber'::text, 'red'::text]))); ((original_url ~ '^https://'::text)); ((redistribution = ANY (ARRAY['permitted'::text, 'conditional'::text, 'not_permitted'::text, 'unknown'::text]))); ((storage_caching = ANY (ARRAY['permitted'::text, 'conditional'::text, 'not_permitted'::text, 'unknown'::text]))); ((verification = ANY (ARRAY['verified'::text, 'pending'::text, 'unverified'::text])))
+
+### public_indicators
+
+_No description yet: add a COMMENT ON TABLE in a new migration._
+
+Created in `0037_public_data` · RLS: off
+
+| Column | Type | Null | Default | Description |
+|---|---|:-:|---|---|
+| `source_id` | text |  |  |  |
+| `code` | text |  |  |  |
+| `name` | text |  |  |  |
+| `unit` | text |  |  |  |
+| `decimals` | integer | yes |  |  |
+| `licence_status` | text |  |  |  |
+| `licence_name` | text | yes |  |  |
+| `licence_url` | text | yes |  |  |
+| `licence_evidence` | text | yes |  |  |
+| `customer_visible` | boolean |  | `false` |  |
+| `exportable` | boolean |  | `false` |  |
+| `api_permitted` | boolean |  | `false` | Licence allows returning values through the customer API (redistribution). Display-only indicators are shown in Tropos screens but not served by /v1/public-data/observations. |
+| `derivatives_permitted` | boolean |  | `false` |  |
+| `provider` | text | yes |  | Original data provider named in the publisher's metadata (for example the IEA behind World Bank energy series); shown in the attribution. |
+| `definition` | text | yes |  |  |
+| `methodology` | text | yes |  |  |
+| `limitations` | text | yes |  |  |
+| `metadata_ref` | text | yes |  |  |
+| `periodicity` | text | yes |  |  |
+
+**Keys:** FK FOREIGN KEY (source_id) REFERENCES public_data_sources(id); PK PRIMARY KEY (source_id, code)
+
+**Checks:** (((length(code) >= 1) AND (length(code) <= 80))); ((licence_status = ANY (ARRAY['green'::text, 'amber'::text, 'red'::text])))
+
+### public_ingestion_runs
+
+_No description yet: add a COMMENT ON TABLE in a new migration._
+
+Created in `0037_public_data` · RLS: off
+
+| Column | Type | Null | Default | Description |
+|---|---|:-:|---|---|
+| `id` | bigint |  | `nextval('public_ingestion_runs_id_seq'::regclass)` |  |
+| `source_id` | text |  |  |  |
+| `mode` | text |  |  |  |
+| `snapshot_sha256` | text | yes |  |  |
+| `started_at` | timestamp with time zone |  | `now()` |  |
+| `finished_at` | timestamp with time zone | yes |  |  |
+| `status` | text |  |  |  |
+| `seen` | integer |  | `0` |  |
+| `inserted` | integer |  | `0` |  |
+| `unchanged` | integer |  | `0` |  |
+| `revised` | integer |  | `0` |  |
+| `rejected` | integer |  | `0` |  |
+| `report` | jsonb |  | `'{}'::jsonb` |  |
+| `bundle_created_at` | timestamp with time zone | yes |  |  |
+
+**Keys:** FK FOREIGN KEY (source_id) REFERENCES public_data_sources(id); PK PRIMARY KEY (id)
+
+**Checks:** ((mode = ANY (ARRAY['live'::text, 'snapshot'::text, 'fixture'::text]))); ((status = ANY (ARRAY['running'::text, 'succeeded'::text, 'partial'::text, 'failed'::text, 'refused'::text])))
+
+### public_observation_confirmations
+
+Later dataset versions that republished an observation's value unchanged (Phase 6.7.3). Used to find the newest confirmed version; append-only.
+
+Created in `0039_public_data_confirmations` · RLS: public_observation_confirmations_read (SELECT) · Triggers: public_observation_confirmations_guard → public_observation_confirmation_guard()
+
+| Column | Type | Null | Default | Description |
+|---|---|:-:|---|---|
+| `observation_id` | bigint |  |  |  |
+| `dataset_version` | text |  |  |  |
+| `run_id` | bigint |  |  |  |
+| `retrieved_at` | timestamp with time zone |  |  |  |
+| `recorded_at` | timestamp with time zone |  | `now()` |  |
+
+**Keys:** FK FOREIGN KEY (observation_id) REFERENCES public_observations(id); FK FOREIGN KEY (run_id) REFERENCES public_ingestion_runs(id); PK PRIMARY KEY (observation_id, dataset_version)
+
+### public_observations
+
+Public reference observations (Phase 6.7). Not Tropos-connected activity. Immutable; revisions add rows.
+
+Created in `0037_public_data` · RLS: public_observations_read (SELECT) · Triggers: public_observations_guard → public_observation_guard()
+
+| Column | Type | Null | Default | Description |
+|---|---|:-:|---|---|
+| `id` | bigint |  | `nextval('public_observations_id_seq'::regclass)` |  |
+| `source_id` | text |  |  |  |
+| `indicator_code` | text |  |  |  |
+| `territory` | text |  |  |  |
+| `boundary` | text |  | `'national'::text` | national \| subnational \| regional \| point. A point value describes one coordinate (one model grid cell), never the whole territory. |
+| `period` | text |  |  |  |
+| `value` | numeric | yes |  |  |
+| `unit` | text |  |  |  |
+| `provenance` | text |  |  |  |
+| `original_ref` | text |  |  |  |
+| `publication_date` | date | yes |  |  |
+| `retrieved_at` | timestamp with time zone |  |  |  |
+| `method_version` | text | yes |  |  |
+| `quality_flags` | text[] |  | `'{}'::text[]` |  |
+| `dataset_version` | text |  |  |  |
+| `licence_ref` | text |  |  |  |
+| `run_id` | bigint |  |  |  |
+| `superseded_by` | bigint | yes |  |  |
+| `recorded_at` | timestamp with time zone |  | `now()` |  |
+| `point_id` | text |  | `''::text` |  |
+| `temporal` | text |  | `'annual'::text` | annual \| monthly \| climatology (long-term calendar-month mean; window in method_version). |
+| `latitude` | numeric | yes |  |  |
+| `longitude` | numeric | yes |  |  |
+
+**Keys:** FK FOREIGN KEY (run_id) REFERENCES public_ingestion_runs(id); FK FOREIGN KEY (source_id, indicator_code) REFERENCES public_indicators(source_id, code); FK FOREIGN KEY (superseded_by) REFERENCES public_observations(id); PK PRIMARY KEY (id); unique UNIQUE (source_id, indicator_code, territory, boundary, point_id, temporal, period, dataset_version); unique index public_observations_record_version_key
+
+**Checks:** ((boundary = ANY (ARRAY['national'::text, 'subnational'::text, 'regional'::text, 'point'::text]))); (((value IS NULL) = (provenance = 'unavailable'::text))); (((latitude >= ('-90'::integer)::numeric) AND (latitude <= (90)::numeric))); (((longitude >= ('-180'::integer)::numeric) AND (longitude <= (180)::numeric))); ((((temporal = 'annual'::text) AND (period ~ '^\d{4}(-(0[1-9]\|1[0-2]))?$'::text)) OR ((temporal = 'monthly'::text) AND (period ~ '^\d{4}-(0[1-9]\|1[0-2])$'::text)) OR ((temporal = 'climatology'::text) AND (period ~ '^CLIM-((0[1-9]\|1[0-2])\|ANN)$'::text)))); ((((boundary = 'point'::text) = (point_id <> ''::text)) AND ((boundary <> 'point'::text) OR ((latitude IS NOT NULL) AND (longitude IS NOT NULL))))); (((point_id = ''::text) OR (point_id ~ '^[a-z0-9-]{3,40}$'::text))); ((provenance = ANY (ARRAY['publicly_reported'::text, 'officially_submitted'::text, 'independently_verified'::text, 'modelled'::text, 'estimated'::text, 'forecast'::text, 'simulated'::text, 'user_supplied'::text, 'unavailable'::text]))); ((temporal = ANY (ARRAY['annual'::text, 'monthly'::text, 'climatology'::text]))); ((territory ~ '^[A-Z]{2}$'::text))
 
 ### push_tokens
 

@@ -3,6 +3,7 @@ import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-nati
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors, fonts, radii } from '../theme';
 import { useApp } from '../state/AppState';
+import { ExperienceCentreLink } from '../components/ExperienceCentreLink';
 import { currencyLabel as curLabel } from '../state/chargingFlow';
 
 export default function AccountScreen() {
@@ -102,6 +103,7 @@ export default function AccountScreen() {
         <Text style={styles.footerLabel}>TROPOS 1.0 · OPERATED BY</Text>
         <Image source={require('../../assets/reap/reap-wordmark.png')} style={styles.wordmark} resizeMode="contain" />
       </View>
+      <ExperienceCentreLink />
     </ScrollView>
   );
 }

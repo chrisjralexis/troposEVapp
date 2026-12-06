@@ -17,8 +17,8 @@ Documents in this folder fall into three groups. **Current** documents are kept 
 | Operations runbook: backup, recovery, monitoring, incidents | [58-operations-runbook.md](58-operations-runbook.md) |
 | Environments, profiles and capabilities | [20-environments.md](20-environments.md), [52-capabilities.md](52-capabilities.md) |
 | Integration rules and per-integration designs | [06-integrations.md](06-integrations.md) (authorised test plans), [21-payments.md](21-payments.md), [22-vendor-integrations.md](22-vendor-integrations.md), [23-telematics.md](23-telematics.md), [24-ocpp-csms.md](24-ocpp-csms.md), [45-huawei-fusionsolar.md](45-huawei-fusionsolar.md), [46-energy-vendor-roadmap.md](46-energy-vendor-roadmap.md), [48-csms-integration.md](48-csms-integration.md), [54-integration-register.md](54-integration-register.md), [56-huawei-pilot-plan.md](56-huawei-pilot-plan.md) |
-| Energy data and the pilot | [53-energy-data.md](53-energy-data.md), [68-energy-pilot-programme.md](68-energy-pilot-programme.md), [73-energy-pilot-onboarding.md](73-energy-pilot-onboarding.md), [samples/energy](samples/energy/README.md) |
-| Energy data and the pilot | [53-energy-data.md](53-energy-data.md), [68-energy-pilot-programme.md](68-energy-pilot-programme.md), [74-energy-pilot-acceptance.md](74-energy-pilot-acceptance.md), [samples/energy](samples/energy/README.md) |
+| Energy data and the pilot | [53-energy-data.md](53-energy-data.md), [68-energy-pilot-programme.md](68-energy-pilot-programme.md), [73-energy-pilot-onboarding.md](73-energy-pilot-onboarding.md), [74-energy-pilot-acceptance.md](74-energy-pilot-acceptance.md), [samples/energy](samples/energy/README.md) |
+| Public data (Phase 6.7): sources, licensing, ingestion | [public-data/README.md](public-data/README.md), [source register](public-data/source-register.md), [licensing matrix](public-data/licensing-matrix.md), [data dictionary](public-data/data-dictionary.md), [permission requests](public-data/permission-requests.md), [NASA POWER](public-data/nasa-power.md), [Open Charge Map](public-data/open-charge-map.md), [phase6.7-progress.md](phase6.7-progress.md) |
 | Driver maps and native testing | [55-driver-maps-offline.md](55-driver-maps-offline.md), [70-driver-native-testing.md](70-driver-native-testing.md) |
 | Tropos Transition | [69-tropos-transition.md](69-tropos-transition.md), [71-transition-submission-workshop.md](71-transition-submission-workshop.md), [72-transition-reporting.md](72-transition-reporting.md) |
 | Privacy pack (for counsel) | [19-privacy.md](19-privacy.md) |
@@ -49,6 +49,8 @@ Documents in this folder fall into three groups. **Current** documents are kept 
 | Phase 3 | [25](25-security-review.md), [26](26-feature-status.md), [27](27-beta-handbook.md), [28](28-launch-checklist.md), [29](29-developer-onboarding.md), [30](30-phase3-report.md) |
 | Phases 4–5.5 | [40](40-phase4-report.md), [41](41-engineering-audit.md), [51](51-beta-package.md), [62](62-developer-handover.md) |
 | Phase reports and checkpoints | [phase5](phase5-completion-report.md), [5.1](phase5.1-progress.md), [5.2](phase5.2-completion-report.md), [5.3](phase5.3-completion-report.md), [5.4](phase5.4-completion-report.md), [5.5](phase5.5-completion-report.md), [6](phase6-completion-report.md), [6.1](phase6.1-completion-report.md), [6.2](phase6.2-completion-report.md) (each with its progress file) |
+| Tropos Systems branding and proposed domains (Phase 6.8 planning) | [branding/domain-architecture.md](branding/domain-architecture.md) |
+| Phase 6.7.3 (public intelligence, integrity, ecosystem foundations) | [phase6.7.3-completion-report.md](phase6.7.3-completion-report.md), [phase6.7-progress.md](phase6.7-progress.md) |
 | Evidence and screenshots | [evidence/](evidence/), [screenshots/](screenshots/) |
 
 Operations-specific prototype documentation from the original design handoff remains in [`apps/operations/docs/`](../apps/operations/docs/).

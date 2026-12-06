@@ -62,3 +62,5 @@ apps/operations/dist/
 # Local object storage and backups (development)
 .data/
 backups/
+# Phase 6.7: approved public-data snapshots kept on this machine only (not cleared for the public repository)
+data/public-local/

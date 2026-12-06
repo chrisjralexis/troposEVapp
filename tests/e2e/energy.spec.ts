@@ -245,7 +245,7 @@ test('site sections: deep links, Back, tablet width, and the planned facility sh
   await expect(page.getByRole('heading', { name: 'Equipment & integrations' })).toBeVisible();
   // Tablet (portrait): no horizontal page scroll on any section.
   await page.setViewportSize({ width: 768, height: 1024 });
-  for (const name of ['Overview', 'Performance', 'Equipment', 'Alarms & maintenance', 'Inspections', 'Documents & warranty', 'Reports', 'Data & integrations']) {
+  for (const name of ['Overview', 'Performance', 'Solar resource', 'Equipment', 'Alarms & maintenance', 'Inspections', 'Documents & warranty', 'Reports', 'Data & integrations']) {
     await tab(page, name);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), name).toBe(true);
   }
@@ -271,7 +271,7 @@ test('Energy site sections have no serious accessibility violations at tablet si
   await page.setViewportSize({ width: 768, height: 1024 });
   await signIn(page, 'REAP asset manager');
   await page.getByRole('button', { name: /Coral Cove/ }).click();
-  for (const name of ['Overview', 'Equipment', 'Reports', 'Data & integrations']) {
+  for (const name of ['Overview', 'Solar resource', 'Equipment', 'Reports', 'Data & integrations']) {
     await tab(page, name);
     const r = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
     expect(r.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical').map((v) => `${name}: ${v.id}`)).toEqual([]);
@@ -355,4 +355,54 @@ test('Phase 6.6: a temporary failure of the account request does not sign the pe
   await expect(page.getByRole('heading', { name: 'Portfolio' })).toBeVisible();
   await expect(page.getByRole('button', { name: /REAP asset manager/ })).toHaveCount(0);   // not back at sign-in
   expect(failures).toBeGreaterThan(0);
+});
+
+// ── Phase 6.7.3: Solar Resource Intelligence ──
+// The real register keeps NASA POWER AMBER, so Core returns no values: the first test uses Core as it is. The second
+// routes a SYNTHETIC response (values invented, not NASA data) to check how cleared modelled data is rendered.
+test('Phase 6.7.3: solar resource — public values withheld while the licence is unconfirmed; estimate from user-supplied inputs only', async ({ page }) => {
+  await signIn(page, 'REAP asset manager');
+  await page.getByRole('button', { name: /Coral Cove/ }).click();
+  await tab(page, 'Solar resource');
+  const card = page.getByRole('region', { name: 'Solar resource (modelled public data)' });
+  await expect(card.getByText('No public resource values shown.')).toBeVisible();
+  await expect(card).toContainText(/AMBER/);
+  await expect(card).toContainText('not measured at any site');
+  await card.getByLabel('Peak sun hours (h/day, your own value)').fill('5');
+  await card.getByLabel('Performance ratio (0.50–0.95)').fill('0.8');
+  await card.getByLabel('Installed capacity (kWp DC)').fill('10');
+  await expect(card.getByText('40.0 kWh')).toBeVisible();
+  await expect(card.getByText('ESTIMATE · USER-SUPPLIED INPUTS')).toBeVisible();
+  await card.getByLabel('Performance ratio (0.50–0.95)').fill('1.2');
+  await expect(card.getByText(/No estimate: performance ratio must be between 0.50 and 0.95/)).toBeVisible();
+  const r = await new AxeBuilder({ page }).include('#solar-h').withTags(['wcag2a', 'wcag2aa']).analyze();
+  expect(r.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical')).toEqual([]);
+});
+
+test('Phase 6.7.3: solar resource — cleared modelled data is labelled MODELLED, gaps are "no data", and the estimate says where its inputs came from', async ({ page }) => {
+  const clim = (vals: (number | null)[]) => [...vals.map((v, i) => ({ period: `CLIM-${String(i + 1).padStart(2, '0')}`, value: v, provenance: v == null ? 'unavailable' : 'modelled' })), { period: 'CLIM-ANN', value: null, provenance: 'unavailable' }];
+  const res = (id: string, name: string, vals: (number | null)[], derive: boolean) => ({
+    point: { id, name, territory: 'GD', latitude: 12.05, longitude: -61.75, note: 'Synthetic point note.' },
+    points: [{ id: 'gd-st-georges', name: "St George's, Grenada (south-west)", territory: 'GD', latitude: 12.05, longitude: -61.75 }, { id: 'gd-carriacou', name: 'Hillsborough, Carriacou', territory: 'GD', latitude: 12.48, longitude: -61.45 }],
+    source: { publisher: 'NASA Langley Research Center (POWER project)', dataset: 'x', licenceStatus: 'green', verification: 'verified', originalUrl: 'https://power.larc.nasa.gov/', referencingUrl: null, attribution: 'SYNTHETIC attribution.' },
+    limitations: ['Modelled satellite and reanalysis values for one grid cell around the point: not measured at any site.'],
+    parameters: [{ code: 'ALLSKY_SFC_SW_DWN', name: 'All-sky surface shortwave downward irradiance (global horizontal)', unit: 'kWh/m²/day', decimals: 2, verifiedAgainstDocs: false, uses: { display: true, api: false, export: false, derive }, datasetVersion: '2099-01-01', retrievedAt: '2099-01-01T00:00:00.000Z', methodVersion: 'POWER API synthetic, 2001–2020', climatology: clim(vals) }],
+    restricted: [],
+  });
+  await page.route(/\/v1\/public-data\/solar-resource\?point=gd-st-georges/, (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(res('gd-st-georges', "St George's, Grenada (south-west)", [5.1, 5.6, 6.2, 6.4, 6.1, 5.7, 5.8, 5.9, 5.6, 5.3, 4.9, 4.8], true)) }));
+  await page.route(/\/v1\/public-data\/solar-resource\?point=gd-carriacou/, (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(res('gd-carriacou', 'Hillsborough, Carriacou', [5.3, null, 6.3, 6.5, 6.2, 5.8, 5.9, 6.0, 5.7, 5.4, 5.0, 4.9], false)) }));
+  await signIn(page, 'REAP asset manager');
+  await page.getByRole('button', { name: /Coral Cove/ }).click();
+  await tab(page, 'Solar resource');
+  const card = page.getByRole('region', { name: 'Solar resource (modelled public data)' });
+  await expect(card.getByText('MODELLED', { exact: true })).toBeVisible();
+  await expect(card.getByRole('img', { name: /Jan 5\.10 kWh\/m²\/day/ })).toBeVisible();
+  await expect(card.getByText(/not yet checked against the source documentation/)).toBeVisible();
+  await expect(card.getByText('ESTIMATE · FROM MODELLED DATA')).toBeVisible();
+  await card.getByLabel('Compare with (optional)').selectOption('gd-carriacou');
+  await expect(card.getByRole('row', { name: /Hillsborough/ })).toContainText('—'); // February not published: a dash, not 0
+  // The comparison point is not cleared for derived figures, so its values never feed the estimate.
+  await card.getByLabel('Location (registered point)').selectOption('gd-carriacou');
+  await expect(card.getByRole('img', { name: /Feb no data/ })).toBeVisible();
+  await expect(card.getByText(/not cleared for derived figures, so enter your own peak sun hours/)).toBeVisible();
 });

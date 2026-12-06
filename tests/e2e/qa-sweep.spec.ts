@@ -134,7 +134,7 @@ for (const width of WIDTHS) {
     watch(page, 'transition', () => cur, width);
     await page.setViewportSize({ width, height: 900 });
     for (const [as, sections] of [
-      ['transition.viewer', ['dashboard/GD', 'analytics/GD', 'quality/GD', 'register/GD', 'ndc/GD', 'submissions/GD', 'methodology/GD', 'reports/GD']],
+      ['transition.viewer', ['dashboard/GD', 'public/GD', 'analytics/GD', 'quality/GD', 'register/GD', 'ndc/GD', 'submissions/GD', 'methodology/GD', 'reports/GD']],
       ['transition.reviewer', ['review/GD']],
       ['transition.regional', ['regional']],
     ] as const) {
@@ -180,6 +180,6 @@ test.afterAll(() => {
 
 // The gate: runs last (serial mode) and fails if any screen produced a finding.
 test('QA sweep: no findings on any screen', () => {
-  expect(visited.length).toBeGreaterThanOrEqual(79 * WIDTHS.length);
+  expect(visited.length).toBeGreaterThanOrEqual(80 * WIDTHS.length);
   expect(findings, findings.map((f) => `[${f.kind}] ${f.app} ${f.screen} @${f.width}: ${f.detail}`).join('\n')).toEqual([]);
 });

@@ -12,7 +12,8 @@ if (!url || !dir) { console.error('usage: backup-verify.mjs <postgres-url> <obje
 const c = new pg.Client({ connectionString: url });
 await c.connect();
 const docs = (await c.query(`SELECT id, storage_ref, sha256 FROM documents WHERE state='stored' AND deleted_at IS NULL AND storage_ref LIKE 'local://%'`)).rows;
-const counts = (await c.query(`SELECT (SELECT count(*) FROM tenants) t, (SELECT count(*) FROM charging_sessions) s, (SELECT count(*) FROM payments) p, (SELECT count(*) FROM energy_intervals) e, (SELECT count(*) FROM audit_events) a`)).rows[0];
+const counts = (await c.query(`SELECT (SELECT count(*) FROM tenants) t, (SELECT count(*) FROM charging_sessions) s, (SELECT count(*) FROM payments) p, (SELECT count(*) FROM energy_intervals) e, (SELECT count(*) FROM audit_events) a,
+  (SELECT count(*) FROM public_observations) po, (SELECT count(*) FROM public_observation_confirmations) pc, (SELECT count(*) FROM public_observations WHERE superseded_by IS NULL) pcur`)).rows[0];
 await c.end();
 let missing = 0, mismatch = 0;
 for (const d of docs) {
@@ -21,5 +22,8 @@ for (const d of docs) {
   if (createHash('sha256').update(readFileSync(f)).digest('hex') !== d.sha256) { mismatch++; console.error(`hash mismatch for ${d.id}`); }
 }
 console.log(`rows: tenants ${counts.t}, sessions ${counts.s}, payments ${counts.p}, intervals ${counts.e}, audit ${counts.a}`);
+// Public data (Phase 6.7.3): observations, their current rows and the version confirmations that decide which
+// late snapshot may supersede them must all survive the restore.
+console.log(`public data: observations ${counts.po} (current ${counts.pcur}), version confirmations ${counts.pc}`);
 console.log(`documents: ${docs.length} checked, ${missing} missing, ${mismatch} mismatched`);
 process.exit(missing || mismatch ? 1 : 0);

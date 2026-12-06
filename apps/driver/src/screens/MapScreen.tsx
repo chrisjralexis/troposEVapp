@@ -6,6 +6,7 @@ import { useApp } from '../state/AppState';
 import { DerivedSite, NETWORKS , distanceText } from '../data/sites';
 import TroposMapView from '../components/TroposMapView';
 import { StaleSitesBanner } from '../components/live';
+import { PublicChargers } from '../components/PublicChargers';
 import { currencyLabel as curLabel } from '../state/chargingFlow';
 
 function statusLabel(s: DerivedSite) {
@@ -198,6 +199,8 @@ export default function MapScreen() {
                 </Pressable>
               </View>
             )}
+            {/* Phase 6.7.3: third-party listings, after (and visually apart from) Tropos chargers. */}
+            <PublicChargers />
           </ScrollView>
         </View>
       )}

@@ -215,3 +215,91 @@ test('reports: monthly, quality, pipeline and evidence downloads; release histor
   await expect(page.getByRole('note', { name: 'Comparability' })).toBeVisible();
   await expect(page.getByRole('row').filter({ hasText: 'Grenada' }).first()).toContainText('GD-MAIN');
 });
+
+// Phase 6.7 public data. Responses for /profile and /compare are SYNTHETIC (dataset version 2099, invented values) so the
+// tests check the rendering rules deterministically; /sources is the real register served by Core.
+const synthObs = (rows: [string, number | null][]) => rows.map(([period, value]) => ({ period, value, provenance: value == null ? 'unavailable' : 'publicly_reported', datasetVersion: '2099-01-01', retrievedAt: '2099-02-01T00:00:00.000Z', originalRef: 'synthetic', superseded: false }));
+const IEA_PROVIDER = 'IEA Energy Statistics Data Browser, International Energy Agency (IEA)';
+// displayOnly: a synthetic licence that allows display but not the API, export or derived figures.
+const synthInd = (code: string, name: string, unit: string, rows: [string, number | null][], displayOnly = false) => ({
+  source: 'worldbank.wdi', code, name, unit, decimals: unit === '%' ? 1 : 0, definition: 'Synthetic definition', limitations: null, provider: 'Synthetic provider',
+  originalUrl: 'https://data.worldbank.org/country/grenada', metadataRef: null, licence: { status: 'green', name: 'CC BY 4.0', url: null, evidence: 'synthetic' },
+  uses: { display: true, api: !displayOnly, export: !displayOnly, derive: !displayOnly }, exportable: !displayOnly,
+  attribution: 'Source: World Bank, World Development Indicators (CC BY 4.0), dataset version 2099-01-01. Original data: Synthetic provider. Shown by Tropos without endorsement by the publisher or the data provider.',
+  observations: synthObs(rows),
+});
+// Reference-only (Phase 6.7.3): commercial display not confirmed, so the API sends metadata and no values.
+const synthRestricted = (code: string, name: string) => ({ source: 'worldbank.wdi', code, name, unit: '%', provider: IEA_PROVIDER, publisher: 'World Bank', dataset: 'World Development Indicators', originalUrl: 'https://data.worldbank.org/country/grenada', licenceStatus: 'green', evidence: 'synthetic', reason: 'Values held for internal licence review only.' });
+const routeProfile = (page: Page, indicators: unknown[], restricted: unknown[] = []) => page.route(/\/v1\/public-data\/profile\?/, (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ territory: 'GD', note: 'Public reference statistics; not Tropos-connected assets.', use: 'display', indicators, restricted }) }));
+
+test('Phase 6.7: Grenada public profile — each figure with its year, "—" for unpublished, IEA reference-only, attribution, correct banner', async ({ page }) => {
+  await routeProfile(page, [
+    synthInd('SP.POP.TOTL', 'Population, total', 'people', [['2097', 117303], ['2098', null]]),
+    synthInd('EG.ELC.ACCS.ZS', 'Access to electricity (% of population)', '%', [['2093', 1.96573875802998], ['2097', null]]),
+    synthInd('NY.GDP.MKTP.CD', 'GDP (current US$)', 'USD', [['2096', null], ['2097', null]]),
+  ], [synthRestricted('EG.ELC.RNEW.ZS', 'Renewable electricity output (% of total electricity output)'), synthRestricted('EG.USE.ELEC.KH.PC', 'Electric power consumption (kWh per capita)')]);
+  await page.goto(`${BASE}/?as=${encodeURIComponent('transition.viewer@example.invalid')}#/public/GD`);
+  await expect(page.getByRole('heading', { name: /Public reference data · Grenada/ })).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText('Real public statistics on this page.')).toBeVisible(); // not "Grenada figures are invented"
+  await expect(page.getByText(/Grenada figures are invented/)).toHaveCount(0);
+  await expect(page.getByText('117,303').first()).toBeVisible();
+  await expect(page.getByText(/2097 · publicly reported · latest published/).first()).toBeVisible(); // the latest year WITH a value
+  await expect(page.getByText('1.97 %').first()).toBeVisible(); // small shares keep two decimals, not "2 %"
+  await expect(page.getByText(/2093 · publicly reported · historical, not current/).first()).toBeVisible(); // 4 years older than the newest value
+  await expect(page.getByText('Not published by the source for this country')).toBeVisible();
+  await expect(page.getByText(/no value published/)).toBeVisible();
+  // IEA-derived series: named, linked and attributed, never with values.
+  const ref = page.getByRole('region', { name: 'Reference only: values not shown' });
+  await expect(ref).toContainText('Renewable electricity output');
+  await expect(ref).toContainText('original data: IEA Energy Statistics Data Browser');
+  // Charts mark unpublished years as gaps, never zero: the accessible chart text says "no data".
+  await expect(page.getByRole('img', { name: /Access to electricity.*2097 no data/ })).toBeVisible();
+  const r = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze();
+  expect(r.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical')).toEqual([]);
+});
+
+test('Phase 6.7: with nothing cleared, the public profile says so instead of showing empty figures', async ({ page }) => {
+  await routeProfile(page, []);
+  await page.goto(`${BASE}/?as=${encodeURIComponent('transition.viewer@example.invalid')}#/public/GD`);
+  await expect(page.getByText(/No public indicator is cleared for display/)).toBeVisible({ timeout: 20_000 });
+});
+
+test('Phase 6.7: compare countries — same indicator and year, coverage stated, no series vs not published, not ranked or exported when the licence forbids', async ({ page }) => {
+  await page.route(/\/v1\/public-data\/compare\?/, (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
+    indicator: synthInd('EG.ELC.ACCS.ZS', 'Access to electricity (% of population)', '%', [], true), year: '2097', rankable: false,
+    coverage: { selected: 3, withValue: 1, noSeries: 1 }, note: 'x',
+    rows: [{ territory: 'GD', name: 'Grenada', wbCovered: true, status: 'value', value: 1.5, latest: { period: '2097', value: 1.5 }, stale: false },
+      { territory: 'BB', name: 'Barbados', wbCovered: true, status: 'unavailable', value: null, latest: { period: '2090', value: 9 }, stale: true },
+      { territory: 'MS', name: 'Montserrat', wbCovered: false, status: 'no_series', value: null, latest: null, stale: false }],
+    series: { GD: [{ period: '2097', value: 1.5 }], BB: [{ period: '2097', value: null }], MS: [] },
+  }) }));
+  await page.goto(`${BASE}/?as=${encodeURIComponent('transition.viewer@example.invalid')}#/public/GD`);
+  await page.getByRole('button', { name: 'Compare countries' }).click();
+  await expect(page.getByRole('heading', { name: /Compare countries/ })).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByRole('status')).toContainText('1 of 3 selected territories have a value for 2097; 1 has no series in this dataset. This is not complete CARICOM coverage.');
+  await expect(page.getByRole('status')).toContainText('Not ranked');
+  await expect(page.getByRole('row', { name: /Barbados/ })).toContainText('— not published');
+  await expect(page.getByRole('row', { name: /Barbados/ })).toContainText('STALE');
+  await expect(page.getByRole('row', { name: /Montserrat/ })).toContainText('no series');
+  await expect(page.getByRole('button', { name: /Export comparison/ })).toHaveCount(0); // synthetic display-only licence: not exportable
+  await expect(page.getByText(/average/i).first()).toContainText(/No regional average is calculated/);
+  const r = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze();
+  expect(r.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical')).toEqual([]);
+});
+
+test('Phase 6.7: sources and documents — licence statuses, NDC as a reference pending clearance, unverified membership disclosed', async ({ page }) => {
+  await page.goto(`${BASE}/?as=${encodeURIComponent('transition.viewer@example.invalid')}#/public/GD`);
+  await page.getByRole('button', { name: 'Sources and documents' }).click();
+  await expect(page.getByRole('row', { name: /IRENA/ })).toContainText('RED', { timeout: 20_000 });
+  await expect(page.getByRole('row', { name: /World Development Indicators/ })).toContainText('AMBER');
+  await expect(page.getByRole('link', { name: /Grenada — Nationally Determined Contribution \(NDC 3\.0\)/ })).toHaveAttribute('href', 'https://unfccc.int/sites/default/files/2026-10/NDC_Grenada_2025-v4-WEB.pdf');
+  await expect(page.getByText('EXTRACTION PENDING CLEARANCE')).toBeVisible();
+  await expect(page.getByText(/Not yet verified: caricom\.org and oecs\.int/)).toBeVisible();
+  await expect(page.getByText(/This registry lists 15 \+ 7/)).toBeVisible(); // owner reports 8 associates: gap disclosed
+  await expect(page.getByRole('row', { name: /Montserrat/ })).toContainText('No series');
+  await expect(page.getByRole('row', { name: /Montserrat/ })).toContainText('Via administering state (GB)');
+  await expect(page.getByRole('row', { name: /Martinique/ })).toContainText('from 2026-06-16');
+  await expect(page.getByRole('row', { name: /Martinique/ })).toContainText('owner-reported, to verify');
+  await expect(page.getByRole('row', { name: /Saint Martin/ })).toContainText('French overseas collectivity');
+  await expect(page.getByRole('region', { name: 'Territories' }).getByRole('row', { name: /^Grenada GD/ })).toContainText('Own NDC (UNFCCC Party)');
+});

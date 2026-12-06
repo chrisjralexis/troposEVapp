@@ -10,7 +10,11 @@ Monorepo for the Tropos ecosystem. Five products share a backend, an identity mo
 | **Transition** | Energy-transition MRV for governments and regional institutions |
 | **Tropos Core** | The shared backend |
 
-> **Status: development sandbox.** All data is synthetic. Chargers, payments, vehicle telematics and inverter feeds are **simulated**. Nothing here is connected to real equipment or money, and no environment is deployed. Current readiness, with evidence: [docs/63](docs/63-feature-readiness.md).
+> **Status: development sandbox.** Three kinds of data, never mixed:
+> 1. **Public reference statistics (real).** World Bank indicators for 14 Caribbean countries (dataset version 2026-11-11), each with its source, licence and year. Shown in Transition → Public data when an approved snapshot is loaded ([docs/public-data](docs/public-data/README.md)).
+> 2. **Synthetic operational scenarios.** Every organisation, charger, payment, vehicle, energy site and Transition submission is fictional. Chargers, payments, vehicle telematics and inverter feeds are **simulated**.
+> 3. **Authorised live operational data.** Future, and disabled: nothing is connected to real equipment or money, and no environment is deployed.
+> Current readiness, with evidence: [docs/63](docs/63-feature-readiness.md).
 
 **New here? Start with the [developer handbook](docs/handbook/README.md)** and its [first-day checklist](docs/handbook/12-onboarding.md).
 
@@ -24,7 +28,7 @@ Monorepo for the Tropos ecosystem. Five products share a backend, an identity mo
 | `packages/shared` | Domain model and rules: units, money, RBAC, capabilities, energy KPIs, Transition indicators, fixtures | — |
 | `packages/api-client` | Typed client and sign-in helpers used by every app | — |
 | `packages/design-tokens` | Brand tokens shared by mobile and web | — |
-| `database/migrations` | PostgreSQL schema with row-level security (0001–0036) | `npm run db:migrate` |
+| `database/migrations` | PostgreSQL schema with row-level security (0001–0041) | `npm run db:migrate` |
 | `docs/` | [Handbook](docs/handbook/README.md), ADRs, OpenAPI, runbooks, historical phase reports | [docs/README.md](docs/README.md) |
 
 ## Quick start

@@ -13,6 +13,10 @@
       "count": 2,
       "pattern": "CLI only: lock synthetic accounts, first-admin invitation"
     },
+    "src/db/cli.ts": {
+      "count": 1,
+      "pattern": "CLI only: public-data ingestion (Phase 6.7) into the public_* tables, which the app role cannot write"
+    },
     "src/db/seed.ts": {
       "count": 1,
       "pattern": "demo seed (refused outside demo)"
@@ -31,7 +35,7 @@
     },
     "src/modules/assets.ts": {
       "count": 15,
-      "pattern": "load owner row → ownerTenant() → canRead/canWriteOwner() before use; audit writes; scan state updates; report and work-order acknowledgement load the site or work order then check siteAllowed() (Phase 5)"
+      "pattern": "load owner row \u2192 ownerTenant() \u2192 canRead/canWriteOwner() before use; audit writes; scan state updates; report and work-order acknowledgement load the site or work order then check siteAllowed() (Phase 5)"
     },
     "src/modules/auth.ts": {
       "count": 8,
@@ -53,6 +57,10 @@
       "count": 1,
       "pattern": "audit record of an interval export, after the site was read through RLS and siteAllowed(energy.read)"
     },
+    "src/modules/energy-onboarding.ts": {
+      "count": 1,
+      "pattern": "count of owner memberships of the organisation that owns a site the caller was just allowed to read (siteAllowed energy.read); returns a number only (Phase 6)"
+    },
     "src/modules/energy.ts": {
       "count": 4,
       "pattern": "alarm ownership check before linking it to a work order (no data returned); EV sessions aggregated (no identifiers) after visibleSite(); audit"
@@ -67,11 +75,11 @@
     },
     "src/modules/integrations.ts": {
       "count": 8,
-      "pattern": "connection lookup → siteAllowed(energy.read/write) before use; backfill reads the site's time zone and moves the cursor only after siteAllowed(energy.write) (Phase 6)"
+      "pattern": "connection lookup \u2192 siteAllowed(energy.read/write) before use; backfill reads the site's time zone and moves the cursor only after siteAllowed(energy.write) (Phase 6)"
     },
     "src/modules/maintenance.ts": {
       "count": 12,
-      "pattern": "eligible assignees and plan/WO/alarm lookups → siteAllowed() before use; scheduled jobs (system actor)"
+      "pattern": "eligible assignees and plan/WO/alarm lookups \u2192 siteAllowed() before use; scheduled jobs (system actor)"
     },
     "src/modules/network.ts": {
       "count": 5,
@@ -93,6 +101,14 @@
       "count": 12,
       "pattern": "the caller's own data (export, preferences, erasure request); privacy governance for platform admins"
     },
+    "src/modules/public-data.ts": {
+      "count": 2,
+      "pattern": "public-data quality: ingestion runs and revision counts, read only after a platform_admin check (runs are not granted to the app role); Phase 6.7.3 charging sites: a COUNT of listings withheld pending licence review for one validated territory (no row content leaves the database)"
+    },
+    "src/modules/recon-cases.ts": {
+      "count": 9,
+      "pattern": "Phase 6.2 reconciliation cases: payment and case lookups by id are checked against payments.reconcile for the payment's organisation before anything is returned (404 otherwise); unconfirmed list filtered to that organisation; case, event and payment writes after the same check, in one transaction, under the append-only and state-machine triggers of migration 0033; a capture is applied only on matching provider evidence by a second person (as for every other payment mutation, payments are written on the reviewed system path); Phase 6.5: the exception list (late captures after failure) reads payments and webhooks for the one organisation the caller holds payments.reconcile for, after that check; exception cases follow the same evidence, four-eyes and single-application rules, and a correction failed \u2192 captured is applied once under the row lock and audited"
+    },
     "src/modules/regional.ts": {
       "count": 3,
       "pattern": "territory configuration and its version history (territory_versions has no app-role grant); platform admin only; no tenant data"
@@ -113,6 +129,10 @@
       "count": 10,
       "pattern": "reporter's own cases; operator queues after support.manage on the case tenant; reporter display names"
     },
+    "src/modules/transition.ts": {
+      "count": 11,
+      "pattern": "audit writes after the jurisdiction role check; regional comparison reads ONLY published datasets of jurisdictions that opted in (no row-level data returned); sharing decision written after the publisher check (the app role has no write grant on transition_jurisdictions) (Phase 6); Phase 6.2: two audit writes (methodology decision proposed / confirmed) after the role check and the append-only insert through RLS. Regional reads now aggregate monthly datasets through the same published-and-opted-in filter. Phase 6.2 \u00a710: one audit write for every CSV export (download helper), after the jurisdiction role check."
+    },
     "src/modules/vehicles.ts": {
       "count": 4,
       "pattern": "consent grant/revoke for the caller's own vehicle; audit writes after the caller registered or archived their own vehicle (data written through RLS)"
@@ -120,6 +140,10 @@
     "src/server.ts": {
       "count": 1,
       "pattern": "CitrineOS adapter lookups (charger protocol, CSMS transaction id) by internal ids; no user input"
+    },
+    "src/services/aggregate.ts": {
+      "count": 2,
+      "pattern": "territoryScope(): the caller's own tenants' territories and the territory row (no customer data); aggregate reports only"
     },
     "src/services/charging.ts": {
       "count": 5,
@@ -148,22 +172,6 @@
     "src/services/security.ts": {
       "count": 4,
       "pattern": "security events and audit seals (revoked from app role)"
-    },
-    "src/services/aggregate.ts": {
-      "count": 2,
-      "pattern": "territoryScope(): the caller's own tenants' territories and the territory row (no customer data); aggregate reports only"
-    },
-    "src/modules/energy-onboarding.ts": {
-      "count": 1,
-      "pattern": "count of owner memberships of the organisation that owns a site the caller was just allowed to read (siteAllowed energy.read); returns a number only (Phase 6)"
-    },
-    "src/modules/transition.ts": {
-      "count": 11,
-      "pattern": "audit writes after the jurisdiction role check; regional comparison reads ONLY published datasets of jurisdictions that opted in (no row-level data returned); sharing decision written after the publisher check (the app role has no write grant on transition_jurisdictions) (Phase 6); Phase 6.2: two audit writes (methodology decision proposed / confirmed) after the role check and the append-only insert through RLS. Regional reads now aggregate monthly datasets through the same published-and-opted-in filter. Phase 6.2 §10: one audit write for every CSV export (download helper), after the jurisdiction role check."
-    },
-    "src/modules/recon-cases.ts": {
-      "count": 9,
-      "pattern": "Phase 6.2 reconciliation cases: payment and case lookups by id are checked against payments.reconcile for the payment's organisation before anything is returned (404 otherwise); unconfirmed list filtered to that organisation; case, event and payment writes after the same check, in one transaction, under the append-only and state-machine triggers of migration 0033; a capture is applied only on matching provider evidence by a second person (as for every other payment mutation, payments are written on the reviewed system path); Phase 6.5: the exception list (late captures after failure) reads payments and webhooks for the one organisation the caller holds payments.reconcile for, after that check; exception cases follow the same evidence, four-eyes and single-application rules, and a correction failed → captured is applied once under the row lock and audited"
     }
   }
 }
