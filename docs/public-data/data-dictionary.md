@@ -7,7 +7,7 @@
 | Table | Purpose |
 |---|---|
 | `public_data_sources` | Each source, with its licence terms (status, the four permissions, attribution, third-party restrictions), coverage, update frequency, last ingestion, last licence review, verification, reviewer and `suspended` |
-| `public_indicators` | One row per (source, indicator). Holds the **effective** licence for that indicator, the evidence for it, and two flags set by the licence policy at each ingestion: `customer_visible` and `exportable` |
+| `public_indicators` | One row per (source, indicator). Holds the **effective** licence and its evidence; the per-use flags set by the licence policy at each ingestion (`customer_visible`, `api_permitted`, `exportable`, `derivatives_permitted`); and, from the indicator's metadata (0038), the original `provider`, `definition`, `methodology`, `limitations`, `periodicity` and `metadata_ref` |
 | `public_observations` | Values (detailed below) |
 | `public_ingestion_runs` | Each run: mode (live, snapshot or fixture), the bundle's SHA-256, counts (seen, inserted, unchanged, revised, rejected) and a quality report (errors; per territory and indicator, years with a value and the first and last years) |
 
@@ -31,6 +31,8 @@
 | licence reference | |
 | run | The ingestion run that recorded it |
 | `superseded_by` | Set once, when a later version of the dataset publishes a different value |
+
+**One current value per record** is enforced at commit by a deferred exclusion constraint (0038). A value can only be superseded by a newer dataset version of the same record.
 
 **Observations are immutable** (trigger `public_observation_guard`): no updates except `superseded_by`, and no deletes.
 

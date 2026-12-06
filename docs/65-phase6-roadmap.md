@@ -265,3 +265,19 @@ Nothing has been provisioned, purchased or authorised. Closed-beta and commercia
 - this phase does not re-estimate the totals (docs/65, Phase 6.2 update).
 
 No readiness beyond "implemented and tested on synthetic and imported data" is claimed.
+
+## Update at Phase 6.7.2 (6 Dec 2026)
+
+**Done:**
+- Phase 6.6 QA (22 defects);
+- Phase 6.7.1: real World Bank ingestion with licence and integrity controls;
+- Phase 6.7.2 (core): Transition public-data profile, country comparison, quality view, document references.
+
+**Next:**
+
+| Micro-phase | Scope | Indicative effort | Depends on |
+|---|---|---|---|
+| 6.7.2 completion | CARICOM/OECS membership verified on the official pages; more document references (NDCs per Party, energy policies) | 1–2 days | Network access or owner check |
+| 6.7.3 | NASA POWER adapter (resource, modelled PV kept apart from measured); Open Charge Map adapter against fixtures; Operations and Driver reference layers | 1–2 weeks | Hosts allowed; OCM API key; licence reviews |
+| 6.7.4 | Scheduled refresh and suspension UI; Experience Centre modes; handover | 1 week | — |
+| Clearances | IEA terms (unlocks API/export of 5 energy series); public-repository publication of World Bank data | Owner and legal | Permission requests 1, 7 |

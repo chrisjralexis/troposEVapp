@@ -4,7 +4,8 @@ None of these has been sent. They are drafts for REAP to send. Tropos created no
 
 | # | To | Request | Why |
 |---|---|---|---|
-| 1 | World Bank (data help desk) | Confirm commercial display and redistribution of WDI energy series that cite third-party sources (for example IEA-derived series) | Some series carry third-party terms. Tropos clears indicators only from their own metadata |
+| 1 | World Bank data help desk, and the IEA | Confirm that the WDI series derived from IEA data (EG.ELC.RNEW.ZS, EG.ELC.RNWX.ZS, EG.FEC.RNEW.ZS, EG.USE.ELEC.KH.PC, EG.ELC.LOSS.ZS), marked CC BY 4.0 in their World Bank metadata, may be redistributed by API and export and used for derived figures in a commercial product | Until confirmed they are display-only in Tropos |
+| 1a | World Bank | Confirm that a snapshot (raw API responses, including metadata) may be republished in a public source repository with attribution | Publication in the public repository is not cleared for any series |
 | 2 | GRENLEC | Permission to cite and store figures from annual reports, and the published rates, in a commercial product, with attribution | Company copyright; no licence stated |
 | 3 | PURC Grenada | Reuse terms for regulatory publications and tariff decisions | No licence stated |
 | 4 | Government of Grenada (statistics and energy divisions) | Reuse terms for national energy and transport statistics; contact for the Transition workshop (docs/71) | Official figures for the country profile |

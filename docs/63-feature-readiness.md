@@ -208,3 +208,17 @@ Nothing in this phase changes a simulated integration into a verified one.
 | Secret scanner: git failure, merges, unusual names, allowlist validation | IT | `check-secrets.test.mjs` |
 
 Simulated integrations remain simulated. Nothing here is externally validated.
+
+## Phase 6.6 and 6.7 additions (6 Dec 2026)
+
+| Function | Status | Evidence |
+|---|---|---|
+| Phase 6.6 QA: every-screen sweep (axe WCAG 2.0–2.2), failure matrix, keyboard, visual baselines, cross-browser CI job; 22 defects fixed | IT | docs/phase6.6-completion-report.md |
+| Public-data source register with GREEN/AMBER/RED licence status and per-use permissions (store, display, API, export, derive, public repository) | IT | shared `public-data.test.ts` |
+| World Bank snapshot integrity (per-response SHA-256, host, path, query, timestamps; whole-file checksum) | IT | shared and Core `public-data` tests |
+| Versioned, immutable public observations; older snapshots ignored; same-version conflicts rejected; one current value per record, also under concurrent imports | IT (PGlite and PostgreSQL) | Core `public-data` (incl. concurrency) |
+| Real World Bank data ingested: 2,912 observations, 14 countries, 8 indicators, 2000–2025, dataset 2026-11-11 | **Verified in a QA database** (not deployed) | docs/phase6.7-progress.md §2 |
+| Transition Public data: Grenada profile, compare countries, quality view, sources and NDC document references | IT | e2e `transition` (Phase 6.7), sweep |
+| Replit external port for Transition 4200 (supported-port test) | IT; tested by the owner on Replit | `replit-ports.test.mjs` |
+
+Public data is reference information: it is not verified by Tropos, not government-approved, and not Tropos-connected activity.

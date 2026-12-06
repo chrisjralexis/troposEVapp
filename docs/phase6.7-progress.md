@@ -2,100 +2,192 @@
 
 | | |
 |---|---|
-| **Branch** | `feature/tropos-phase6.7-public-data`, from the Phase 6.6 head (`304bdd3`); the later 6.6 fix is merged forward |
-| **Current micro-phase** | 6.7.1: public-data foundation and Grenada baseline |
-| **Live data imported** | **None yet** (see "Blockers") |
+| **Branch** | `feature/tropos-phase6.7-public-data`, stacked on Phase 6.6 (`feature/tropos-phase6.6-quality-ux`, PR #17), with 6.6 merged forward by an ordinary merge commit |
+| **Phase 6.7.1** | **Complete.** Real World Bank data validated and ingested into QA databases, with integrity, licence and revision controls |
+| **Phase 6.7.2** | **Core complete:** Grenada profile, country comparison, quality view, sources and NDC document references, territory registry. Membership verification is pending (network) |
+| **Not started** | 6.7.3: NASA POWER, Open Charge Map, Energy/Operations/Driver reference layers |
 
-## Phase 6.6 status at the start
+## 1 · The supplied dataset, independently verified
 
-Phase 6.6 was complete except for one item:
-- **D66-21:** a WebKit-only overflow on the Energy Data tab at 390 px. The new cross-browser CI job found it.
-- A fix is on the 6.6 branch (`ca70b27`), awaiting that job's verification.
+Retrieved in GitHub Actions run **47605480902**; artifact **15969281656** (`worldbank-snapshot`); supplied to this session as a file and verified here byte by byte.
 
-Everything else was green in CI:
-- PostgreSQL, PGlite and the browser end-to-end suite;
-- Docker;
-- the 6.6 owner acceptance guide (pending acceptance by the owner).
+| Check | Expected (brief) | Found |
+|---|---|---|
+| File SHA-256 | `1db648fbbd342b5f56407ca3138b239b6863a637d952981078fa9fb9f9d93781` | identical |
+| Responses | 120 × HTTP 200 | 120 × 200, all to `api.worldbank.org` |
+| Per-response SHA-256 | all valid | 120 of 120 match their bodies |
+| Metadata / data responses | 8 / 112 | 8 / 112 |
+| Countries × indicators | 14 × 8 | 14 × 8 |
+| Observations | 2,912 (2,210 values, 702 unavailable) | identical |
+| Dataset version / years | 2026-11-11 / 2000–2025 | identical |
+| Licence in metadata | CC BY-4.0 × 8 | CC BY-4.0 × 8 (`License_URL` datacatalog.worldbank.org/public-licenses#cc-by) |
 
-## 6.7.1 report
+## 2 · Real ingestion (6 December 2026)
 
-### What was built
+**Command:**
+```
+npm run public-data:ingest -w @tropos/core-api -- worldbank-snapshot.json --expect-sha256 1db648fb…3781
+```
 
-| Area | Delivered |
+**Database:** a disposable PostgreSQL 16 QA database (`tropos_qa_public`). The same file also loaded into the development demo (PGlite) and the backup-drill database.
+
+| Run | Result |
 |---|---|
-| Source register | 11 sources with licence status, the four permissions, attribution, third-party restrictions, coverage, review fields and integration state (`packages/shared/src/public-data/sources.ts`); served by `GET /v1/public-data/sources`; shown in Transition |
-| Licence controls | `allowedUse()`: unknown = AMBER; AMBER and RED never leave Tropos. Enforced at ingestion (storage), in the database (row-level security on `customer_visible`), in exports (`exportable`) and in `npm run check` (committed files need their own CC BY 4.0 evidence) |
-| Schema (0037) | Sources, indicators (effective licence plus evidence), immutable versioned observations (revisions add rows; `NULL` = unavailable), ingestion runs with quality reports; no tenant column; the app role is read-only |
-| World Bank adapter | Strict v2 parser (wrong country or indicator, malformed values, duplicates, pagination and API errors are rejected); per-indicator licence from metadata; idempotent, versioned ingestion; CLI `npm run public-data:ingest` |
-| Retrieval | `scripts/public-data/fetch-worldbank.mts` (host allowlist, backoff, timeouts, raw bodies with SHA-256) and the "Public data snapshot" workflow |
-| Transition | New **Public data** section: cleared indicators with latest value and year, recent years ("—" when unpublished), source, licence, dataset version, retrieval date, CSV with attribution, and the full source register |
-| Territories | 15 Caribbean territories with ISO codes, World Bank codes (Montserrat: none), OECS flag, UNFCCC Party flag; CARICOM membership marked **unverified** |
-| Docs | `docs/public-data/`: README (architecture and procedures), source register, licensing matrix, data dictionary, permission requests |
+| 1 | `succeeded`: seen 2,912, **inserted 2,912**, rejected 0, conflicts 0 |
+| 2 (same file) | `succeeded`: inserted 0, unchanged 2,912 (idempotent) |
+| 3 (wrong `--expect-sha256`) | `refused`: nothing read |
 
-### Datasets actually imported
+**Reconciliation, from the database:**
 
-**None.** No real observation is in any Tropos database.
+| Indicator | Rows | With value | Not published |
+|---|---|---|---|
+| SP.POP.TOTL | 364 | 364 | 0 |
+| NY.GDP.MKTP.CD | 364 | 363 | 1 |
+| EG.ELC.ACCS.ZS | 364 | 350 | 14 |
+| EG.ELC.RNEW.ZS | 364 | 307 | 57 |
+| EG.ELC.RNWX.ZS | 364 | 308 | 56 |
+| EG.FEC.RNEW.ZS | 364 | 318 | 46 |
+| EG.USE.ELEC.KH.PC | 364 | 100 | 264 |
+| EG.ELC.LOSS.ZS | 364 | 100 | 264 |
+| **Total** | **2,912** | **2,210** | **702** |
 
-**What did happen:** the snapshot workflow ran successfully on GitHub Actions (run 47605480902, 6 Dec 2026). It retrieved the World Bank responses for the 8 indicators × 14 World Bank-covered territories, plus each indicator's metadata, and stored them as a build artifact.
+**By territory** (208 rows each; with value / not published):
 
-**Why they're not imported:** this session could not download that artifact. The artifact store redirects to a storage host that the session's network policy blocks. A second route, printing the bundle into the job log, was refused by the session's safety controls as a way round the network policy, and I did not pursue it.
+| Territories | With value | Not published |
+|---|---|---|
+| AG, BB, BZ, DM, GD, GY, KN, LC, VC | 144 | 64 |
+| BS | 143 | 65 |
+| HT, JM, TT | 193 | 15 |
+| SR | 192 | 16 |
 
-Records, indicators, years and territories imported: **0**. No licence has been confirmed from live evidence: every World Bank indicator remains AMBER, so nothing is shown to users.
+**No differences from the expected counts.** Nothing was excluded by rights: every indicator may be stored and displayed. Rights decide only what is served by API, exported, used for derived figures, or committed (§3).
 
-### Blockers and how to clear them (owner's choice)
+**Grenada, verified in the database:**
 
-1. **Ingest the existing artifact** (simplest; about 5 minutes):
-   1. Download `worldbank-snapshot` from the workflow run on GitHub.
-   2. Run `npm run public-data:ingest -w @tropos/core-api -- worldbank-snapshot.json` against a demo database. The output shows each indicator's licence evidence.
-   3. Optionally, commit it under `data/public/worldbank/` once `npm run check` accepts it.
-2. **Or allow the hosts in this environment's network settings:** `api.worldbank.org`, plus `power.larc.nasa.gov` for 6.7.3. Then the next session can fetch and ingest directly.
-3. **Licence evidence:** the brief's licence pages (World Bank terms, NASA referencing, Global Solar Atlas FAQ, UNFCCC terms, OSM, Open Charge Map, IRENA) could not be opened here. Statuses are recorded conservatively, and the reviews are pending.
+| Indicator | Year | Value |
+|---|---|---|
+| Population | 2025 | 117303 |
+| GDP | 2025 | 1420173228.56948 USD |
+| Electricity access | 2024 | 95.6 % |
+| Renewable electricity output | 2021 | 1.96573875802998 % |
+| Non-hydro renewable output | 2021 | 1.96573875802998 % |
+| Renewable final energy | 2022 | 10 % |
 
-### Screens tested
+- **Electricity consumption per capita and transmission and distribution losses:** 26 years each, every one `unavailable`, none stored as 0. Shown as "—" and "Not published by the source for this country".
+- **The 2021 renewable share** is labelled "historical, not current" on screen, with a note that it is not current penetration, capacity, or progress against an emissions target.
 
-Transition → Public data:
-- with synthetic routed data: rendering rules, attribution, "—", accessibility;
-- with nothing cleared: the empty state;
-- plus the screen sweep at 390 and 1440 px.
+## 3 · Licence and attribution evidence
 
-### Tests
+**From each indicator's own metadata:**
+- all 8 state `License_Type: CC BY-4.0`;
+- the original providers are preserved as stated: UN Population Division, national statistics offices and OECD, World Bank/ESMAP, and the IEA.
+
+**Five indicators come from IEA data:** RNEW, RNWX, FEC.RNEW, USE.ELEC and ELC.LOSS. A World Bank licence string does not settle the IEA's own terms, so the clearance is:
+
+| Indicators | Display | Customer API | Export | Derived figures | Public repository |
+|---|---|---|---|---|---|
+| Population, GDP, electricity access | Yes | Yes | Yes | Yes | **No** (pending review) |
+| The five IEA-derived | Yes, with World Bank **and** IEA attribution | No | No | No | No |
+
+**Attribution on every view and export:**
+- "Source: World Bank, World Development Indicators (CC BY 4.0), dataset version 2026-11-11. Original data: … Shown by Tropos without endorsement by the publisher or the data provider."
+- Also shown: definition, limitations, methodology (where the metadata has them), original URL, retrieval date and year.
+
+**Terms pages not opened.** The World Bank dataset terms pages named in the brief could not be opened from this environment (network policy), so that review is pending. **The raw bundle is not committed.** `npm run check` refuses it, and the approved copy lives in the gitignored `data/public-local/`.
+
+## 4 · Integrity defects found and resolved (6.7.1 closeout)
+
+| # | Finding | Fix | Test |
+|---|---|---|---|
+| 1 | `/v1/public-data/observations` (customer API) returned display-only indicators, contrary to the licensing matrix (API needs redistribution) | `api_permitted` flag (0038); `/profile` serves Tropos screens | "REPRODUCED and fixed…" |
+| 2 | Bundle integrity was not checked: an altered response or foreign host would be ingested | Shared `validateWbSnapshot` (per-response SHA-256, host, path, query, timestamps, duplicates), used by ingestion **and** the commit guard; `--expect-sha256` | Shared and Core tampering tests |
+| 3 | An older snapshot could supersede newer data | Version comparison; older ignored and counted | "an OLDER snapshot never supersedes" |
+| 4 | Same dataset version with a different value was silently treated as new | Reported conflict, not applied | "reported conflict" |
+| 5 | Concurrent imports could leave two current values (no database guarantee) | Advisory lock per source; deferred exclusion constraint (one current row per key); `superseded_by` only to a newer version of the same record | Concurrent-import test on real PostgreSQL; constraint and trigger tests |
+| 6 | Licence evidence could be upgraded or lost by a partial snapshot | Terms rebuilt from stored licence and provider when metadata is absent; downgrades take effect | "licence downgrade… hides it everywhere" |
+| 7 | IEA provider not preserved; attribution named only the World Bank | Provider, definition, methodology and limitations stored (0038); dual attribution | IEA attribution test |
+| 8 | Transition showed "Grenada figures are invented" above real statistics | Section-aware banner | e2e |
+| 9 | Small shares rounded to "2 %" (1.97 %) | Two decimals below 10 % | e2e |
+
+## 5 · Screens implemented and tested (Transition → Public data)
+
+| Screen | Contents |
+|---|---|
+| Country profile | Latest-value tiles with year; year-range selector; one gap-aware chart per indicator (hatched = not published); data gaps and limitations; display-only marking; CSV for exportable indicators |
+| Compare countries | One indicator; same year or trend; up to 22 territories; coverage line ("not complete CARICOM coverage"); "no series" vs "not published"; STALE flag; no regional average; ranked only where derived figures are licensed; export only where licensed |
+| Data quality | Sources; cleared vs uncleared; records, values, missing; territories; latest year; per-use permission table; ingestion runs, errors and revisions for platform admins only |
+| Sources and documents | Register; NDC references (Grenada NDC 3.0: link, dates, version; extraction pending clearance); territory registry with separate CARICOM, OECS, World Bank and UNFCCC attributes and the membership source |
+
+**Testing:**
+- **Automated:** e2e with synthetic routed data, axe WCAG 2.0–2.2, and the screen sweep.
+- **By hand:** reviewed with the real data in screenshots (profile, comparison, quality).
+
+## 6 · Territories and documents
+
+**Territories:** the registry now holds the 15 CARICOM full members and 7 associate members:
+- Anguilla, Bermuda, British Virgin Islands, the Cayman Islands and the Turks and Caicos Islands, from repository knowledge;
+- Martinique and French Guiana, from the owner brief.
+
+**Membership is not verified.** caricom.org could not be reached, and the screens say so. The registry also records:
+- **World Bank series:** none for Montserrat, Anguilla, Martinique or French Guiana;
+- **UNFCCC Party:** territories have no standalone NDC.
+
+**Documents:** Grenada NDC 3.0 is registered as a reference only. Its reported figures, a conditional 40 % economy-wide GHG target against 2010 and about 6.2 MW of solar PV at the end of 2024, are **not** entered as data.
+
+## 7 · Replit
+
+- Transition's external port is now **4200**, changed in `.replit`, `start.js` and handbook §4.8.
+- `replit-ports.test.mjs` now requires every external port to be one Replit supports, and unique. It fails on 3004.
+
+The Experience Centre now has:
+- three testing modes (synthetic sandbox, public-data intelligence, and authorised operational data, future and disabled);
+- a "Public data · Grenada" entry.
+
+Transition and Energy link back to the Experience Centre in development sign-in. Instructions are in handbook §4.8.
+
+## 8 · Tests (6 December 2026)
 
 | Suite | Result |
 |---|---|
-| Shared `public-data.test.ts` | 10/10 (licence policy, parser, commit guard; synthetic fixtures) |
-| Core `public-data.test.ts` | 10/10 (ingestion, idempotency, revisions, immutability, AMBER gating in API and CSV, untrusted input, suspension, sign-in, attribution, cross-tenant) |
-| Transition e2e | 15/15 including 2 new |
+| `npm run check` | Pass: Core (PGlite) 525 + 2 skipped; shared 77; api-client 9; Driver 48; scripts 11 |
+| Core on PostgreSQL 16 (non-superuser, RLS) | **527/527** |
+| Browser suite, CI mode | **158 passed**, 4 skipped (opt-in visual), 0 flaky; sweep 160 visits, 0 findings |
+| Visual baselines (`VISUAL=1`) | 4/4. The Experience Centre baseline was updated deliberately after review (new testing-modes section) |
+| Upgrade preflight | "safe to migrate" |
+| Backup and restore drill (PostgreSQL) | Verified, including 2,912 public observations restored |
+| Cross-browser | CI job (see the PR) |
 
-**Two existing Core tests time out locally** (`hardening` A-07 and `report-integrity` §11; about 6 s against a 5 s limit). The same failure occurs with every 6.7 change removed, so the cause is the slower machine in this session. They passed in CI on the 6.6 branch.
+New public-data tests: shared 15 and Core 20, including concurrency on real PostgreSQL and the reproduced API licensing defect. All use synthetic fixtures; CI needs no network.
 
-### Security and data-quality findings
+## 9 · Outstanding permissions and blockers
 
-- **Migration fix during development:** a partial UNIQUE index for "one current row" made revisions silently count as unchanged. It was replaced by a plain index; the ingestion run is the only writer.
-- **Partial snapshots:** a snapshot without an indicator's metadata used to reset that indicator to AMBER, erasing earlier evidence. Now only metadata present in the bundle changes a licence.
-- **CSV attribution lines** are fixed register text, written unquoted. Data cells stay formula-safe.
+See docs/public-data/permission-requests.md. The key ones:
 
-### Remaining gaps (6.7.1)
+| # | Request | Unlocks |
+|---|---|---|
+| 1 | IEA / World Bank: confirmation for the five IEA-derived series | API, export and derived figures for those series |
+| 1a | World Bank: publication of the raw snapshot in the public repository | Committing the bundle |
+| 7 | UNFCCC: reuse of extracted NDC figures | Structured NDC data |
+| Network | Allow caricom.org, oecs.int, the World Bank terms pages and power.larc.nasa.gov | Membership verification, licence review, NASA POWER |
 
-- Real ingestion and licence confirmation (above).
-- Grenada reference cross-checks against the brief's published values: to do once data is ingested (exact API values with their dataset version).
-- The brief's NDC reference facts: not entered until their reuse rights are cleared.
+## 10 · Remaining for Phase 6.7.3
 
-## Next steps
+- **NASA POWER adapter:** resource data and modelled PV, kept apart from measured data. Needs the host allowed.
+- **Open Charge Map adapter,** against labelled fixtures. Needs an API key; none has been created.
+- **Reference layers:**
+  - Energy: solar resource and modelled output;
+  - Operations: public infrastructure and benchmarks, never shown as REAP assets;
+  - Driver: licensed public chargers, never controllable.
+- **6.7.4:**
+  - scheduled refreshes and a suspension UI;
+  - Driver return link (Driver is React Native Web: not added in this phase);
+  - handover.
 
-1. Clear the World Bank blocker (option 1 or 2 above), ingest, review the licence evidence, and commit the cleared bundle.
-2. **6.7.2:**
-   - regional comparisons across the 14 territories (World Bank);
-   - coverage and quality dashboard from `public_ingestion_runs`;
-   - CARICOM membership verified on caricom.org;
-   - NDC register as document references.
-3. **6.7.3:**
-   - NASA POWER adapter (host access needed);
-   - Open Charge Map adapter against labelled fixtures (no key);
-   - Energy modelled-output layer kept separate from measured data;
-   - Operations and Driver reference layers.
-4. **6.7.4:**
-   - scheduled refreshes;
-   - source suspension UI;
-   - Experience Centre testing modes;
-   - Replit port mapping (Transition on a supported port such as 4200);
-   - handover.
+**No closed-beta or commercial readiness is claimed.** Public figures are reference statistics, not verified by Tropos.
+
+## Resume instructions
+
+1. Check out `feature/tropos-phase6.7-public-data` and run `npm ci`.
+2. Place the approved snapshot in `data/public-local/worldbank/`, and verify its SHA-256.
+3. Run `npm run demo`.
+4. Run the tests: `npm run check`, then `CI=1 npm run test:e2e`.

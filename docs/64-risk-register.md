@@ -158,3 +158,14 @@ This register replaces the scattered risk notes in the phase reports.
 | R-76 | Driver: a dropped connection during token refresh deleted the session | **Closed** | api-client `auth` |
 | R-65, R-66 | Public history; repository settings unverified | **Open**, owner (unchanged) | |
 | R-77 | Provider assumptions for exception cases (webhook authenticity vs settlement; "not found" lag) not verified with a real provider | **Open**, before payments go live | docs/phase6.5-progress.md §4 |
+
+## Phase 6.7 update (6 Dec 2026)
+
+| ID | Risk | Now | Evidence |
+|---|---|---|---|
+| R-78 | Public data redistributed beyond its licence (the observations API returned display-only indicators) | **Closed** for the API, CSV and comparisons (per-use flags, RLS, tests) | Core `public-data` |
+| R-79 | IEA-derived World Bank energy series used beyond display (API, export, derived figures) | **Open, controlled**: display only until IEA terms are confirmed | permission request #1 |
+| R-80 | Raw public-data bundle published in the public repository without rights review | **Controlled**: commit guard refuses every World Bank bundle; approved copy kept machine-local | `check-public-data.ts` |
+| R-81 | CARICOM/OECS membership (incl. Martinique, French Guiana) not verified against the official pages | **Open**: disclosed on screen and in data | `territories.ts` |
+| R-82 | Public figures read as current or as Tropos activity | **Mitigated**: every figure shows its year, "historical, not current" labels, section banner, no averages | e2e `transition` |
+| R-83 | Development sessions cannot reach public-data APIs (network policy) | **Open**: snapshots retrieved in GitHub Actions; ingestion offline | docs/public-data/README.md |

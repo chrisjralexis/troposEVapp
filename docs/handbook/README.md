@@ -3,7 +3,7 @@
 **This is the authoritative, current reference for engineers.** It replaces reconstructing the system from the phase reports. Where a topic is covered in depth elsewhere, the handbook links to one place and says so.
 
 Status on 3 December 2026 (Phase 6.3, branch `feature/tropos-phase6.3-handover`):
-- **Data:** all synthetic.
+- **Data:** operational data is all synthetic. Since Phase 6.7, real public reference statistics (World Bank, licence-checked per indicator) can be loaded into demo and QA databases; they are kept apart from synthetic records ([docs/public-data](../public-data/README.md)).
 - **Integrations:** chargers, payments, telematics and inverter feeds are simulated; none is connected to real equipment or money.
 - **Release:** nothing is merged to `main`; the 14 stacked pull requests are described in [docs/66 §6](../66-release-candidate.md).
 

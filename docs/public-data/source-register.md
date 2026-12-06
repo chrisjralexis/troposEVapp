@@ -2,11 +2,22 @@
 
 **Source of truth:** `packages/shared/src/public-data/sources.ts`. This page is a readable summary, also served by `GET /v1/public-data/sources` and shown in Transition → Public data.
 
+**World Bank indicators (evidence: each indicator's own metadata in the 2026-11-11 snapshot, all `License_Type: CC BY-4.0`):**
+
+| Indicator | Original provider (from the metadata) | Display | API | Export | Derived figures | Public repository |
+|---|---|---|---|---|---|---|
+| SP.POP.TOTL | UN World Population Prospects; national statistical offices | Yes | Yes | Yes | Yes | No (pending review) |
+| NY.GDP.MKTP.CD | National statistical organisations and central banks; OECD national accounts | Yes | Yes | Yes | Yes | No |
+| EG.ELC.ACCS.ZS | SDG 7.1.1 Electrification Dataset, World Bank (ESMAP) | Yes | Yes | Yes | Yes | No |
+| EG.ELC.RNEW.ZS, EG.ELC.RNWX.ZS, EG.FEC.RNEW.ZS, EG.USE.ELEC.KH.PC, EG.ELC.LOSS.ZS | IEA Energy Statistics Data Browser (International Energy Agency) | Yes, with World Bank and IEA attribution | **No** | **No** | **No** | No |
+
+The IEA rows are held at display only because the World Bank licence string does not settle the IEA's own terms for redistribution and derived works (permission request #1). The World Bank dataset terms pages (worldbank.org terms-conditions/datasets, datacatalog public-licenses) could not be opened from the development environment; the review is pending.
+
 **Status as of 6 Dec 2026.** No licence page could be opened from the development environment: its network policy blocks the publishers' hosts. Statuses therefore stay conservative, and every "pending" item must be checked on the live page before the status changes.
 
 | Source | Publisher | Licence (as recorded) | Status | Integration | Notes |
 |---|---|---|---|---|---|
-| `worldbank.wdi` | World Bank: World Development Indicators | CC BY 4.0 for most series; some carry third-party terms | **AMBER** (source); indicators become GREEN one by one | Adapter ready; no live import yet (§ blockers) | An indicator is GREEN only if **its own metadata** states CC BY 4.0. The evidence is stored with the indicator |
+| `worldbank.wdi` | World Bank: World Development Indicators | CC BY 4.0 for most series; some carry third-party terms | **AMBER** (source); all 8 indicators GREEN per their own metadata (below) | **Ingested** (dataset 2026-11-11, 2,912 observations) | Per-indicator evidence and original provider stored; IEA-derived series display-only |
 | `nasa.power` | NASA Langley Research Center, POWER project | To confirm on the referencing page | AMBER | Blocked: host not reachable | Resource assessment only; never a substitute for measured data |
 | `solargis.gsa` | World Bank Group / ESMAP (Solargis): Global Solar Atlas | CC BY 4.0, to verify with additional terms | AMBER | Reference only | No bulk API assumed |
 | `unfccc.ndc` | UNFCCC: NDC Registry | UNFCCC terms of use | AMBER | Reference only | Document links only; no copied text, charts or extracted datasets |

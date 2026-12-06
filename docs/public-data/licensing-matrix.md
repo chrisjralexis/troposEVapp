@@ -1,5 +1,12 @@
 # Licensing and permissions matrix
 
+**Enforcement points (Phase 6.7.1 closeout):**
+- `/v1/public-data/profile` and `/compare` (Tropos screens) need display, also enforced by row-level security;
+- `/v1/public-data/observations` (customer API) needs `api_permitted`;
+- `/observations.csv` needs `exportable`;
+- ranking in `/compare` needs `derivatives_permitted`;
+- `npm run check` needs `publicRepository`.
+
 The rule is implemented once, in `allowedUse()` (`packages/shared/src/public-data/licence.ts`). It is applied:
 - in Core at ingestion (storage), in the database (display, through row-level security) and in exports;
 - in `scripts/check-public-data.ts` for committed files.
@@ -9,8 +16,9 @@ The rule is implemented once, in `allowedUse()` (`packages/shared/src/public-dat
 | Store in Tropos Core | If storage is permitted | Only for internal licence review, and only if storage is permitted | No |
 | Display to signed-in users | If commercial reuse is permitted (with conditions) | No | No |
 | Customer API | Also needs redistribution | No | No |
-| Export (CSV, reports) | Also needs redistribution **and** derivatives | No | No |
-| Commit a data file to the (public) repository | Also needs redistribution; the file must carry its own licence evidence | No | No |
+| Export (CSV, reports), values as published | Also needs redistribution | No | No |
+| Derived figures (rankings, comparisons ordered by value, aggregates) | Needs derivatives | No | No |
+| Commit a data file to the (public) repository | Also needs `publicRepository` clearance (separate from redistribution); the file must pass the integrity check | No | No |
 
 **Conditions always apply.**
 - Every displayed or exported value carries the source's attribution line, the licence name and the dataset version.

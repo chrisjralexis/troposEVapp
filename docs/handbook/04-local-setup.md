@@ -147,6 +147,21 @@ Open the webview on port 3000, at `/start.html`. **Use a private preview only: s
 
 The Experience Centre detects a Replit preview address and links to the external ports above. A test (`scripts/tests/replit-ports.test.mjs`) keeps `.replit`, the Experience Centre and this table in step.
 
+**Replit testing (Phase 6.7):**
+1. Run the workspace.
+2. Open the webview on port 3000 at `/start.html`.
+3. Use the links there. Transition opens on external port **4200**. Port 3004 is not a port Replit exposes; it was tested and failed in the owner's private workspace, then replaced.
+   - The port test also checks that every external port is one Replit supports.
+4. Each app shows "Back to the Experience Centre" when the development sign-in is used.
+
+**Public data on Replit:**
+1. Upload the approved `worldbank-snapshot.json` into the workspace at `data/public-local/worldbank/`. This folder is gitignored and never committed.
+2. Verify it: `sha256sum` must print `1db648fb…3781` (docs/public-data/README.md).
+3. Restart the workspace. The demo seed loads it at every start.
+4. Open "Public data · Grenada" from the Experience Centre.
+
+Without the file, the Public data section says that nothing is cleared, and the synthetic scenarios work as before.
+
 ## 4.8a · Reviewing the ecosystem without a developer (Phase 6.4)
 
 This is for REAP staff who want to look at every product and try the journeys themselves. Everything runs on the real application builds; there is no separate mock application.
