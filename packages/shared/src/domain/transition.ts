@@ -714,8 +714,12 @@ export function validateSubmission(kind: DatasetKind, csv: string, ctx: { system
 /** Progress of an NDC target against a comparable indicator. Never declares a target achieved. */
 export function ndcProgress(t: { baselineYear: number | null; baselineValue: number | null; targetValue: number | null; targetDirection: string | null },
   latest: { value: number | null; period: string } | null, baselineObserved: { value: number | null; period: string } | null) {
-  const baseline = baselineObserved?.value != null ? { value: baselineObserved.value, source: 'observed' as const, period: baselineObserved.period }
-    : t.baselineValue != null ? { value: t.baselineValue, source: 'declared_in_ndc' as const, period: t.baselineYear == null ? null : String(t.baselineYear) } : null;
+  // C.4.2 (matrix M20): an observed baseline is computed with the same method and boundary as the latest value. A
+  // baseline taken from the NDC text may use another definition (for example a share including imports, or capacity
+  // instead of generation); Tropos cannot check that, so it says so rather than implying like-for-like progress.
+  const baseline = baselineObserved?.value != null ? { value: baselineObserved.value, source: 'observed' as const, period: baselineObserved.period, compatibility: 'same_method_and_boundary' as const, note: null }
+    : t.baselineValue != null ? { value: t.baselineValue, source: 'declared_in_ndc' as const, period: t.baselineYear == null ? null : String(t.baselineYear), compatibility: 'definition_unconfirmed' as const,
+        note: 'Baseline as declared in the NDC. Its definition and boundary have not been confirmed to match this indicator; progress against it is indicative.' } : null;
   if (!latest || latest.value == null || t.targetValue == null) return { baseline, latest, gap: null, progressPct: null };
   const gap = Math.round((t.targetValue - latest.value) * 10) / 10;
   const span = baseline ? t.targetValue - baseline.value : 0;

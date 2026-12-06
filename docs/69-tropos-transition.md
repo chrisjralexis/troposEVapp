@@ -112,6 +112,15 @@ The full detail is in docs/phase6.1-progress.md §1–4. In summary:
 - **Policy and projects (0032).** A policy workspace covers milestones, actions, deadlines, versioned policies, projections and contributions. Project stages run from proposed to decommissioned, and a pipeline scenario is labelled as a scenario.
 - **Reports and exports.** Monthly, quality, pipeline and evidence downloads; release history; print layout; regional compatibility statement; public page designed and disabled (docs/72).
 
+## 2c · Phase C.4 assurance (6 Dec 2026)
+
+- **Defects fixed** (detail in `qa/phase-c4-defects.md`):
+  - MRV-01: a repeated electricity system was double counted;
+  - MRV-02: technology totals were shown without coverage;
+  - MRV-03: regional comparability was declared without usable data.
+- **Methodology verification matrix** with hand-calculated examples: [`qa/c4-methodology-verification-matrix.md`](qa/c4-methodology-verification-matrix.md).
+- **Jurisdiction onboarding checklist:** [`qa/c4-jurisdiction-onboarding-checklist.md`](qa/c4-jurisdiction-onboarding-checklist.md).
+
 ## 3 · Not built (identified as future)
 
 - Direct API ingestion from a utility or SCADA.
