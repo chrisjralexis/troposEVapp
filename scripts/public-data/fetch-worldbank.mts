@@ -3,7 +3,7 @@
 // exact URL, HTTP status, retrieval time, SHA-256 and the body as received. Ingestion (Core) reads only such bundles,
 // so what was imported can always be traced back to what was retrieved.
 //
-//   npx tsx scripts/public-data/fetch-worldbank.ts --out /path/worldbank-snapshot.json
+//   npx tsx scripts/public-data/fetch-worldbank.mts --out /path/worldbank-snapshot.json
 //
 // Security: requests go only to the source's allowed hosts (sources.ts); no credentials are used (the API is open);
 // one request at a time with a pause, retries with backoff on 429/5xx, a timeout per request.
