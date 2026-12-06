@@ -151,3 +151,12 @@ export const WB_INDICATORS: { code: string; name: string; unit: string; decimals
   { code: 'EG.USE.ELEC.KH.PC', name: 'Electric power consumption (kWh per capita)', unit: 'kWh per person', decimals: 0 },
   { code: 'EG.ELC.LOSS.ZS', name: 'Electric power transmission and distribution losses (% of output)', unit: '%', decimals: 1 },
 ];
+
+/** What kind of data each ingested source provides (contracts.ts QualityClass). National-statistics routes
+ *  (profile, compare, CSV) serve only 'official_statistic' sources; point models and listings have their own routes. */
+export const SOURCE_QUALITY: Record<string, import('./contracts').QualityClass> = {
+  'worldbank.wdi': 'official_statistic',
+  'nasa.power': 'modelled_resource',
+  openchargemap: 'community_reported',
+};
+export const NATIONAL_STAT_SOURCES = Object.entries(SOURCE_QUALITY).filter(([, k]) => k === 'official_statistic').map(([id]) => id);

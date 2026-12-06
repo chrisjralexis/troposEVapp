@@ -7,7 +7,7 @@
 
 **Row-level security (RLS):** every request transaction switches to the non-owner role `tropos_app` (`SET LOCAL ROLE`) with the caller's tenant list and user id set (services/core-api/src/db/db.ts); the owner role is used for migrations and the reviewed `db.sys()` paths. "RLS" below lists each table's policies; tables without RLS hold no customer data or are reachable only through reviewed privileged paths (docs/security/privileged-paths.json).
 
-**Tables:** 93. **Migrations:** 39.
+**Tables:** 93. **Migrations:** 40.
 
 ## Contents
 
@@ -2076,7 +2076,7 @@ Created in `0037_public_data` · RLS: public_observations_read (SELECT) · Trigg
 | `source_id` | text |  |  |  |
 | `indicator_code` | text |  |  |  |
 | `territory` | text |  |  |  |
-| `boundary` | text |  | `'national'::text` |  |
+| `boundary` | text |  | `'national'::text` | national \| subnational \| regional \| point. A point value describes one coordinate (one model grid cell), never the whole territory. |
 | `period` | text |  |  |  |
 | `value` | numeric | yes |  |  |
 | `unit` | text |  |  |  |
@@ -2091,10 +2091,14 @@ Created in `0037_public_data` · RLS: public_observations_read (SELECT) · Trigg
 | `run_id` | bigint |  |  |  |
 | `superseded_by` | bigint | yes |  |  |
 | `recorded_at` | timestamp with time zone |  | `now()` |  |
+| `point_id` | text |  | `''::text` |  |
+| `temporal` | text |  | `'annual'::text` | annual \| monthly \| climatology (long-term calendar-month mean; window in method_version). |
+| `latitude` | numeric | yes |  |  |
+| `longitude` | numeric | yes |  |  |
 
-**Keys:** FK FOREIGN KEY (run_id) REFERENCES public_ingestion_runs(id); FK FOREIGN KEY (source_id, indicator_code) REFERENCES public_indicators(source_id, code); FK FOREIGN KEY (superseded_by) REFERENCES public_observations(id); PK PRIMARY KEY (id); unique UNIQUE (source_id, indicator_code, territory, boundary, period, dataset_version); unique index public_observations_source_id_indicator_code_territory_boun_key
+**Keys:** FK FOREIGN KEY (run_id) REFERENCES public_ingestion_runs(id); FK FOREIGN KEY (source_id, indicator_code) REFERENCES public_indicators(source_id, code); FK FOREIGN KEY (superseded_by) REFERENCES public_observations(id); PK PRIMARY KEY (id); unique UNIQUE (source_id, indicator_code, territory, boundary, point_id, temporal, period, dataset_version); unique index public_observations_record_version_key
 
-**Checks:** ((boundary = ANY (ARRAY['national'::text, 'subnational'::text, 'regional'::text]))); (((value IS NULL) = (provenance = 'unavailable'::text))); ((period ~ '^\d{4}(-(0[1-9]\|1[0-2]))?$'::text)); ((provenance = ANY (ARRAY['publicly_reported'::text, 'officially_submitted'::text, 'independently_verified'::text, 'modelled'::text, 'estimated'::text, 'forecast'::text, 'simulated'::text, 'user_supplied'::text, 'unavailable'::text]))); ((territory ~ '^[A-Z]{2}$'::text))
+**Checks:** ((boundary = ANY (ARRAY['national'::text, 'subnational'::text, 'regional'::text, 'point'::text]))); (((value IS NULL) = (provenance = 'unavailable'::text))); (((latitude >= ('-90'::integer)::numeric) AND (latitude <= (90)::numeric))); (((longitude >= ('-180'::integer)::numeric) AND (longitude <= (180)::numeric))); ((((temporal = 'annual'::text) AND (period ~ '^\d{4}(-(0[1-9]\|1[0-2]))?$'::text)) OR ((temporal = 'monthly'::text) AND (period ~ '^\d{4}-(0[1-9]\|1[0-2])$'::text)) OR ((temporal = 'climatology'::text) AND (period ~ '^CLIM-((0[1-9]\|1[0-2])\|ANN)$'::text)))); ((((boundary = 'point'::text) = (point_id <> ''::text)) AND ((boundary <> 'point'::text) OR ((latitude IS NOT NULL) AND (longitude IS NOT NULL))))); (((point_id = ''::text) OR (point_id ~ '^[a-z0-9-]{3,40}$'::text))); ((provenance = ANY (ARRAY['publicly_reported'::text, 'officially_submitted'::text, 'independently_verified'::text, 'modelled'::text, 'estimated'::text, 'forecast'::text, 'simulated'::text, 'user_supplied'::text, 'unavailable'::text]))); ((temporal = ANY (ARRAY['annual'::text, 'monthly'::text, 'climatology'::text]))); ((territory ~ '^[A-Z]{2}$'::text))
 
 ### push_tokens
 

@@ -234,9 +234,9 @@ main e4e9e09 ⊂ #1 380a2c9 ⊂ #2 d8d1a97 ⊂ #3 641fccb ⊂ #4 6ab5aa7 ⊂ #5 
 
 **Migrations:**
 - 0036 (payment under review) is additive;
-- 0037, 0038 and 0039 (public data) are additive;
+- 0037–0040 (public data) are additive;
 - application rollback over all three is safe.
 
 **Public data in staging or production:** load snapshots with `npm run public-data:ingest -- <bundle> --expect-sha256 <hex>` (docs/public-data/README.md). Never commit the raw bundle unless `npm run check` accepts it.
 
-The step plan in §9 applies unchanged, with the migration range extended to 0039.
+The step plan in §9 applies unchanged, with the migration range extended to 0040.

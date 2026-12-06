@@ -262,7 +262,12 @@ async function seedTransition(q: Queryable, now: Date) {
 async function seedPublicData(q: Queryable, includeLocal: boolean) {
   const { readdirSync, readFileSync } = await import('node:fs');
   const { createHash } = await import('node:crypto');
-  const { ingestWorldBankBundle } = await import('../services/public-data');
+  const { ingestWorldBankBundle, syncRegister } = await import('../services/public-data');
+  const { syncPowerIndicators } = await import('../services/public-data-power');
+  // The register and the NASA POWER parameters exist from the start, so screens can say "not cleared" before any
+  // ingestion (no values: the source is AMBER and nothing is ingested by the seed).
+  await syncRegister(q);
+  await syncPowerIndicators(q);
   // Test runs stay deterministic (same as CI): the machine-local folder is read only when the caller asks for it.
   const local = !includeLocal ? null : process.env.PUBLIC_DATA_DIR ? new URL(`file://${process.env.PUBLIC_DATA_DIR.replace(/\/?$/, '/')}`)
     : new URL('../../../../data/public-local/worldbank/', import.meta.url);

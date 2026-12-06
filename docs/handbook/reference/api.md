@@ -23,7 +23,7 @@ TOKEN=$(curl -s -X POST localhost:4000/v1/auth/dev-login -H "content-type: appli
 curl -s localhost:4000/v1/sites -H "authorization: Bearer $TOKEN" | jq '.[0] | {id, name}'
 ```
 
-**Operations:** 226.
+**Operations:** 227.
 
 ## System and identity (20)
 
@@ -196,7 +196,7 @@ curl -s localhost:4000/v1/sites -H "authorization: Bearer $TOKEN" | jq '.[0] | {
 | POST | `/v1/work-orders/{id}/customer-acknowledgement` | Customer accepts or disputes completed maintenance (once). A dispute needs a note, alerts REAP and does not alter the technician record |  | 200 409 | [assets.ts](../../../services/core-api/src/modules/assets.ts) |
 | POST | `/v1/work-orders/{id}/state` | Work order lifecycle; closing requires findings; closing clears the linked alarm and returns the device to service |  | 200 422 | [assets.ts](../../../services/core-api/src/modules/assets.ts) |
 
-## Platform, organisations and reporting (80)
+## Platform, organisations and reporting (81)
 
 | Method | Path | Purpose | Query | Responses | Implemented in |
 |---|---|---|---|---|---|
@@ -255,6 +255,7 @@ curl -s localhost:4000/v1/sites -H "authorization: Bearer $TOKEN" | jq '.[0] | {
 | GET | `/v1/public-data/observations.csv` | CSV of exportable public indicators for one territory, with attribution and licence lines; formula-safe | territory? | 200 400 401 | [public-data.ts](../../../services/core-api/src/modules/public-data.ts) |
 | GET | `/v1/public-data/profile` | Tropos screens (not a redistribution interface): indicators whose licence confirms commercial display, with definition, provider, limitations, per-use permissions and attribution; indicators without that confirmation listed under restricted as references only (name, provider, link, reason; no values); no-store | territory?, indicator?, history? | 200 400 401 | [public-data.ts](../../../services/core-api/src/modules/public-data.ts) |
 | GET | `/v1/public-data/quality` | Public-data quality summary (sources, cleared vs uncleared indicators, records, missing, coverage, latest year); ingestion runs, errors and revisions for platform admins only |  | 200 401 | [public-data.ts](../../../services/core-api/src/modules/public-data.ts) |
+| GET | `/v1/public-data/solar-resource` | Modelled solar resource (NASA POWER climatology) at one registered point: point and its limitations, source and attribution, parameters with values only where the licence confirms commercial display, others listed under restricted without values; uses.derive gates PV estimates; no-store | point? | 200 400 401 | [public-data.ts](../../../services/core-api/src/modules/public-data.ts) |
 | GET | `/v1/public-data/sources` | Public-data source register (Phase 6.7) with licence status (GREEN/AMBER/RED), permissions, evidence and per-indicator visibility; describes sources, returns no values |  | 200 401 | [public-data.ts](../../../services/core-api/src/modules/public-data.ts) |
 | GET | `/v1/reports/emissions` | Decarbonisation report with workings (measured energy; estimated avoided CO2, km, litres; unavailable items null; small groups suppressed). format=csv for workings |  | 200 | [planning.ts](../../../services/core-api/src/modules/planning.ts) |
 | GET | `/v1/reports/grid` | Grid impact - measured average charging load by local hour and share in the evening peak. System load and feeder headroom are unavailable (no utility feed) |  | 200 | [planning.ts](../../../services/core-api/src/modules/planning.ts) |

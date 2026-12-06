@@ -17,7 +17,7 @@
 //   null with provenance 'unavailable' (rendered "—"), never 0.
 // - Public figures are reference statistics, not activity on Tropos-connected assets: responses say so.
 import type { Hono } from 'hono';
-import { CARIBBEAN_TERRITORIES, CARICOM_TERRITORIES, csvCell, KNOWN_GAPS, MEMBERSHIP_COUNTS, membershipVerified, PUBLIC_DOCUMENTS, PUBLIC_SOURCES, WB_INDICATORS } from '@tropos/shared';
+import { CARIBBEAN_TERRITORIES, CARICOM_TERRITORIES, NATIONAL_STAT_SOURCES, POWER_ATTRIBUTION, POWER_PARAMETERS, POWER_POINTS, powerPoint, csvCell, KNOWN_GAPS, MEMBERSHIP_COUNTS, membershipVerified, PUBLIC_DOCUMENTS, PUBLIC_SOURCES, WB_INDICATORS } from '@tropos/shared';
 import type { Deps, Env } from './common';
 import { iso, requireAuth } from './common';
 import { ctxFor } from '../auth/principal';
@@ -97,17 +97,17 @@ export function registerPublicData(app: Hono<Env>, deps: Deps) {
     const history = c.req.query('history') === '1';
     const { obs, ind } = await deps.db.tx(ctxFor(p), async (q) => ({
       obs: (await q.query<Row>(
-        `SELECT * FROM public_observations WHERE territory=$1 AND ($2::text IS NULL OR indicator_code=$2) AND ($3 OR superseded_by IS NULL)
-         ORDER BY indicator_code, period, id`, [territory, indicator ?? null, history])).rows,
+        `SELECT * FROM public_observations WHERE territory=$1 AND boundary <> 'point' AND source_id = ANY($4) AND ($2::text IS NULL OR indicator_code=$2) AND ($3 OR superseded_by IS NULL)
+         ORDER BY indicator_code, period, id`, [territory, indicator ?? null, history, NATIONAL_STAT_SOURCES])).rows,
       ind: (await q.query<Row>(`SELECT i.*, s.publisher, s.dataset_name, s.original_url FROM public_indicators i JOIN public_data_sources s ON s.id = i.source_id
-         WHERE i.${flag} AND i.customer_visible AND NOT s.suspended ORDER BY i.code`)).rows,
+         WHERE i.${flag} AND i.customer_visible AND NOT s.suspended AND i.source_id = ANY($1) ORDER BY i.code`, [NATIONAL_STAT_SOURCES])).rows,
     }));
     // Reference-only: indicators held for internal licence review. Metadata only; no observation leaves the database
     // (row-level security already hides their rows from the application role).
     const restricted = flag === 'customer_visible' ? await deps.db.tx(ctxFor(p), async (q) => (await q.query<Row>(
       `SELECT i.source_id, i.code, i.name, i.unit, i.provider, i.licence_status, i.licence_evidence, s.publisher, s.dataset_name, s.original_url
          FROM public_indicators i JOIN public_data_sources s ON s.id = i.source_id
-        WHERE NOT i.customer_visible AND NOT s.suspended AND ($1::text IS NULL OR i.code = $1) ORDER BY i.code`, [indicator ?? null])).rows) : [];
+        WHERE NOT i.customer_visible AND NOT s.suspended AND i.source_id = ANY($2) AND ($1::text IS NULL OR i.code = $1) ORDER BY i.code`, [indicator ?? null, NATIONAL_STAT_SOURCES])).rows) : [];
     c.header('cache-control', 'no-store');
     return c.json({
       territory, note: NOTE, use: flag === 'api_permitted' ? 'api' : 'display',
@@ -146,8 +146,8 @@ export function registerPublicData(app: Hono<Env>, deps: Deps) {
     if (year && !/^\d{4}$/.test(year)) throw new ApiError('bad_request', 'year must be YYYY');
     const { obs, ind } = await deps.db.tx(ctxFor(p), async (q) => ({
       ind: (await q.query<Row>(`SELECT i.*, s.publisher, s.dataset_name, s.original_url FROM public_indicators i JOIN public_data_sources s ON s.id = i.source_id
-         WHERE i.code=$1 AND i.customer_visible AND NOT s.suspended`, [indicator])).rows[0],
-      obs: (await q.query<Row>(`SELECT * FROM public_observations WHERE indicator_code=$1 AND territory = ANY($2) AND superseded_by IS NULL ORDER BY period`, [indicator, terrs])).rows,
+         WHERE i.code=$1 AND i.customer_visible AND NOT s.suspended AND i.source_id = ANY($2)`, [indicator, NATIONAL_STAT_SOURCES])).rows[0],
+      obs: (await q.query<Row>(`SELECT * FROM public_observations WHERE indicator_code=$1 AND territory = ANY($2) AND boundary <> 'point' AND superseded_by IS NULL ORDER BY period`, [indicator, terrs])).rows,
     }));
     if (!ind) throw new ApiError('not_found', 'indicator not available for display');
     const withValue = obs.filter((o) => o.value != null);
@@ -187,7 +187,7 @@ export function registerPublicData(app: Hono<Env>, deps: Deps) {
     const admin = p.memberships.some((m) => m.role === 'platform_admin');
     const { counts, inds } = await deps.db.tx(ctxFor(p), async (q) => ({
       counts: (await q.query<Row>(`SELECT indicator_code, territory, count(*)::int AS years, count(value)::int AS with_value, max(period) FILTER (WHERE value IS NOT NULL) AS latest
-         FROM public_observations WHERE superseded_by IS NULL GROUP BY indicator_code, territory`)).rows,
+         FROM public_observations WHERE superseded_by IS NULL AND boundary <> 'point' GROUP BY indicator_code, territory`)).rows,
       inds: (await q.query<Row>(`SELECT code, name, licence_status, customer_visible, api_permitted, exportable, derivatives_permitted, provider FROM public_indicators ORDER BY code`)).rows,
     }));
     // Ingestion runs are not readable by the application role (they hold raw error text); platform admins only,
@@ -212,6 +212,53 @@ export function registerPublicData(app: Hono<Env>, deps: Deps) {
     });
   });
 
+  /**
+   * Solar resource at one registered point (Phase 6.7.3, Tropos Energy). Modelled NASA POWER values, kept apart from
+   * national statistics and from measured site telemetry: boundary 'point', provenance 'modelled', and the point's
+   * coordinates and limitations in every response. A parameter is returned with values only when its licence
+   * confirms commercial display (row-level security also enforces this); otherwise it is listed under `restricted`
+   * without values. `uses.derive` tells the screen whether it may compute a PV estimate from the values.
+   */
+  app.get('/v1/public-data/solar-resource', async (c) => {
+    const p = requireAuth(c);
+    const point = powerPoint(c.req.query('point') ?? '');
+    if (!point) throw new ApiError('bad_request', 'point must be a registered solar-resource point');
+    const { obs, ind } = await deps.db.tx(ctxFor(p), async (q) => ({
+      ind: (await q.query<Row>(`SELECT i.*, s.publisher, s.dataset_name, s.original_url, s.suspended FROM public_indicators i JOIN public_data_sources s ON s.id = i.source_id WHERE i.source_id = 'nasa.power' ORDER BY i.code`)).rows,
+      obs: (await q.query<Row>(`SELECT * FROM public_observations WHERE source_id = 'nasa.power' AND boundary = 'point' AND point_id = $1 AND temporal = 'climatology' AND superseded_by IS NULL ORDER BY indicator_code, period`, [point.id])).rows,
+    }));
+    const src = PUBLIC_SOURCES.find((x) => x.id === 'nasa.power')!;
+    const visible = ind.filter((i) => i.customer_visible && !i.suspended);
+    c.header('cache-control', 'no-store');
+    return c.json({
+      point: { id: point.id, name: point.name, territory: point.territory, latitude: point.latitude, longitude: point.longitude, note: point.note },
+      points: POWER_POINTS.map((x) => ({ id: x.id, name: x.name, territory: x.territory, latitude: x.latitude, longitude: x.longitude })),
+      source: { id: src.id, publisher: src.publisher, dataset: src.datasetName, licenceStatus: src.status, verification: src.verification, originalUrl: src.originalUrl, referencingUrl: src.licenceUrl, attribution: POWER_ATTRIBUTION },
+      quality: 'modelled_resource',
+      limitations: [
+        'Modelled satellite and reanalysis values for one grid cell around the point: not measured at any site.',
+        'One point does not represent the whole territory; terrain and local cloud can differ markedly within a grid cell.',
+        'Long-term monthly averages, not a forecast for any particular year.',
+        'Not a substitute for measured inverter or meter production, which Tropos keeps separately.',
+      ],
+      parameters: visible.map((i) => {
+        const o = obs.filter((x) => x.indicator_code === i.code);
+        const meta = POWER_PARAMETERS.find((x) => x.code === i.code);
+        return {
+          code: i.code, name: i.name, unit: i.unit, decimals: i.decimals ?? null, verifiedAgainstDocs: meta?.verifiedAgainstDocs ?? false,
+          uses: { display: true, api: !!i.api_permitted, export: !!i.exportable, derive: !!i.derivatives_permitted },
+          datasetVersion: o.length ? String(o.map((x) => x.dataset_version).sort().pop()) : null,
+          retrievedAt: o.length ? iso(o.map((x) => x.retrieved_at as Date).sort((a, b) => +b - +a)[0]) : null,
+          methodVersion: o[0]?.method_version ?? null,
+          climatology: o.map((x) => ({ period: x.period, value: x.value == null ? null : Number(x.value), provenance: x.provenance })),
+        };
+      }),
+      restricted: ind.filter((i) => !i.customer_visible || i.suspended).map((i) => ({ code: i.code, name: i.name, unit: i.unit,
+        reason: i.suspended ? 'Source suspended.' : `Licence status ${String(i.licence_status).toUpperCase()}: data-use conditions not yet confirmed, so values are not shown.` })),
+      note: 'Modelled public resource data. Kept apart from national statistics and from measured site production.',
+    });
+  });
+
   /** CSV of exportable indicators for one territory, with the attribution and licence in the file. */
   app.get('/v1/public-data/observations.csv', async (c) => {
     const p = requireAuth(c);
@@ -220,7 +267,7 @@ export function registerPublicData(app: Hono<Env>, deps: Deps) {
     const rows = (await deps.db.tx(ctxFor(p), (q) => q.query<Row>(
       `SELECT o.*, i.name, i.licence_name, i.provider, s.publisher, s.dataset_name FROM public_observations o
        JOIN public_indicators i ON i.source_id = o.source_id AND i.code = o.indicator_code JOIN public_data_sources s ON s.id = o.source_id
-       WHERE o.territory=$1 AND o.superseded_by IS NULL AND i.exportable AND NOT s.suspended ORDER BY o.indicator_code, o.period`, [territory]))).rows;
+       WHERE o.territory=$1 AND o.boundary <> 'point' AND o.superseded_by IS NULL AND i.exportable AND NOT s.suspended ORDER BY o.indicator_code, o.period`, [territory]))).rows;
     const attributions = [...new Set(rows.map((r) => indicatorAttribution(r, String(r.dataset_version))))];
     // Comment lines are fixed register text (not user input), written as-is; data cells go through csvCell.
     const comments = [...attributions.map((a) => `# ${a.replace(/[\r\n]/g, ' ')}`), '# Public reference statistics; not Tropos-connected activity. Empty value = not published by the source (not zero).'];

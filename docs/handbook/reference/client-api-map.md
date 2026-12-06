@@ -29,6 +29,7 @@
 | [`EnergyExtras.tsx`](../../../apps/energy/src/EnergyExtras.tsx) | `/v1/alarms/{…}/acknowledge`<br>`/v1/documents`<br>`/v1/documents/{…}/delete`<br>`/v1/energy/devices/{…}/history`<br>`/v1/energy/sites/{…}/intervals.csv`<br>`/v1/energy/sites/{…}/report`<br>`/v1/energy/sites/{…}/report/acknowledgements`<br>`/v1/maintenance/plans`<br>`/v1/reports/schedules`<br>`/v1/work-orders`<br>`/v1/work-orders/{…}/assign`<br>`/v1/work-orders/{…}/assignees` |
 | [`Inspections.tsx`](../../../apps/energy/src/Inspections.tsx) | `/v1/findings/{…}/accept-risk`<br>`/v1/findings/{…}/resolve`<br>`/v1/findings/{…}/work-order`<br>`/v1/inspections`<br>`/v1/inspections/{…}`<br>`/v1/inspections/{…}/close`<br>`/v1/inspections/{…}/findings`<br>`/v1/inspections/{…}/submit`<br>`/v1/warranty-claims`<br>`/v1/warranty-claims/{…}/status` |
 | [`Onboarding.tsx`](../../../apps/energy/src/Onboarding.tsx) | `/v1/energy/sites/{…}/onboarding` |
+| [`SolarResource.tsx`](../../../apps/energy/src/SolarResource.tsx) | `/v1/public-data/solar-resource` |
 
 ## Tropos Transition
 

@@ -11,6 +11,7 @@ import { AlarmActions, DocumentsCard, EnergyDataCard, ReportAcknowledgementCard,
 import { InspectionsCard, WarrantyCard } from './Inspections';
 import { OnboardingCard } from './Onboarding';
 import { formatMoney, type EnergySiteSummaryDto, experienceCentreUrl } from '@tropos/shared';
+import { SolarResourceCard } from './SolarResource';
 import { Template } from './Template';
 
 const API = (import.meta.env.VITE_TROPOS_API_URL as string | undefined) ?? '/api';
@@ -74,7 +75,7 @@ export function status(s: EnergySiteSummaryDto) {
 
 // Site sections (Phase 5.3). The tab is part of the URL (#/site/<id>/<tab>) so links, reload and Back keep it.
 export const SITE_TABS = [
-  ['overview', 'Overview'], ['performance', 'Performance'], ['equipment', 'Equipment'], ['maintenance', 'Alarms & maintenance'],
+  ['overview', 'Overview'], ['performance', 'Performance'], ['resource', 'Solar resource'], ['equipment', 'Equipment'], ['maintenance', 'Alarms & maintenance'],
   ['inspections', 'Inspections'], ['documents', 'Documents & warranty'], ['reports', 'Reports'], ['data', 'Data & integrations'],
 ] as const;
 type SiteTab = (typeof SITE_TABS)[number][0];
@@ -402,6 +403,7 @@ export function EnergyApp() {
         : <button onClick={() => setUi((u) => ({ ...u, form: 'site-edit' }))} style={{ marginTop: '12px', minHeight: '30px', padding: '0 11px', border: '1px solid #D8D5CF', borderRadius: '8px', background: '#fff', font: '600 12px Archivo,sans-serif', cursor: 'pointer' }}>Edit site details</button>) : null}
       <Stack>
         {tab === 'overview' ? <OnboardingCard siteId={d.id} fetcher={fetcher} /> : null}
+        {tab === 'resource' ? <SolarResourceCard client={client} kWp={d.dcKwp} siteName={d.name} /> : null}
         {tab === 'data' ? <EnergyDataCard siteId={d.id} siteName={d.name} canWrite={writeEnergy} fetcher={fetcher} onImported={() => { site.reload(); portfolio.reload(); }} /> : null}
         {tab === 'reports' ? <ReportAcknowledgementCard siteId={d.id} fetcher={fetcher} canAcknowledge={!!me?.tenants.some((t) => t.role === 'energy_owner' || t.role === 'site_owner')} /> : null}
         {tab === 'documents' ? <DocumentsCard client={client} siteId={d.id} canWrite={writeEnergy || writeWo} act={act} download={downloadDoc} upload={(file, kind) => uploadFile('energy_site', d.id, file, kind)} /> : null}
