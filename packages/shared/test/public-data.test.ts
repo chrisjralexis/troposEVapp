@@ -126,3 +126,11 @@ describe('snapshot integrity, per-indicator terms and the commit guard (syntheti
     expect(wbBundleCommitViolations({ hello: 1 }, 'green', h)).toContain('not a World Bank snapshot bundle');
   });
 });
+
+describe('Experience Centre link (Phase 6.7)', () => {
+  it('points at Operations /start.html: port 3000 locally, the default port on a Replit preview', async () => {
+    const { experienceCentreUrl } = await import('../src/experience-centre');
+    expect(experienceCentreUrl({ protocol: 'http:', hostname: '127.0.0.1' })).toBe('http://127.0.0.1:3000/start.html');
+    expect(experienceCentreUrl({ protocol: 'https:', hostname: 'abc-00.worf.replit.dev' })).toBe('https://abc-00.worf.replit.dev/start.html');
+  });
+});

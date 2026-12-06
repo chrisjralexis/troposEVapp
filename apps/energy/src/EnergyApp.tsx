@@ -10,7 +10,7 @@ import { beginSignIn, completeSignIn, createBffSessionHolder, createTroposClient
 import { AlarmActions, DocumentsCard, EnergyDataCard, ReportAcknowledgementCard, HistoryCard, MaintenanceCard, PeriodChips, ScheduleReport, SiteForm, Stack } from './EnergyExtras';
 import { InspectionsCard, WarrantyCard } from './Inspections';
 import { OnboardingCard } from './Onboarding';
-import { formatMoney, type EnergySiteSummaryDto } from '@tropos/shared';
+import { formatMoney, type EnergySiteSummaryDto, experienceCentreUrl } from '@tropos/shared';
 import { Template } from './Template';
 
 const API = (import.meta.env.VITE_TROPOS_API_URL as string | undefined) ?? '/api';
@@ -328,6 +328,8 @@ export function EnergyApp() {
   const set = (k: string) => (e: { target: { value: string } }) => setDraft((x) => ({ ...x, [k]: e.target.value }));
   const signedIn = !!token && !!me;
   const v = {
+    // Development sign-in only: link back to the Experience Centre (the QA entry point).
+    centreUrl: auth.mode === 'dev' ? experienceCentreUrl(location) : null,
     signedIn, isSignin: !token, isPortfolio: !!token && !siteId, isSite: !!token && !!siteId && !!d,
     accounts: auth.mode === 'oidc'
       ? [{ email: '', label: 'Sign in with your REAP account', note: auth.error || (auth.profile === 'staging' ? 'Closed beta · invited users only · simulated vendor data' : 'Managed identity provider'), scope: 'MFA for managers', pick: () => signIn('') }]

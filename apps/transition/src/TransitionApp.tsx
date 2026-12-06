@@ -3,6 +3,7 @@
 // method and input status. Unavailable values show "—" with the reason. Synthetic data is labelled on every page.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { beginSignIn, completeSignIn, createBffSessionHolder, createTroposClient, failureText, TroposApiError, type KeyValueStore, type OidcSettings } from '@tropos/api-client';
+import { experienceCentreUrl } from '@tropos/shared';
 import { MixChart, TrendChart } from './charts';
 import { fmt, SeriesChart } from './analytics';
 import { authUnreachable, COVERAGE_TEXT, createLatest, PERIOD_RE, periodChoices, resolveAuth, type AuthState, type CoverageLevel } from './state';
@@ -122,7 +123,7 @@ export function TransitionApp() {
   return (
     <>
       <header className="tt-bar">
-        <div className="tt-brand"><b>Tropos Transition</b><span>Energy Transition &amp; Climate Intelligence</span></div>
+        <div className="tt-brand"><b>Tropos Transition</b><span>Energy Transition &amp; Climate Intelligence{auth.mode === 'dev' ? <> · <a href={experienceCentreUrl(location)}>Back to the Experience Centre</a></> : null}</span></div>
         <div className="row">
           {js.length ? (
             <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>Country

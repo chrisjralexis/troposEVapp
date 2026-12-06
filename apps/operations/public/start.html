@@ -59,6 +59,12 @@
 </header>
 <main class="wrap">
   <p class="note" role="note"><b>Synthetic sandbox.</b> Chargers, payments and vendor platforms are simulated, equipment control is disabled, and all accounts are fictional (<code>@example.invalid</code>). Keep this preview private and don't enter real personal data.</p>
+  <section class="flows" aria-label="Testing modes" style="margin-bottom:18px">
+    <div class="flow"><b>1 · Synthetic sandbox <small>default</small></b>Operating scenarios with fictional organisations, chargers, payments, fleets and energy sites, in all four apps. Nothing is real.</div>
+    <div class="flow"><b>2 · Public-data intelligence <small>real published statistics</small></b>World Bank indicators for 14 Caribbean countries (dataset version 2026-11-11), with source, licence and year on every figure. <a data-app="transition" data-as="transition.viewer@example.invalid" data-tr-as="transition.viewer@example.invalid" data-hash="#/public/GD" href="#">Open Grenada's public-data profile</a>
+      <p class="not">Shown only when an approved snapshot is loaded on this machine (docs/public-data/README.md); otherwise the page says nothing is cleared. Separate from the synthetic scenarios: no public figure is Tropos activity.</p></div>
+    <div class="flow"><b>3 · Authorised operational data <small>future · disabled</small></b>Live chargers, payments, vehicles and inverter data from authorised integrations. Not enabled: each needs an approved integration-test plan (docs/06-integrations.md).</div>
+  </section>
 
   <section class="apps" aria-label="Applications">
     <article class="card">
@@ -98,13 +104,14 @@
     <article class="card">
       <div class="head"><span class="kicker">WEB · GOVERNMENT &amp; REGIONAL</span></div>
       <h2>Tropos Transition</h2>
-      <p>Energy transition and climate intelligence: national dashboard, project register, NDC tracker, data submissions with review and approval, and regional comparison. Synthetic data only.</p>
+      <p>Energy transition and climate intelligence: national dashboard, project register, NDC tracker, data submissions with review and approval, and regional comparison. Submitted datasets are synthetic; the Public data section shows real published statistics.</p>
       <ul class="roles">
         <li><a data-app="transition" data-as="transition.publisher@example.invalid" data-tr-as="transition.publisher@example.invalid" href="#">Ministry energy director <small>Grenada · publisher</small></a></li>
         <li><a data-app="transition" data-as="transition.reviewer@example.invalid" data-tr-as="transition.reviewer@example.invalid" href="#">Regulator analyst <small>Grenada · reviewer</small></a></li>
         <li><a data-app="transition" data-as="transition.contributor@example.invalid" data-tr-as="transition.contributor@example.invalid" href="#">Utility data officer <small>Grenada · contributor</small></a></li>
         <li><a data-app="transition" data-as="transition.viewer@example.invalid" data-tr-as="transition.viewer@example.invalid" href="#">Statistics officer <small>Grenada · viewer</small></a></li>
         <li><a data-app="transition" data-as="transition.regional@example.invalid" data-tr-as="transition.regional@example.invalid" href="#">Regional analyst <small>CARICOM comparison</small></a></li>
+        <li><a data-app="transition" data-as="transition.viewer@example.invalid" data-tr-as="transition.viewer@example.invalid" data-hash="#/public/GD" href="#">Public data · Grenada <small>real World Bank statistics</small></a></li>
       </ul>
     </article>
     <article class="card">

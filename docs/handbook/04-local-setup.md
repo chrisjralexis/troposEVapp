@@ -141,7 +141,7 @@ Migration 0005 creates the non-login role `tropos_app`. The API connects with th
 | 5174 | 3001 | Energy |
 | 4000 | 3002 | Core API |
 | 8081 | 3003 | Driver (web) |
-| 5176 | 3004 | Transition |
+| 5176 | 4200 | Transition |
 
 Open the webview on port 3000, at `/start.html`. **Use a private preview only: synthetic data, not for public deployment.**
 
