@@ -35,7 +35,7 @@ Test baseline (Phase 6.5 final run, same commit):
 | G | Debt: CI action deprecations, advisories, types | **Done** (D66-11; CI green, no annotations) |
 | — | Screen inventory (docs/qa/screen-coverage.md) and exploratory browser run with console/network capture | **Done**. `qa-sweep.spec.ts`: 158 visits at 390 and 1440 px, 29 findings → 0 (D66-12, D66-13); now a regression gate |
 | — | Failure injection (HTTP codes, slow, offline, double submit) | **Done for HTTP codes, malformed bodies, proxy pages and network resets** (D66-14…16): `failure-matrix.spec.ts`, 10 failure kinds × Operations, Energy, Transition. Already covered elsewhere: 401 expiry, 503 partial outage (operations.spec), Driver offline and decline (driver-*.spec), double submit of money actions (server claims, 6.5/6.6 B). Slow responses: covered by the Phase 6.5 late-answer tests |
-| — | Cross-application workflows | |
+| — | Cross-application workflows | **Done**. Mapped below; one gap filled (B, tariff published mid-session) |
 
 ## D. Energy regression coverage for the Phase 6.5 fixes
 
@@ -47,3 +47,17 @@ Test baseline (Phase 6.5 final run, same commit):
 | Wrong-site mutation guard | Covered by the Phase 6.5 "late answer for the previous site" test (data on screen always matches the selected site) | The guard is defence in depth and cannot be triggered from the interface |
 
 Energy browser suite: 22/22.
+
+## Cross-application workflows A–G
+
+Each workflow is exercised **through the public API** across the applications' roles on the same records, in the API suites (PGlite and PostgreSQL) and, where a screen is involved, in the browser suite. These are automated tests, not manual exploration.
+
+| Workflow | Tests | Result |
+|---|---|---|
+| A · EV charging: Driver start → Core → payment → receipt → Operations → reconciliation | `cross-platform` (session list, receipt/payment/ledger agree), `interop` A, `workflows` 1, `recon-cases` (incl. Phase 6.6 under review), `driver-charging.spec` | Pass |
+| B · Tariff updates: Operations publishes → Driver sees → session priced → receipt | `interop` A; **new** `interop` "Phase 6.6 workflow B" (published mid-session: running session keeps its version, next session uses the new one); `charging` "tariff_changed" at start | Pass (no defect) |
+| C · Fleet: assignment → Driver → fleet-account charging → readiness, costs | `interop` B, `cross-platform` fleet assignments, `charging` fleet depot | Pass |
+| D · Energy maintenance: alarm → work order → technician → closure | `cross-platform` Energy, `interop` D, `workflows` 8, `energy.spec` | Pass |
+| E · Energy data integrity: import → gaps stay gaps → KPIs → report | `energy-import`, `energy-integrity`, `report-integrity`, `energy.spec` (Phase 6.6 D) | Pass |
+| F · Transition reporting: submission → review → two-person release → manifest → reports | `transition-governance`, `transition-release`, `transition-reports`, `transition.spec` | Pass |
+| G · Organisation and access: deactivate/reactivate, roles, cross-organisation refusal | `cross-platform` deactivation, `isolation-matrix`, `platform-orgs`, Operations 403/401 e2e | Pass |
