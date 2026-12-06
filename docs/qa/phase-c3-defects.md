@@ -39,4 +39,5 @@ The Driver QA sweep now also visits Home charging, Refer & earn, Notifications a
 
 - **INV-02 assumption:** a token with no `email_verified` claim is treated as verified. Some identity providers only issue verified addresses and omit the claim. Choosing an IdP (remaining work A1) must confirm that it either sends `email_verified` or only issues verified e-mail.
 - **Account recovery** already clears the account's IdP link, so the re-link invitation still works (covered by the existing recovery test, now with the e-mail claim).
+- **INV-02 and the smoke tests:** the staging smoke (`scripts/staging-smoke.mjs`) and the container smoke (`scripts/container-smoke.mjs` with `scripts/mock-idp.mjs`) signed in with tokens that had no e-mail, so CI refused them (403) after the fix. Their mock tokens now carry the bootstrapped administrator's invited address. The staging smoke passes locally on PostgreSQL 16; the container smoke runs only in CI (no Docker here).
 - **INV-02 test configuration:** the OIDC test file raises the per-IP sign-in limit for the test run only. Before this change it was hitting 429 from repeated acceptances in one file. No assertion was relaxed.
