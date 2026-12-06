@@ -126,21 +126,109 @@ describe('Phase 6.7: public-data ingestion (synthetic fixtures)', () => {
   });
 });
 
+// Phase 6.7.3 finding A: ingestion compared an incoming snapshot with the version that FIRST published the current
+// value, so a later version that repeated the value left no trace and a late, older snapshot could supersede it.
+// Each case uses its own territory and period so the cases do not interfere.
+describe('Phase 6.7.3: dataset version integrity (newest confirmed version)', () => {
+  const ACC = 'EG.ELC.ACCS.ZS';
+  const v = (c: string, version: string, rows: [string, number | null][]) => ingest(bundle([meta(ACC, 'CC BY-4.0'), resp(c, ACC, version, rows)]));
+  const current = (c: string, period: string) => sys(`SELECT value::text AS v, dataset_version FROM public_observations WHERE territory=$1 AND indicator_code=$2 AND period=$3 AND superseded_by IS NULL`, [c, ACC, period]);
+
+  it('REPRODUCED and fixed: v1 says A, v3 repeats A, a late v2 says B; A (confirmed by v3) stays current', async () => {
+    expect(await v('LC', '2099-01-01', [['2080', 40]])).toMatchObject({ inserted: 1 });
+    expect(await v('LC', '2099-03-01', [['2080', 40]])).toMatchObject({ unchanged: 1, inserted: 0, revised: 0 });
+    // Before the fix: 2099-02-01 > 2099-01-01 (the row's own version) and B superseded A.
+    expect(await v('LC', '2099-02-01', [['2080', 55]])).toMatchObject({ older: 1, inserted: 0, revised: 0 });
+    expect(await current('LC', '2080')).toEqual([{ v: '40', dataset_version: '2099-01-01' }]);
+    // The repeat is recorded as a confirmation; the observation itself is untouched.
+    expect(await sys(`SELECT c.dataset_version FROM public_observation_confirmations c JOIN public_observations o ON o.id=c.observation_id WHERE o.territory='LC' AND o.period='2080'`)).toEqual([{ dataset_version: '2099-03-01' }]);
+  });
+
+  it('repeated unchanged observations: idempotent, one confirmation per newer version, history unchanged', async () => {
+    for (let i = 0; i < 3; i++) expect(await v('LC', '2099-03-01', [['2080', 40]])).toMatchObject({ unchanged: 1, inserted: 0 });
+    expect(await v('LC', '2099-04-01', [['2080', 40]])).toMatchObject({ unchanged: 1 });
+    expect((await sys(`SELECT count(*)::int AS n FROM public_observation_confirmations c JOIN public_observations o ON o.id=c.observation_id WHERE o.territory='LC' AND o.period='2080'`))[0].n).toBe(2);
+    expect((await sys(`SELECT count(*)::int AS n FROM public_observations WHERE territory='LC' AND period='2080'`))[0].n).toBe(1);
+    // A genuinely newer version with a new value still revises.
+    expect(await v('LC', '2099-05-01', [['2080', 41]])).toMatchObject({ revised: 1 });
+    expect(await current('LC', '2080')).toEqual([{ v: '41', dataset_version: '2099-05-01' }]);
+  });
+
+  it('conflicts: a different value for a version recorded as a confirmation, or for a superseded version, is reported, not applied', async () => {
+    const r = await v('LC', '2099-04-01', [['2080', 99]]); // 2099-04-01 confirmed 40 above
+    expect(r).toMatchObject({ conflicts: 1, revised: 0 });
+    expect(r.report.errors.join()).toMatch(/version 2099-04-01 already recorded with value 40; this bundle says 99/);
+    expect(await v('LC', '2099-01-01', [['2080', 7]])).toMatchObject({ conflicts: 1 }); // superseded row's own version
+    expect(await current('LC', '2080')).toEqual([{ v: '41', dataset_version: '2099-05-01' }]);
+  });
+
+  it('missing then published then revised: null stays null until a newer version publishes a value', async () => {
+    expect(await v('VC', '2099-01-01', [['2081', null]])).toMatchObject({ inserted: 1 });
+    expect(await v('VC', '2099-02-01', [['2081', null]])).toMatchObject({ unchanged: 1 });
+    expect(await v('VC', '2099-01-15', [['2081', 12]])).toMatchObject({ older: 1 }); // older than the null's confirmation
+    expect(await current('VC', '2081')).toEqual([{ v: null, dataset_version: '2099-01-01' }]);
+    expect(await v('VC', '2099-03-01', [['2081', 12]])).toMatchObject({ revised: 1 });
+    expect(await v('VC', '2099-04-01', [['2081', 12.5]])).toMatchObject({ revised: 1 });
+    const hist = await sys(`SELECT value::text AS v, provenance, superseded_by IS NULL AS cur FROM public_observations WHERE territory='VC' AND period='2081' ORDER BY id`);
+    expect(hist).toEqual([{ v: null, provenance: 'unavailable', cur: false }, { v: '12', provenance: 'publicly_reported', cur: false }, { v: '12.5', provenance: 'publicly_reported', cur: true }]);
+  });
+
+  it('confirmations are append-only, and only a newer version can confirm', async () => {
+    const [o] = await sys(`SELECT id FROM public_observations WHERE territory='LC' AND period='2080' AND superseded_by IS NULL`);
+    const [run] = await sys(`SELECT id FROM public_ingestion_runs ORDER BY id DESC LIMIT 1`);
+    await expect(sys(`INSERT INTO public_observation_confirmations (observation_id, dataset_version, run_id, retrieved_at) VALUES ($1,'2099-05-01',$2,now())`, [o.id, run.id])).rejects.toThrow(/newer dataset version/);
+    await expect(sys(`DELETE FROM public_observation_confirmations`)).rejects.toThrow(/append-only/);
+    await expect(sys(`UPDATE public_observation_confirmations SET dataset_version='2100-01-01'`)).rejects.toThrow(/append-only/);
+  });
+
+  it('concurrent imports of out-of-order versions settle on the newest confirmed value (real PostgreSQL: separate connections)', async () => {
+    const results = await Promise.all([v('DM', '2099-01-01', [['2082', 1]]), v('DM', '2099-03-01', [['2082', 1]]), v('DM', '2099-02-01', [['2082', 2]]), v('DM', '2099-03-01', [['2082', 1]])]);
+    expect(results.every((r) => r.status !== 'refused')).toBe(true);
+    // Whatever the arrival order, the value published by 2099-03-01 is current and 2099-02-01's value is never current.
+    expect((await current('DM', '2082')).map((x: any) => x.v)).toEqual(['1']);
+    expect(await v('DM', '2099-02-01', [['2082', 2]])).toMatchObject({ revised: 0, inserted: 0 });
+  });
+});
+
 describe('Phase 6.7: licensing per use, attribution, comparison', () => {
-  it('REPRODUCED and fixed: a display-only indicator (IEA-derived) is shown in Tropos screens but NOT redistributed by the API or CSV', async () => {
+  it('Phase 6.7.3 B: an IEA-derived indicator (commercial display unconfirmed) is stored for review only; no payload carries its values', async () => {
     await ingest(bundle([meta('EG.ELC.RNEW.ZS', 'CC BY-4.0', IEA), resp('GD', 'EG.ELC.RNEW.ZS', '2099-01-01', [['2097', 4.25]]), resp('BB', 'EG.ELC.RNEW.ZS', '2099-01-01', [['2097', 8.5]])]));
-    const [ind] = await sys(`SELECT customer_visible, api_permitted, exportable, derivatives_permitted, provider FROM public_indicators WHERE code='EG.ELC.RNEW.ZS'`);
-    expect(ind).toMatchObject({ customer_visible: true, api_permitted: false, exportable: false, derivatives_permitted: false });
-    // Before Phase 6.7.1 closeout the API filtered on customer_visible alone and returned this indicator.
-    const api = await h.req('GET', '/v1/public-data/observations?territory=GD', { as: U.ministry });
-    expect(api.json.indicators.map((i: any) => i.code)).not.toContain('EG.ELC.RNEW.ZS');
-    expect(api.json.use).toBe('api');
-    expect(String((await h.req('GET', '/v1/public-data/observations.csv?territory=GD', { as: U.ministry })).json)).not.toContain('4.25');
+    const [ind] = await sys(`SELECT customer_visible, api_permitted, exportable, derivatives_permitted, provider, licence_evidence FROM public_indicators WHERE code='EG.ELC.RNEW.ZS'`);
+    expect(ind).toMatchObject({ customer_visible: false, api_permitted: false, exportable: false, derivatives_permitted: false, provider: IEA });
+    expect(ind.licence_evidence).toMatch(/stored for internal licence review only/);
+    expect((await sys(`SELECT count(*)::int AS n FROM public_observations WHERE indicator_code='EG.ELC.RNEW.ZS'`))[0].n).toBe(2); // stored
+    // Unauthorised redistribution attempts: every customer-facing route, asked for this indicator by name.
+    for (const path of ['/v1/public-data/observations?territory=GD&indicator=EG.ELC.RNEW.ZS', '/v1/public-data/observations?territory=GD&history=1',
+      '/v1/public-data/profile?territory=GD&indicator=EG.ELC.RNEW.ZS&history=1', '/v1/public-data/observations.csv?territory=GD',
+      '/v1/public-data/compare?indicator=EG.ELC.RNEW.ZS&territories=GD,BB&series=1', '/v1/public-data/quality']) {
+      for (const who of [U.ministry, U.admin]) {
+        const r = await h.req('GET', path, { as: who });
+        expect(JSON.stringify(r.json), path).not.toMatch(/4\.25|8\.5/);
+      }
+    }
+    expect((await h.req('GET', '/v1/public-data/compare?indicator=EG.ELC.RNEW.ZS&territories=GD,BB', { as: U.ministry })).status).toBe(404);
+    // The screen still names it as a reference, with the IEA as original provider and the reason.
     const prof = await h.req('GET', '/v1/public-data/profile?territory=GD&indicator=EG.ELC.RNEW.ZS', { as: U.ministry });
-    const i = prof.json.indicators[0];
+    expect(prof.json.indicators).toEqual([]);
+    expect(prof.json.restricted).toEqual([expect.objectContaining({ code: 'EG.ELC.RNEW.ZS', provider: IEA, publisher: 'World Bank', reason: expect.stringMatching(/internal licence review only/) })]);
+    expect(prof.json.restricted[0]).not.toHaveProperty('observations');
+    // The customer API never lists reference-only indicators at all.
+    expect((await h.req('GET', '/v1/public-data/observations?territory=GD', { as: U.ministry })).json.restricted).toBeUndefined();
+  });
+
+  it('REPRODUCED (6.7.1) and still fixed: an indicator cleared for display but not redistribution is shown, not served by the API or CSV', async () => {
+    // Synthetic provider whose redistribution is unconfirmed: forced by a direct flag change (the policy has no such
+    // World Bank case today, but the API must honour the flags it is given).
+    await ingest(bundle([meta('EG.FEC.RNEW.ZS', 'CC BY-4.0'), resp('GD', 'EG.FEC.RNEW.ZS', '2099-01-01', [['2097', 6.75]])]));
+    await sys(`UPDATE public_indicators SET api_permitted=false, exportable=false, derivatives_permitted=false WHERE code='EG.FEC.RNEW.ZS'`);
+    const api = await h.req('GET', '/v1/public-data/observations?territory=GD', { as: U.ministry });
+    expect(api.json.indicators.map((i: any) => i.code)).not.toContain('EG.FEC.RNEW.ZS');
+    expect(api.json.use).toBe('api');
+    expect(String((await h.req('GET', '/v1/public-data/observations.csv?territory=GD', { as: U.ministry })).json)).not.toContain('6.75');
+    const i = (await h.req('GET', '/v1/public-data/profile?territory=GD&indicator=EG.FEC.RNEW.ZS', { as: U.ministry })).json.indicators[0];
     expect(i.uses).toEqual({ display: true, api: false, export: false, derive: false });
-    expect(i.attribution).toMatch(/^Source: World Bank, World Development Indicators \(CC BY 4\.0\), dataset version 2099-01-01\. Original data: IEA Energy Statistics Data Browser, International Energy Agency \(IEA\)\. Shown by Tropos without endorsement/);
-    expect(i).toMatchObject({ provider: IEA, limitations: 'Synthetic limitation', definition: 'Synthetic definition of EG.ELC.RNEW.ZS' });
+    expect(i.attribution).toMatch(/^Source: World Bank, World Development Indicators \(CC BY 4\.0\), dataset version 2099-01-01\. Original data: Synthetic statistics office \(fixture\)\. Shown by Tropos without endorsement/);
+    expect((await h.req('GET', '/v1/public-data/compare?indicator=EG.FEC.RNEW.ZS&territories=GD', { as: U.ministry })).json.rankable).toBe(false);
   });
 
   it('every API value carries source, licence, attribution, dataset version and retrieval time; missing is null', async () => {
@@ -167,8 +255,6 @@ describe('Phase 6.7: licensing per use, attribution, comparison', () => {
     expect(JSON.stringify(r.json)).not.toMatch(/"average"/); // no regional average is computed
     const y2098 = await h.req('GET', '/v1/public-data/compare?indicator=EG.ELC.ACCS.ZS&territories=GD,BB&year=2098', { as: U.ministry });
     expect(y2098.json.rows.map((x: any) => [x.territory, x.status, x.latest?.period])).toEqual([['GD', 'unavailable', '2097'], ['BB', 'unavailable', '2097']]);
-    const iea = await h.req('GET', '/v1/public-data/compare?indicator=EG.ELC.RNEW.ZS&territories=GD,BB', { as: U.ministry });
-    expect(iea.json).toMatchObject({ rankable: false, year: '2097' });
     expect((await h.req('GET', '/v1/public-data/compare?indicator=SP.POP.TOTL&territories=GD', { as: U.ministry })).status).toBe(404); // AMBER
     expect((await h.req('GET', '/v1/public-data/compare?indicator=EG.ELC.ACCS.ZS&territories=ZZ', { as: U.ministry })).status).toBe(400);
   });

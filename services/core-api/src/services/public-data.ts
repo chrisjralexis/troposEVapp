@@ -5,9 +5,9 @@
 // - Idempotent: re-ingesting the same bundle inserts nothing; the unique key is (source, indicator, territory,
 //   boundary, period, dataset version).
 // - History kept: a later dataset version with a different value adds a row and marks the previous one superseded.
-//   The same value in a later version is "unchanged" (the first version that published it is kept). An OLDER
-//   dataset version never supersedes a newer one, and a different value for an already-recorded version is a
-//   reported conflict, never applied (Phase 6.7.1 closeout).
+//   The same value in a later version is "unchanged": the row (first publishing version) is kept and the later
+//   version is recorded as a confirmation (0039). A version older than the newest confirmation never supersedes,
+//   and a different value for an already-recorded version is a reported conflict, never applied.
 // - Integrity: the bundle passes validateWbSnapshot (per-response SHA-256, host, path, query, timestamps) or is
 //   refused whole; optionally the file SHA-256 must match an expected value.
 // - Concurrency: an advisory lock per source serialises imports; migration 0038's deferred constraint guarantees
@@ -127,7 +127,7 @@ export async function ingestWorldBankBundle(q: Queryable, bundle: unknown, opts:
   for (const code of known) {
     if (termsByIndicator.has(code)) continue;
     const cur = (await q.query<{ licence_status: string; licence_name: string | null; licence_url: string | null; provider: string | null }>(`SELECT licence_status, licence_name, licence_url, provider FROM public_indicators WHERE source_id=$1 AND code=$2`, [src.id, code])).rows[0];
-    termsByIndicator.set(code, wbIndicatorTerms(cur?.licence_status === 'green' && cur.licence_name === 'CC BY 4.0' ? { licenceType: 'CC BY 4.0', licenceUrl: cur.licence_url, provider: cur.provider } : null));
+    termsByIndicator.set(code, wbIndicatorTerms(cur?.licence_name === 'CC BY 4.0' ? { licenceType: 'CC BY 4.0', licenceUrl: cur.licence_url, provider: cur.provider } : null));
   }
 
   // 2) Observations.
@@ -154,18 +154,41 @@ export async function ingestWorldBankBundle(q: Queryable, bundle: unknown, opts:
       cov.years++;
       if (row.value !== null) { cov.withValue++; cov.first = !cov.first || row.period < cov.first ? row.period : cov.first; cov.last = !cov.last || row.period > cov.last ? row.period : cov.last; }
       const flags = [row.obsStatus ? `obs_status:${row.obsStatus}` : null].filter(Boolean) as string[];
-      const cur = (await q.query<{ id: number; value: string | null; dataset_version: string }>(
-        `SELECT id, value::text AS value, dataset_version FROM public_observations WHERE source_id=$1 AND indicator_code=$2 AND territory=$3 AND boundary='national' AND period=$4 AND superseded_by IS NULL`,
-        [src.id, code, country, row.period])).rows[0];
-      const same = cur && (cur.value === null ? row.value === null : row.value !== null && Number(cur.value) === row.value);
-      // Dataset versions are ISO dates, so text order is time order. An older snapshot never replaces newer data.
-      if (cur && version < cur.dataset_version) { counts.older++; continue; }
-      if (same) { counts.unchanged++; continue; }
-      if (cur && version === cur.dataset_version) {
-        // Same dataset version, different value: one of the two copies is wrong. Keep the recorded one, report it.
+      // Every version recorded for this key: the versions that published a value (current and superseded rows)
+      // and the later versions that re-confirmed one (0039). The current value's NEWEST confirming version is what
+      // an incoming snapshot is compared with; comparing with the first-publishing version alone let a late, older
+      // snapshot supersede a value that a newer one had confirmed (finding A, Phase 6.7.3).
+      const hist = (await q.query<{ id: number; value: string | null; version: string; current: boolean }>(
+        `SELECT o.id, o.value::text AS value, o.dataset_version AS version, o.superseded_by IS NULL AS current
+           FROM public_observations o
+          WHERE o.source_id=$1 AND o.indicator_code=$2 AND o.territory=$3 AND o.boundary='national' AND o.period=$4
+         UNION ALL
+         SELECT o.id, o.value::text, c.dataset_version, o.superseded_by IS NULL
+           FROM public_observation_confirmations c JOIN public_observations o ON o.id = c.observation_id
+          WHERE o.source_id=$1 AND o.indicator_code=$2 AND o.territory=$3 AND o.boundary='national' AND o.period=$4`,
+        [src.id, code, country, row.period])).rows;
+      const eq = (v: string | null) => (v === null ? row.value === null : row.value !== null && Number(v) === row.value);
+      const curRows = hist.filter((h) => h.current); // one observation (0038 constraint), plus its confirmations
+      const cur = curRows[0];
+      const confirmed = curRows.map((h) => h.version).sort().pop() ?? null;
+      const atVersion = hist.filter((h) => h.version === version);
+      // Dataset versions are ISO dates, so text order is time order.
+      if (atVersion.length && !atVersion.some((h) => eq(h.value))) {
+        // This dataset version is already recorded with a different value: one copy is wrong. Keep, report.
         counts.conflicts++; counts.rejected++;
-        report.errors.push(`${code} ${country} ${row.period}: version ${version} already recorded with value ${cur.value ?? 'none'}; this bundle says ${row.value ?? 'none'} (conflict, not applied)`);
+        report.errors.push(`${code} ${country} ${row.period}: version ${version} already recorded with value ${atVersion[0]!.value ?? 'none'}; this bundle says ${row.value ?? 'none'} (conflict, not applied)`);
         continue;
+      }
+      // Older than the newest confirmation of the current value: never replaces it, whatever it says.
+      if (cur && confirmed !== null && version < confirmed) { counts.older++; continue; }
+      if (cur && eq(cur.value)) {
+        // Same value again. A newer version is recorded as a confirmation (the row stays immutable); the same version
+        // again is a no-op, so re-running a bundle changes nothing.
+        if (version > confirmed!) {
+          await q.query(`INSERT INTO public_observation_confirmations (observation_id, dataset_version, run_id, retrieved_at) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING`,
+            [cur.id, version, run, r.retrievedAt]);
+        }
+        counts.unchanged++; continue;
       }
       const ins = await q.query<{ id: number }>(
         `INSERT INTO public_observations (source_id, indicator_code, territory, period, value, unit, provenance, original_ref, publication_date, retrieved_at, method_version, quality_flags, dataset_version, licence_ref, run_id)

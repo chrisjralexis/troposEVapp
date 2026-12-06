@@ -8,11 +8,16 @@
 //     rankings in /compare    derived figures                derivatives_permitted
 //   Phase 6.7.1 closeout: /observations used to return every display-cleared indicator, so an indicator cleared for
 //   display only (IEA-derived World Bank series) was redistributed through the API. It now needs api_permitted.
+//   Phase 6.7.3 (finding B): separating a display endpoint from an API endpoint does not by itself settle the rights
+//   question, because a screen's JSON payload is also a copy on the user's device. Display therefore needs its own
+//   confirmed grant (commercialDisplay, which covers delivering values to signed-in users for viewing), and an
+//   indicator without it is returned by /profile only as a REFERENCE (name, provider, link, reason) with no values.
+//   IEA-derived series are in that position until the IEA's terms are confirmed.
 // - Every value carries its source, attribution, licence, dataset version and retrieval time; a missing value is
 //   null with provenance 'unavailable' (rendered "—"), never 0.
 // - Public figures are reference statistics, not activity on Tropos-connected assets: responses say so.
 import type { Hono } from 'hono';
-import { CARIBBEAN_TERRITORIES, csvCell, membershipVerified, PUBLIC_DOCUMENTS, PUBLIC_SOURCES, WB_INDICATORS } from '@tropos/shared';
+import { CARIBBEAN_TERRITORIES, CARICOM_TERRITORIES, csvCell, KNOWN_GAPS, MEMBERSHIP_COUNTS, membershipVerified, PUBLIC_DOCUMENTS, PUBLIC_SOURCES, WB_INDICATORS } from '@tropos/shared';
 import type { Deps, Env } from './common';
 import { iso, requireAuth } from './common';
 import { ctxFor } from '../auth/principal';
@@ -67,13 +72,13 @@ export function registerPublicData(app: Hono<Env>, deps: Deps) {
           : [];
         return {
           id: s.id, publisher: s.publisher, datasetName: s.datasetName, originalUrl: s.originalUrl, accessUrl: s.accessUrl,
-          licence: { status: s.status, name: s.licenceName, url: s.licenceUrl, commercialReuse: s.commercialReuse, redistribution: s.redistribution, storageCaching: s.storageCaching, derivatives: s.derivatives, attribution: s.attribution, thirdPartyRestrictions: s.thirdPartyRestrictions },
+          licence: { status: s.status, name: s.licenceName, url: s.licenceUrl, commercialReuse: s.commercialReuse, storageCaching: s.storageCaching, commercialDisplay: s.commercialDisplay, derivatives: s.derivatives, redistribution: s.redistribution, exportDownload: s.exportDownload, publicRepository: s.publicRepository, attribution: s.attribution, thirdPartyRestrictions: s.thirdPartyRestrictions },
           coverage: { geographic: s.geographicCoverage, temporal: s.temporalCoverage }, updateFrequency: s.updateFrequency,
           lastIngestedAt: iso(db?.last_ingested_at), lastLicenceReview: s.lastLicenceReview, verification: s.verification, qualityLimitations: s.qualityLimitations,
           reviewer: s.reviewer, suspended: !!db?.suspended, integration: s.integration, note: s.note, indicators,
         };
       }),
-      territories: CARIBBEAN_TERRITORIES, membershipVerified,
+      territories: CARIBBEAN_TERRITORIES, membershipVerified, membershipCounts: MEMBERSHIP_COUNTS, knownGaps: KNOWN_GAPS,
       // Document references only (no extracted content); kept apart from the institutional submission workflow.
       documents: PUBLIC_DOCUMENTS,
     });
@@ -97,9 +102,20 @@ export function registerPublicData(app: Hono<Env>, deps: Deps) {
       ind: (await q.query<Row>(`SELECT i.*, s.publisher, s.dataset_name, s.original_url FROM public_indicators i JOIN public_data_sources s ON s.id = i.source_id
          WHERE i.${flag} AND i.customer_visible AND NOT s.suspended ORDER BY i.code`)).rows,
     }));
+    // Reference-only: indicators held for internal licence review. Metadata only; no observation leaves the database
+    // (row-level security already hides their rows from the application role).
+    const restricted = flag === 'customer_visible' ? await deps.db.tx(ctxFor(p), async (q) => (await q.query<Row>(
+      `SELECT i.source_id, i.code, i.name, i.unit, i.provider, i.licence_status, i.licence_evidence, s.publisher, s.dataset_name, s.original_url
+         FROM public_indicators i JOIN public_data_sources s ON s.id = i.source_id
+        WHERE NOT i.customer_visible AND NOT s.suspended AND ($1::text IS NULL OR i.code = $1) ORDER BY i.code`, [indicator ?? null])).rows) : [];
     c.header('cache-control', 'no-store');
     return c.json({
       territory, note: NOTE, use: flag === 'api_permitted' ? 'api' : 'display',
+      restricted: flag === 'customer_visible' ? restricted.map((i) => ({
+        source: i.source_id, code: i.code, name: i.name, unit: i.unit, provider: i.provider ?? null, publisher: i.publisher, dataset: i.dataset_name,
+        originalUrl: i.original_url ?? null, licenceStatus: i.licence_status, evidence: i.licence_evidence ?? null,
+        reason: 'Values held for internal licence review only: commercial display is not yet confirmed for this indicator. See the original source.',
+      })) : undefined,
       indicators: ind.filter((i) => !indicator || i.code === indicator).map((i) => {
         const o = obs.filter((x) => x.indicator_code === i.code && x.source_id === i.source_id);
         const cur = o.filter((x) => x.superseded_by == null);
@@ -124,7 +140,7 @@ export function registerPublicData(app: Hono<Env>, deps: Deps) {
     const p = requireAuth(c);
     const indicator = c.req.query('indicator') ?? '';
     const wanted = (c.req.query('territories') ?? '').toUpperCase().split(',').map((x) => x.trim()).filter(Boolean);
-    const terrs = wanted.length ? wanted : CARIBBEAN_TERRITORIES.map((t) => t.iso2);
+    const terrs = wanted.length ? wanted : CARICOM_TERRITORIES.map((t) => t.iso2); // default: CARICOM full and associate members
     if (terrs.some((t) => !CARIBBEAN_TERRITORIES.some((x) => x.iso2 === t)) || terrs.length > 40) throw new ApiError('bad_request', 'territories must be supported ISO 3166-1 alpha-2 codes');
     const year = c.req.query('year');
     if (year && !/^\d{4}$/.test(year)) throw new ApiError('bad_request', 'year must be YYYY');

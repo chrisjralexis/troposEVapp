@@ -36,6 +36,16 @@
 
 **Observations are immutable** (trigger `public_observation_guard`): no updates except `superseded_by`, and no deletes.
 
+**`public_observation_confirmations`** (0039) records each later dataset version that republished the current value unchanged: observation, dataset version, run and retrieval time. It is append-only, and a confirmation must be newer than the observation.
+
+**How ingestion decides,** for each record in a snapshot with dataset version V:
+- **Conflict.** V is already recorded for this record (as an observation or a confirmation) with a different value. Reported, not applied.
+- **Older.** V is older than the newest version that published or confirmed the current value. Ignored and counted, whatever it says.
+- **Unchanged.** Same value as the current one. A newer V adds a confirmation; the same V again is a no-op, so re-runs are idempotent.
+- **Revised or inserted.** Otherwise a new row, which supersedes the current one.
+
+Before 0039, the comparison used the version that first published the value. So a value confirmed by version 3 could be replaced by a late version 2 (Phase 6.7.3, finding A).
+
 ## Provenance values
 
 | Value | Meaning |

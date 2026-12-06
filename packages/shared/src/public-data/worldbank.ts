@@ -132,13 +132,21 @@ export function wbIndicatorTerms(meta: Pick<WbMetadata, 'licenceType' | 'licence
     return { terms: src, evidence: meta?.licenceType ? `indicator metadata states "${meta.licenceType}" (not CC BY 4.0): kept ${src.status.toUpperCase()}` : `no licence in the indicator metadata: kept ${src.status.toUpperCase()}` };
   }
   const iea = isIeaDerived(meta.provider);
+  // IEA-derived series: the World Bank's CC BY 4.0 statement does not settle the IEA's own terms for commercial use
+  // of its energy statistics, so every customer-facing use fails closed until the IEA (or the World Bank, for its
+  // WDI copy) confirms it. The values are stored for internal licence review only; screens show the indicator as a
+  // reference (name, provider, link) without values.
+  const ieaUnknown = { commercialReuse: 'unknown', commercialDisplay: 'unknown', derivatives: 'unknown', redistribution: 'unknown', exportDownload: 'unknown' } as const;
   return {
     terms: {
-      ...src, status: 'green', licenceName: 'CC BY 4.0', licenceUrl: meta.licenceUrl ?? src.licenceUrl, commercialReuse: 'conditional', storageCaching: 'permitted',
-      redistribution: iea ? 'unknown' : 'conditional', derivatives: iea ? 'unknown' : 'conditional', publicRepository: 'unknown',
-      thirdPartyRestrictions: iea ? 'Underlying data from the International Energy Agency; IEA terms for redistribution and derived works not yet confirmed.' : src.thirdPartyRestrictions,
+      ...src, status: 'green', licenceName: 'CC BY 4.0', licenceUrl: meta.licenceUrl ?? src.licenceUrl,
+      commercialReuse: 'conditional', storageCaching: 'permitted', commercialDisplay: 'conditional', derivatives: 'conditional',
+      redistribution: 'conditional', exportDownload: 'conditional', publicRepository: 'unknown',
+      // Unknown is AMBER: the status says so too, not just the per-use permissions.
+      ...(iea ? { ...ieaUnknown, status: 'amber' as const } : {}),
+      thirdPartyRestrictions: iea ? 'Underlying data from the International Energy Agency; IEA terms for commercial display, redistribution and derived works not yet confirmed.' : src.thirdPartyRestrictions,
     },
-    evidence: `indicator metadata states License_Type "${meta.licenceType}"${meta.licenceUrl ? ` (${meta.licenceUrl})` : ''}${iea ? '; provider IEA: display only until IEA terms are confirmed' : ''}`,
+    evidence: `indicator metadata states License_Type "${meta.licenceType}"${meta.licenceUrl ? ` (${meta.licenceUrl})` : ''}${iea ? '; provider IEA: stored for internal licence review only (reference-only in screens) until IEA terms are confirmed' : ''}`,
   };
 }
 

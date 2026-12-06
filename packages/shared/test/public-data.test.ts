@@ -7,7 +7,7 @@ const head = { page: 1, pages: 1, per_page: 100, total: 3, sourceid: '2', source
 const row = (date: string, value: unknown, over: Record<string, unknown> = {}) => ({ indicator: { id: 'EG.ELC.ACCS.ZS', value: 'Access to electricity' }, country: { id: 'GD', value: 'Grenada' }, countryiso3code: 'GRD', date, value, unit: '', obs_status: '', decimal: 1, ...over });
 const expectGd = { indicator: 'EG.ELC.ACCS.ZS', country: 'GD' };
 
-const green: LicenceTerms = { status: 'green', licenceName: 'CC BY 4.0', licenceUrl: 'x', commercialReuse: 'conditional', redistribution: 'conditional', storageCaching: 'permitted', derivatives: 'conditional', attribution: 'Source: X', thirdPartyRestrictions: null };
+const green: LicenceTerms = { status: 'green', licenceName: 'CC BY 4.0', licenceUrl: 'x', commercialReuse: 'conditional', storageCaching: 'permitted', commercialDisplay: 'conditional', derivatives: 'conditional', redistribution: 'conditional', exportDownload: 'conditional', publicRepository: 'permitted', attribution: 'Source: X', thirdPartyRestrictions: null };
 
 describe('licence policy', () => {
   it('AMBER (including unknown terms) never leaves Tropos: no display, API, export or committed file', () => {
@@ -29,10 +29,33 @@ describe('licence policy', () => {
     expect(allowedUse({ ...green, publicRepository: 'unknown' }, 'commit').allowed).toBe(false);
     expect(allowedUse({ ...green, publicRepository: 'unknown' }, 'export').allowed).toBe(true);
   });
+  it('Phase 6.7.3 B: every use needs its OWN confirmed permission; nothing borrows another', () => {
+    // Before: commit used `publicRepository ?? redistribution`, equating customer redistribution with worldwide
+    // republication. Now an absent publicRepository fails closed.
+    const { publicRepository: _omit, ...noRepo } = green;
+    expect(allowedUse(noRepo as LicenceTerms, 'commit')).toMatchObject({ allowed: false, reason: expect.stringMatching(/publication in the public repository not confirmed/) });
+    expect(allowedUse({ ...green, commercialDisplay: 'unknown' }, 'display').allowed).toBe(false);
+    expect(allowedUse({ ...green, commercialDisplay: 'unknown' }, 'api').allowed).toBe(false); // the API also delivers values for display
+    expect(allowedUse({ ...green, exportDownload: 'unknown' }, 'export').allowed).toBe(false);
+    expect(allowedUse({ ...green, exportDownload: 'unknown' }, 'api').allowed).toBe(true);
+    expect(allowedUse({ ...green, redistribution: 'not_permitted' }, 'export').allowed).toBe(false); // a file the customer keeps is redistribution too
+    expect(allowedUse({ ...green, redistribution: 'not_permitted' }, 'commit').allowed).toBe(true); // ...but commit is judged on its own grant
+  });
+  it('Phase 6.7.3 B: fails closed on missing, misspelt or ambiguous values and on an unrecognised status or use', () => {
+    for (const bad of [undefined, null, '', 'yes', 'Permitted', 'maybe']) {
+      expect(allowedUse({ ...green, commercialDisplay: bad as any }, 'display').allowed).toBe(false);
+      expect(allowedUse({ ...green, storageCaching: bad as any }, 'store').allowed).toBe(false);
+    }
+    expect(allowedUse({ ...green, status: 'GREEN' as any }, 'store').allowed).toBe(false);
+    expect(allowedUse(green, 'publish' as any).allowed).toBe(false);
+    const reason = allowedUse({ ...green, commercialDisplay: 'unknown', redistribution: 'unknown' }, 'api').reason;
+    expect(reason).toBe('commercial display, API redistribution not confirmed');
+  });
   it('the register: every source has an explicit status; unknown terms are never GREEN; IRENA is RED for commercial use', () => {
     for (const s of PUBLIC_SOURCES) {
       expect(['green', 'amber', 'red']).toContain(s.status);
-      if ([s.commercialReuse, s.redistribution, s.storageCaching].includes('unknown')) expect(s.status).not.toBe('green');
+      if ([s.commercialReuse, s.redistribution, s.storageCaching, s.commercialDisplay, s.exportDownload].includes('unknown')) expect(s.status).not.toBe('green');
+      expect(s.publicRepository).toBeDefined(); // every source states it explicitly
       expect(s.originalUrl).toMatch(/^https:\/\//);
     }
     expect(sourceById('irena')?.status).toBe('red');
@@ -109,21 +132,53 @@ describe('snapshot integrity, per-indicator terms and the commit guard (syntheti
     expect(c.fatal).toEqual([]);
     expect(c.errors.join('\n')).toMatch(/per_page missing[\s\S]*no metadata response/);
   });
-  it('per-indicator terms: CC BY 4.0 → display/API/export/derive; IEA-derived → display only; no licence → AMBER; nothing → public repository', async () => {
+  it('per-indicator terms: CC BY 4.0 → display/API/export/derive; IEA-derived → stored for review only (no customer use); no licence → AMBER; nothing → public repository', async () => {
     const { wbIndicatorTerms, allowedUse: use } = await import('../src/public-data');
     const plain = wbIndicatorTerms({ licenceType: 'CC BY-4.0', licenceUrl: null, provider: 'World Population Prospects, United Nations (UN)' }).terms;
     expect(['display', 'api', 'export', 'derive', 'commit'].map((u) => use(plain, u as any).allowed)).toEqual([true, true, true, true, false]);
     const iea = wbIndicatorTerms({ licenceType: 'CC BY-4.0', licenceUrl: null, provider: 'IEA Energy Statistics Data Browser, International Energy Agency (IEA)' });
-    expect(['display', 'api', 'export', 'derive', 'commit'].map((u) => use(iea.terms, u as any).allowed)).toEqual([true, false, false, false, false]);
-    expect(iea.evidence).toMatch(/provider IEA: display only/);
+    expect(['store', 'display', 'api', 'export', 'derive', 'commit'].map((u) => use(iea.terms, u as any).allowed)).toEqual([true, false, false, false, false, false]);
+    expect(iea.evidence).toMatch(/provider IEA: stored for internal licence review only/);
+    expect(iea.terms.status).toBe('amber'); // unknown is AMBER
     expect(wbIndicatorTerms({ licenceType: 'Custom license', licenceUrl: null, provider: null }).terms.status).toBe('amber');
   });
   it('the commit guard refuses every World Bank bundle today (public-repository publication not cleared), and any tampered one', async () => {
     const { wbBundleCommitViolations } = await import('../src/public-data');
-    expect(wbBundleCommitViolations(b([metaReq('A.B', 'CC BY-4.0'), dataReq('A.B')]), 'green', h)[0]).toMatch(/A\.B: publication in the public repository not cleared/);
+    expect(wbBundleCommitViolations(b([metaReq('A.B', 'CC BY-4.0'), dataReq('A.B')]), 'green', h)[0]).toMatch(/A\.B: publication in the public repository not confirmed/);
     expect(wbBundleCommitViolations(b([metaReq('A.B', 'Custom'), dataReq('A.B')]), 'green', h)[0]).toMatch(/A\.B: licence status AMBER/);
     expect(wbBundleCommitViolations(b([]), 'red', h)[0]).toMatch(/red/);
     expect(wbBundleCommitViolations({ hello: 1 }, 'green', h)).toContain('not a World Bank snapshot bundle');
+  });
+});
+
+describe('Caribbean territory registry (Phase 6.7.3)', () => {
+  it('separates membership, coverage and climate reporting; nothing is marked verified without a recorded check', async () => {
+    const { CARIBBEAN_TERRITORIES: T, membershipVerified, MEMBERSHIP_COUNTS, KNOWN_GAPS, CARICOM_TERRITORIES } = await import('../src/public-data');
+    expect(new Set(T.map((t) => t.id)).size).toBe(T.length);
+    expect(new Set(T.map((t) => t.iso2)).size).toBe(T.length);
+    for (const t of T) {
+      expect(t.id).toBe(`ter_${t.iso3.toLowerCase()}`);
+      // Only sovereign states are UNFCCC Parties with their own NDC.
+      expect(t.unfcccParty).toBe(t.politicalStatus === 'sovereign');
+      expect(t.climateReporting).toBe(t.politicalStatus === 'sovereign' ? 'own_ndc' : 'via_administering_state');
+      if (t.politicalStatus !== 'sovereign') expect(t.administeringState).toMatch(/^[A-Z]{2}$/);
+      // Coverage is its own attribute: membership never implies a World Bank series.
+      expect(t.coverage.worldBank).toBe(t.wbCode !== null);
+      for (const m of t.memberships) {
+        expect(m.sourceUrl).toMatch(/^https:\/\/(caricom\.org|oecs\.int|pressroom\.oecs\.int)\//);
+        expect(m.verifiedOn).toBeNull(); // no official page could be read from this environment
+        if (m.effectiveDate) expect(m.evidence).toBe('owner-reported'); // dates only where a source gave them
+      }
+    }
+    expect(membershipVerified).toBe(false);
+    expect(T.find((t) => t.iso2 === 'MQ')!.memberships.find((m) => m.organisation === 'CARICOM')).toMatchObject({ classification: 'associate', effectiveDate: '2026-06-16', evidence: 'owner-reported' });
+    expect(T.find((t) => t.iso2 === 'GF')!.memberships.find((m) => m.organisation === 'CARICOM')).toMatchObject({ classification: 'associate', effectiveDate: '2026-07-07' });
+    expect(T.find((t) => t.iso2 === 'MS')).toMatchObject({ caricom: 'full', politicalStatus: 'uk_overseas_territory', wbCode: null, unfcccParty: false });
+    expect(MEMBERSHIP_COUNTS.registry).toEqual({ caricomFull: 15, caricomAssociate: 7, oecsProtocol: 7, oecsAssociate: 5 });
+    // The owner reports 8 CARICOM associates; the gap is disclosed rather than filled by guesswork.
+    expect(MEMBERSHIP_COUNTS.reported.caricomAssociate).toBe(8);
+    expect(KNOWN_GAPS.join(' ')).toMatch(/8 associate members; this registry lists 7/);
+    expect(CARICOM_TERRITORIES.map((t) => t.iso2)).not.toContain('MF');
   });
 });
 

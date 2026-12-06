@@ -697,10 +697,13 @@ function Regional({ client }: { client: Client }) {
 type PublicObs = { period: string; value: number | null; provenance: string; datasetVersion: string; retrievedAt: string; originalRef: string; superseded: boolean };
 type Uses = { display: boolean; api: boolean; export: boolean; derive: boolean };
 type PublicInd = { source: string; code: string; name: string; unit: string; decimals: number | null; definition: string | null; limitations: string | null; provider: string | null; originalUrl: string | null; metadataRef: string | null; licence: { status: string; name: string | null; url: string | null; evidence: string | null }; uses: Uses; attribution: string; exportable: boolean; observations: PublicObs[] };
-type PublicTerr = { iso2: string; name: string; wbCode: string | null; caricom: string | null; oecs: string | null; unfcccParty: boolean; membershipSource: string };
+type PublicMembership = { organisation: string; classification: string; effectiveDate: string | null; evidence: string; sourceUrl: string; verifiedOn: string | null };
+type PublicTerr = { iso2: string; name: string; politicalStatus: string; administeringState: string | null; wbCode: string | null; caricom: string | null; oecs: string | null; unfcccParty: boolean; climateReporting: string; membershipSource: string; memberships: PublicMembership[] };
+type MembershipCounts = { reported: { caricomFull: number; caricomAssociate: number; oecsProtocol: number; oecsAssociate: number; reportedOn: string }; registry: { caricomFull: number; caricomAssociate: number; oecsProtocol: number; oecsAssociate: number } };
+type PublicRestricted = { code: string; name: string; provider: string | null; publisher: string; dataset: string; originalUrl: string | null; reason: string };
 type PublicSrc = { id: string; publisher: string; datasetName: string; originalUrl: string; licence: { status: string; name: string | null }; verification: string; lastIngestedAt: string | null; qualityLimitations: string | null; integration: string };
 type PublicDoc = { id: string; territory: string; kind: string; title: string; publisher: string; documentDate: string | null; registeredOn: string | null; version: string | null; url: string; extraction: string; verified: boolean; note: string };
-type SourcesRes = { data: PublicSrc[]; territories: PublicTerr[]; membershipVerified: boolean; documents: PublicDoc[] };
+type SourcesRes = { data: PublicSrc[]; territories: PublicTerr[]; membershipVerified: boolean; membershipCounts?: MembershipCounts; knownGaps?: string[]; documents: PublicDoc[] };
 
 const fmtPub = (v: number | null | undefined, i: { unit: string; decimals: number | null }) => {
   if (v == null) return '—';
@@ -730,8 +733,20 @@ function PublicData({ client, code, bearer }: { client: Client; code: string; be
   );
 }
 
+/** Indicators held for internal licence review: named and linked, never shown with values (Phase 6.7.3). */
+function PublicReferenceOnly({ items }: { items: PublicRestricted[] }) {
+  if (!items.length) return null;
+  return (
+    <section className="card" aria-labelledby="pub-ref-h">
+      <h2 id="pub-ref-h">Reference only: values not shown</h2>
+      <p className="sub">Tropos holds these indicators for internal licence review. Commercial display has not been confirmed by the data owner, so their values are not shown, served or exported. Follow the link to read them at the source.</p>
+      <ul>{items.map((i) => <li key={i.code}><b>{i.name}</b> <span className="mono sub">{i.code}</span> · {i.publisher}, {i.dataset}{i.provider ? <> · original data: {i.provider.split(';')[0]!.replace(/,\s*uri:.*$/, '')}</> : null}{i.originalUrl ? <> · <a href={i.originalUrl} target="_blank" rel="noopener noreferrer">Original source</a></> : null}</li>)}</ul>
+    </section>
+  );
+}
+
 function PublicProfile({ client, code, bearer, terr }: { client: Client; code: string; bearer: () => Promise<string | null>; terr?: PublicTerr }) {
-  const d = useLoad(() => client.request<{ territory: string; note: string; indicators: PublicInd[] }>('GET', `/v1/public-data/profile?territory=${encodeURIComponent(code)}`), [client, code]);
+  const d = useLoad(() => client.request<{ territory: string; note: string; indicators: PublicInd[]; restricted?: PublicRestricted[] }>('GET', `/v1/public-data/profile?territory=${encodeURIComponent(code)}`), [client, code]);
   const years = useMemo(() => [...new Set((d.data?.indicators ?? []).flatMap((i) => i.observations.map((o) => o.period)))].sort(), [d.data]);
   const [from, setFrom] = useState(''); const [to, setTo] = useState('');
   const f = from || years[Math.max(0, years.length - 15)] || ''; const t = to || years[years.length - 1] || '';
@@ -743,7 +758,8 @@ function PublicProfile({ client, code, bearer, terr }: { client: Client; code: s
   };
   if (d.error || !d.data) return <section className="card"><h2>Public reference data · {code}</h2><Pending s={d} what="public data" /></section>;
   const inds = d.data.indicators;
-  if (!inds.length) return <section className="card" aria-labelledby="pub-h"><h2 id="pub-h">Public reference data · {code}</h2><p className="sub">No public indicator is cleared for display for {code} yet. Sources stay hidden until their licence allows it (see Sources and documents).</p></section>;
+  const restricted = d.data.restricted ?? [];
+  if (!inds.length) return <><section className="card" aria-labelledby="pub-h"><h2 id="pub-h">Public reference data · {code}</h2><p className="sub">No public indicator is cleared for display for {code} yet. Sources stay hidden until their licence allows it (see Sources and documents).</p></section><PublicReferenceOnly items={restricted} /></>;
   const by = (c: string) => inds.find((i) => i.code === c);
   const TILES = ['SP.POP.TOTL', 'NY.GDP.MKTP.CD', 'EG.ELC.ACCS.ZS', 'EG.ELC.RNEW.ZS', 'EG.FEC.RNEW.ZS', 'EG.USE.ELEC.KH.PC'];
   const gaps = inds.filter((i) => !latestOf(i.observations));
@@ -755,7 +771,7 @@ function PublicProfile({ client, code, bearer, terr }: { client: Client; code: s
       <section className="card" aria-labelledby="pub-h">
         <div className="row" style={{ justifyContent: 'space-between' }}>
           <div><h2 id="pub-h">Public reference data · {terr?.name ?? code}</h2>
-            <p className="sub">{terr ? `${terr.caricom ? `CARICOM ${terr.caricom} member` : 'Not a CARICOM member'}${terr.oecs ? ` · OECS ${terr.oecs} member` : ''}${terr.unfcccParty ? ' · UNFCCC Party' : ''}` : ''}</p></div>
+            <p className="sub">{terr ? `${terr.caricom ? `CARICOM ${terr.caricom === 'full' ? 'Member State' : 'associate member'}` : 'Not a CARICOM member'}${terr.oecs ? ` · OECS ${terr.oecs === 'full' ? 'Protocol Member' : 'associate member'}` : ''}${terr.unfcccParty ? ' · UNFCCC Party (own NDC)' : ' · climate reporting via administering state'}${terr.memberships?.some((m) => !m.verifiedOn) ? ' · membership not yet verified' : ''}` : ''}</p></div>
           {inds.some((i) => i.uses.export) ? <button onClick={download}>Download CSV (exportable indicators, with attribution)</button> : null}
         </div>
         <div className="grid">{TILES.map((c) => {
@@ -795,6 +811,7 @@ function PublicProfile({ client, code, bearer, terr }: { client: Client; code: s
           </details>
         ))}
       </section>
+      <PublicReferenceOnly items={restricted} />
     </>
   );
 }
@@ -917,11 +934,23 @@ function PublicSources({ s }: { s: { data?: SourcesRes; error?: string; reload?:
         <ul>{src.documents.map((x) => <li key={x.id}><a href={x.url} target="_blank" rel="noopener noreferrer">{x.title}</a> · {x.publisher} · document {x.documentDate ?? '—'}{x.registeredOn ? `, registered ${x.registeredOn}` : ''} · {x.version ?? ''} · <span className="pill warn">{x.extraction === 'cleared' ? 'CLEARED' : 'EXTRACTION PENDING CLEARANCE'}</span>{x.verified ? null : <span className="sub"> (details not yet checked against the live page)</span>}</li>)}</ul>
       </section>
       <section className="card" aria-labelledby="pubterr-h">
-        <h2 id="pubterr-h">Territories</h2>
-        <p className="sub">{src.membershipVerified ? 'Membership verified against the official pages.' : 'Membership not yet verified against caricom.org and oecs.int (the development environment cannot reach them); each row says where its membership came from.'}</p>
+        <h2 id="pubterr-h">Territories and regional membership</h2>
+        <p className="sub">Membership is political status; it says nothing about whether a dataset covers the place ("World Bank series"). Only sovereign UNFCCC Parties submit their own NDC; territories are covered by their administering state's reporting.</p>
+        <p className="sub" role="status">{src.membershipVerified ? 'Every membership verified against its official page.' : 'Not yet verified: caricom.org and oecs.int could not be reached from the development environment. Each row shows its evidence and its official page to check.'}
+          {src.membershipCounts ? ` Reported by the owner on ${src.membershipCounts.reported.reportedOn}: CARICOM ${src.membershipCounts.reported.caricomFull} full and ${src.membershipCounts.reported.caricomAssociate} associate members; OECS ${src.membershipCounts.reported.oecsProtocol} Protocol and ${src.membershipCounts.reported.oecsAssociate} associate members. This registry lists ${src.membershipCounts.registry.caricomFull} + ${src.membershipCounts.registry.caricomAssociate} and ${src.membershipCounts.registry.oecsProtocol} + ${src.membershipCounts.registry.oecsAssociate}.` : ''}</p>
+        {src.knownGaps?.length ? <ul className="sub">{src.knownGaps.map((g) => <li key={g}>{g}</li>)}</ul> : null}
         <div className="table-scroll" tabIndex={0} role="region" aria-label="Territories"><table>
-          <thead><tr><th scope="col">Territory</th><th scope="col">CARICOM</th><th scope="col">OECS</th><th scope="col">World Bank series</th><th scope="col">UNFCCC Party (own NDC)</th><th scope="col">Membership source</th></tr></thead>
-          <tbody>{src.territories.map((t) => <tr key={t.iso2}><td>{t.name} <span className="mono sub">{t.iso2}</span></td><td>{t.caricom ?? '—'}</td><td>{t.oecs ?? '—'}</td><td>{t.wbCode ? 'Yes' : 'No'}</td><td>{t.unfcccParty ? 'Yes' : 'No'}</td><td className="sub">{t.membershipSource === 'owner-brief' ? 'owner brief (to verify)' : 'repository (to verify)'}</td></tr>)}</tbody>
+          <thead><tr><th scope="col">Territory</th><th scope="col">Status</th><th scope="col">CARICOM</th><th scope="col">OECS</th><th scope="col">World Bank series</th><th scope="col">Climate reporting</th></tr></thead>
+          <tbody>{src.territories.map((t) => {
+            const m = (org: string) => t.memberships?.find((x) => x.organisation === org);
+            const cell = (org: string, label: string | null) => { const x = m(org); return x ? <>{label}{x.effectiveDate ? <span className="sub"> from {x.effectiveDate}</span> : null}<br /><a className="sub" href={x.sourceUrl} target="_blank" rel="noopener noreferrer">{x.verifiedOn ? `verified ${x.verifiedOn}` : x.evidence === 'owner-reported' ? 'owner-reported, to verify' : 'to verify'}</a></> : '—'; };
+            return <tr key={t.iso2}><td>{t.name} <span className="mono sub">{t.iso2}</span></td>
+              <td className="sub">{({ sovereign: 'Sovereign state', uk_overseas_territory: 'UK overseas territory', french_overseas_region: 'French overseas region', french_overseas_collectivity: 'French overseas collectivity' } as Record<string, string>)[t.politicalStatus] ?? '—'}</td>
+              <td>{cell('CARICOM', t.caricom === 'full' ? 'Member State' : t.caricom === 'associate' ? 'Associate' : null)}</td>
+              <td>{cell('OECS', t.oecs === 'full' ? 'Protocol Member' : t.oecs === 'associate' ? 'Associate' : null)}</td>
+              <td>{t.wbCode ? 'Yes' : 'No series'}</td>
+              <td className="sub">{t.climateReporting === 'own_ndc' ? 'Own NDC (UNFCCC Party)' : `Via administering state${t.administeringState ? ` (${t.administeringState})` : ''}`}</td></tr>;
+          })}</tbody>
         </table></div>
       </section>
     </>

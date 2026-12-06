@@ -32,8 +32,10 @@ export interface PublicSource extends LicenceTerms {
   note: string;
 }
 
-const UNKNOWN = { commercialReuse: 'unknown', redistribution: 'unknown', storageCaching: 'unknown', derivatives: 'unknown' } as const;
-const CC_BY_4 = { commercialReuse: 'conditional', redistribution: 'conditional', storageCaching: 'permitted', derivatives: 'conditional' } as const;
+const UNKNOWN = { commercialReuse: 'unknown', storageCaching: 'unknown', commercialDisplay: 'unknown', derivatives: 'unknown', redistribution: 'unknown', exportDownload: 'unknown', publicRepository: 'unknown' } as const;
+// CC BY 4.0 grants commercial use, sharing and adaptation with attribution. Publication of raw data files in the
+// public repository stays 'unknown' until the publisher's dataset terms page has been reviewed (fail closed).
+const CC_BY_4 = { commercialReuse: 'conditional', storageCaching: 'permitted', commercialDisplay: 'conditional', derivatives: 'conditional', redistribution: 'conditional', exportDownload: 'conditional', publicRepository: 'unknown' } as const;
 
 export const PUBLIC_SOURCES: PublicSource[] = [
   {
@@ -83,6 +85,7 @@ export const PUBLIC_SOURCES: PublicSource[] = [
     originalUrl: 'https://www.openstreetmap.org/copyright', accessUrl: null, allowedHosts: [],
     status: 'amber', licenceName: 'ODbL 1.0', licenceUrl: 'https://www.openstreetmap.org/copyright',
     commercialReuse: 'conditional', redistribution: 'conditional', storageCaching: 'conditional', derivatives: 'conditional',
+    commercialDisplay: 'conditional', exportDownload: 'conditional', publicRepository: 'unknown',
     attribution: '© OpenStreetMap contributors', thirdPartyRestrictions: 'Share-alike for derived databases; tile servers have a separate usage policy (no bulk or commercial-scale use of the public tiles).',
     geographicCoverage: 'Global.', temporalCoverage: 'Current state with history.', updateFrequency: 'Continuous.',
     lastLicenceReview: null, verification: 'pending', reviewer: 'unassigned',
@@ -128,7 +131,7 @@ export const PUBLIC_SOURCES: PublicSource[] = [
   {
     id: 'irena', publisher: 'IRENA', datasetName: 'IRENASTAT and data tools', originalUrl: 'https://www.irena.org/Data/Downloads/Tools',
     accessUrl: null, allowedHosts: [], status: 'red', licenceName: 'IRENA terms and conditions', licenceUrl: 'https://www.irena.org/terms-and-conditions',
-    commercialReuse: 'not_permitted', redistribution: 'unknown', storageCaching: 'unknown', derivatives: 'unknown', attribution: null,
+    ...UNKNOWN, commercialReuse: 'not_permitted', attribution: null,
     thirdPartyRestrictions: 'General terms restrict use to non-commercial purposes unless other terms or written permission apply.',
     geographicCoverage: 'Global.', temporalCoverage: 'Annual.', updateFrequency: 'Annual.', lastLicenceReview: null, verification: 'pending',
     reviewer: 'unassigned', qualityLimitations: '—', integration: 'reference_only', note: 'Not ingested into a commercial dataset. Permission request listed.',
