@@ -215,12 +215,23 @@ try {
     } }));
     deps.push(d.id);
   }
-  const fleetCreate = await req('POST', '/v1/fleet/vehicles', { as: manager, body: {
-    make: 'SYNTHETIC', model: 'C.2 test EV', plate: 'C2-TEST-API', batteryKwh: 60, inlet: 'CCS2',
+  // C.2.2D (C2-WF-01): the customer registers its twenty vehicles through the API (previously SQL-seeded), across
+  // the three departments, then the twenty-first is refused by the licence (vehicle limit 20).
+  const vehicles: string[] = [];
+  for (let i = 0; i < 20; i++) {
+    const v = await req('POST', '/v1/fleet/vehicles', { as: manager, body: {
+      tenantId: fleet, make: 'SYNTHETIC', model: 'C.2 test EV', plate: `C2-FLEET-${String(i + 1).padStart(2, '0')}`, batteryKwh: 60, inlet: 'CCS2',
+      departmentId: deps[i % 3],
+    } });
+    if (v.status === 201) vehicles.push(v.json.id);
+    else check(`fleet-vehicle-${i + 1}`, 'HTTP 201', `HTTP ${v.status}: ${v.json?.error?.message ?? ''}`, false);
+  }
+  check('fleet-vehicle-onboarding', 'Customer registers twenty fleet vehicles through the API (no SQL)', `${vehicles.length} of 20 registered`,
+    vehicles.length === 20, 'blocked');
+  const twentyFirst = await req('POST', '/v1/fleet/vehicles', { as: manager, body: {
+    tenantId: fleet, make: 'SYNTHETIC', model: 'C.2 test EV', plate: 'C2-FLEET-21', batteryKwh: 60, inlet: 'CCS2',
   } });
-  check('fleet-vehicle-onboarding', 'Customer fleet-vehicle creation endpoint', `HTTP ${fleetCreate.status}; no fleet create route implemented`,
-    fleetCreate.status === 201, 'blocked');
-  const vehicles = await api.seedSyntheticFleet(fleet, deps);
+  http('licensed-twenty-first-vehicle', 409, twentyFirst.status);
   for (let i = 0; i < 6; i++) {
     const userId = await invite(fleet, `c2.fleet.driver${i}@example.invalid`, 'fleet_driver');
     http(`fleet-assignment-${i}`, 201, (await req('POST', '/v1/fleet/assignments', { as: manager, body: {
@@ -305,8 +316,10 @@ const counts = checks.reduce((a, c) => ({ ...a, [c.state]: (a[c.state] ?? 0) + 1
 await writeFile('generated-artifacts/phase-c2-http.json', JSON.stringify({
   checkedAt: new Date().toISOString(), commit: execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(),
   syntheticOnly: true, explicitEntitlementMode: 'enforce', counts, failure, checks, metadata,
-  dbAssistance: 'Twenty fleet vehicles inserted only in the owned C.2 PGlite fixture because fleet-vehicle create API is absent.',
+  dbAssistance: 'None for fleet vehicles since C.2.2D: the customer registers them through POST /v1/fleet/vehicles. The wallet SQL diagnostic remains developer assistance.',
   limits: ['Embedded PGlite serialisation is not PostgreSQL concurrency proof', 'No real payments, equipment, IdP or customer email'],
 }, null, 2));
 console.log(JSON.stringify({ counts, failure }));
-process.exitCode = failure ? 1 : checks.some(c => c.state === 'issue') ? 2 : 0;
+// A blocked required workflow is not a pass (C.2.2): exit 2, like an issue. Review items (owner policy decisions)
+// are reported but do not fail the run.
+process.exitCode = failure ? 1 : checks.some(c => c.state === 'issue' || c.state === 'blocked') ? 2 : 0;

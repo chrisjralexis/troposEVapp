@@ -65,6 +65,10 @@
       "count": 4,
       "pattern": "alarm ownership check before linking it to a work order (no data returned); EV sessions aggregated (no identifiers) after visibleSite(); audit"
     },
+    "src/modules/fleet-onboarding.ts": {
+      "count": 2,
+      "pattern": "Phase C.2.2D: look up a fleet vehicle's organisation by id (update, archive) before the vehicles.write check in that organisation; 404 otherwise. All writes then run in the organisation's RLS context"
+    },
     "src/modules/fleet.ts": {
       "count": 7,
       "pattern": "display names of assigned drivers in the caller's fleet; vehicle/membership lookup before vehicles.write check on its tenant"

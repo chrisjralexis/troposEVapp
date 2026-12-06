@@ -818,8 +818,10 @@ export function applyLive(out: any, live: Live, h: Helpers): any {
       deactivate: async (userId: string) => { try { await h.client.request('POST', `/v1/users/${userId}/deactivate`, { reason: 'Deactivated from Users & access' }); h.toast('Access removed. Their sessions were revoked.'); h.reload(); } catch (e) { fail(e); } },
     };
   }
+  // Fleet registration panel (C.2.2D) only for people who may register vehicles; Core checks again on every request.
+  o.canWriteVehicles = (live.me.permissions ?? []).includes('vehicles.write');
   // Self-loading screens (platform console, reconciliation): they fetch through the same session-bound client.
-  o.console = { client: h.client, toast: h.toast, userId: live.me.user.id,
+  o.console = { client: h.client, toast: h.toast, userId: live.me.user.id, tenantId: live.tenantId,
     tenants: live.role === 'admin' ? (d.tenants as any[]).map((t) => ({ id: t.id, name: t.name })) : live.tenants };
   if (live.role === 'admin') o.onboard = {
     // Phase 6.5: plans may be unavailable (null). An empty list with a flag, never a crash of the whole console.

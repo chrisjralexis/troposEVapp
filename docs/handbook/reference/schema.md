@@ -7,7 +7,7 @@
 
 **Row-level security (RLS):** every request transaction switches to the non-owner role `tropos_app` (`SET LOCAL ROLE`) with the caller's tenant list and user id set (services/core-api/src/db/db.ts); the owner role is used for migrations and the reviewed `db.sys()` paths. "RLS" below lists each table's policies; tables without RLS hold no customer data or are reachable only through reviewed privileged paths (docs/security/privileged-paths.json).
 
-**Tables:** 95. **Migrations:** 42.
+**Tables:** 95. **Migrations:** 43.
 
 ## Contents
 
@@ -1067,10 +1067,11 @@ Created in `0002_charging` · RLS: vehicles_access (ALL)
 | `created_at` | timestamp with time zone |  | `now()` |  |
 | `department_id` | text | yes |  |  |
 | `archived_at` | timestamp with time zone | yes |  |  |
+| `vin` | text | yes |  | Vehicle identification number (ISO 3779, 17 characters, no I/O/Q), optional. Unique among vehicles in use. |
 
-**Keys:** FK FOREIGN KEY (department_id) REFERENCES departments(id); FK FOREIGN KEY (owner_user_id) REFERENCES users(id); FK FOREIGN KEY (tenant_id) REFERENCES tenants(id); PK PRIMARY KEY (id); unique index vehicles_active_plate (partial: (archived_at IS NULL))
+**Keys:** FK FOREIGN KEY (department_id) REFERENCES departments(id); FK FOREIGN KEY (owner_user_id) REFERENCES users(id); FK FOREIGN KEY (tenant_id) REFERENCES tenants(id); PK PRIMARY KEY (id); unique index vehicles_active_plate (partial: (archived_at IS NULL)); unique index vehicles_active_vin (partial: ((vin IS NOT NULL) AND (archived_at IS NULL)))
 
-**Checks:** ((id ~ '^veh_[a-z0-9_]+$'::text))
+**Checks:** ((id ~ '^veh_[a-z0-9_]+$'::text)); (((vin IS NULL) OR (vin ~ '^[A-HJ-NPR-Z0-9]{17}$'::text)))
 
 ## Energy and maintenance
 

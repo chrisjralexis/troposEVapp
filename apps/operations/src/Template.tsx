@@ -27,7 +27,7 @@ import { Readiness } from './views/Readiness';
 import { FleetAccess } from './views/FleetAccess';
 import { Notice } from './views/Notice';
 import { Audit } from './views/Audit';
-import { CsmsReview, PaymentReconciliation, PublicChargingContext, PlatformApprovals, PlatformIncidents, PlatformIntegrations, PlatformSubscriptions, PlatformTerritories } from './PlatformConsole';
+import { CsmsReview, FleetVehicleOnboarding, PaymentReconciliation, PublicChargingContext, PlatformApprovals, PlatformIncidents, PlatformIntegrations, PlatformSubscriptions, PlatformTerritories } from './PlatformConsole';
 import { Disputes } from './views/Disputes';
 import { Support } from './views/Support';
 import { National } from './views/National';
@@ -216,6 +216,7 @@ export function Template({ v }: { v: V }) {
             </div>
             {v.vFleetOverview ? <FleetOverview v={v} /> : null}
             {v.vVehicles ? <Vehicles v={v} /> : null}
+            {v.vVehicles && v.console && v.canWriteVehicles ? <div style={{ marginTop: '14px' }}><FleetVehicleOnboarding {...v.console} /></div> : null}
             {v.vSchedule ? <Schedule v={v} /> : null}
             {v.vDepot ? <Depot v={v} /> : null}
             {v.vCosts ? <Costs v={v} /> : null}

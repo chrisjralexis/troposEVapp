@@ -425,6 +425,14 @@ paths:
     post: { summary: 'Decide a dispute — refund (via payment outbox) or decline with a reason (payments.refund)', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: decided }, '409': { description: already decided }, '422': { description: exceeds refundable } } }
   /v1/fleet/readiness:
     get: { summary: 'Fleet readiness — consented SoC (DataPoint), freshness, assignment requirement, live charging, calculated status; access is audited', responses: { '200': { description: ok } } }
+  /v1/fleet/vehicles:
+    post: { summary: 'Register a fleet vehicle (vehicles.write in the organisation): validated make/model/plate/battery/inlet, optional VIN and department; duplicate plate (per organisation) or VIN refused; counts against the licensed vehicle quantity and needs the fleet product; audited; telematics not connected', responses: { '201': { description: registered }, '400': { description: invalid }, '403': { description: not permitted or product not licensed }, '409': { description: duplicate or licence limit reached } } }
+  /v1/fleet/vehicles/{id}/update:
+    post: { summary: 'Edit a fleet vehicle (same validation and duplicate rules); audited', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: updated }, '404': { description: not found or not yours }, '409': { description: duplicate } } }
+  /v1/fleet/vehicles/{id}/archive:
+    post: { summary: 'Archive a fleet vehicle: ends its assignment, frees its plate and VIN and its licence slot; history kept; audited', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: archived }, '404': { description: not found or not yours } } }
+  /v1/fleet/vehicles/import:
+    post: { summary: 'CSV fleet import: every row validated (schema, duplicates in file and organisation, department names, licence headroom); dryRun reports only; otherwise all rows or none, in one transaction; max 500 rows', responses: { '200': { description: dry-run report }, '201': { description: imported }, '403': { description: not permitted or product not licensed }, '409': { description: licence limit reached (nothing imported) }, '422': { description: line-numbered problems (nothing imported) } } }
   /v1/fleet/assignments:
     post: { summary: 'Assign a vehicle to a fleet driver with departure time and required SoC (vehicles.write); the driver sees it in Tropos Driver', responses: { '201': { description: assigned } } }
   /v1/fleet/assignments/{vehicleId}/end:

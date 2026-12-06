@@ -17,7 +17,7 @@ export type Unit = (typeof UNITS)[number];
 const COUNT: Record<Unit, string> = {
   site: `SELECT (SELECT count(*) FROM sites WHERE tenant_id=$1) + (SELECT count(*) FROM energy_sites WHERE tenant_id=$1) AS n`,
   charger: `SELECT count(*) AS n FROM chargers WHERE tenant_id=$1 AND lifecycle <> 'retired'`,
-  vehicle: `SELECT count(*) AS n FROM vehicles WHERE tenant_id=$1`,
+  vehicle: `SELECT count(*) AS n FROM vehicles WHERE tenant_id=$1 AND archived_at IS NULL AND owner_user_id IS NULL`, // archived and personal vehicles are not licensed fleet vehicles
   asset: `SELECT count(*) AS n FROM energy_devices WHERE tenant_id=$1 AND decommissioned_on IS NULL`,
   user: `SELECT count(DISTINCT user_id) AS n FROM memberships WHERE tenant_id=$1`,
 };

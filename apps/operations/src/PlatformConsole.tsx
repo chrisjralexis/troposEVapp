@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { failureText } from '@tropos/api-client';
 import { caseEventText, reconExceptions, resolutionHint, type CaseEvent, type ReconReport } from './model/finance';
 
-export interface ConsoleProps { client: { request: <T = any>(m: 'GET' | 'POST', p: string, b?: unknown) => Promise<T> }; toast: (m: string, tone?: string) => void; userId: string; tenants?: { id: string; name: string }[] }
+export interface ConsoleProps { client: { request: <T = any>(m: 'GET' | 'POST', p: string, b?: unknown) => Promise<T> }; toast: (m: string, tone?: string) => void; userId: string; tenants?: { id: string; name: string }[]; /** The organisation selected in the header (Phase C.2.2). */ tenantId?: string | null }
 
 const card = { background: '#fff', border: '1px solid #D8D5CF', borderRadius: '12px', padding: '18px' } as const;
 const h = { font: '600 15px Archivo,sans-serif' } as const;
@@ -428,6 +428,79 @@ export function PublicChargingContext({ client }: ConsoleProps) {
             <div style={{ ...sub, marginTop: '10px' }}>{d.attribution}</div>
           </>
         )}
+      </div>
+    </Wrap>
+  );
+}
+
+
+/**
+ * Fleet vehicle registration (Phase C.2.2D, C2-WF-01): one vehicle at a time, or a CSV file checked first and then
+ * imported in full or not at all. Core enforces permissions, duplicates and the licensed vehicle count; this panel
+ * shows Core's answer (including line-numbered CSV problems) and never claims telematics that are not connected.
+ */
+export function FleetVehicleOnboarding({ client, toast, tenantId }: ConsoleProps) {
+  const [depts] = useLoad<{ data: { id: string; name: string; tenantId?: string }[] }>(client, tenantId ? '/v1/departments' : null);
+  const empty = { plate: '', make: '', model: '', batteryKwh: '', inlet: 'CCS2', kmPerKwh: '', vin: '', departmentId: '' };
+  const [f, setF] = useState(empty);
+  const [busy, setBusy] = useState(false);
+  const [csv, setCsv] = useState('');
+  const [report, setReport] = useState<{ rows: number; valid: number; created: number; dryRun: boolean; errors: { line: number; message: string }[] } | null>(null);
+  if (!tenantId) return null;
+  const set = (k: keyof typeof empty) => (e: { target: { value: string } }) => setF((x) => ({ ...x, [k]: e.target.value }));
+  const register = async () => {
+    setBusy(true);
+    try {
+      await client.request('POST', '/v1/fleet/vehicles', { tenantId, plate: f.plate, make: f.make, model: f.model, batteryKwh: Number(f.batteryKwh), inlet: f.inlet,
+        ...(f.kmPerKwh ? { kmPerKwh: Number(f.kmPerKwh) } : {}), ...(f.vin ? { vin: f.vin } : {}), ...(f.departmentId ? { departmentId: f.departmentId } : {}) });
+      toast(`${f.plate.toUpperCase()} registered. No telematics connected yet: battery level and range show as unavailable.`);
+      setF(empty);
+    } catch (e) { toast(errText(e), 'warn'); } finally { setBusy(false); }
+  };
+  const runImport = async (dryRun: boolean) => {
+    setBusy(true);
+    try {
+      const r = await client.request<any>('POST', '/v1/fleet/vehicles/import', { tenantId, csv, dryRun });
+      setReport(r);
+      if (!dryRun) toast(`${r.created} vehicles imported.`);
+    } catch (e: any) {
+      const b = e?.details ?? null; // 422: the line-numbered report
+      if (b && Array.isArray(b.errors)) setReport(b); else toast(errText(e), 'warn');
+    } finally { setBusy(false); }
+  };
+  const ok = f.plate.trim() && f.make.trim() && f.model.trim() && Number(f.batteryKwh) >= 5 && Number(f.batteryKwh) <= 250;
+  return (
+    <Wrap>
+      <div style={card} role="region" aria-labelledby="fleet-reg-h">
+        <div id="fleet-reg-h" style={h}>Register a vehicle</div>
+        <div style={sub}>Checked by Tropos Core: plate and VIN must be unique, the department must be yours, and the vehicle must fit your licensed vehicle count. A new vehicle has no telematics until a connection is set up with consent.</div>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(150px,1fr))', gap: '10px', marginTop: '12px' }}>
+          <label style={lbl}>Plate<input style={input} value={f.plate} onChange={set('plate')} maxLength={16} /></label>
+          <label style={lbl}>Make<input style={input} value={f.make} onChange={set('make')} maxLength={40} /></label>
+          <label style={lbl}>Model<input style={input} value={f.model} onChange={set('model')} maxLength={60} /></label>
+          <label style={lbl}>Battery (kWh)<input style={input} inputMode="decimal" value={f.batteryKwh} onChange={set('batteryKwh')} /></label>
+          <label style={lbl}>Charging inlet<select style={input} value={f.inlet} onChange={set('inlet')}>{['CCS2', 'CCS1', 'Type 2', 'CHAdeMO', 'CHAdeMO+Type2', 'GBT', 'NACS'].map((x) => <option key={x}>{x}</option>)}</select></label>
+          <label style={lbl}>Efficiency (km/kWh, optional)<input style={input} inputMode="decimal" value={f.kmPerKwh} onChange={set('kmPerKwh')} /></label>
+          <label style={lbl}>VIN (optional)<input style={input} value={f.vin} onChange={set('vin')} maxLength={17} /></label>
+          <label style={lbl}>Department<select style={input} value={f.departmentId} onChange={set('departmentId')}><option value="">None</option>{(depts?.data ?? []).map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select></label>
+        </div>
+        <div style={{ marginTop: '12px' }}><button style={dark} disabled={!ok || busy} onClick={register}>Register vehicle</button></div>
+      </div>
+      <div style={card} role="region" aria-labelledby="fleet-csv-h">
+        <div id="fleet-csv-h" style={h}>Import vehicles from CSV</div>
+        <div style={sub}>Columns: plate, make, model, battery_kwh, inlet; optional km_per_kwh, vin, department (name), depot. Check the file first: every problem is listed with its line. Import writes all rows or none.</div>
+        <label style={{ ...lbl, marginTop: '10px' }}>CSV file<input type="file" accept=".csv,text/csv" onChange={async (e) => { const file = e.target.files?.[0]; if (file) { setCsv(await file.text()); setReport(null); } }} /></label>
+        <label style={{ ...lbl, marginTop: '8px' }}>Or paste<textarea style={{ ...input, height: '90px', padding: '8px', fontFamily: "'JetBrains Mono',monospace" }} value={csv} onChange={(e) => { setCsv(e.target.value); setReport(null); }} /></label>
+        <div style={{ display: 'flex', gap: '8px', marginTop: '10px' }}>
+          <button style={btn} disabled={!csv.trim() || busy} onClick={() => runImport(true)}>Check file</button>
+          <button style={dark} disabled={!report || !report.dryRun || report.errors.length > 0 || report.valid === 0 || busy} onClick={() => runImport(false)}>Import {report && report.dryRun && !report.errors.length ? `${report.valid} vehicles` : ''}</button>
+        </div>
+        {report ? (
+          <div role="status" style={{ ...sub, marginTop: '10px' }}>
+            {report.errors.length ? <>{report.errors.length} problem{report.errors.length === 1 ? '' : 's'}; nothing was imported.</> : report.dryRun ? <>{report.valid} of {report.rows} rows are valid and ready to import.</> : <>{report.created} vehicles imported.</>}
+            {report.errors.length ? <Table label="CSV problems" cols={['Line', 'Problem']} rows={report.errors.map((x) => [String(x.line), x.message])} empty="" /> : null}
+          </div>
+        ) : null}
       </div>
     </Wrap>
   );

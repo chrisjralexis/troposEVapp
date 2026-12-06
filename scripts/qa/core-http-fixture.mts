@@ -45,24 +45,8 @@ export async function openCore(dir: string, initialSeed = true, time = new Date(
       return { balanceMinor: row?.balance_minor == null ? null : Number(row.balance_minor),
         currency: row?.currency ?? null, tenantId: row?.tenant_id ?? null, topupEntries: Number(row?.topup_entries ?? 0) };
     },
-    /** C.2 test-only bootstrap: Operations has no fleet-vehicle creation API.
-     * Never presented as a self-service or HTTP onboarding step. */
-    async seedSyntheticFleet(tenantId: string, departmentIds: string[]) {
-      if (!tenantId.startsWith('ten_c2_') || departmentIds.length !== 3)
-        throw new Error('Fleet fixture is restricted to the isolated C.2 scenario');
-      return deps.db.sys(async q => {
-        const ids: string[] = [];
-        for (let i = 0; i < 20; i++) {
-          const id = `veh_c2_${i}`;
-          await q.query(`INSERT INTO vehicles
-            (id,tenant_id,make,model,plate,battery_kwh,inlet,km_per_kwh,telematics,department_id)
-            VALUES ($1,$2,'SYNTHETIC','C.2 test EV',$3,60,'CCS2',5,'none',$4)`,
-          [id, tenantId, `C2-TEST-${i}`, departmentIds[i % 3]]);
-          ids.push(id);
-        }
-        return ids;
-      });
-    },
+    // C.2.2D: the SQL fleet bootstrap (seedSyntheticFleet) was removed; fleet vehicles are registered by the
+    // customer through POST /v1/fleet/vehicles, so QA cannot pass a journey the product does not support.
     async request(method: string, route: string, options: Options = {}) {
       if (options.as && !tokens.has(options.as)) {
         const login = await fetch(`${origin}/v1/auth/dev-login`, {
