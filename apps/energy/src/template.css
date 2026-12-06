@@ -13,7 +13,9 @@ button:focus-visible,a:focus-visible{outline:2px solid #2A6467;outline-offset:2p
 /* Phase 6.6 (D66-21): native controls never widen the page. WebKit sizes a <select> to its longest option and a file
    input to its button and label; inside auto-sized grid cells that pushed the Data tab to 649 px on a 390 px phone. */
 .en-main input, .en-main select, .en-main textarea { max-width: 100%; min-width: 0; }
-.en-main label { min-width: 0; }
+/* Form labels are one-column grids; an `auto` column takes the select's longest option (WebKit: 620 px), so the
+   column itself must be allowed to shrink for max-width:100% to mean the label's width. */
+.en-main label { min-width: 0; grid-template-columns: minmax(0, 1fr); }
 /* A long unbroken token (file name, column list, identifier) wraps instead of widening the page; it breaks only when it
    would otherwise overflow, so layouts that fit are unchanged. */
 .en-main { overflow-wrap: break-word; }
