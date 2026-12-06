@@ -2,6 +2,7 @@
 // Same card, type and colour system as the Claude Design screens (see AdminForms.tsx); no new visual language.
 // Every action goes through the API, which enforces least privilege, the two-person rule and audit.
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { failureText } from '@tropos/api-client';
 import { caseEventText, reconExceptions, resolutionHint, type CaseEvent, type ReconReport } from './model/finance';
 
 export interface ConsoleProps { client: { request: <T = any>(m: 'GET' | 'POST', p: string, b?: unknown) => Promise<T> }; toast: (m: string, tone?: string) => void; userId: string; tenants?: { id: string; name: string }[] }
@@ -33,7 +34,7 @@ const errText = (e: unknown) => (e as any)?.body?.error?.message ?? (e as any)?.
 function useLoad<T>(client: ConsoleProps['client'], path: string | null) {
   const [data, setData] = useState<T | null>(null);
   const [err, setErr] = useState<string | null>(null);
-  const load = useCallback(() => { if (!path) return; setErr(null); client.request<T>('GET', path).then(setData, (e) => setErr(errText(e))); }, [client, path]);
+  const load = useCallback(() => { if (!path) return; setErr(null); client.request<T>('GET', path).then(setData, (e) => setErr(failureText(e))); }, [client, path]);
   useEffect(load, [load]);
   return [data, load, err] as const;
 }

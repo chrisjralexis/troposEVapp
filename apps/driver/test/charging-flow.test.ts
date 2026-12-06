@@ -174,3 +174,23 @@ describe('"last charged" counts local calendar days', () => {
     expect(lastChargedLine(h, new Date('2026-12-02T22:41:00Z'))).toBe('Last charged 2 days ago · REAP Charge · Grand Anse');
   });
 });
+
+// Phase 6.6: a disputed capture is neither "paid" nor "not taken"; the driver is told not to pay again.
+import { paymentLine as pl66, settlementOf as so66, receiptAvailable } from '../src/state/chargingFlow';
+describe('payment under review', () => {
+  it('is its own settlement, explains the dispute, and never suggests a top-up or a second payment', () => {
+    const s = { state: 'completed', paymentStatus: 'under_review', paymentMethod: 'card_sandbox' };
+    expect(so66(s as never)).toBe('under_review');
+    const line = pl66(s);
+    expect(line.tag).toBe('UNDER REVIEW');
+    expect(line.text).toMatch(/do not pay again/i);
+    expect(line.suggestTopup).toBe(false);
+    expect(pl66({ state: 'completed', paymentStatus: 'failed', paymentMethod: 'wallet' }).suggestTopup).toBe(true);
+  });
+  it('a receipt is offered only for a confirmed payment', () => {
+    expect(receiptAvailable({ paymentStatus: 'captured', receiptNumber: 'R-1' })).toBe(true);
+    expect(receiptAvailable({ paymentStatus: 'refunded', receiptNumber: 'R-1' })).toBe(true);
+    for (const st of ['under_review', 'failed', 'declined', 'authorised', null]) expect(receiptAvailable({ paymentStatus: st, receiptNumber: null })).toBe(false);
+    expect(receiptAvailable({ paymentStatus: 'under_review', receiptNumber: 'R-1' })).toBe(false);
+  });
+});

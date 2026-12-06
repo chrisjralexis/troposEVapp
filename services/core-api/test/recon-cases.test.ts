@@ -319,3 +319,79 @@ describe('Phase 6.5: a capture reported after a payment was recorded failed — 
     expect(ev).toMatchObject({ kind: 'discrepancy', actorIsYou: false, actor: 'system: webhook:pay.sandbox:evt_p65_attr' });
   });
 });
+
+describe('Phase 6.6: a disputed capture reads "under review" everywhere, and has no receipt until settled', () => {
+  const hook = (event: Record<string, unknown>) => h.req('POST', '/v1/payments/webhooks/pay.sandbox', { headers: { 'content-type': 'application/json',
+    'x-tropos-signature': signWebhook('dev-only-webhook-secret-change-me-0000', JSON.stringify(event), h.deps.now()) }, body: event });
+  it('session detail, session list, support case and receipt agree; settling restores them', async () => {
+    const s = await unconfirmedSession('p66-session-review');
+    await sys(`UPDATE payments SET provider_ref='SBX-P66-1' WHERE id=$1`, [s.paymentId]);
+    const pay = (await sys('SELECT amount_minor, currency FROM payments WHERE id=$1', [s.paymentId]))[0];
+    const k1 = (await h.req('POST', `/v1/payments/${s.paymentId}/recon-cases`, { as: U.operator })).json.id;
+    await h.req('POST', `/v1/payments/recon-cases/${k1}/evidence`, { as: U.operator, body: { source: 'provider_settlement_report', providerStatus: 'declined', documentRef: 'settlement (sandbox)' } });
+    await h.req('POST', `/v1/payments/recon-cases/${k1}/resolve`, { as: FIN, body: { resolution: 'not_captured_confirmed', note: 'Declined in settlement' } });
+    expect((await h.req('GET', `/v1/sessions/${s.sessionId}`, { as: U.driver })).json.paymentStatus).toBe('failed');
+    await hook({ id: 'evt_p66_s1', type: 'payment.captured', providerRef: 'SBX-P66-1', amountMinor: Number(pay.amount_minor), currency: pay.currency, occurredAt: h.deps.now().toISOString() });
+    // Every view of the session says "under review" — never a definitive "failed".
+    expect((await h.req('GET', `/v1/sessions/${s.sessionId}`, { as: U.driver })).json.paymentStatus).toBe('under_review');
+    const mine = (await h.req('GET', '/v1/sessions?scope=mine&limit=50', { as: U.driver })).json.data.find((x: any) => x.id === s.sessionId);
+    expect(mine.paymentStatus).toBe('under_review');
+    const ops = (await h.req('GET', '/v1/sessions?scope=tenant&limit=200', { as: U.operator })).json.data.find((x: any) => x.id === s.sessionId);
+    expect(ops.paymentStatus).toBe('under_review');
+    // No receipt for an unverified capture.
+    const rc = await h.req('GET', `/v1/sessions/${s.sessionId}/receipt`, { as: U.driver });
+    expect(rc.status).toBe(409);
+    expect(rc.json.error.message).toMatch(/under review|confirmed/);
+    // Settled through an exception case: captured, receipt available, no longer under review.
+    const k2 = (await h.req('POST', `/v1/payments/${s.paymentId}/recon-cases`, { as: U.operator })).json.id;
+    await h.req('POST', `/v1/payments/recon-cases/${k2}/evidence`, { as: U.operator, body: { source: 'provider_settlement_report', providerStatus: 'captured', providerRef: 'SBX-P66-1', amountMinor: Number(pay.amount_minor), currency: pay.currency, documentRef: 'corrected settlement (sandbox)' } });
+    expect((await h.req('POST', `/v1/payments/recon-cases/${k2}/resolve`, { as: FIN, body: { resolution: 'capture_confirmed', note: 'Corrected settlement shows the capture' } })).status).toBe(200);
+    expect((await h.req('GET', `/v1/sessions/${s.sessionId}`, { as: U.driver })).json.paymentStatus).toBe('captured');
+    expect((await h.req('GET', `/v1/sessions/${s.sessionId}/receipt`, { as: U.driver })).status).toBe(200);
+  });
+  it('a failed payment without a receipt number has no receipt either', async () => {
+    const s = await unconfirmedSession('p66-no-receipt');
+    expect((await h.req('GET', `/v1/sessions/${s.sessionId}/receipt`, { as: U.driver })).status).toBe(409);   // still authorised: unconfirmed
+  });
+});
+
+describe('Phase 6.6: provider lookups that return several records', () => {
+  it('records that disagree (status, amount, currency or reference) are a conflict: recorded, never settled on the first match', async () => {
+    const s = await unconfirmedSession('p66-lookup-conflict');
+    const pay = (await sys('SELECT amount_minor, currency FROM payments WHERE id=$1', [s.paymentId]))[0];
+    const orig = h.deps.payments.lookup!.bind(h.deps.payments);
+    // Our two references find two provider records: one captured, one declined.
+    h.deps.payments.lookup = async (ref: string) => ({ found: true, status: ref === s.paymentId ? 'captured' : 'declined', providerRef: `SBX-${ref.slice(-6)}`,
+      amountMinor: Number(pay.amount_minor), currency: pay.currency, recordedAt: h.deps.now().toISOString() });
+    try {
+      const id = (await h.req('POST', `/v1/payments/${s.paymentId}/recon-cases`, { as: U.operator })).json.id;
+      const lk = await h.req('POST', `/v1/payments/recon-cases/${id}/lookup`, { as: U.operator });
+      expect(lk.status).toBe(200);
+      expect(lk.json.conflict).toBe(true);
+      expect(lk.json.discrepancy.join(' ')).toMatch(/provider records disagree/);
+      // Neither outcome can be applied on that lookup.
+      for (const resolution of ['capture_confirmed', 'not_captured_confirmed']) {
+        const r = await h.req('POST', `/v1/payments/recon-cases/${id}/resolve`, { as: FIN, body: { resolution, note: 'Lookup result shows the outcome' } });
+        expect(r.status, resolution).toBe(409);
+      }
+      expect((await sys('SELECT status, receipt_number FROM payments WHERE id=$1', [s.paymentId]))[0]).toEqual({ status: 'authorised', receipt_number: null });
+      const ev = (await h.req('GET', `/v1/payments/recon-cases/${id}`, { as: U.operator })).json.events;
+      expect(ev.some((e: any) => e.kind === 'discrepancy')).toBe(true);
+      expect(JSON.stringify(ev)).toMatch(/captured/);
+      expect(JSON.stringify(ev)).toMatch(/declined/);           // both records retained in the history
+    } finally { h.deps.payments.lookup = orig; }
+  });
+
+  it('two records that agree are one finding (no false conflict)', async () => {
+    const s = await unconfirmedSession('p66-lookup-agree');
+    const pay = (await sys('SELECT amount_minor, currency FROM payments WHERE id=$1', [s.paymentId]))[0];
+    const orig = h.deps.payments.lookup!.bind(h.deps.payments);
+    h.deps.payments.lookup = async () => ({ found: true, status: 'captured', providerRef: 'SBX-SAME', amountMinor: Number(pay.amount_minor), currency: pay.currency, recordedAt: h.deps.now().toISOString() });
+    try {
+      const id = (await h.req('POST', `/v1/payments/${s.paymentId}/recon-cases`, { as: U.operator })).json.id;
+      const lk = await h.req('POST', `/v1/payments/recon-cases/${id}/lookup`, { as: U.operator });
+      expect(lk.json).toMatchObject({ conflict: false, discrepancy: [] });
+      expect((await h.req('POST', `/v1/payments/recon-cases/${id}/resolve`, { as: FIN, body: { resolution: 'capture_confirmed', note: 'Both references show the same capture' } })).status).toBe(200);
+    } finally { h.deps.payments.lookup = orig; }
+  });
+});

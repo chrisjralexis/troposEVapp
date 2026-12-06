@@ -43,7 +43,7 @@ test('a driver registers a vehicle, it becomes active with no invented battery d
   await page.getByText('Account', { exact: true }).click();
   await page.getByText('Garage', { exact: true }).click();
   await expect(page.getByText('ADDED MANUALLY · NO LIVE DATA')).toBeVisible();
-  await page.getByRole('button', { name: 'Remove Atto 3 PE 2024' }).click();
+  await page.getByRole('button', { name: 'Remove vehicle: Atto 3 PE 2024' }).click();
   await page.getByRole('button', { name: 'Remove', exact: true }).click();
   await expect(page.getByText('No vehicles yet')).toBeVisible();
 });

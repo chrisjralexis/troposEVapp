@@ -59,6 +59,7 @@ export async function applyWebhook(deps: Deps, provider: string, e: WebhookEvent
           if (k) await q.query(`INSERT INTO payment_recon_events (case_id, tenant_id, kind, actor_user_id, actor_system, at, detail) VALUES ($1, $2, 'discrepancy', NULL, $3, $4, $5)`,
             [k.id, k.tenant_id, `webhook:${provider}:${e.id}`, deps.now().toISOString(), JSON.stringify({ source: 'signed_webhook', providerStatus: 'captured', providerRef: e.providerRef, eventId: e.id, amountMinor: e.amountMinor, currency: e.currency,
               differences: [`provider reported a capture after the case was resolved; Tropos records the payment as ${pay.status}. Not applied: open an exception case and review with the provider`] })]);
+          await q.query(`UPDATE payments SET under_review_since = coalesce(under_review_since, $2) WHERE id=$1`, [pay.id, deps.now().toISOString()]);
           await audit(q, actor, { tenantId: pay.tenant_id as string, action: 'payment.contradiction', category: 'money', targetType: 'payment', targetId: pay.id as string, detail: { provider, eventId: e.id, recordedStatus: pay.status } });
           return done('needs_review', pay.id as string);
         }
@@ -195,12 +196,7 @@ export function registerPayments(app: Hono<Env>, deps: Deps) {
 
   app.get('/v1/payments/:id/status', async (c) => {
     const p = requireAuth(c);
-    const r = (await deps.db.sys((q) => q.query<Row>(`SELECT p.id, p.user_id, p.status, p.receipt_number,
-      -- Phase 6.5: a failed/declined payment with an unresolved late capture is "under review" for the payer: the
-      -- provider may have taken the money, so "failed" would be inaccurate until a person settles it.
-      (p.status IN ('failed','declined') AND EXISTS (SELECT 1 FROM payment_webhooks w WHERE w.provider=p.provider AND w.payload->>'providerRef' = p.provider_ref
-         AND w.event_type='payment.captured' AND w.outcome='needs_review'
-         AND w.received_at > coalesce((SELECT max(resolved_at) FROM payment_recon_cases k WHERE k.payment_id=p.id AND k.state='resolved'), '-infinity'::timestamptz))) AS under_review
+    const r = (await deps.db.sys((q) => q.query<Row>(`SELECT p.id, p.user_id, p.status, p.receipt_number, (p.under_review_since IS NOT NULL) AS under_review
       FROM payments p WHERE p.id=$1`, [c.req.param('id')]))).rows[0];
     if (!r || r.user_id !== p.userId) throw new ApiError('not_found', 'payment not found');
     return c.json({ id: r.id, status: r.status === 'authorised' ? 'pending' : r.under_review ? 'under_review' : r.status, receiptNumber: r.receipt_number ?? null });

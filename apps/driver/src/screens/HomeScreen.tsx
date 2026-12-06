@@ -58,7 +58,7 @@ export default function HomeScreen() {
       <View style={styles.headerRow}>
         <View>
           <Text style={styles.greeting}>{greeting}</Text>
-          <Text style={styles.name}>{profile.firstName || profile.name}</Text>
+          <Text style={styles.name} accessibilityRole="header">{profile.firstName || profile.name}</Text>
         </View>
         <View style={styles.headerActions}>
           <Pressable style={styles.bellBtn} onPress={goNotifications} accessibilityRole="button" accessibilityLabel={hasUnread ? `Notifications, ${unreadCount} unread` : "Notifications"}>

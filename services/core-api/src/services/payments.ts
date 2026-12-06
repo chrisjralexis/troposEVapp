@@ -85,3 +85,11 @@ export async function processOutbox(deps: Deps, limit = 20): Promise<{ done: num
   }
   return { done, failed };
 }
+
+/**
+ * Phase 6.6: the payment status every view shows. A payment recorded failed/declined for which the provider later
+ * reported a capture (migration 0036 under_review_since, set by the webhook handler) is "under_review" until an
+ * exception case settles it: neither definitively failed nor captured. Use in SELECTs as `${effectivePaymentStatusSql('pay')} AS payment_status`.
+ */
+export const effectivePaymentStatusSql = (alias: string) => `CASE WHEN ${alias}.under_review_since IS NOT NULL THEN 'under_review' ELSE ${alias}.status END`;
+

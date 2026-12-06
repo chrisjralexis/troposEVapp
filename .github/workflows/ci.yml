@@ -20,9 +20,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (Node 24)
         with: { persist-credentials: false }
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0 (Node 24)
         with: { node-version: 22, cache: npm }
       - run: npm ci
       - run: npm run check:secrets
@@ -39,7 +39,7 @@ jobs:
         run: |
           npm sbom --sbom-format cyclonedx --omit dev > sbom.cdx.json
           node scripts/license-inventory.mjs --check
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2 (Node 24)
         with: { name: sbom, path: sbom.cdx.json, retention-days: 30 }
       - name: Dependency audit (high and critical)
         run: npm audit --omit=dev --audit-level=high
@@ -56,9 +56,9 @@ jobs:
         options: >-
           --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (Node 24)
         with: { persist-credentials: false }
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0 (Node 24)
         with: { node-version: 22, cache: npm }
       - run: npm ci
       - name: Create non-superuser owner (so row-level security is enforced)
@@ -98,7 +98,7 @@ jobs:
     env:
       COMPOSE: docker compose --env-file deploy/smoke.env -f deploy/compose.staging.yml -f deploy/compose.smoke.yml
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (Node 24)
         with: { persist-credentials: false }
       - name: Build the production image
         run: docker build -f deploy/Dockerfile --build-arg GIT_SHA=${GITHUB_SHA::12} -t tropos:ci . && docker image ls tropos:ci
@@ -124,9 +124,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (Node 24)
         with: { persist-credentials: false }
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0 (Node 24)
         with: { node-version: 22, cache: npm }
       - run: npm ci
       - run: npx playwright install --with-deps chromium
@@ -136,6 +136,27 @@ jobs:
         env: { CI: '1' }
       - name: One-command demo smoke (start, health, Experience Centre links, clean shutdown)
         run: npm run demo:smoke
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2 (Node 24)
         if: always()
         with: { name: playwright-report, path: playwright-report, retention-days: 14 }
+
+  cross-browser:
+    # Phase 6.6: the every-screen sweep (errors, failed requests, overflow, headings) on Firefox, WebKit and mobile
+    # emulation. Emulation is not equivalent to testing on a real iPhone, Safari or Android device.
+    name: Cross-browser smoke (Firefox, WebKit, mobile emulation)
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (Node 24)
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0 (Node 24)
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium firefox webkit
+      - run: npm run e2e:prepare
+        env: { CI: '1' }
+      - run: npx playwright test --trace off --project firefox --project webkit --project mobile-webkit --project mobile-chromium
+        env: { CI: '1', PW_CROSS_BROWSER: '1' }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2 (Node 24)
+        if: always()
+        with: { name: cross-browser-report, path: playwright-report, retention-days: 14 }

@@ -13,10 +13,22 @@ export default defineConfig({
   // accepted (Phase 6.4). Investigate the cause; do not raise the retry count to hide it.
   retries: process.env.CI ? 1 : 0,
   failOnFlakyTests: !!process.env.CI,
+  // Visual baselines are written only on an explicit --update-snapshots; a missing baseline fails (Phase 6.6).
+  updateSnapshots: 'none',
   workers: 1,
   reporter: [['list'], ['html', { open: 'never', outputFolder: 'playwright-report' }]],
   use: { trace: 'off', screenshot: 'only-on-failure' },
-  projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
+  projects: [
+    { name: 'chromium', use: { ...devices['Desktop Chrome'] } },
+    // Phase 6.6 cross-browser smoke (CI job "cross-browser", PW_CROSS_BROWSER=1): the every-screen sweep on the other
+    // engines and with mobile emulation. Emulation is not a real iPhone, Safari or Android device.
+    ...(process.env.PW_CROSS_BROWSER ? [
+      { name: 'firefox', use: { ...devices['Desktop Firefox'] }, testMatch: /qa-sweep\.spec\.ts/ },
+      { name: 'webkit', use: { ...devices['Desktop Safari'] }, testMatch: /qa-sweep\.spec\.ts/ },
+      { name: 'mobile-webkit', use: { ...devices['iPhone 13'] }, testMatch: /qa-sweep\.spec\.ts/ },
+      { name: 'mobile-chromium', use: { ...devices['Pixel 7'] }, testMatch: /qa-sweep\.spec\.ts/ },
+    ] : []),
+  ],
   webServer: [
     { command: 'npm run start -w @tropos/core-api', url: 'http://127.0.0.1:4000/readyz', env: { PORT: '4000', TROPOS_ENV: 'test', RATE_LIMIT_PER_MIN: '5000', AUTH_RATE_LIMIT_PER_MIN: '1000', RATE_LIMIT_PER_USER_PER_MIN: '100000', CSMS_INGEST_TOKEN_CITRINEOS: 'e2e-csms-token-0123456789abcdefghijklmn' }, reuseExistingServer: false, timeout: 120_000 },
     { command: 'npx vite --port 5174 --strictPort', cwd: 'apps/energy', url: 'http://127.0.0.1:5174', reuseExistingServer: false, timeout: 60_000 },

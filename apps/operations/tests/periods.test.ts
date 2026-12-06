@@ -35,3 +35,17 @@ test('a session ending at 22:00 local counts for that local day, not the next UT
   assert.deepEqual(r.keys, ['2026-12-04', '2026-12-05']);
   assert.deepEqual(r.values, [10, 50]);
 });
+
+test('Phase 6.6: the display zone follows the selected organisation (another regional zone)', async () => {
+  const { setDisplayZone, getDisplayZone, hm, dayHm } = await import('../src/model/format');
+  try {
+    setDisplayZone('America/Jamaica');                                     // UTC−5
+    assert.equal(getDisplayZone(), 'America/Jamaica');
+    assert.equal(hm('2027-01-01T04:30:00Z'), '23:30');                       // 23:30 on 31 Dec in Jamaica
+    assert.match(dayHm('2027-01-01T04:30:00Z'), /31 Dec/);
+    assert.equal(consolePeriods(new Date('2027-01-01T04:30:00Z')).yearStart, '2026-01-01');
+    setDisplayZone('Not/AZone');                                           // an invalid zone falls back to Grenada
+    assert.equal(getDisplayZone(), 'America/Grenada');
+    assert.equal(hm('2027-01-01T04:30:00Z'), '00:30');
+  } finally { setDisplayZone(null); }
+});

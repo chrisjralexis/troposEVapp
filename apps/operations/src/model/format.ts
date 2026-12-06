@@ -1,7 +1,15 @@
 // Pure presentation helpers extracted from live.ts (Phase 6 WS6) so they can be unit-tested without a browser.
-// Times are shown in Grenada local time (the launch territory), as before.
-export const hm = (iso: string | null) => (iso ? new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Grenada' }) : '—');
-export const dayHm = (iso: string | null) => (iso ? new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'America/Grenada' }) : '—');
+// Phase 6.6 (P-2): times are shown in the DISPLAY ZONE: the selected organisation's time zone (tenants.timezone, from
+// /v1/me), America/Grenada until an organisation is loaded. live.ts sets it after each load (setDisplayZone).
+import { DEFAULT_TIMEZONE } from '@tropos/shared';
+let displayZone: string = DEFAULT_TIMEZONE;
+export const getDisplayZone = () => displayZone;
+export function setDisplayZone(tz: string | null | undefined) {
+  try { if (tz) { new Intl.DateTimeFormat('en-GB', { timeZone: tz }); displayZone = tz; return; } } catch { /* unknown zone: keep the default */ }
+  displayZone = DEFAULT_TIMEZONE;
+}
+export const hm = (iso: string | null) => (iso ? new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: displayZone }) : '—');
+export const dayHm = (iso: string | null) => (iso ? new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: displayZone }) : '—');
 export const ago = (iso: string | null, now = Date.now()) => {
   if (!iso) return 'never';
   const s = Math.max(0, (now - Date.parse(iso)) / 1000);

@@ -167,8 +167,10 @@ export function buildHtml() {
     if (cluster) { map.removeLayer(cluster); }
     markers = {};
     cluster = L.markerClusterGroup({
-      maxClusterRadius: 48,
-      disableClusteringAtZoom: CLUSTER_OFF_ZOOM,
+      // Below CLUSTER_OFF_ZOOM, nearby sites group as before. Above it, only pins that would actually overlap (anchors
+      // within 20 px) still group, so two neighbouring stations never become one ambiguous tap target (WCAG 2.2 2.5.8;
+      // found by the WebKit sweep at the airport). At street zoom real sites are far more than 20 px apart.
+      maxClusterRadius: function (z) { return z >= CLUSTER_OFF_ZOOM ? 20 : 48; },
       spiderfyOnMaxZoom: false,
       showCoverageOnHover: false,
       zoomToBoundsOnClick: true,

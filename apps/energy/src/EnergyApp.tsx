@@ -315,7 +315,10 @@ export function EnergyApp() {
     finally { setUi((u) => ({ ...u, busy: '' })); }
   };
 
-  const ingestAdapters = (adapters.data?.data ?? []).map((a) => ({ key: a.key, label: `${a.vendor} · ${a.path}` }));
+  // Option text stays short (vendor and the path's short name): a long option cannot be shown in a dropdown and made
+  // WebKit draw the select at its full text width (D66-21). The full description is shown under the form.
+  const shortPath = (p: string) => { const h = p.split(/ — |; | \(|, /)[0]!.trim(); return h.length <= 32 ? h : `${h.slice(0, 32).replace(/\s+\S*$/, '')}…`; };
+  const ingestAdapters = (adapters.data?.data ?? []).map((a) => ({ key: a.key, label: `${a.vendor} · ${shortPath(String(a.path))}`, detail: `${a.vendor} · ${a.path}` }));
   const yesterday = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
   const rawRows = (raw.data?.data ?? []).slice(0, 6).map((r: any) => ({
     label: `${r.adapter} · ${r.sourceRef ?? ''}`, meta: `${(r.receivedAt ?? '').slice(0, 16).replace('T', ' ')} UTC · ${r.normalisedRows ?? 0} intervals${r.error ? ' · rejected: ' + r.error : ''}`,
@@ -351,7 +354,8 @@ export function EnergyApp() {
 
     // Phase 2
     loading: (!!token && portfolio.loading && !portfolio.data) || (!!siteId && site.loading && !site.data),
-    error: portfolio.error ?? site.error ?? '',
+    // Phase 6.6: say what could not be loaded, in plain words (failureText), not only the server's message.
+    error: portfolio.error ? `The portfolio could not be loaded. ${portfolio.error}` : site.error ? `This site could not be loaded. ${site.error}` : '',
     retry: () => { portfolio.reload(); site.reload(); },
     toast: ui.toast, toastDot: ui.toast?.tone === 'warn' ? '#E8A93B' : '#3FC59A',
     busy: ui.busy,
@@ -364,6 +368,7 @@ export function EnergyApp() {
     woKinds: Object.entries(WO_KIND).map(([value, label]) => ({ value, label })),
     adapterOptions: [{ key: 'none', label: 'No telemetry (nameplate only)' }, ...ingestAdapters],
     ingestAdapters,
+    ingestDetail: (ingestAdapters.find((a) => a.key === (draft.ingestAdapter ?? ingestAdapters[0]?.key)) ?? ingestAdapters[0])?.detail ?? '',
     submitDevice: onSite(() => act('device', () => client.request('POST', `/v1/energy/sites/${d!.id}/devices`, {
       kind: draft.kind ?? 'inverter', manufacturer: (draft.manufacturer ?? '').trim(), model: (draft.model ?? '').trim(), serial: (draft.serial ?? '').trim(),
       adapter: draft.adapter ?? 'none', ...(draft.ratedKw ? { ratedKw: Number(draft.ratedKw) } : {}), ...(draft.warrantyUntil ? { warrantyUntil: draft.warrantyUntil } : {}),

@@ -2,6 +2,7 @@
 // REAP's accounting system. Account codes are placeholders to be mapped to REAP's chart of accounts by its
 // accountant; the journal is evidence for bookkeeping, not a tax filing. Prices are VAT-inclusive; VAT is the
 // amount split out per session at the tariff version's rate (treatment to be confirmed by the accountant).
+import { csvCell } from '@tropos/shared';
 import type { Hono } from 'hono';
 import { z } from 'zod';
 import type { Deps, Env } from './common';
@@ -89,7 +90,7 @@ export function registerAccounting(app: Hono<Env>, deps: Deps) {
     if (!b.balanced) deps.alerts.alert(`accounting.unbalanced.${q.tenantId}`, `Journal for ${q.tenantId} ${q.from}..${q.to} does not balance`, b.byCurrency);
     await deps.db.sys((qq) => audit(qq, c, { tenantId: q.tenantId, action: `accounting.journal.${q.format}`, category: 'money', targetType: 'tenant', targetId: q.tenantId, detail: { from: q.from, to: q.to, lines: lines.length } }));
     if (q.format === 'csv') {
-      const esc = (v: unknown) => { const t = String(v); return /[",\n]/.test(t) || /^[=+\-@]/.test(t) ? `"${t.replace(/^([=+\-@])/, "'$1").replace(/"/g, '""')}"` : t; };
+      const esc = csvCell; // shared formula-safe encoder (Phase 6.6)
       const rows = [['date', 'reference', 'account', 'account_name', 'debit', 'credit', 'currency', 'memo'], ...lines.map((l) => [l.date, l.ref, l.account, l.accountName, (l.debitMinor / 100).toFixed(2), (l.creditMinor / 100).toFixed(2), l.currency, l.memo])];
       return c.body('﻿' + rows.map((r) => r.map(esc).join(',')).join('\r\n') + '\r\n', 200, { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': `attachment; filename="journal-${q.tenantId}-${q.from}_${q.to}.csv"` });
     }

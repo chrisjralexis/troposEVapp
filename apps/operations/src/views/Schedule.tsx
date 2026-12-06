@@ -104,16 +104,16 @@ export function Schedule({ v }: { v: V }) {
           The same scheduler will accept solar forecast, site load limit, battery state of charge and time-of-use tariff as constraints. The inputs are stubbed in the interface now so the layout does not change when the solver ships.
         </div>
         <div style={{ "marginTop": "13px", "display": "flex", "gap": "8px", "flexWrap": "wrap" }}>
-          <div style={{ "padding": "9px 12px", "background": "#F6F5F2", "border": "1px solid #E4E2DD", "borderRadius": "9px", "font": "500 12px Archivo,sans-serif", "color": "#9A9DA8" }}>
+          <div style={{ "padding": "9px 12px", "background": "#F6F5F2", "border": "1px solid #E4E2DD", "borderRadius": "9px", "font": "500 12px Archivo,sans-serif", "color": "#666A77" }}>
             Solar forecast — off
           </div>
-          <div style={{ "padding": "9px 12px", "background": "#F6F5F2", "border": "1px solid #E4E2DD", "borderRadius": "9px", "font": "500 12px Archivo,sans-serif", "color": "#9A9DA8" }}>
+          <div style={{ "padding": "9px 12px", "background": "#F6F5F2", "border": "1px solid #E4E2DD", "borderRadius": "9px", "font": "500 12px Archivo,sans-serif", "color": "#666A77" }}>
             Site load limit — off
           </div>
-          <div style={{ "padding": "9px 12px", "background": "#F6F5F2", "border": "1px solid #E4E2DD", "borderRadius": "9px", "font": "500 12px Archivo,sans-serif", "color": "#9A9DA8" }}>
+          <div style={{ "padding": "9px 12px", "background": "#F6F5F2", "border": "1px solid #E4E2DD", "borderRadius": "9px", "font": "500 12px Archivo,sans-serif", "color": "#666A77" }}>
             Tariff windows — off
           </div>
-          <div style={{ "padding": "9px 12px", "background": "#F6F5F2", "border": "1px solid #E4E2DD", "borderRadius": "9px", "font": "500 12px Archivo,sans-serif", "color": "#9A9DA8" }}>
+          <div style={{ "padding": "9px 12px", "background": "#F6F5F2", "border": "1px solid #E4E2DD", "borderRadius": "9px", "font": "500 12px Archivo,sans-serif", "color": "#666A77" }}>
             Battery storage — off
           </div>
         </div>

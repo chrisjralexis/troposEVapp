@@ -1,5 +1,6 @@
 // Driver-facing services: in-app notifications (+ push delivery), charger code resolution for
 // QR scanning, receipt documents, and crash-report intake from the mobile/web apps.
+import { effectivePaymentStatusSql } from '../services/payments';
 import type { Hono } from 'hono';
 import { z } from 'zod';
 import { createHash } from 'node:crypto';
@@ -139,13 +140,17 @@ export function registerDriverServices(app: Hono<Env>, deps: Deps) {
   // Receipt for a completed session (the session's own payer or the operator). HTML, printable.
   app.get('/v1/sessions/:id/receipt', async (c) => {
     const p = requireAuth(c);
-    const s = (await deps.db.sys((q) => q.query<Row>(`SELECT s.*, st.name AS site_name, t.name AS operator, pay.receipt_number, pay.status AS payment_status, tv.energy_price_minor_per_kwh, tv.id AS tariff_id
+    const s = (await deps.db.sys((q) => q.query<Row>(`SELECT s.*, st.name AS site_name, t.name AS operator, pay.receipt_number, ${effectivePaymentStatusSql('pay')} AS payment_status, tv.energy_price_minor_per_kwh, tv.id AS tariff_id
       FROM charging_sessions s JOIN sites st ON st.id=s.site_id JOIN tenants t ON t.id=s.tenant_id LEFT JOIN tariff_versions tv ON tv.id=s.tariff_version_id
-      LEFT JOIN LATERAL (SELECT receipt_number, status FROM payments WHERE session_id=s.id ORDER BY created_at DESC LIMIT 1) pay ON true WHERE s.id=$1`, [c.req.param('id')]))).rows[0];
+      LEFT JOIN LATERAL (SELECT receipt_number, status, under_review_since FROM payments WHERE session_id=s.id ORDER BY created_at DESC LIMIT 1) pay ON true WHERE s.id=$1`, [c.req.param('id')]))).rows[0];
     const own = s && s.user_id === p.userId;
     const operator = s && hasPerm(p, 'sessions.read', s.tenant_id as string);
     if (!s || !(own || operator)) throw notFound('session');
     if (s.state !== 'completed' || s.gross_minor == null) throw new ApiError('unprocessable', 'receipt available after the session is completed and priced');
+    // Phase 6.6: a receipt states that money was taken. It is issued only for a CONFIRMED capture (receipt numbers are
+    // allocated at capture). Unconfirmed, failed, declined or under-review payments have no receipt. Fleet-billed
+    // sessions carry their invoice reference instead (no payment row).
+    if (s.payment_status && (s.payment_status === 'under_review' || !s.receipt_number)) throw new ApiError('conflict', s.payment_status === 'under_review' ? 'no receipt while the payment is under review; it is issued once the provider confirms the payment' : 'no receipt: the payment has not been confirmed');
     const kwh = (num(s.meter_stop_wh) - num(s.meter_start_wh)) / 1000;
     const m = (v: unknown) => formatMoney(money(num(v), s.currency as CurrencyCode)); // the session's own currency
     const esc = (x: unknown) => String(x ?? '—').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]!);

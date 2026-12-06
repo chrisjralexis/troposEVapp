@@ -12,23 +12,23 @@ export function Driver({ v }: { v: V }) {
       <div style={{ "display": "flex", "gap": "22px", "flexWrap": "wrap", "alignItems": "flex-start" }}>
         <div style={{ "width": "330px", "flex": "none", "background": "#0C0D11", "borderRadius": "26px", "padding": "22px", "border": "8px solid #1B1D24" }}>
           <div style={{ "display": "flex", "alignItems": "center", "justifyContent": "space-between" }}>
-            <span style={{ "font": "500 10px 'JetBrains Mono',monospace", "letterSpacing": ".16em", "color": "#8C909E" }}>
+            <span style={{ "font": "500 10px 'JetBrains Mono',monospace", "letterSpacing": ".16em", "color": "#A9C6C5" }}>
               TROPOS FLEET
             </span>
-            <span style={{ "font": "500 10px 'JetBrains Mono',monospace", "color": "#8C909E" }}>
+            <span style={{ "font": "500 10px 'JetBrains Mono',monospace", "color": "#A9C6C5" }}>
               {v.drvClock ?? "06:12"}
             </span>
           </div>
           <div style={{ "marginTop": "22px", "display": "flex", "alignItems": "center", "gap": "8px" }}>
             <span style={{ "width": "8px", "height": "8px", "borderRadius": "4px", "background": "#0E8F6E" }}></span>
-            <span style={{ "font": "600 10.5px 'JetBrains Mono',monospace", "letterSpacing": ".13em", "color": "#0E8F6E" }}>
+            <span style={{ "font": "600 10.5px 'JetBrains Mono',monospace", "letterSpacing": ".13em", "color": "#3FC59A" }}>
               {v.drvState ?? "READY TO DEPART"}
             </span>
           </div>
           <div style={{ "marginTop": "12px", "font": "600 30px/1.1 Archivo,sans-serif", "color": "#F6F5F2" }}>
             {v.drvName ?? "Van 04"}
           </div>
-          <div style={{ "marginTop": "5px", "font": "500 12px 'JetBrains Mono',monospace", "color": "#5F6270" }}>
+          <div style={{ "marginTop": "5px", "font": "500 12px 'JetBrains Mono',monospace", "color": "#A9C6C5" }}>
             {v.drvMeta ?? "G 7712 · e-Transit"}
           </div>
           <div style={{ "marginTop": "22px", "background": "#15171D", "border": "1px solid #23252E", "borderRadius": "14px", "padding": "16px" }}>
@@ -39,7 +39,7 @@ export function Driver({ v }: { v: V }) {
                   %
                 </span>
               </span>
-              <span style={{ "font": "400 12.5px Archivo,sans-serif", "color": "#8C909E" }}>
+              <span style={{ "font": "400 12.5px Archivo,sans-serif", "color": "#A9C6C5" }}>
                 {v.drvRange ?? "312 km"}
               </span>
             </div>
@@ -49,7 +49,7 @@ export function Driver({ v }: { v: V }) {
           </div>
           <div style={{ "marginTop": "11px", "display": "flex", "flexDirection": "column", "gap": "9px" }}>
             <div style={{ "display": "flex", "justifyContent": "space-between", "padding": "13px 14px", "background": "#15171D", "border": "1px solid #23252E", "borderRadius": "12px" }}>
-              <span style={{ "font": "500 13px Archivo,sans-serif", "color": "#8C909E" }}>
+              <span style={{ "font": "500 13px Archivo,sans-serif", "color": "#A9C6C5" }}>
                 Departure
               </span>
               <span style={{ "font": "600 13px 'JetBrains Mono',monospace", "color": "#F6F5F2" }}>
@@ -57,7 +57,7 @@ export function Driver({ v }: { v: V }) {
               </span>
             </div>
             <div style={{ "display": "flex", "justifyContent": "space-between", "padding": "13px 14px", "background": "#15171D", "border": "1px solid #23252E", "borderRadius": "12px" }}>
-              <span style={{ "font": "500 13px Archivo,sans-serif", "color": "#8C909E" }}>
+              <span style={{ "font": "500 13px Archivo,sans-serif", "color": "#A9C6C5" }}>
                 Bay
               </span>
               <span style={{ "font": "600 13px 'JetBrains Mono',monospace", "color": "#F6F5F2" }}>
@@ -65,7 +65,7 @@ export function Driver({ v }: { v: V }) {
               </span>
             </div>
             <div style={{ "display": "flex", "justifyContent": "space-between", "padding": "13px 14px", "background": "#15171D", "border": "1px solid #23252E", "borderRadius": "12px" }}>
-              <span style={{ "font": "500 13px Archivo,sans-serif", "color": "#8C909E" }}>
+              <span style={{ "font": "500 13px Archivo,sans-serif", "color": "#A9C6C5" }}>
                 {v.drvNextLabel ?? "Tonight's bay"}
               </span>
               <span style={{ "font": "600 13px 'JetBrains Mono',monospace", "color": "#F6F5F2" }}>

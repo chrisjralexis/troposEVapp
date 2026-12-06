@@ -54,7 +54,7 @@ export default function GarageScreen() {
           <Pressable
             onPress={() => selectVehicle(i)}
             accessibilityRole="button"
-            accessibilityLabel={`${v.name}, ${v.plate}, ${v.connector}. ${v.linkLabel}. ${v.active ? 'Active vehicle' : 'Use this vehicle'}`}
+            accessibilityHint={v.active ? 'Active vehicle' : 'Makes this the active vehicle'} accessibilityState={{ selected: !!v.active }}
           >
             <View style={styles.vehicleTop}>
               <View style={{ flex: 1 }}>
@@ -127,7 +127,7 @@ export default function GarageScreen() {
                   </Pressable>
                 </View>
               ) : (
-                <Pressable style={styles.removeLink} accessibilityRole="button" accessibilityLabel={`Remove ${v.name} ${v.plate}`} onPress={() => { setMsg(null); setConfirmId(v.id!); }}>
+                <Pressable style={styles.removeLink} accessibilityRole="button" accessibilityLabel={`Remove vehicle: ${v.name} ${v.plate}`} onPress={() => { setMsg(null); setConfirmId(v.id!); }}>
                   <Text style={[styles.removeLinkText, { color: v.active ? '#A9C6C5' : colors.textMuted }]}>Remove vehicle</Text>
                 </Pressable>
               )

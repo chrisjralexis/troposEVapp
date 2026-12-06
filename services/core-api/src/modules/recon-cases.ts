@@ -56,13 +56,14 @@ export function registerReconCases(app: Hono<Env>, deps: Deps) {
    * latest such event, or null.
    */
   const lateCapture = async (q: Queryable, pay: Row): Promise<{ eventId: string; receivedAt: string } | null> => {
-    if (pay.status !== 'failed' && pay.status !== 'declined') return null;
-    const w = (await q.query<Row>(`SELECT w.event_id, w.received_at FROM payment_webhooks w
-       WHERE w.provider=$1 AND w.payload->>'providerRef' = $2 AND w.event_type='payment.captured' AND w.outcome='needs_review'
-         AND w.received_at > coalesce((SELECT max(resolved_at) FROM payment_recon_cases WHERE payment_id=$3 AND state='resolved'), '-infinity'::timestamptz)
-       ORDER BY w.received_at DESC LIMIT 1`, [pay.provider, pay.provider_ref, pay.id])).rows[0];
-    return w ? { eventId: w.event_id as string, receivedAt: iso(w.received_at)! } : null;
+    // Phase 6.6: the payment's own flag (migration 0036) is the single source of truth; it is set by the webhook
+    // handler and cleared when an exception case settles it. (6.5 compared timestamps, which failed when the late
+    // event and the earlier resolution carried the same instant.) The latest held event is returned for the record.
+    if ((pay.status !== 'failed' && pay.status !== 'declined') || !pay.under_review_since) return null;
+    const w = (await q.query<Row>(`SELECT event_id, received_at FROM payment_webhooks WHERE provider=$1 AND payload->>'providerRef' = $2 AND event_type='payment.captured' AND outcome='needs_review' ORDER BY received_at DESC LIMIT 1`, [pay.provider, pay.provider_ref])).rows[0];
+    return { eventId: (w?.event_id as string) ?? 'unknown', receivedAt: iso(w?.received_at ?? pay.under_review_since)! };
   };
+
 
   // Payments whose provider outcome is unknown, with any open case.
   app.get('/v1/payments/unconfirmed', async (c) => {
@@ -74,10 +75,9 @@ export function registerReconCases(app: Hono<Env>, deps: Deps) {
       WHERE p.tenant_id=$1 AND p.status='authorised' AND p.created_at < $2 ORDER BY p.created_at`, [tenantId, cutoff()]))).rows;
     // Phase 6.5: plus payments recorded failed/declined that have an unresolved late capture (exception cases).
     const exceptions = await deps.db.sys(async (q) => {
-      const cands = (await q.query<Row>(`SELECT DISTINCT p.*, k.id case_id, k.state case_state FROM payments p
-         JOIN payment_webhooks w ON w.provider=p.provider AND w.payload->>'providerRef' = p.provider_ref AND w.event_type='payment.captured' AND w.outcome='needs_review'
+      const cands = (await q.query<Row>(`SELECT p.*, k.id case_id, k.state case_state FROM payments p
          LEFT JOIN payment_recon_cases k ON k.payment_id=p.id AND k.state <> 'resolved'
-         WHERE p.tenant_id=$1 AND p.status IN ('failed','declined')`, [tenantId])).rows;
+         WHERE p.tenant_id=$1 AND p.status IN ('failed','declined') AND p.under_review_since IS NOT NULL ORDER BY p.under_review_since`, [tenantId])).rows;
       const out: Row[] = [];
       for (const x of cands) { const lc = await lateCapture(q, x); if (lc) out.push({ ...x, late: lc }); }
       return out;
@@ -137,15 +137,25 @@ export function registerReconCases(app: Hono<Env>, deps: Deps) {
     const refs = [pay.id as string, pay.session_id as string].filter(Boolean);
     const found: ({ reference: string } & import('../integrations/payments/types').ProviderLookup)[] = [];
     for (const ref of refs) found.push({ reference: ref, ...(await deps.payments.lookup(ref)) });
-    const hit = found.find((f) => f.found) ?? null;
-    const disc = hit ? discrepancy(pay, hit) : [];
+    // Phase 6.6: our references may find SEVERAL provider records. If they disagree (status, amount, currency or
+    // provider reference) the outcome is a conflict: every record is kept in the history, the evidence is recorded as
+    // "unknown" (so neither resolution can be applied on it), and a discrepancy is raised for escalation. Before, the
+    // first match was taken and the others were silently discarded.
+    const hits = found.filter((f) => f.found);
+    const differs = (k: 'status' | 'amountMinor' | 'currency' | 'providerRef') => new Set(hits.map((x) => String(x[k]))).size > 1;
+    const fields = (['status', 'amountMinor', 'currency', 'providerRef'] as const).filter(differs);
+    const conflict = hits.length > 1 && fields.length > 0;
+    const hit = conflict ? null : hits[0] ?? null;
+    const disc = conflict ? [`provider records disagree (${fields.join(', ')}): ${hits.map((x) => `${x.reference} → ${x.status}${x.amountMinor != null ? ` ${x.amountMinor} ${x.currency ?? ''}`.trimEnd() : ''}`).join('; ')}; escalate to the provider`]
+      : hit ? discrepancy(pay, hit) : [];
     await deps.db.sys(async (q) => {
-      await event(q, k, 'search', p.userId, { provider: deps.payments.key, references: refs, results: found.map((f) => ({ reference: f.reference, found: f.found, status: f.status })) });
-      await event(q, k, 'evidence', p.userId, { source: deps.payments.simulated ? 'simulated_provider' : 'provider_api', providerStatus: hit?.status ?? 'not_found', providerRef: hit?.providerRef ?? null,
-        amountMinor: hit?.amountMinor ?? null, currency: hit?.currency ?? null, documentRef: `lookup ${deps.payments.key} ${deps.now().toISOString()}`, simulated: deps.payments.simulated, discrepancy: disc });
+      await event(q, k, 'search', p.userId, { provider: deps.payments.key, references: refs, results: found.map((f) => ({ reference: f.reference, found: f.found, status: f.status, providerRef: f.providerRef, amountMinor: f.amountMinor, currency: f.currency })) });
+      await event(q, k, 'evidence', p.userId, { source: deps.payments.simulated ? 'simulated_provider' : 'provider_api', providerStatus: conflict ? 'unknown' : hit?.status ?? 'not_found', providerRef: hit?.providerRef ?? null,
+        amountMinor: hit?.amountMinor ?? null, currency: hit?.currency ?? null, documentRef: `lookup ${deps.payments.key} ${deps.now().toISOString()}`, simulated: deps.payments.simulated, discrepancy: disc,
+        ...(conflict ? { conflictingRecords: hits } : {}) });
       if (disc.length) await event(q, k, 'discrepancy', p.userId, { differences: disc });
     });
-    return c.json({ results: found, discrepancy: disc, simulated: deps.payments.simulated });
+    return c.json({ results: found, discrepancy: disc, conflict, simulated: deps.payments.simulated });
   });
 
   const Evidence = z.object({ source: z.enum(EVIDENCE_SOURCES), providerStatus: z.enum(['captured', 'declined', 'not_found', 'unknown']), providerRef: z.string().max(120).optional(),
@@ -234,6 +244,7 @@ export function registerReconCases(app: Hono<Env>, deps: Deps) {
         await q.query(`UPDATE payments SET status='failed' WHERE id=$1 AND status='authorised'`, [pay.id]);
       } // exception + not captured: the payment stays as recorded (failed/declined); the contradiction is closed.
       await q.query(`UPDATE payment_recon_cases SET state='resolved', resolution=$2, resolved_by=$3, resolved_at=$4 WHERE id=$1`, [k.id, req.resolution, p.userId, deps.now().toISOString()]);
+      if (exception) await q.query(`UPDATE payments SET under_review_since = NULL WHERE id=$1`, [pay.id]);   // settled either way (0036)
       await event(q, k, 'resolved', p.userId, { resolution: req.resolution, note: req.note, basedOnEvidenceId: Number(ev.id), receiptNumber: receipt });
       await audit(q, c, { tenantId: k.tenant_id as string, action: `payment.recon_case.${req.resolution}`, category: 'money', targetType: 'payment', targetId: pay.id as string, detail: { caseId: k.id, receipt } });
       const correction = exception && req.resolution === 'capture_confirmed' ? { from: pay.status as string, to: 'captured' } : null;

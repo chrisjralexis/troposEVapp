@@ -20,8 +20,8 @@ export function SeriesChart({ id, title, sub, unit, points, legend, dp = 0 }: { 
       {legend ? <div className="row" style={{ marginTop: 8, fontSize: 12 }} aria-hidden="true">{legend.map((l) => <span key={l.label} className="row" style={{ gap: 6 }}><span style={{ width: 12, height: 12, borderRadius: 3, background: l.color }} />{l.label}</span>)}
         <span className="row" style={{ gap: 6 }}><span className="gap-mark" style={{ width: 12, height: 12 }} />No data / incomplete</span></div> : null}
       {table ? (
-        <table style={{ marginTop: 10 }}><thead><tr><th>Period</th><th className="num">{unit}</th>{legend ? legend.map((l) => <th key={l.label} className="num">{l.label}</th>) : null}<th>Note</th></tr></thead>
-          <tbody>{points.map((p) => <tr key={p.period}><td>{p.period}</td><td className="num">{fmt(p.value, dp)}</td>{legend ? legend.map((l) => <td key={l.label} className="num">{fmt(p.segments?.find((s) => s.label === l.label)?.value, dp)}</td>) : null}<td className="sub">{p.note ?? ''}</td></tr>)}</tbody></table>
+        <div className="table-scroll" tabIndex={0}><table style={{ marginTop: 10 }}><thead><tr><th>Period</th><th className="num">{unit}</th>{legend ? legend.map((l) => <th key={l.label} className="num">{l.label}</th>) : null}<th>Note</th></tr></thead>
+          <tbody>{points.map((p) => <tr key={p.period}><td>{p.period}</td><td className="num">{fmt(p.value, dp)}</td>{legend ? legend.map((l) => <td key={l.label} className="num">{fmt(p.segments?.find((s) => s.label === l.label)?.value, dp)}</td>) : null}<td className="sub">{p.note ?? ''}</td></tr>)}</tbody></table></div>
       ) : (
         <div role="img" aria-label={`${title}: ${points.map((p) => `${p.period} ${p.value == null ? 'no data' : `${fmt(p.value, dp)} ${unit}`}`).join('; ')}`}
           style={{ display: 'flex', alignItems: 'flex-end', gap: 6, height: 170, marginTop: 12, borderBottom: '1px solid var(--line)', overflowX: 'auto', paddingBottom: 2 }}>

@@ -16,15 +16,15 @@ Each item names the risk, a suggested approach and an estimate in human-engineer
 
 | Item | Risk | Approach | Hours |
 |---|---|---|---|
-| Display time zone fixed to Grenada in the Operations and Driver clients (proposal P-2). Phase 6.4 made receipt years, Operations periods and Transition deadlines local; display formatting remains | Wrong local times shown for a tenant in another zone | `timeZone` per membership in `/v1/me`; pass it to `consolePeriods` and the formatters; tests with a UTC−5 territory. **Do before a second territory goes live** | 4–6 |
+| ~~Display time zone fixed to Grenada in Operations (P-2)~~ **Resolved in Phase 6.6 (D66-10)**: `/v1/me` carries each organisation's zone and Operations formats every time in it. Driver still formats in the device's zone, which is correct for a driver | — | — | 0 |
 | Remaining UTC dates: daily provider reconciliation, subscription dates, Energy and maintenance date defaults (Phase 6.4 §D) | Off by one day near midnight | Provider settlement day and billing zone are REAP decisions (D-13); defaults can use `localDate` | 4–8 |
 | Wallet top-up reconciliation: role `finance_reconciler` exists and is tested (Phase 6.4), held by nobody (P-1, R-49) | No one can resolve a top-up with an unknown outcome until it is granted | REAP decision (D-5), then grant it to named people | 1–2 |
 | The reconciliation provider lookup is a simulation | Cases cannot be resolved against real settlement data | Implement `lookup` for the chosen provider (§8.3) | with the provider integration |
 | Transition small-count suppression and translations | Needed if institutions ask for sub-national or bilingual output | After the workshop (docs/71) | 16–40 |
 | Payments, CSMS, vendor and telematics integrations | All simulated or contract-tested only | [08-integrations.md §8.2](08-integrations.md) | see docs/65 |
 
-| Driver shows a session's payment status from the session record, so `under_review` (Phase 6.5 exception) appears only via `/v1/payments/{id}/status` | A driver with a disputed late capture sees "failed" on the session | Include the exception state in the session DTO and map it in `liveMapping.ts` | 2–4 |
-| 10 connected Operations screens (grid, driver, notice and the platform screens) have no live CSV table and refuse to export in live mode (Phase 6.5) | Less export coverage; never wrong data | Add live tables where users need them | 4–8 |
+| ~~Driver showed `under_review` only via the payment-status endpoint~~ **Resolved in Phase 6.6 (D66-01…03)**: `payments.under_review_since` (migration 0036) is read by every view; receipts are refused while under review | — | — | 0 |
+| Export coverage: Phase 6.6 (D66-09) made the grid export its live profile and **disables** Export, with the reason, on the 9 screens that have no live table | Less export coverage; never wrong data and no dead-end button | Add live tables for those screens when they gain list data | 8–16 |
 | Payment exception-case assumptions (webhook vs settlement; "not found" lag) are unverified with a real provider | A provider may behave differently | Verify with the chosen provider's documentation and sandbox before go-live | with the provider integration |
 
 ## 11.3 · Tooling and documentation

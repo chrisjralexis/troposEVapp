@@ -140,3 +140,27 @@ describe('Scenario E — Government reporting', () => {
     expect((await h.req('GET', '/v1/energy/sites/esite_coral_resort', { as: U.ministry })).status).toBeGreaterThanOrEqual(403);
   });
 });
+
+describe('Phase 6.6 workflow B — a tariff published while a session is in progress', () => {
+  it('the running session keeps the price it started with; the next session uses the new price; both reconcile', async () => {
+    const before = (await h.req('GET', '/v1/sites/reap-grand-anse')).json.tariff.id;
+    const start = await h.req('POST', '/v1/sessions', { as: U.driver, body: { siteId: 'reap-grand-anse', connectorNo: await freeConnector('reap-grand-anse'), vehicleId: 'veh_kona', idempotencyKey: 'p66-tariff-mid-0001' } });
+    expect(start.status).toBe(201);
+    h.advance(6_000); await h.svc.tick();
+    // Operations publishes a new price while the car is charging.
+    const t = await h.req('POST', '/v1/sites/reap-grand-anse/tariffs', { as: U.operator, body: { energyPriceMinorPerKwh: 233, idleFeeMinorPerMin: 50, reason: 'Phase 6.6 mid-session change' } });
+    expect(t.status).toBe(201);
+    expect(t.json.id).not.toBe(before);
+    h.advance(30_000); await h.svc.tick();
+    const first = (await h.req('POST', `/v1/sessions/${start.json.id}/stop`, { as: U.driver })).json;
+    expect(first.state).toBe('completed');
+    expect(first.price.tariffVersionId).toBe(before); // never repriced by a later publication
+    expect(first.price.net.amountMinor + first.price.tax.amountMinor).toBe(first.price.gross.amountMinor);
+    // The operator's session view and the Driver receipt agree on the version and amount.
+    const opView = (await h.req('GET', `/v1/sessions/${start.json.id}`, { as: U.operator })).json;
+    expect(opView.price?.tariffVersionId ?? opView.tariffVersionId).toBe(before);
+    // A new session after the change is priced on the new version.
+    const second = await charge(U.driver, 'reap-grand-anse', { vehicleId: 'veh_kona' }, 'p66-tariff-mid-0002');
+    expect(second.price.tariffVersionId).toBe(t.json.id);
+  });
+});

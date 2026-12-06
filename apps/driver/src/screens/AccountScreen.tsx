@@ -54,7 +54,7 @@ export default function AccountScreen() {
           <Text style={styles.avatarText}>{profile.initials}</Text>
         </View>
         <View>
-          <Text style={styles.name}>{profile.name}</Text>
+          <Text style={styles.name} accessibilityRole="header">{profile.name}</Text>
           <Text style={styles.email}>{profile.email}</Text>
         </View>
       </View>

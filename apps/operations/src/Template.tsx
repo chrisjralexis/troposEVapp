@@ -90,8 +90,8 @@ export function Template({ v }: { v: V }) {
                 {v.unread}
               </span>
             </button>
-            <button onClick={v.toggleUser} aria-label="Account menu for Marcia Joseph" aria-expanded={v.userExpanded} style={{ "width": "34px", "height": "34px", "borderRadius": "17px", "border": "0", "background": "#2A6467", "display": "flex", "alignItems": "center", "justifyContent": "center", "font": "600 12px Archivo,sans-serif", "color": "#F1F5F3", "cursor": "pointer" }}>
-              MJ
+            <button onClick={v.toggleUser} aria-label={`${v.userInitials}: account menu for ${v.userName}`} aria-expanded={v.userExpanded} style={{ "width": "34px", "height": "34px", "borderRadius": "17px", "border": "0", "background": "#2A6467", "display": "flex", "alignItems": "center", "justifyContent": "center", "font": "600 12px Archivo,sans-serif", "color": "#F1F5F3", "cursor": "pointer" }}>
+              {v.userInitials}
             </button>
           </div>
         </div>
@@ -204,12 +204,13 @@ export function Template({ v }: { v: V }) {
                 </div>
               </div>
               <div className="ops-chrome" style={{ "display": "flex", "gap": "8px" }}>
-                <button onClick={v.exportCsv} style={{ "height": "36px", "padding": "0 13px", "background": "#fff", "border": "1px solid #D8D5CF", "borderRadius": "9px", "font": "600 12.5px Archivo,sans-serif", "color": "#14151A", "cursor": "pointer" }}>
+                <button onClick={v.exportCsv} disabled={!!v.exportDisabledReason} title={v.exportDisabledReason || undefined} aria-describedby={v.exportDisabledReason ? 'export-unavailable' : undefined} style={{ "height": "36px", "padding": "0 13px", "background": "#fff", "border": "1px solid #D8D5CF", "borderRadius": "9px", "font": "600 12.5px Archivo,sans-serif", "color": "#14151A", "cursor": v.exportDisabledReason ? "not-allowed" : "pointer", "opacity": v.exportDisabledReason ? 0.55 : 1 }}>
                   Export CSV
                 </button>
                 <button onClick={v.exportPdf} style={{ "height": "36px", "padding": "0 13px", "background": "#fff", "border": "1px solid #D8D5CF", "borderRadius": "9px", "font": "600 12.5px Archivo,sans-serif", "color": "#14151A", "cursor": "pointer" }}>
                   Export PDF
                 </button>
+                {v.exportDisabledReason ? <span id="export-unavailable" style={{ "position": "absolute", "width": "1px", "height": "1px", "overflow": "hidden", "clip": "rect(0 0 0 0)" }}>{v.exportDisabledReason}</span> : null}
               </div>
             </div>
             {v.vFleetOverview ? <FleetOverview v={v} /> : null}
@@ -302,7 +303,7 @@ export function Template({ v }: { v: V }) {
                               </span>
                               {cs.arrow ? (
                                 <>
-                                  <span aria-hidden="true" style={{ "color": "#9A9DA8", "font": "400 12px Archivo,sans-serif" }}>
+                                  <span aria-hidden="true" style={{ "color": "#666A77", "font": "400 12px Archivo,sans-serif" }}>
                                     →
                                   </span>
                                 </>
@@ -414,10 +415,10 @@ export function Template({ v }: { v: V }) {
             <div className="ops-chrome" role="menu" aria-label="Account" style={{ "position": "fixed", "top": "104px", "right": "16px", "width": "260px", "background": "#fff", "border": "1px solid #D8D5CF", "borderRadius": "13px", "boxShadow": "0 18px 44px rgba(16,17,22,.2)", "zIndex": "910", "overflow": "hidden", "animation": "tpop .18s ease both" }}>
               <div style={{ "padding": "14px 15px", "borderBottom": "1px solid #EFEDE8" }}>
                 <div style={{ "font": "600 14px Archivo,sans-serif" }}>
-                  Marcia Joseph
+                  {v.userName}
                 </div>
                 <div style={{ "marginTop": "3px", "font": "400 12px Archivo,sans-serif", "color": "#5F6270" }}>
-                  m.joseph@example.invalid · test account
+                  {v.userEmail}{v.isDemo ? ' · test account' : ''}
                 </div>
               </div>
               {v.isDemo ? (<>

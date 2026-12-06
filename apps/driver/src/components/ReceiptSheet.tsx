@@ -2,7 +2,7 @@ import React from 'react';
 import { Image, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { colors, fonts, radii } from '../theme';
 import { useApp } from '../state/AppState';
-import { currencyLabel as curLabel } from '../state/chargingFlow';
+import { currencyLabel as curLabel, receiptAvailable } from '../state/chargingFlow';
 
 export default function ReceiptSheet() {
   const { receipt, closeReceipt, goIssue, priceKwh, currencyLabel, formatMoney, live, liveDriver } = useApp();
@@ -40,10 +40,15 @@ export default function ReceiptSheet() {
               </View>
 
               <View style={styles.actionsRow}>
-                {live && sessionId ? (
+                {live && sessionId && receiptAvailable(receipt as never) ? (
                   <Pressable style={styles.secondaryBtn} onPress={() => void liveDriver.downloadReceipt(sessionId, `tropos-receipt-${receipt!.id}`)} accessibilityRole="button">
                     <Text style={styles.secondaryBtnText}>Download receipt</Text>
                   </Pressable>
+                ) : live ? (
+                  // Phase 6.6: no receipt until the payment is confirmed (a receipt says money was taken).
+                  <View style={[styles.secondaryBtn, { opacity: 0.5 }]} accessibilityState={{ disabled: true }} accessibilityLabel="Receipt available once the payment is confirmed">
+                    <Text style={styles.secondaryBtnText}>Receipt after payment</Text>
+                  </View>
                 ) : (
                   <View style={[styles.secondaryBtn, { opacity: 0.5 }]} accessibilityState={{ disabled: true }}>
                     <Text style={styles.secondaryBtnText}>Email receipt</Text>

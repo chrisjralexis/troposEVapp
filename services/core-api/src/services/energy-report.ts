@@ -2,7 +2,7 @@
 //   performance (monthly / custom period), annual (adds month-by-month trend), maintenance, inspection.
 // Every figure carries its provenance and method; the data basis (synthetic / mixed / received) is stated
 // on the cover, never assumed. Recommendations are advisory and say why, what data, assumptions and limits.
-import { formatMoney, KPI_METHODS, type EnergySiteSummaryDto, type KpiValue, DEFAULT_TIMEZONE } from '@tropos/shared';
+import { formatMoney, KPI_METHODS, type EnergySiteSummaryDto, type KpiValue, DEFAULT_TIMEZONE, csvCell } from '@tropos/shared';
 
 export type ReportKind = 'performance' | 'annual' | 'maintenance' | 'inspection';
 export type DataBasis = 'none' | 'synthetic' | 'mixed' | 'measured';
@@ -198,7 +198,7 @@ ${basis === 'measured' ? '<p class="sub">Telemetry was received from the site in
 
 export function reportCsv(r: ReportInput): string {
   const s = r.site;
-  const q = (v: unknown) => { const t = String(v ?? ''); return /[",\n]/.test(t) || /^[=+\-@]/.test(t) ? `"${t.replace(/^([=+\-@])/, "'$1").replace(/"/g, '""')}"` : t; };
+  const q = csvCell; // shared formula-safe encoder (Phase 6.6)
   const lines: unknown[][] = [
     [`# Tropos Energy ${TITLES[r.kind ?? 'performance'].toLowerCase()} (data basis: ${r.dataBasis ?? 'synthetic'})`],
     ['site_id', s.id], ['site', s.name], ['period_from', s.period.from], ['period_to', s.period.to], ['timezone', r.timezone ?? DEFAULT_TIMEZONE], ['dc_kwp', s.dcKwp],

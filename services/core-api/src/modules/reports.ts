@@ -1,6 +1,6 @@
 import type { Hono } from 'hono';
 import { z } from 'zod';
-import { avoidedTransportKg, CURRENCY_MINOR_DIGITS, fromMinor, MIN_AGGREGATE_GROUP, money, type CurrencyCode, type Money } from '@tropos/shared';
+import { avoidedTransportKg, CURRENCY_MINOR_DIGITS, fromMinor, MIN_AGGREGATE_GROUP, money, type CurrencyCode, type Money, csvCell } from '@tropos/shared';
 import type { Deps, Env } from './common';
 import { audit, num, queryParams, requireAuth, localStart, localMonthStart } from './common';
 import { ctxFor, hasPerm } from '../auth/principal';
@@ -170,7 +170,7 @@ export function registerHostReports(app: Hono<Env>, deps: Deps) {
       const amt = (m: unknown, mixed: unknown) => (m ? fromMinor(m as Money).toFixed(CURRENCY_MINOR_DIGITS[(m as Money).currency]) : mixed ? 'mixed currency' : '');
       const head = ['site_id', 'site', 'agreement', 'sessions', 'energy_kwh', 'currency', 'gross', 'net', 'vat', 'host_share_pct', 'host_share'];
       const csv = [head, ...sites.map((s) => [s.siteId, s.name, s.agreementRef, s.sessions ?? `<${s.suppressionThreshold}`, s.energyKwh ?? 'suppressed', s.currency ?? '', amt(s.gross, s.mixedCurrency), amt(s.net, s.mixedCurrency), amt(s.tax, s.mixedCurrency), s.hostSharePct, amt(s.hostShare, s.mixedCurrency)])]
-        .map((l) => l.map((v) => { const t = String(v); return /[",\n]/.test(t) || /^[=+\-@]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; }).join(',')).join('\r\n');
+        .map((l) => l.map(csvCell).join(',')).join('\r\n'); // Phase 6.6: quoting alone did not stop formulas
       return c.body('\ufeff' + csv + '\r\n', 200, { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': `attachment; filename="host-statement-${from.toISOString().slice(0, 10)}.csv"` });
     }
     return c.json(body0);

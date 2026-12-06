@@ -21,8 +21,8 @@ export function MixChart({ mix, period }: { mix: { technology: string; renewable
         <span className="row" style={{ gap: 6 }}><span style={{ width: 12, height: 12, borderRadius: 3, background: 'var(--fossil)' }} />Fossil fuel</span>
       </div>
       {table ? (
-        <table style={{ marginTop: 10 }}><thead><tr><th>Technology</th><th>Type</th><th className="num">MWh</th></tr></thead>
-          <tbody>{mix.map((m) => <tr key={m.technology}><td>{label(m.technology)}</td><td>{m.renewable ? 'Renewable' : 'Fossil fuel'}</td><td className="num">{m.mwh == null ? '—' : fmt(m.mwh)}</td></tr>)}</tbody></table>
+        <div className="table-scroll" tabIndex={0}><table style={{ marginTop: 10 }}><thead><tr><th>Technology</th><th>Type</th><th className="num">MWh</th></tr></thead>
+          <tbody>{mix.map((m) => <tr key={m.technology}><td>{label(m.technology)}</td><td>{m.renewable ? 'Renewable' : 'Fossil fuel'}</td><td className="num">{m.mwh == null ? '—' : fmt(m.mwh)}</td></tr>)}</tbody></table></div>
       ) : (
         <div role="img" aria-label={`Generation by technology in ${period}: ${mix.map((m) => `${label(m.technology)} ${m.mwh == null ? 'unavailable' : fmt(m.mwh) + ' MWh'}`).join('; ')}`} style={{ display: 'grid', gap: 8, marginTop: 12 }}>
           {mix.map((m) => (
@@ -53,8 +53,8 @@ export function TrendChart({ trend: all }: { trend: { period: string; reGenerati
         <button onClick={() => setTable((x) => !x)} aria-pressed={table}>{table ? 'Show chart' : 'Show table'}</button>
       </div>
       {table || trend.length === 0 ? (
-        <table style={{ marginTop: 10 }}><thead><tr><th>Year</th><th className="num">Generation share</th><th className="num">Capacity share</th></tr></thead>
-          <tbody>{trend.map((t) => <tr key={t.period}><td>{t.period}</td><td className="num">{t.reGenerationShare == null ? '—' : `${t.reGenerationShare} %`}</td><td className="num">{t.reCapacityShare == null ? '—' : `${t.reCapacityShare} %`}</td></tr>)}</tbody></table>
+        <div className="table-scroll" tabIndex={0}><table style={{ marginTop: 10 }}><thead><tr><th>Year</th><th className="num">Generation share</th><th className="num">Capacity share</th></tr></thead>
+          <tbody>{trend.map((t) => <tr key={t.period}><td>{t.period}</td><td className="num">{t.reGenerationShare == null ? '—' : `${t.reGenerationShare} %`}</td><td className="num">{t.reCapacityShare == null ? '—' : `${t.reCapacityShare} %`}</td></tr>)}</tbody></table></div>
       ) : (
         <div role="img" aria-label={`Renewable generation share: ${trend.map((t) => `${t.period} ${t.reGenerationShare == null ? 'unavailable' : t.reGenerationShare + ' %'}`).join('; ')}`}
           style={{ display: 'flex', alignItems: 'flex-end', gap: 18, height: 160, marginTop: 14, borderBottom: '1px solid var(--line)', paddingLeft: 4 }}>

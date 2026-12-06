@@ -104,7 +104,7 @@ test('favourites are saved to the account and survive a reload (and appear in th
   await request.post(`${API}/v1/me/favourites`, { headers: { authorization: `Bearer ${token}` }, data: { siteId: 'reap-grand-anse', favourite: false } });
   await signIn(page);
   await page.getByText('Map', { exact: true }).last().click();
-  await page.getByRole('button', { name: /^REAP Charge · Grand Anse,/ }).first().click();
+  await page.getByRole('button', { name: /REAP Charge · Grand Anse.*Camerhogne Park/ }).first().click();
   await page.getByRole('button', { name: 'Add to favourites' }).click();
   await expect(page.getByRole('button', { name: 'Remove from favourites' })).toBeVisible();
   await expect.poll(async () => (await (await request.get(`${API}/v1/me/favourites`, { headers: { authorization: `Bearer ${token}` } })).json()).siteIds).toContain('reap-grand-anse');

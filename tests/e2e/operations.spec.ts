@@ -58,6 +58,32 @@ test('operator refunds a dispute from meter evidence; decision is final', async 
   await expect(page.getByText(/processed through the payment outbox/)).toBeVisible({ timeout: 10_000 });
 });
 
+test('Phase 6.6: after a money action, the screen is marked "updating" and further money actions wait for the reload', async ({ page }) => {
+  // Self-contained: the first disputes load shows its first case as undecided (other tests may have decided it in the
+  // shared database); the decision is answered locally; the reload that follows the decision is held.
+  let release!: () => void; const held = new Promise<void>((ok) => { release = ok; });
+  let loads = 0;
+  await page.route(/\/api\/v1\/support\/cases\?kind=disputes/, async (r) => {
+    if (++loads === 1) { const res = await r.fetch(); const j = await res.json(); if (j.data?.[0]) Object.assign(j.data[0], { decision: null, state: 'open' }); await r.fulfill({ response: res, json: j }); return; }
+    await held; await r.continue().catch(() => {});
+  });
+  await page.route(/\/api\/v1\/support\/cases\/[^/]+\/decision$/, (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ id: 'x', decision: 'refund', state: 'resolved', refundId: null }) }));
+  await page.goto(`${OPS}/?role=operator`);
+  await signedIn(page);
+  await page.getByRole('button', { name: /^Refunds/ }).first().click();
+  await page.getByRole('button', { name: /^Refund in full/ }).click();
+  await page.getByRole('button', { name: /Confirm and notify/ }).click();
+  await expect(page.getByTestId('data-notice')).toContainText('Updating from Tropos Core');
+  // A second money action while the reload is outstanding is paused, not sent.
+  let sent = 0; page.on('request', (r) => { if (/\/decision$/.test(r.url()) && r.method() === 'POST') sent++; });
+  const btn = page.getByRole('button', { name: /^Refund in full/ });
+  if (await btn.count()) { await btn.click(); await page.getByRole('button', { name: /Confirm and notify/ }).click().catch(() => {}); }
+  await expect(page.getByText(/Wait for the update before acting/)).toBeVisible();
+  expect(sent).toBe(0);
+  release();
+  await expect(page.getByTestId('data-notice')).not.toContainText('Updating from Tropos Core', { timeout: 15_000 });
+});
+
 test('fleet manager changes a departure; readiness comes from Tropos Core and marks stale telemetry', async ({ page }) => {
   await page.goto(`${OPS}/?role=fleet`);
   await signedIn(page);
@@ -313,12 +339,31 @@ test('Phase 6.5: live exports carry Tropos Core values and provenance; a screen 
   const [dl] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Export CSV' }).click()]);
   const text = await (await import('node:fs')).promises.readFile((await dl.path())!, 'utf8');
   expect(text).toMatch(/Source,"?Tropos Core \(demo\)/);
+  // Phase 6.6: the grid report now exports its measured hourly profile; a screen without a live export shows the
+  // button disabled with the reason (it used to be enabled and only refuse when pressed).
   await page.goto(`${OPS}/?role=ministry&view=grid`);
   await signedIn(page);
-  let downloaded = false; page.on('download', () => { downloaded = true; });
-  await page.getByRole('button', { name: 'Export CSV' }).click();
-  await expect(page.getByText(/no export from Tropos Core data yet/)).toBeVisible();
-  expect(downloaded).toBe(false);
+  const [g] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Export CSV' }).click()]);
+  expect(await (await import('node:fs')).promises.readFile((await g.path())!, 'utf8')).toMatch(/Hour \(local\),Average public charging load \(kW\)/);
+  await page.goto(`${OPS}/?role=admin&view=approvals`);
+  await signedIn(page);
+  await expect(page.getByRole('button', { name: 'Export CSV' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Export CSV' })).toHaveAccessibleDescription(/not available for this screen/);
+});
+
+test('Phase 6.6: exported CSV never runs a formula typed by a user (CSV injection)', async ({ page }) => {
+  await page.route(/\/api\/v1\/support\/cases$/, async (r) => {
+    const res = await r.fetch(); const j = await res.json();
+    if (j.data?.[0]) j.data[0] = { ...j.data[0], category: 'charging', requestedAmountMinor: null, description: '=HYPERLINK("http://example.invalid","click")', reporter: '+cmd|calc' };
+    await r.fulfill({ response: res, json: j });
+  });
+  await page.goto(`${OPS}/?role=operator&view=support`);
+  await signedIn(page);
+  const [d] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Export CSV' }).click()]);
+  const text = await (await import('node:fs')).promises.readFile((await d.path())!, 'utf8');
+  expect(text).toContain(`'=HYPERLINK`);
+  expect(text).toContain(`'+cmd|calc`);
+  expect(text).not.toMatch(/(^|,)"?=HYPERLINK/m);
 });
 
 test('Phase 6.5: unavailable subscription plans do not crash the platform console', async ({ page }) => {
@@ -462,4 +507,15 @@ test('Phase 6.2: an unknown payment outcome goes through a reconciliation case; 
   await signedIn(page);
   await page.getByRole('button', { name: /^Payment reconciliation/ }).first().click();
   await expect(page.getByRole('table', { name: 'Reconciliation cases' })).toContainText('RESOLVED');
+});
+
+test('Phase 6.6: the account button and menu name the person signed in, never the design sample', async ({ page }) => {
+  await page.goto('http://127.0.0.1:3000/?role=operator&view=op-overview');
+  await expect(page.getByTestId('data-notice')).toContainText(/Tropos Core/, { timeout: 20_000 });
+  const btn = page.getByRole('button', { name: /account menu for/ });
+  await expect(btn).not.toHaveAccessibleName(/Marcia Joseph/);
+  await btn.click();
+  const menu = page.getByRole('menu', { name: 'Account' });
+  await expect(menu).toContainText('operator@example.invalid');
+  await expect(menu).not.toContainText('Marcia Joseph');
 });
