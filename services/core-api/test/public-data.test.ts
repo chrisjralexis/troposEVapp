@@ -202,8 +202,10 @@ describe('Phase 6.7: licensing per use, attribution, comparison', () => {
     // Unauthorised redistribution attempts: every customer-facing route, asked for this indicator by name.
     for (const path of ['/v1/public-data/observations?territory=GD&indicator=EG.ELC.RNEW.ZS', '/v1/public-data/observations?territory=GD&history=1',
       '/v1/public-data/profile?territory=GD&indicator=EG.ELC.RNEW.ZS&history=1', '/v1/public-data/observations.csv?territory=GD',
-      '/v1/public-data/compare?indicator=EG.ELC.RNEW.ZS&territories=GD,BB&series=1', '/v1/public-data/quality']) {
-      for (const who of [U.ministry, U.admin]) {
+      '/v1/public-data/compare?indicator=EG.ELC.RNEW.ZS&territories=GD,BB&series=1', '/v1/public-data/quality', '/v1/public-data/sources',
+      '/v1/public-data/solar-resource?territory=GD', '/v1/public-data/charging-sites?territory=GD']) {
+      // C.4.4: every product's users (Transition, Energy, Operations, Driver, platform), not only the ministry and admin.
+      for (const who of [U.ministry, U.admin, U.energyMgr, U.operator, U.driver, U.fleetMgr]) {
         const r = await h.req('GET', path, { as: who });
         expect(findDisclosures(r.json, RESTRICTED), path).toEqual([]);
       }
