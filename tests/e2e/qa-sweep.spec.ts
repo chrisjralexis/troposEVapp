@@ -68,6 +68,16 @@ async function inspect(page: Page, app: string, screen: string, width: number) {
         break;
       }
     }
+    // Content can overflow a box that itself fits (a long unbroken word): report the innermost such box.
+    if (!culprit) {
+      for (const e of Array.from(document.querySelectorAll('body *')).reverse()) {
+        const el = e as HTMLElement;
+        if (el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).overflowX === 'visible' && el.getBoundingClientRect().width > 0) {
+          culprit = `${el.tagName.toLowerCase()} content overflows its box (${el.clientWidth}px box, ${el.scrollWidth}px content, "${(el.textContent || '').trim().slice(0, 60)}")`;
+          break;
+        }
+      }
+    }
     return { sw: document.documentElement.scrollWidth, w, culprit };
   });
   if (o.sw > o.w + 1) findings.push({ app, screen, width, kind: 'overflow', detail: `content ${o.sw}px wide in a ${o.w}px viewport; widest: ${o.culprit}` });
