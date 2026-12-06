@@ -34,7 +34,7 @@ Test baseline (Phase 6.5 final run, same commit):
 | F | Time zones and regional formatting | **Done** (D66-10). Remaining, recorded: Energy chart default 'from' dates in UTC (at most one day, P3); subscription dates and the provider settlement day await owner decisions (D-13) |
 | G | Debt: CI action deprecations, advisories, types | **Done** (D66-11; CI green, no annotations) |
 | — | Screen inventory (docs/qa/screen-coverage.md) and exploratory browser run with console/network capture | **Done**. `qa-sweep.spec.ts`: 158 visits at 390 and 1440 px, 29 findings → 0 (D66-12, D66-13); now a regression gate |
-| — | Failure injection (HTTP codes, slow, offline, double submit) | |
+| — | Failure injection (HTTP codes, slow, offline, double submit) | **Done for HTTP codes, malformed bodies, proxy pages and network resets** (D66-14…16): `failure-matrix.spec.ts`, 10 failure kinds × Operations, Energy, Transition. Already covered elsewhere: 401 expiry, 503 partial outage (operations.spec), Driver offline and decline (driver-*.spec), double submit of money actions (server claims, 6.5/6.6 B). Slow responses: covered by the Phase 6.5 late-answer tests |
 | — | Cross-application workflows | |
 
 ## D. Energy regression coverage for the Phase 6.5 fixes

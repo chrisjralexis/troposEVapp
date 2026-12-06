@@ -351,7 +351,8 @@ export function EnergyApp() {
 
     // Phase 2
     loading: (!!token && portfolio.loading && !portfolio.data) || (!!siteId && site.loading && !site.data),
-    error: portfolio.error ?? site.error ?? '',
+    // Phase 6.6: say what could not be loaded, in plain words (failureText), not only the server's message.
+    error: portfolio.error ? `The portfolio could not be loaded. ${portfolio.error}` : site.error ? `This site could not be loaded. ${site.error}` : '',
     retry: () => { portfolio.reload(); site.reload(); },
     toast: ui.toast, toastDot: ui.toast?.tone === 'warn' ? '#E8A93B' : '#3FC59A',
     busy: ui.busy,

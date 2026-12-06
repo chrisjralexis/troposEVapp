@@ -2,7 +2,7 @@
 // Every figure comes from /v1/transition and is computed from PUBLISHED data with its numerator, denominator,
 // method and input status. Unavailable values show "—" with the reason. Synthetic data is labelled on every page.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { beginSignIn, completeSignIn, createBffSessionHolder, createTroposClient, TroposApiError, type KeyValueStore, type OidcSettings } from '@tropos/api-client';
+import { beginSignIn, completeSignIn, createBffSessionHolder, createTroposClient, failureText, TroposApiError, type KeyValueStore, type OidcSettings } from '@tropos/api-client';
 import { MixChart, TrendChart } from './charts';
 import { fmt, SeriesChart } from './analytics';
 import { authUnreachable, COVERAGE_TEXT, createLatest, PERIOD_RE, periodChoices, resolveAuth, type AuthState, type CoverageLevel } from './state';
@@ -51,10 +51,18 @@ function useLoad<T>(fn: (() => Promise<T>) | null, deps: unknown[]) {
     if (!fn) { setState({ loading: false }); return; }
     setState((s) => (keep ? { ...s, loading: true } : { loading: true }));
     fn().then((data) => { if (latest.current.isCurrent(ticket)) setState({ data, loading: false }); })
-      .catch((e) => { if (latest.current.isCurrent(ticket)) setState({ loading: false, error: errText(e) }); });
+      .catch((e) => { if (latest.current.isCurrent(ticket)) setState({ loading: false, error: failureText(e) }); });
   }, deps); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { run(); return () => latest.current.cancel(); }, [run]);
   return { ...state, reload: () => run(true) };
+}
+
+/** Phase 6.6: one rendering of "loading" and "could not load" for every panel. A failure is an alert with Try again;
+ *  it never reads as a loading message, and never as an empty result. */
+function Pending({ s, what }: { s: { error?: string; reload?: () => void }; what: string }) {
+  return s.error
+    ? <p className="banner" role="alert">Could not load {what}. {s.error}{s.reload ? <> <button onClick={s.reload}>Try again</button></> : null}</p>
+    : <p className="sub" role="status">Loading {what}…</p>;
 }
 
 export function TransitionApp() {
@@ -151,7 +159,7 @@ function SignIn({ auth, onSignIn, onRetry }: { auth: AuthState; onSignIn: (email
   return (
     <main className="tt-main" style={{ maxWidth: 720 }}>
       <div className="card">
-        <div className="tt-brand"><b>Tropos Transition</b><span>Energy Transition &amp; Climate Intelligence</span></div>
+        <div className="tt-brand"><h1 className="tt-brand-title">Tropos Transition</h1><span>Energy Transition &amp; Climate Intelligence</span></div>
         <p className="sub">For governments, utilities, regulators and regional institutions. Data is isolated by country and released only through review and approval.</p>
         {auth.error ? <p className="banner" role="alert">{auth.error}</p> : null}
         {auth.mode === null ? (auth.retryable ? <button onClick={onRetry}>Try again</button> : null)
@@ -192,7 +200,7 @@ function Dashboard({ client, code }: { client: Client; code: string }) {
   const selector = (
     <label>Period<select value={period || d.data?.period || ''} onChange={(e) => setPeriod(e.target.value)} disabled={!choices.length}>
       {choices.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}</select></label>);
-  if (d.error) return <div className="card"><div className="row" style={{ justifyContent: 'flex-end' }}>{selector}</div><p className="sub" role="alert">{d.error}</p></div>;
+  if (d.error) return <div className="card"><div className="row" style={{ justifyContent: 'flex-end' }}>{selector}</div><Pending s={d} what="the dashboard" /></div>;
   if (!d.data) return <div className="card"><div className="row" style={{ justifyContent: 'space-between' }}><p className="sub" role="status">Loading {code}{period ? ` · ${period}` : ''}…</p>{selector}</div></div>;
   const x = d.data;
   const tile = (k: string, label: string) => {
@@ -264,7 +272,7 @@ function Analytics({ client, code }: { client: Client; code: string }) {
         {x ? <div className="sub" style={{ marginTop: 6 }}>{x.granularity === 'monthly' ? `${x.from} to ${x.to}` : `${x.from ?? '—'} to ${x.to ?? '—'}`} · {months.length} published month(s) available · {x.rules.join(' ')}</div> : null}
         {x ? <Basis b={x.dataBasis} /> : null}
       </section>
-      {d.error ? <p className="sub" role="alert">{d.error}</p> : !x ? <p className="sub" role="status">Loading analytics…</p> : pts.length === 0 ? <p className="sub">No published data in this range.</p> : (
+      {d.error || !x ? <Pending s={d} what="analytics" /> : pts.length === 0 ? <p className="sub">No published data in this range.</p> : (
         <>
           <SeriesChart id="an-share" title="Renewable share of generation" sub="% of net generation (re_generation_share@2.0). Battery discharge and imports excluded." unit="%" dp={1}
             points={pts.map((p) => ({ period: label(p), value: val(p, 're_generation_share'), note: why(p, 're_generation_share') }))} />
@@ -308,7 +316,7 @@ function Analytics({ client, code }: { client: Client; code: string }) {
 function Approvals({ client, code, notify }: { client: Client; code: string; notify: (m: string, t?: 'ok' | 'warn') => void }) {
   const d = useLoad<any>(() => client.request('GET', `/v1/transition/jurisdictions/${code}/methods`), [code]);
   const [f, setF] = useState({ key: 're_supply_share@1.0', institution: '', reference: '', evidenceRef: '', decidedOn: '', effectiveFrom: '' });
-  if (!d.data) return <section className="card"><p className="sub" role="status">{d.error ?? 'Loading approvals…'}</p></section>;
+  if (!d.data) return <section className="card"><Pending s={d} what="approvals" /></section>;
   const x = d.data;
   const propose = async () => {
     const sub = x.subjects.find((s: any) => `${s.subject}@${s.version}` === f.key);
@@ -349,7 +357,7 @@ function Approvals({ client, code, notify }: { client: Client; code: string; not
 
 function Quality({ client, code }: { client: Client; code: string }) {
   const d = useLoad<any>(() => client.request('GET', `/v1/transition/jurisdictions/${code}/quality`), [code]);
-  if (!d.data) return <section className="card"><p className="sub" role="status">{d.error ?? 'Loading data quality…'}</p></section>;
+  if (!d.data) return <section className="card"><Pending s={d} what="data quality" /></section>;
   const x = d.data, s = x.summary;
   const overdue = x.datasets.filter((r: any) => r.overdue);
   return (
@@ -382,7 +390,7 @@ function Quality({ client, code }: { client: Client; code: string }) {
 
 function Register({ client, code }: { client: Client; code: string }) {
   const d = useLoad<any>(() => client.request('GET', `/v1/transition/jurisdictions/${code}/register`), [code]);
-  if (!d.data) return <p className="sub" role="status">{d.error ?? 'Loading…'}</p>;
+  if (!d.data) return <Pending s={d} what="this section" />;
   const t = d.data.totals;
   return (
     <section className="card">
@@ -411,7 +419,7 @@ function Register({ client, code }: { client: Client; code: string }) {
 
 function Ndc({ client, code }: { client: Client; code: string }) {
   const d = useLoad<any>(() => client.request('GET', `/v1/transition/jurisdictions/${code}/ndc`), [code]);
-  if (!d.data) return <p className="sub" role="status">{d.error ?? 'Loading…'}</p>;
+  if (!d.data) return <Pending s={d} what="this section" />;
   return (
     <section className="card">
       <h2>NDC tracker</h2><Basis b={d.data.dataBasis} />
@@ -526,14 +534,14 @@ function DatasetTable({ client, rows, title, actions, loading, error }: { client
   const detail = useLoad<any>(open ? () => client.request('GET', `/v1/transition/submissions/${open}`) : null, [open]);
   return (
     <section className="card"><h2>{title}</h2>
-      {error ? <p className="sub" role="alert">{error}</p> : loading && rows.length === 0 ? <p className="sub" role="status">Loading…</p> : rows.length === 0 ? <p className="sub">Nothing here.</p> : (
+      {error || (loading && rows.length === 0) ? <Pending s={{ error }} what={title.toLowerCase()} /> : rows.length === 0 ? <p className="sub">Nothing here.</p> : (
         <div className="table-scroll" tabIndex={0}><table><thead><tr><th>Dataset</th><th>Kind</th><th>Year</th><th>Version</th><th>State</th><th>Data</th><th /></tr></thead>
           <tbody>{rows.map((d) => (
             <tr key={d.id}><td>{d.title}<div className="sub">{d.source}</div></td><td>{d.kind}</td><td>{d.period}</td><td>{d.version}</td><td><span className={`pill ${d.state === 'published' ? 'ok' : ''}`}>{d.state}</span></td>
               <td>{d.synthetic ? <span className="pill warn">SYNTHETIC</span> : 'submitted'}</td>
               <td className="row" style={{ border: 0 }}><button onClick={() => setOpen(open === d.id ? null : d.id)} aria-expanded={open === d.id}>{open === d.id ? 'Hide' : 'History'}</button>{actions?.(d)}</td></tr>))}</tbody></table></div>
       )}
-      {open && !detail.data ? <p className="sub" role="status">{detail.error ?? 'Loading history…'}</p> : null}
+      {open && !detail.data ? <Pending s={detail} what="the history" /> : null}
       {open && detail.data ? (
         <div style={{ marginTop: 12 }}><b>Decision history</b>
           <ol className="sub">{detail.data.history.map((h: any, i: number) => <li key={i}>{h.to} · {h.role}{h.actorIsYou ? ' (you)' : ''} · {new Date(h.at).toLocaleString('en-GB')}{h.note ? ` — ${h.note}` : ''}</li>)}</ol>
@@ -624,7 +632,7 @@ function Reports({ client, code, bearer }: { client: Client; code: string; beare
           <ul className="sub">{r.data.datasets.map((d: any) => <li key={d.id}>{d.title} · v{d.version} · {d.source} · {d.approvals.map((a: any) => `${a.step} by ${a.role}`).join(', ')}{d.release?.manifestSha256 ? <> · release manifest <span className="mono">{d.release.manifestSha256.slice(0, 12)}…</span></> : ' · no release manifest (published before manifests were recorded)'}</li>)}</ul>
           <p className="sub print-only">{r.data.disclaimer}</p>
         </>
-      ) : <p className="sub">{r.error ?? 'Loading…'}</p>}
+      ) : <Pending s={r} what="this report" />}
     </section>
     <section className="card no-print" aria-label="Report downloads"><h2>Reports and exports</h2>
       <p className="sub">Each download is limited to this jurisdiction, is recorded in the audit log and ends with its data basis and disclaimer. Unknown values are left empty, never 0.</p>
@@ -642,7 +650,7 @@ function Reports({ client, code, bearer }: { client: Client; code: string; beare
       {hist.data ? <div className="table-scroll" tabIndex={0}><table><thead><tr><th>Period</th><th>Dataset</th><th>Version</th><th>State</th><th>Manifest</th><th></th></tr></thead>
         <tbody>{hist.data.releases.map((x: any) => <tr key={x.datasetId}><td>{x.period}</td><td>{x.title}{x.synthetic ? <> <span className="pill warn">SYNTHETIC</span></> : null}</td><td>v{x.version}</td><td>{x.state}</td>
           <td>{x.legacy ? <span className="sub">Legacy: no manifest</span> : <><span className="mono">{x.manifestSha256.slice(0, 12)}…</span> {x.verified ? <span className="pill ok">verified</span> : <span className="pill warn">hash mismatch</span>}</>}</td>
-          <td>{x.legacy ? null : <button onClick={() => save(`/v1/transition/releases/${x.datasetId}`, `tropos-release-${x.datasetId}.json`)}>Manifest</button>}</td></tr>)}</tbody></table></div> : <p className="sub">{hist.error ?? 'Loading…'}</p>}
+          <td>{x.legacy ? null : <button onClick={() => save(`/v1/transition/releases/${x.datasetId}`, `tropos-release-${x.datasetId}.json`)}>Manifest</button>}</td></tr>)}</tbody></table></div> : <Pending s={hist} what="the release history" />}
     </section>
     <section className="card no-print" aria-label="Public release page"><h2>Public release page <span className="pill">disabled</span></h2>
       <p className="sub">Design only. A public page would show the published indicators, their data basis, method versions and release hashes, with no row-level data and no names. It stays disabled until the jurisdiction's institutions decide to publish, agree what appears and where it is hosted (docs/72-transition-reporting.md).</p>
@@ -670,7 +678,7 @@ function Regional({ client }: { client: Client }) {
               ? <tr key={j.jurisdiction}><td>{j.name}{j.synthetic ? <> <span className="pill warn">SYNTHETIC</span></> : null}</td><td>{v(j.reGenerationShare)}</td><td>{v(j.reCapacityShare)}</td><td>{v(j.fossilGenerationShare)}</td><td>{v(j.evStock)}</td><td className="sub">{j.compatibility ? <>{j.compatibility.boundary.join(', ')} · {j.compatibility.periodBasis} · generation share v{j.compatibility.methods.re_generation_share ?? '—'}</> : '—'}</td></tr>
               : <tr key={j.jurisdiction}><td>{j.name}</td><td colSpan={5} className="sub">{j.reason}</td></tr>)}</tbody></table></div>
         </>
-      ) : <p className="sub">{r.error ?? 'Loading…'}</p>}
+      ) : <Pending s={r} what="this report" />}
     </section>
   );
 }

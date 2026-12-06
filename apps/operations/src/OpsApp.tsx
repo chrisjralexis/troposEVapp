@@ -8,7 +8,7 @@ import { toCsv } from '@tropos/shared';
 import { Component } from 'react';
 import { Template } from './Template';
 import { navFor, screenTitle } from './model/screens';
-import { TroposApiError } from '@tropos/api-client';
+import { failureText, TroposApiError } from '@tropos/api-client';
 import { applyLive, fetchCapabilities, AUTH, clientFor, initAuth, loadLive, rolesFor, signIn, signOut, ROLE_ACCOUNTS, type Live, type LiveExtras, type Role } from './live';
 import { SignIn } from './SignIn';
 import { CoreUnavailable } from './CoreUnavailable';
@@ -297,7 +297,7 @@ export class OpsApp extends Component<OpsProps, any> {
       this.setState({ authChecked: true });
       this.loadRole(role);
     } catch (e) {
-      this.setState({ authChecked: true, liveStatus: { ...this.state.liveStatus, [role]: 'offline' }, liveErr: { ...this.state.liveErr, [role]: this.apiError(e) } });
+      this.setState({ authChecked: true, liveStatus: { ...this.state.liveStatus, [role]: 'offline' }, liveErr: { ...this.state.liveErr, [role]: failureText(e) } });
     }
   }
   isDemo() { return !this.liveMode() || AUTH.profile === 'demo'; }
@@ -319,12 +319,14 @@ export class OpsApp extends Component<OpsProps, any> {
         // so a late answer cannot bring it back; a 403 is scoped to this role (model/live-state.ts afterLoadFailure).
         const kind = authFailureKind(e);
         if (kind === 'expired') this._loads.invalidateAll();
-        this.setState((st) => { const n = afterLoadFailure(kind, r, st.live, st.liveStatus); return { live: n.live as typeof st.live, liveStatus: n.status as typeof st.liveStatus, liveErr: { ...st.liveErr, [r]: this.apiError(e) } }; });
+        this.setState((st) => { const n = afterLoadFailure(kind, r, st.live, st.liveStatus); return { live: n.live as typeof st.live, liveStatus: n.status as typeof st.liveStatus, liveErr: { ...st.liveErr, [r]: failureText(e) } }; });
       });
   }
+  /** Text for a failed action. Validation and conflict answers (400/409/422) keep the server's specific message
+   *  ("already decided", "amount exceeds…"); everything else uses the shared plain description (Phase 6.6). */
   apiError(e: unknown) {
-    if (e instanceof TroposApiError) return `${e.message}${e.correlationId ? ' (ref ' + String(e.correlationId).slice(0, 8) + ')' : ''}`;
-    return 'Tropos Core could not be reached. Check the API is running (npm run dev:api).';
+    if (e instanceof TroposApiError && [400, 409, 422].includes(e.status)) return `${e.message}${e.correlationId ? ' (ref ' + String(e.correlationId).slice(0, 8) + ')' : ''}`;
+    return failureText(e);
   }
 
 

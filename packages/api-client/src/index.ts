@@ -8,9 +8,30 @@ import type {
 } from '@tropos/shared';
 
 export class TroposApiError extends Error {
-  constructor(public status: number, public code: ErrorCode | 'network' | 'timeout', message: string, public correlationId?: string, public details?: unknown) {
+  /** `invalid_response`: the server answered, but the body could not be read (Phase 6.6). `retryAfterSeconds`: from a
+   *  429/503 `Retry-After` header, when the server sent one. */
+  constructor(public status: number, public code: ErrorCode | 'network' | 'timeout' | 'invalid_response', message: string, public correlationId?: string, public details?: unknown, public retryAfterSeconds?: number) {
     super(message);
     this.name = 'TroposApiError';
+  }
+}
+
+/** One plain-language description of a failed request, shared by the web applications (Phase 6.6), so the same
+ *  failure reads the same everywhere and never as "nothing here". The reference lets support find the request. */
+export function failureText(e: unknown): string {
+  if (!(e instanceof TroposApiError)) return 'Something went wrong in this page. Reload to try again.';
+  const ref = e.correlationId ? ` (ref ${e.correlationId.slice(0, 8)})` : '';
+  const wait = e.retryAfterSeconds ? `Wait ${e.retryAfterSeconds} seconds, then try again.` : 'Wait a moment, then try again.';
+  switch (true) {
+    case e.code === 'network': return 'Tropos Core could not be reached. Check the connection, then try again.';
+    case e.code === 'timeout': return 'Tropos Core did not answer in time. Try again.';
+    case e.code === 'invalid_response': return `Tropos Core sent a response that could not be read. Try again; if it repeats, report it${ref}.`;
+    case e.status === 403: return `Your account does not have access to this${ref}.`;
+    case e.status === 404: return `Not found, or not shared with your account${ref}.`;
+    case e.status === 409: return `This changed while you were working. Try again to load the latest${ref}.`;
+    case e.status === 429: return `Too many requests. ${wait}`;
+    case e.status >= 500: return `Tropos Core is temporarily unavailable. ${wait}${ref}`;
+    default: return `${e.message}${ref}`;
   }
 }
 
@@ -94,13 +115,18 @@ export function createTroposClient(opts: ClientOptions) {
     }
     const text = await res.text();
     const isJson = (res.headers.get('content-type') ?? '').includes('json');
-    const json = text && isJson ? JSON.parse(text) : text || null;
+    let json: unknown;
+    try { json = text && isJson ? JSON.parse(text) : text || null; } catch {
+      // A truncated or corrupted body is reported as such, never as "cannot reach" and never as an empty result.
+      throw new TroposApiError(res.status, 'invalid_response', 'Tropos Core sent a response that could not be read');
+    }
     if (res.status === 401 && opts.onUnauthorized && !retried && !path.startsWith('/v1/auth/')) {
       if (await opts.onUnauthorized()) return call<T>(method, path, body, true);
     }
     if (!res.ok) {
       const err = (json as ApiError | null)?.error;
-      throw new TroposApiError(res.status, err?.code ?? 'internal', err?.message ?? `HTTP ${res.status}`, err?.correlationId, err?.details);
+      const ra = Number(res.headers.get('retry-after'));
+      throw new TroposApiError(res.status, err?.code ?? 'internal', err?.message ?? `HTTP ${res.status}`, err?.correlationId, err?.details, Number.isFinite(ra) && ra > 0 ? ra : undefined);
     }
     return json as T;
   }

@@ -7,6 +7,7 @@
 //   - after sign-out (no token, no key) or an account switch (new token, new key) nothing from before is shown.
 // Backend authorisation stays authoritative; this only stops the client from displaying the wrong thing.
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { failureText } from '@tropos/api-client';
 
 /** Latest-request-wins: begin() returns a ticket that is valid until a newer begin() or invalidate(). */
 export class RequestGate {
@@ -35,7 +36,7 @@ export function useLoad<T>(fn: (() => Promise<T>) | null, deps: unknown[]) {
     setSt((s) => (s.key === key ? { ...s, loading: true } : { key, loading: true }));
     fn().then((data) => { if (current()) setSt({ key, data, loading: false, loadedAt: new Date().toISOString() }); })
       // A failed reload of the SAME key keeps its data (shown with the error); a different key never inherits data.
-      .catch((e) => { if (current()) setSt((s) => ({ key, data: s.key === key ? s.data : undefined, loading: false, error: e instanceof Error ? e.message : 'Request failed' })); });
+      .catch((e) => { if (current()) setSt((s) => ({ key, data: s.key === key ? s.data : undefined, loading: false, error: failureText(e) })); });
   }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { run(); const g = gate.current; return () => g.invalidate(); }, [run]);
   return { ...visible(st, key), reload: run };
