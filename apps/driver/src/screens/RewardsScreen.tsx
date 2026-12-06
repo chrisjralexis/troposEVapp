@@ -127,7 +127,7 @@ const styles = StyleSheet.create({
   loyaltyFooter: { marginTop: 9, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
   loyaltyFooterText: { fontFamily: fonts.archivo.regular, fontSize: 12.5, color: colors.textFaint },
   hero: { backgroundColor: colors.tealDeep, borderRadius: 16, padding: 18 },
-  heroEyebrow: { color: colors.textMuted },
+  heroEyebrow: { color: colors.textOnDarkMuted }, // C.3: on the dark hero (was textMuted, 2.4:1)
   heroAmountRow: { marginTop: 12, flexDirection: 'row', alignItems: 'flex-end', gap: 8 },
   heroAmount: { fontFamily: fonts.mono.semibold, fontSize: 40, lineHeight: 42, color: colors.lime },
   heroCurrency: { fontFamily: fonts.archivo.medium, fontSize: 13, color: colors.textOnDarkMuted, paddingBottom: 5 },

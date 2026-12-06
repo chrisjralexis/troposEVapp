@@ -5,7 +5,9 @@
 - Claude phases 6.x: the phase reports;
 - this programme (C.2.2 onwards).
 
-**Branch:** `feature/tropos-c2.2-core-remediation`, from handover `4144e5e`.
+**Branches:**
+- C.2.2: `feature/tropos-c2.2-core-remediation`, from handover `4144e5e`;
+- C.3: `feature/tropos-c3-driver`, from `137d762`.
 
 **Status values:**
 - **Fixed:** corrected, with a regression test.
@@ -29,6 +31,26 @@
 | C2-WF-01 | High (workflow) | No customer fleet-vehicle creation (404); 20 vehicles needed SQL | **Fixed** | `/v1/fleet/vehicles` + edit, archive, CSV import, Operations panels (`7a01247`) | `c22-fleet-onboarding.test.ts` (20 accepted, 21st refused); runner registers via API; e2e `C.2.2D` |
 | QA-H-01 | Low (harness) | Runners failed on a fresh checkout (missing `generated-artifacts/`) | **Fixed** | `mkdir` in runners (`6543956`) | runners exit 2/0 instead of 1 |
 | QA-H-02 | Medium (harness) | A blocked required workflow exited 0 (could read as passing) | **Fixed** | blocked counts as failing (`7a01247`) | C.2 runner exit code |
+
+## C.3 defects (detail in `phase-c3-defects.md`)
+
+| ID | Severity | Summary | Status | Regression evidence |
+|---|---|---|---|---|
+| DRV-01 | High (crash) | Driver map crashed on an unknown network code | **Fixed** | `network-fallback.test.ts` |
+| CI-DOCKER-01 | High (release) | Operations container imported a file the image lacks | **Fixed** | server tests; CI Docker smoke |
+| E2E-C2-01 | Low (test) | Browser test asserted the old onboarding gap | **Fixed** | `operations-phase-c2.spec.ts` |
+| FLT-01 | Medium | Archived vehicles still counted and assignable | **Fixed** | `c3-fleet-lifecycle.test.ts` |
+| FLT-02 | Medium | Vehicle archivable mid-charge | **Fixed** | `c3-fleet-lifecycle.test.ts` |
+| FLT-03 | Medium | CSV dry run silent on licence headroom | **Fixed** | `c3-fleet-lifecycle.test.ts` |
+| INV-01 | High (security) | Invitation not single use under concurrency; revoke race misreported | **Fixed** | `c3-invitations.test.ts` (PGlite, PostgreSQL) |
+| INV-02 | High (security) | OIDC acceptance not bound to the invited e-mail; subject could be attached to another account | **Fixed** | `oidc.test.ts` |
+| DRV-02 | Medium (data honesty) | Live Driver analytics showed design figures tagged MEASURED | **Fixed** | e2e `driver.spec.ts` (DRV-02) |
+| A11Y-C3-01 | Medium | Contrast 2.38:1 on two Driver hero labels | **Fixed** | QA sweep gate |
+| A11Y-C3-02 | Medium | Notification card spoken name omitted visible text | **Fixed** | QA sweep gate |
+| UX-01 | Low | "Help & contact" has no help content | **Open** (owner to supply support channel) | — |
+| A11Y-768-01 | Medium | Energy calendar day cells below target size at 768 px (axe `target-size`, 4 screens) | **Open** (C.4/C.5) | QA sweep with `QA_SWEEP_WIDTHS` including 768 |
+| A11Y-768-02 | Medium | Energy equipment screen: scrollable region not keyboard-focusable at 768 px | **Open** (C.5) | same |
+| A11Y-768-03 | Medium | Transition analytics share chart: scrollable region not keyboard-focusable at 768 px | **Open** (C.4) | same |
 
 ## Decisions required from the owner
 

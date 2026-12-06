@@ -156,6 +156,18 @@ test('live build: deferred features are labelled as not available in the beta', 
   await expect(page.getByText('NOT AVAILABLE IN THE BETA')).toBeVisible();
 });
 
+test('live build: analytics sample figures are tagged SAMPLE, never MEASURED or ESTIMATED (C.3 DRV-02)', async ({ page }) => {
+  await signIn(page, 'http://127.0.0.1:8081/');
+  await page.getByText('Account', { exact: true }).click();
+  await page.getByText('Garage', { exact: true }).click();
+  await page.getByText('Open my EV', { exact: true }).click();
+  await page.getByText('Driving and charging analytics', { exact: true }).click();
+  await expect(page.getByText('NOT AVAILABLE IN THE BETA')).toBeVisible();
+  await expect(page.getByText('SAMPLE', { exact: true }).first()).toBeVisible();
+  await expect(page.getByText('MEASURED', { exact: true })).toHaveCount(0);
+  await expect(page.getByText('ESTIMATED', { exact: true })).toHaveCount(0);
+});
+
 test('live build offline: the saved charger list shows its age and never current availability', async ({ page }) => {
   await signIn(page, 'http://127.0.0.1:8081/');
   await expect(page.getByText('SANDBOX', { exact: true })).toBeVisible();
