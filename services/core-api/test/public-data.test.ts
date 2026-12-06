@@ -3,6 +3,7 @@
 import { createHash } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ingestWorldBankBundle } from '../src/services/public-data';
+import { findDisclosures, numericTokens } from './disclosure';
 import { harness, U } from './helpers';
 
 let h: Awaited<ReturnType<typeof harness>>;
@@ -23,6 +24,7 @@ const meta = (i: string, licence: string | null, provider = 'Synthetic statistic
 const bundle = (requests: unknown[]) => ({ kind: 'tropos.public-data.snapshot', sourceId: 'worldbank.wdi', createdAt: at, requests });
 const ingest = (b: unknown, o: { expectSha256?: string; sha256?: string } = {}) => h.deps.db.sys((q) => ingestWorldBankBundle(q, b, { mode: 'fixture', ...o }));
 const sys = (sql: string, p: unknown[] = []) => h.deps.db.sys((q) => q.query<any>(sql, p)).then((r) => r.rows);
+const RESTRICTED = [4.25, 8.5]; // the IEA-derived fixture values below
 const IEA = 'IEA Energy Statistics Data Browser, International Energy Agency (IEA), uri: https://www.iea.org/, publisher: International Energy Agency (IEA)';
 
 describe('Phase 6.7: public-data ingestion (synthetic fixtures)', () => {
@@ -203,9 +205,16 @@ describe('Phase 6.7: licensing per use, attribution, comparison', () => {
       '/v1/public-data/compare?indicator=EG.ELC.RNEW.ZS&territories=GD,BB&series=1', '/v1/public-data/quality']) {
       for (const who of [U.ministry, U.admin]) {
         const r = await h.req('GET', path, { as: who });
-        expect(JSON.stringify(r.json), path).not.toMatch(/4\.25|8\.5/);
+        expect(findDisclosures(r.json, RESTRICTED), path).toEqual([]);
       }
     }
+    // Admin ingestion diagnostics: a conflicting restricted value is reported without either value (C.4.0).
+    const conflict = await ingest(bundle([meta('EG.ELC.RNEW.ZS', 'CC BY-4.0', IEA), resp('GD', 'EG.ELC.RNEW.ZS', '2099-01-01', [['2097', 5.75]])]));
+    expect(conflict.conflicts).toBe(1);
+    expect(findDisclosures(conflict, [...RESTRICTED, 5.75])).toEqual([]);
+    expect(String(conflict.report.errors)).toMatch(/EG\.ELC\.RNEW\.ZS GD 2097: version 2099-01-01 differs from the recorded value/);
+    const q = await h.req('GET', '/v1/public-data/quality', { as: U.admin });
+    expect(findDisclosures(q.json, [...RESTRICTED, 5.75]), 'admin quality and run list').toEqual([]);
     expect((await h.req('GET', '/v1/public-data/compare?indicator=EG.ELC.RNEW.ZS&territories=GD,BB', { as: U.ministry })).status).toBe(404);
     // The screen still names it as a reference, with the IEA as original provider and the reason.
     const prof = await h.req('GET', '/v1/public-data/profile?territory=GD&indicator=EG.ELC.RNEW.ZS', { as: U.ministry });
@@ -290,5 +299,19 @@ describe('Phase 6.7: licensing per use, attribution, comparison', () => {
     const before = (await sys(`SELECT (SELECT count(*) FROM charging_sessions)::int AS s, (SELECT count(*) FROM energy_intervals)::int AS e`))[0];
     await ingest(bundle([meta('EG.ELC.ACCS.ZS', 'CC BY-4.0'), resp('BB', 'EG.ELC.ACCS.ZS', '2099-10-01', [['2096', 97]])]));
     expect((await sys(`SELECT (SELECT count(*) FROM charging_sessions)::int AS s, (SELECT count(*) FROM energy_intervals)::int AS e`))[0]).toEqual(before);
+  });
+});
+
+describe('C.4.0: the restricted-value detector is structural, not a substring match', () => {
+  it('a timestamp with similar digits is not a disclosure (the CI #292 false positive)', () => {
+    const fp = { retrievedAt: '2026-12-06T20:28:08.599Z', finishedAt: '2026-12-06 20:28:58.5', note: 'run at 2026-12-06T08:05:04.25Z', id: 18.5, pct: 8.55, n: 84.25 };
+    expect(findDisclosures(fp, [4.25, 8.5])).toEqual([]);
+    expect(numericTokens('2026-12-06T20:28:08.599Z')).toEqual([]);
+  });
+  it('genuine disclosures are found as numbers, in messages and in CSV cells', () => {
+    expect(findDisclosures({ observations: [{ value: 8.5 }] }, [4.25, 8.5])).toEqual(['$.observations[0].value = 8.5']);
+    expect(findDisclosures({ errors: ['GD 2097: recorded with value 4.25; this bundle says 5'] }, [4.25])).toEqual(['$.errors[0] contains 4.25']);
+    expect(findDisclosures('territory,indicator,period,value\r\nGD,EG.ELC.RNEW.ZS,2097,8.5\r\n', [8.5])).toEqual(['$ contains 8.5']);
+    expect(findDisclosures({ v: '-4.25%' }, [-4.25])).toEqual(['$.v contains -4.25']);
   });
 });

@@ -157,7 +157,7 @@ export async function ingestWorldBankBundle(q: Queryable, bundle: unknown, opts:
       await recordObservation(q, {
         indicator: code, territory: country, boundary: 'national', pointId: '', temporal: 'annual', period: row.period, value: row.value,
         unit: unitOf.get(code)!, provenance: 'publicly_reported', latitude: null, longitude: null, flags: row.obsStatus ? [`obs_status:${row.obsStatus}`] : [],
-      }, { sourceId: src.id, version, retrievedAt: r.retrievedAt, originalRef: url, methodVersion: `WDI ${version}`, licenceRef: terms.licenceName ?? terms.status, runId: run }, counts, report.errors);
+      }, { sourceId: src.id, version, retrievedAt: r.retrievedAt, originalRef: url, methodVersion: `WDI ${version}`, licenceRef: terms.licenceName ?? terms.status, runId: run, valuesInDiagnostics: allowedUse(terms, 'display').allowed }, counts, report.errors);
     }
   }
   (report as IngestReport & { older?: number; conflicts?: number }).older = counts.older;

@@ -76,7 +76,7 @@ export async function ingestPowerBundle(q: Queryable, bundle: unknown, opts: Pow
     counts.rejected += p.errors.filter((e) => /rejected|skipped|not a POWER|do not match|outside/.test(e)).length;
     const version = r.retrievedAt.slice(0, 10);
     for (const rec of p.records) {
-      await recordObservation(q, rec, { sourceId: src.id, version, retrievedAt: r.retrievedAt, originalRef: r.url, methodVersion: `POWER API ${p.apiVersion ?? 'unknown'}${p.window ? `, ${p.window}` : ''}`, licenceRef: src.licenceName ?? src.status, runId: run }, counts, report.errors);
+      await recordObservation(q, rec, { sourceId: src.id, version, retrievedAt: r.retrievedAt, originalRef: r.url, methodVersion: `POWER API ${p.apiVersion ?? 'unknown'}${p.window ? `, ${p.window}` : ''}`, licenceRef: src.licenceName ?? src.status, runId: run, valuesInDiagnostics: allowedUse(src, 'display').allowed }, counts, report.errors);
     }
     const cov = ((report.coverage[point.id] ??= {})[temporal] ??= { years: 0, withValue: 0, first: null, last: null });
     cov.years += p.records.length; cov.withValue += p.records.filter((x) => x.value !== null).length;
