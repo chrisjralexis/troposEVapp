@@ -135,12 +135,14 @@ describe('performance indicators with methodology and provenance', () => {
     expect(r.json.currency).toBe('XCD');
     expect(r.json.emissionFactor.status).toBe('verify');
     const k = Object.fromEntries(r.json.kpis.map((x: any) => [x.id, x]));
-    expect(k.generation.provenance).toBe('measured');
+    // esite_coral_resort is a synthetic demo site: its telemetry is simulated, so generation is labelled
+    // 'simulated' (DATA-01, Phase C.2.2C; this test previously asserted the defect, 'measured').
+    expect(k.generation.provenance).toBe('simulated');
     expect(k.generation.value).toBeGreaterThan(0);
     expect(k.expected_generation.provenance).toBe('estimated');
     expect(k.avoided_emissions.provenance).toBe('estimated');
     expect(k.generation.method.unit).toBe('kWh');
-    for (const x of r.json.kpis) expect(['measured', 'calculated', 'estimated', 'unavailable']).toContain(x.provenance);
+    for (const x of r.json.kpis) expect(['simulated', 'calculated', 'estimated', 'unavailable']).toContain(x.provenance); // never 'measured' on synthetic data
     expect(Array.isArray(r.json.recommendations)).toBe(true);
     for (const x of r.json.recommendations) expect(x).toMatchObject({ control: false, why: expect.any(String), data: expect.any(String), assumptions: expect.any(String), limitations: expect.any(String), implications: expect.any(String) });
     const t = await h.req('GET', '/v1/energy/sites/esite_harbour_cold/performance', { as: U.tech });
