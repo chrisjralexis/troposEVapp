@@ -118,7 +118,8 @@ No control in the live build was found that does nothing when pressed.
 | Full browser suite `CI=1 npx playwright test` (Chromium) | **178 passed, 4 skipped, 0 failed** (build before the DRV-02 and accessibility changes) |
 | Driver, Driver UI and QA sweep after those changes, widths 320–768 | 38 passed; Driver 0 findings; gate failed only on the six Energy/Transition 768 px items above |
 | Driver sweep, Pixel 7 emulation | 2 passed, 0 findings |
-| Firefox, WebKit, iPhone emulation | Not run locally (browsers not installed in this environment); they run in the CI cross-browser job |
+| Firefox, WebKit, iPhone emulation | Not installed locally; **passed in CI** (cross-browser job, run 47700037005 on `e187f54`), which runs the QA sweep at the default widths |
+| CI, all jobs (PGlite, PostgreSQL 16 RLS, browser e2e, Docker container smoke, cross-browser) | **All green** on `e187f54`. The run on `4854503` failed only in the two smoke scripts, whose mock tokens lacked the e-mail INV-02 now requires |
 | Secret scan, tracked files and history | Clean: 732 files; 188 commits, 0 findings |
 | C.1 runner | 55 pass, 0 issue, 1 review (exit 0) |
 | C.2 runner | 137 pass, 1 review (exit 0) |
