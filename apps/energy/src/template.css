@@ -9,3 +9,8 @@ button:focus-visible,a:focus-visible{outline:2px solid #2A6467;outline-offset:2p
 .en-day:hover .en-hover,.en-day:focus-visible .en-hover{background:#F3F1EC}
 @media (max-width:600px){.en-main{padding:0 12px 40px!important}.en-bar{padding:12px!important}}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important}}
+
+/* Phase 6.6 (D66-21): native controls never widen the page. WebKit sizes a <select> to its longest option and a file
+   input to its button and label; inside auto-sized grid cells that pushed the Data tab to 649 px on a 390 px phone. */
+.en-main input, .en-main select, .en-main textarea { max-width: 100%; min-width: 0; }
+.en-main label { min-width: 0; }

@@ -79,7 +79,7 @@ The defects are D66-14 and D66-15.
 |---|---|
 | Chromium (desktop) | The full browser suite and the sweep, locally and in CI |
 | Chromium with Pixel 7 emulation | Sweep: 158 visits, 0 findings (local) |
-| Firefox, WebKit (desktop), WebKit with iPhone 13 emulation | CI job "Cross-browser smoke". They are not installed in this environment; the results are in [test-results.md](test-results.md) |
+| Firefox, WebKit (desktop), WebKit with iPhone 13 emulation | CI job "Cross-browser smoke"; not installed in this environment. **First run:** Firefox clean; WebKit and iPhone emulation found an overflow on the Energy Data tab (D66-21), fixed and re-run in CI |
 | Real iPhone, Safari or Android device | **Not tested.** WebKit emulation is not equivalent to a real device. Native Driver builds need EAS and devices ([docs/70](../70-driver-native-testing.md)) |
 
 ## 6 · Still to do by a person

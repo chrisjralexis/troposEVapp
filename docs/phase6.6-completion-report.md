@@ -13,7 +13,7 @@
 
 ## 1 · Summary
 
-Phase 6.6 found and fixed **20 defects**: 2 P0, 6 P1, 9 P2, 3 P3. No critical defect is open.
+Phase 6.6 found and fixed **21 defects**: 2 P0, 6 P1, 10 P2, 3 P3. No critical defect is open.
 
 **The most important:**
 - **P0:** a provider lookup with conflicting records could be settled on the first match (D66-06).
@@ -89,7 +89,7 @@ Driver flows reached only by action (scan, session, receipt and so on) are cover
 |---|---|---|
 | P0 | D66-06, D66-07 | 0 |
 | P1 | D66-01, 02, 03, 05, 08, 18 | 0 |
-| P2 | D66-04, 09, 10, 12, 14, 15, 17, 19, 20 | 0 |
+| P2 | D66-04, 09, 10, 12, 14, 15, 17, 19, 20, 21 | 0 |
 | P3 | D66-11, 13, 16 | 0 |
 
 The register holds reproduction, expected/actual, root cause, fix and test for each defect.
@@ -171,7 +171,7 @@ All 79 screens were checked at 320, 375, 390, 430, 768, 1024, 1440 and 1920 px.
 |---|---|
 | Chromium | Full suite |
 | Pixel 7 emulation | Sweep clean (local) |
-| Firefox, WebKit, iPhone 13 emulation | The new CI job "Cross-browser smoke". These engines are not installed locally |
+| Firefox, WebKit, iPhone 13 emulation | The new CI job "Cross-browser smoke". These engines are not installed locally. **First run:** Firefox and Pixel 7 emulation clean; WebKit and iPhone emulation found D66-21 (Energy Data tab overflow), now fixed |
 
 Emulation is not real iPhone, Safari or Android device testing.
 
