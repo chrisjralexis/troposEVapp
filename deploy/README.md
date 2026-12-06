@@ -7,7 +7,7 @@ REAP's approval (see `docs/17-release-gates.md`, gate D).
 | File | Purpose |
 |---|---|
 | `Dockerfile` | One image for the Core API and the Operations server (non-root user, Node 22). Energy builds to static files in `apps/energy/dist`. |
-| `compose.staging.yml` | Reference topology: PostgreSQL 16 (with a non-superuser owner, so RLS applies), the API, and Operations. |
+| `compose.staging.yml` | Reference topology: PostgreSQL 16 (with a non-superuser owner, so RLS applies), the API, Operations and Energy; Transition behind the opt-in `transition` profile. |
 
 The API refuses unsafe settings at start-up:
 
@@ -15,6 +15,15 @@ The API refuses unsafe settings at start-up:
   an in-memory rate limiter and a sign-in limit above 60/min.
 - Production also refuses `SIMULATION=on`, `AUTO_SEED=on` and a weak `PAYMENT_WEBHOOK_SECRET`.
 - OIDC requires `OIDC_ISSUER` and `OIDC_JWKS_URL`.
+- Invitation acceptance requires the identity provider's `email_verified: true` (C.4.6). Set `OIDC_EMAIL_VERIFIED=implied` only for an
+  IdP that REAP has approved as issuing verified addresses alone, and record that approval. An explicit `false` is refused in both modes.
+
+**Tropos Transition (opt-in, C.4.6).** The image contains the Transition web app, but staging keeps it off:
+- `CAP_TRANSITION_MRV` defaults to `off`, so every `/v1/transition` route answers `503 capability_disabled`.
+- Enabling it needs both settings, and only once the institutional pilot is authorised:
+  `CAP_TRANSITION_MRV=live docker compose -f deploy/compose.staging.yml --profile transition up -d`.
+- Synthetic datasets stay excluded in staging (`REPORTS_INCLUDE_SYNTHETIC=off`).
+- `scripts/staging-smoke.mjs` checks the off state, the enabled state (sign-in and role required) and the web app's health.
 - `scripts/staging-smoke.mjs` checks these guards end to end (CI runs it on PostgreSQL).
 
 Full procedure: `docs/20-environments.md`. The compose file runs a one-shot `migrate` service before

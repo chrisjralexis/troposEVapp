@@ -1,7 +1,7 @@
 import type { Hono } from 'hono';
 import { ConsentGrantRequest, VehicleCreateRequest, freshness, STALE_AFTER_S, type DataPoint, type VehicleDto } from '@tropos/shared';
 import type { Deps, Env } from './common';
-import { audit, body, iso, newId, num, requireAuth } from './common';
+import { audit, body, iso, lockVehicle, newId, num, requireAuth } from './common';
 import { ctxFor, hasPerm } from '../auth/principal';
 import { ApiError, notFound } from '../http/errors';
 
@@ -74,11 +74,15 @@ export function registerVehicles(app: Hono<Env>, deps: Deps) {
     const ctx = ctxFor(p);
     const v = (await deps.db.tx(ctx, (q) => q.query<Row>('SELECT * FROM vehicles WHERE id=$1 AND owner_user_id=$2 AND archived_at IS NULL', [c.req.param('id'), p.userId]))).rows[0];
     if (!v) throw notFound('vehicle'); // other people's and fleet vehicles are indistinguishable from missing ones
-    const busy = (await deps.db.tx(ctx, (q) => q.query<Row>(`SELECT 1 FROM charging_sessions WHERE vehicle_id=$1 AND state IN ('requested','authorising','handshake','charging','suspended','finishing','interrupted') LIMIT 1`, [v.id]))).rows[0];
-    if (busy) throw new ApiError('conflict', 'this vehicle has a charging session in progress', { reason: 'active_session' });
     const linked = (await deps.db.tx({ tenantIds: [], userId: p.userId }, (q) => q.query<Row>('SELECT id FROM consents WHERE vehicle_id=$1 AND subject_user_id=$2 AND revoked_at IS NULL', [v.id, p.userId]))).rows[0];
     if (linked) throw new ApiError('conflict', 'disconnect this vehicle\'s data sharing first', { reason: 'consent_active', consentId: linked.id });
-    await deps.db.tx(ctx, (q) => q.query('UPDATE vehicles SET archived_at=$2 WHERE id=$1 AND owner_user_id=$3', [v.id, deps.now().toISOString(), p.userId]));
+    await deps.db.tx(ctx, async (q) => {
+      // SAFE-01: the active-session check and the archive happen under the vehicle lock that session start also takes.
+      await lockVehicle(q, v.id as string);
+      if ((await q.query<Row>(`SELECT 1 FROM charging_sessions WHERE vehicle_id=$1 AND state IN ('requested','authorising','handshake','charging','suspended','finishing','interrupted') LIMIT 1`, [v.id])).rows[0])
+        throw new ApiError('conflict', 'this vehicle has a charging session in progress', { reason: 'active_session' });
+      await q.query('UPDATE vehicles SET archived_at=$2 WHERE id=$1 AND owner_user_id=$3', [v.id, deps.now().toISOString(), p.userId]);
+    });
     await deps.db.sys((q) => audit(q, c, { tenantId: v.tenant_id as string, action: 'vehicle.archived', category: 'data_access', targetType: 'vehicle', targetId: v.id as string }));
     return c.json({ id: v.id, archived: true });
   });

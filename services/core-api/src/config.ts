@@ -23,6 +23,10 @@ const Env = z.object({
   OIDC_JWKS_URL: z.string().optional(),
   /** Public OAuth client id used by the web apps / Driver for authorization-code + PKCE (not a secret). */
   OIDC_CLIENT_ID: z.string().optional(),
+  /** Invitation acceptance requires the IdP's `email_verified: true` (C.4.6). Set `implied` ONLY for an approved IdP
+   *  that issues verified addresses alone and omits the claim; record that approval in the deployment runbook. An
+   *  explicit `email_verified: false` is refused in both modes. */
+  OIDC_EMAIL_VERIFIED: z.enum(['required', 'implied']).default('required'),
   /** HS256 secret for Tropos session (access) tokens. ≥32 random chars outside demo. */
   SESSION_SECRET: z.string().default('dev-only-session-secret-change-me-000000'),
   /** Previous session secret, accepted for verification only while rotating (remove after one access-token TTL). */

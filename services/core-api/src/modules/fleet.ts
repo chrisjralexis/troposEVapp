@@ -6,7 +6,7 @@ import type { Hono } from 'hono';
 import { z } from 'zod';
 import { freshness, STALE_AFTER_S, money, type CurrencyCode, type Money, DEFAULT_TIMEZONE } from '@tropos/shared';
 import type { Deps, Env } from './common';
-import { audit, body, iso, num, queryParams, requireAuth, localStart, localEndOfToday, localMonthStart } from './common';
+import { audit, body, iso, lockVehicle, num, queryParams, requireAuth, localStart, localEndOfToday, localMonthStart } from './common';
 import { ctxFor, hasPerm, tenantsWith, type Principal } from '../auth/principal';
 import { ApiError, notFound } from '../http/errors';
 import { ACTIVE_STATES } from '../services/charging';
@@ -81,6 +81,10 @@ export function registerFleet(app: Hono<Env>, deps: Deps) {
     if (!m) throw new ApiError('unprocessable', 'user is not a fleet driver in this organisation');
     const now = deps.now().toISOString();
     await deps.db.tx({ tenantIds: [v.tenant_id as string], userId: p.userId }, async (q) => {
+      // SAFE-02: an archive may have committed since the check above; under the vehicle lock (shared with archive and
+      // charging start) the vehicle must still be active.
+      await lockVehicle(q, v.id as string);
+      if ((await q.query<Row>('SELECT archived_at FROM vehicles WHERE id=$1', [v.id])).rows[0]?.archived_at) throw notFound('vehicle');
       await q.query(`UPDATE vehicle_assignments SET valid_to=$2 WHERE vehicle_id=$1 AND valid_to IS NULL`, [v.id, now]);
       await q.query(`INSERT INTO vehicle_assignments (vehicle_id,user_id,tenant_id,valid_from,departure_at,required_soc_pct,note,assigned_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
         [v.id, req.userId, v.tenant_id, now, req.departureAt ?? null, req.requiredSocPct ?? null, req.note ?? null, p.userId]);

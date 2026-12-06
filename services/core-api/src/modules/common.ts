@@ -156,6 +156,14 @@ export async function idempotent<T>(deps: Deps, p: Principal, route: string, key
   return { ...out, replayed: false };
 }
 
+/**
+ * Serialise every change to one vehicle's availability (C.4.6 SAFE-01): starting a charge with it, archiving it,
+ * assigning it. Each path takes this transaction-scoped lock, THEN re-reads the state it depends on, so a check and
+ * its write can no longer interleave with the other path's (an active session on an archived vehicle was reproduced
+ * on PostgreSQL). Advisory, so it needs no table privilege and works under every role's RLS.
+ */
+export const lockVehicle = (q: Queryable, vehicleId: string) => q.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`tropos.vehicle:${vehicleId}`]);
+
 export const num = (v: unknown): number => (v == null ? 0 : Number(v));
 export const iso = (v: unknown): string | null => (v == null ? null : new Date(v as string).toISOString());
 
