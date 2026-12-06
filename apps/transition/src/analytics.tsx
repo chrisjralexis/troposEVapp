@@ -23,8 +23,11 @@ export function SeriesChart({ id, title, sub, unit, points, legend, dp = 0 }: { 
         <div className="table-scroll" tabIndex={0}><table style={{ marginTop: 10 }}><thead><tr><th>Period</th><th className="num">{unit}</th>{legend ? legend.map((l) => <th key={l.label} className="num">{l.label}</th>) : null}<th>Note</th></tr></thead>
           <tbody>{points.map((p) => <tr key={p.period}><td>{p.period}</td><td className="num">{fmt(p.value, dp)}</td>{legend ? legend.map((l) => <td key={l.label} className="num">{fmt(p.segments?.find((s) => s.label === l.label)?.value, dp)}</td>) : null}<td className="sub">{p.note ?? ''}</td></tr>)}</tbody></table></div>
       ) : (
+        // C.4.5 (A11Y-768-03): the scrolling wrapper is the keyboard-focusable region; the image role stays on the chart
+        // itself (an element with role="img" cannot also be a reachable scroll container).
+        <div className="chart-scroll" tabIndex={0} role="group" aria-label={`${title} (scrolls horizontally)`} style={{ overflowX: 'auto', marginTop: 12 }}>
         <div role="img" aria-label={`${title}: ${points.map((p) => `${p.period} ${p.value == null ? 'no data' : `${fmt(p.value, dp)} ${unit}`}`).join('; ')}`}
-          style={{ display: 'flex', alignItems: 'flex-end', gap: 6, height: 170, marginTop: 12, borderBottom: '1px solid var(--line)', overflowX: 'auto', paddingBottom: 2 }}>
+          style={{ display: 'flex', alignItems: 'flex-end', gap: 6, height: 170, width: 'max-content', minWidth: '100%', borderBottom: '1px solid var(--line)', paddingBottom: 2 }}>
           {points.map((p) => (
             <div key={p.period} style={{ display: 'grid', justifyItems: 'center', gap: 3, minWidth: W, alignSelf: 'flex-end' }}>
               <span className="mono" style={{ fontSize: 10 }}>{fmt(p.value, dp)}</span>
@@ -36,6 +39,7 @@ export function SeriesChart({ id, title, sub, unit, points, legend, dp = 0 }: { 
               <span style={{ fontSize: 10, color: 'var(--muted)' }}>{p.period.length === 7 ? p.period.slice(2) : p.period}</span>
             </div>
           ))}
+        </div>
         </div>
       )}
     </section>

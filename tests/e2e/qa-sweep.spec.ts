@@ -136,6 +136,9 @@ for (const width of WIDTHS) {
     for (const [as, sections] of [
       ['transition.viewer', ['dashboard/GD', 'public/GD', 'analytics/GD', 'quality/GD', 'register/GD', 'ndc/GD', 'submissions/GD', 'methodology/GD', 'reports/GD']],
       ['transition.reviewer', ['review/GD']],
+      // C.4.5: the contributor's submission workspace and the publisher's approval queue (different controls per role).
+      ['transition.contributor', ['submissions/GD']],
+      ['transition.publisher', ['review/GD', 'methodology/GD']],
       ['transition.regional', ['regional']],
     ] as const) {
       await page.goto(`${TRANSITION}/?as=${as}%40example.invalid#/${sections[0]}`);

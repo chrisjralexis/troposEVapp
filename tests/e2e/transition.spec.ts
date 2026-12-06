@@ -303,3 +303,19 @@ test('Phase 6.7: sources and documents — licence statuses, NDC as a reference 
   await expect(page.getByRole('row', { name: /Saint Martin/ })).toContainText('French overseas collectivity');
   await expect(page.getByRole('region', { name: 'Territories' }).getByRole('row', { name: /^Grenada GD/ })).toContainText('Own NDC (UNFCCC Party)');
 });
+
+test('C.4 MRV-02/03: an incomplete year shows "at least" subtotals with the missing systems; the regional view says insufficient information', async ({ page }) => {
+  await as(page, 'transition.viewer@example.invalid', '#/dashboard/GD');
+  await page.getByLabel('Period').selectOption('2023');
+  const mix = page.getByRole('region', { name: /Electricity generation by technology, 2023/ });
+  await expect(mix.getByRole('note')).toContainText('reported subtotals (lower bounds)');
+  await mix.getByRole('button', { name: 'Show table' }).click();
+  await expect(mix.getByRole('row').filter({ hasText: 'solar distributed' })).toContainText('≥ 4,300');
+  await expect(mix.getByRole('row').filter({ hasText: 'solar distributed' })).toContainText('GD-PM not reported');
+  await as(page, 'transition.regional@example.invalid', '#/regional');
+  await page.getByLabel('Period (YYYY or YYYY-MM)').fill('2023');
+  const note = page.getByRole('note', { name: 'Comparability' });
+  await expect(note).toContainText('Insufficient information');
+  await expect(note).toContainText('Renewable generation share: insufficient information');
+  await expect(note).not.toContainText('Comparable: every indicator');
+});
