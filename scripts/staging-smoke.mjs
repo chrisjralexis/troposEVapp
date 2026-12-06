@@ -30,7 +30,8 @@ const idp = createServer((rq, rs) => {
   if (rq.url === '/jwks') return rs.end(JSON.stringify({ keys: [jwk] }));
   rs.statusCode = 404; rs.end('{}');
 }).listen(4210, '127.0.0.1');
-const idToken = (sub, amr) => new SignJWT({ amr }).setProtectedHeader({ alg: 'RS256', kid: 'smoke-1' }).setIssuer(IDP).setAudience(AUD).setSubject(sub).setIssuedAt().setExpirationTime('10m').sign(privateKey);
+// The invited, verified e-mail is in every token (Core binds invitation acceptance to it: C.3 INV-02).
+const idToken = (sub, amr) => new SignJWT({ amr, email: 'smoke.admin@example.invalid', email_verified: true }).setProtectedHeader({ alg: 'RS256', kid: 'smoke-1' }).setIssuer(IDP).setAudience(AUD).setSubject(sub).setIssuedAt().setExpirationTime('10m').sign(privateKey);
 
 const env = { ...process.env, TROPOS_ENV: 'staging', AUTH_MODE: 'oidc', OIDC_ISSUER: IDP, OIDC_JWKS_URL: `${IDP}/jwks`, OIDC_AUDIENCE: AUD, OIDC_CLIENT_ID: 'tropos-ops',
   DATABASE_URL: DB, SESSION_SECRET: randomBytes(32).toString('hex'), RATE_LIMIT_STORE: 'postgres', AUTO_SEED: 'off', PORT: '4200', OBJECT_STORAGE_DIR: path.join(root, '.data/smoke-objects') };

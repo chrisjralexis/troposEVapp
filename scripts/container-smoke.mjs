@@ -9,7 +9,9 @@ const IDP = process.env.IDP_URL || 'http://127.0.0.1:4210';
 let failures = 0;
 const check = (ok, msg) => { console.log(`${ok ? '✓' : '✗'} ${msg}`); if (!ok) failures++; };
 const json = async (r) => { try { return await r.json(); } catch { return {}; } };
-const idToken = async (sub, amr) => (await (await fetch(`${IDP}/test/token`, { method: 'POST', body: JSON.stringify({ sub, amr }) })).json()).id_token;
+// The bootstrapped administrator signs in with the invited, verified e-mail (Core checks it at acceptance: C.3 INV-02).
+const ADMIN_EMAIL = 'container.admin@example.invalid';
+const idToken = async (sub, amr) => (await (await fetch(`${IDP}/test/token`, { method: 'POST', body: JSON.stringify({ sub, amr, email: ADMIN_EMAIL }) })).json()).id_token;
 
 try {
   let ready = {};

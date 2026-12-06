@@ -139,7 +139,7 @@ const styles = StyleSheet.create({
   hero: { backgroundColor: colors.tealDeep, borderRadius: 16, padding: 18 },
   heroTop: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12 },
   heroTitle: { fontFamily: fonts.archivo.semibold, fontSize: 16.5, color: colors.textOnDark },
-  heroMeta: { marginTop: 5, fontFamily: fonts.mono.medium, fontSize: 10.5, letterSpacing: 1, color: colors.textMuted },
+  heroMeta: { marginTop: 5, fontFamily: fonts.mono.medium, fontSize: 10.5, letterSpacing: 1, color: colors.textOnDarkMuted }, // C.3: on the dark hero (was textMuted, 2.4:1)
   pluggedPill: {
     flexDirection: 'row',
     alignItems: 'center',

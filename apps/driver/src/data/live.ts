@@ -7,6 +7,7 @@
 
 import { createTroposClient, TroposApiError, type SessionView } from '@tropos/api-client';
 import { fromMinor, isCompatible, type SiteDto } from '@tropos/shared';
+import { networkIdOf } from '@tropos/shared/fixtures';
 import type { Connector, Site } from './sites';
 
 import { API_URL, IS_LIVE } from './config';
@@ -48,7 +49,8 @@ export function siteFromDto(d: SiteDto): Site {
     chargerId: c.id, connectorNo: k.connectorNo, ocppId: c.ocppId,
   })));
   return {
-    id: d.id, network: d.network as Site['network'], name: d.name, address: d.address, parish: d.parish, lat: d.lat, lng: d.lng,
+    // Unknown operator networks get the neutral style instead of crashing every screen that colours by network.
+    id: d.id, network: networkIdOf(d.network), name: d.name, address: d.address, parish: d.parish, lat: d.lat, lng: d.lng,
     access: d.access, status: d.lifecycle === 'live' ? 'live' : 'planned', hours: d.hours,
     price: d.priceDisplay ? fromMinor(d.priceDisplay) : null, idle: d.idleFeeDisplay ? fromMinor(d.idleFeeDisplay) : 0,
     photo: PHOTO(d.name), why: d.why ?? undefined, accessNote: d.accessNote ?? undefined, amenities: d.amenities, connectors,

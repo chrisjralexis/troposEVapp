@@ -22,7 +22,8 @@ Work a professional team still needs to do before controlled production, with in
 | A5 | Trial-expiry and pre-subscription seat policy (POLICY-01/02) | Decision pending | Owner decision; then about 1 day to apply in `decideEntitlement`, plus tests | 1–2 after the decision |
 | A6 | Hosting, staging and production | Partial: Docker image and container smoke test in CI; runbooks exist | Provision staging and production (database, object storage, secrets, monitoring); first deployment rehearsal; backup restore in the target environment | 8–12 |
 | A7 | Security review and penetration test | Partial: internal reviews, RLS tests, secret scanning | Independent penetration test; fix findings | 5–10, plus vendor |
-| A8 | Native apps (Driver) | Partial: web export tested; EAS configuration checked | Apple and Google developer accounts, signing, store listings, real-device testing on iOS and Android | 8–12 |
+| A8 | Native apps (Driver) | Partial: web export tested at 5 widths and with Pixel 7 emulation; EAS configuration checked; **no device testing** | Review against the Expo v57 docs; Apple and Google developer accounts, signing, store listings; an iOS development profile (the current one targets the Android emulator); real-device tests of camera QR, push, secure storage, map WebView and deep links (C.3 report §7) | 8–12 |
+| A9 | Identity-provider e-mail claims | Core requires the invited, verified e-mail at acceptance (C.3 INV-02) | Confirm the chosen IdP sends `email` and `email_verified` (or issues only verified addresses) | 0.5 (part of A1) |
 
 ## B · Product completion
 
@@ -33,11 +34,13 @@ Work a professional team still needs to do before controlled production, with in
 | B3 | Transition commercial catalogue entry | Not in catalogue (owner decision; no prices) | 1–2 after the decision |
 | B4 | Live public data: NASA POWER, Open Charge Map | Blocked: hosts unreachable, no OCM key; adapters fixture-tested | 3–5 once reachable, plus licence reviews |
 | B5 | OEM telematics | Simulated provider only | 10+ per OEM programme |
+| B7 | Driver per-person analytics, home charging, referrals | Not built: labelled "not in the beta"; samples tagged SAMPLE (C.3) | 6–10 |
+| B8 | Driver help and contact content (UX-01) | Not built; owner to supply channel and hours | 0.5 after content |
+| B9 | Accessibility at 768 px in Energy and Transition (A11Y-768-01..03) | Open | 1–2 |
 | B6 | Charging interruption/reconnect, maintenance lifecycle, case assignment and failed-job-retry journeys end to end (C2-QA-01) | Partial (unit and API tests) | 4–6 |
 
 ## C · Programme phases not yet executed (this brief)
 
-- C.3 Driver assessment.
 - C.4 Transition assessment.
 - C.5 ecosystem integration and UX.
 - D commercial readiness and handover.

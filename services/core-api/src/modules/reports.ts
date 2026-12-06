@@ -55,7 +55,7 @@ export function registerReports(app: Hono<Env>, deps: Deps) {
         count(k.*) FILTER (WHERE s.lifecycle='live') connectors, count(k.*) FILTER (WHERE s.lifecycle='live' AND k.mode='DC') dc_connectors,
         sum(k.power_kw) FILTER (WHERE s.lifecycle='live') installed_kw
         FROM sites s LEFT JOIN chargers c ON c.site_id=s.id LEFT JOIN connectors k ON k.charger_id=c.id WHERE s.territory = $1`, [terr.code])).rows[0]!,
-      vehicles: (await q.query<Row>(`SELECT count(*) n FROM vehicles v JOIN tenants t ON t.id=v.tenant_id WHERE t.territory = $1`, [terr.code])).rows[0]!,
+      vehicles: (await q.query<Row>(`SELECT count(*) n FROM vehicles v JOIN tenants t ON t.id=v.tenant_id WHERE t.territory = $1 AND v.archived_at IS NULL`, [terr.code])).rows[0]!,
       // Any simulated interval makes the total simulated (bool_or: a mix is never "reported").
       solarGen: (await q.query<Row>(`SELECT sum(i.generation_kwh) FILTER (WHERE i.quality NOT IN ('missing','suspect')) kwh, count(DISTINCT i.energy_site_id) n, bool_or(i.quality='simulated') sim
         FROM energy_intervals i JOIN energy_sites e ON e.id=i.energy_site_id WHERE i.interval_start >= $1 AND i.interval_start < $2 AND e.territory = $3 AND ${b.intervals('i')}`, args)).rows[0]!,

@@ -160,6 +160,9 @@ for (const width of WIDTHS) {
     for (const [name, open] of [
       ['home', 'Home'], ['map', 'Map'], ['history', 'History'], ['account', 'Account'],
       ['garage', 'Garage'], ['account-2', 'Account'], ['wallet', 'Wallet & payment'], ['account-3', 'Account'], ['privacy', 'Privacy & data'],
+      // Phase C.3: the remaining Account entries (deferred features included: they must still render cleanly).
+      ['account-4', 'Account'], ['home-charging', 'Home charging'], ['account-5', 'Account'], ['rewards', 'Refer & earn'],
+      ['account-6', 'Account'], ['notifications', 'Notifications'], ['account-7', 'Account'], ['report-problem', 'Report a charger problem'],
     ] as const) {
       cur = name;
       const t = page.getByText(open, { exact: true }).last();

@@ -77,8 +77,10 @@ export function LiveNotifications({ items, onMarkAll, prefs, onPref, onOpen }: {
           <Text style={s.mutedSmall}>{new Date(n.createdAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}{opens ? ' · Open receipt ›' : ''}</Text>
         </Card>
         );
+        // C.3 (WCAG 2.5.3, label in name): the visible card text names the button; a separate label that left out the
+        // kind and time failed axe `label-content-name-mismatch`.
         return opens ? (
-          <Pressable key={n.id} onPress={() => onOpen!({ refType: n.refType ?? null, refId: n.refId ?? null })} accessibilityRole="button" accessibilityLabel={`${n.title}. ${n.body}. Open receipt`}>{card}</Pressable>
+          <Pressable key={n.id} onPress={() => onOpen!({ refType: n.refType ?? null, refId: n.refId ?? null })} accessibilityRole="button" accessibilityHint="Opens the receipt">{card}</Pressable>
         ) : card;
       })}
       {prefs ? (

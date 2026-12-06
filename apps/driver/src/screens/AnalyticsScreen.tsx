@@ -7,7 +7,11 @@ import { LiveDeferred } from '../components/live';
 import { ScreenHeader } from '../components/ui';
 
 export default function AnalyticsScreen() {
-  const { goEv, analytics, energyBars, splitRows } = useApp();
+  const { goEv, analytics, energyBars, splitRows, live } = useApp();
+  // C.3 DRV-02: the live build has no per-driver analytics yet, so these are the design's sample figures. They must
+  // never carry a MEASURED or ESTIMATED tag there: every tile reads SAMPLE (data honesty, ADR-0008).
+  const tagOf = (measured: boolean) => (live ? 'SAMPLE' : measured ? 'MEASURED' : 'ESTIMATED');
+  const measuredStyle = (measured: boolean) => !live && measured;
   const insets = useSafeAreaInsets();
 
   return (
@@ -19,6 +23,16 @@ export default function AnalyticsScreen() {
       <LiveDeferred what="Driving and charging analytics" />
       <ScreenHeader title="September" onBack={goEv} />
 
+      {live ? (
+      <View style={styles.legend}>
+        <View style={styles.legendRow}>
+          <View style={[styles.tag, styles.tagEstimated]}>
+            <Text style={[styles.tagText, styles.tagTextEstimated]}>SAMPLE</Text>
+          </View>
+          <Text style={styles.legendText}>design figures, not measured from your charging or your car</Text>
+        </View>
+      </View>
+      ) : (
       <View style={styles.legend}>
         <View style={styles.legendRow}>
           <View style={[styles.tag, styles.tagMeasured]}>
@@ -33,15 +47,16 @@ export default function AnalyticsScreen() {
           <Text style={styles.legendText}>derived, shown with its assumption</Text>
         </View>
       </View>
+      )}
 
       <View style={styles.grid}>
         {analytics.map((a) => (
           <View key={a.label} style={styles.metricCard}>
             <View style={styles.metricHead}>
               <Text style={styles.metricLabel}>{a.label}</Text>
-              <View style={[styles.tag, a.measured ? styles.tagMeasured : styles.tagEstimated]}>
-                <Text style={[styles.tagTextSmall, a.measured ? styles.tagTextMeasured : styles.tagTextEstimated]}>
-                  {a.measured ? 'MEASURED' : 'ESTIMATED'}
+              <View style={[styles.tag, measuredStyle(a.measured) ? styles.tagMeasured : styles.tagEstimated]} accessibilityLabel={`${a.label}: ${tagOf(a.measured).toLowerCase()}`}>
+                <Text style={[styles.tagTextSmall, measuredStyle(a.measured) ? styles.tagTextMeasured : styles.tagTextEstimated]}>
+                  {tagOf(a.measured)}
                 </Text>
               </View>
             </View>

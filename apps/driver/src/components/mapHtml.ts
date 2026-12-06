@@ -100,7 +100,7 @@ export function buildHtml() {
   }
 
   function pinHtml(s, selected) {
-    var net = NETWORKS[s.network];
+    var net = NETWORKS[s.network] || NETWORKS.other;
     var fleetOrPlanned = s.access === 'restricted' || s.status === 'planned';
     // Pin labels are small: Green Power's brand green is darkened slightly here so white text reaches 4.5:1.
     var fill = net.id === 'green' ? '#0B7A5E' : net.color;
@@ -116,7 +116,7 @@ export function buildHtml() {
   }
 
   function popupHtml(s) {
-    var net = NETWORKS[s.network];
+    var net = NETWORKS[s.network] || NETWORKS.other;
     var statusText, statusColor;
     if (s.status === 'planned') { statusText = 'Planned'; statusColor = '#666A77'; }
     else if (s.state === 'offline') { statusText = 'Offline — not accepting sessions'; statusColor = '#C13B2E'; }
@@ -153,7 +153,7 @@ export function buildHtml() {
     children.forEach(function (m) { if (m.__net) nets[m.__net] = 1; });
     var keys = Object.keys(nets);
     // The network's deep shade: its light text meets WCAG AA contrast (the base green did not at this size).
-    var bg = keys.length === 1 ? (NETWORKS[keys[0]].deep || NETWORKS[keys[0]].color) : '#0E2E30';
+    var bg = keys.length === 1 ? ((NETWORKS[keys[0]] || NETWORKS.other).deep || (NETWORKS[keys[0]] || NETWORKS.other).color) : '#0E2E30';
     var w = 46 + String(n).length * 7;
     return L.divIcon({
       className: '',

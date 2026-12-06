@@ -47,7 +47,7 @@ export interface EntitlementDecision { allowed: boolean; reason: EntitlementReas
  * organisation. Pending invitations are not seats; the seat is taken when the invitation is accepted or a membership
  * is granted, which is where this check runs. People in the consumer organisation (drivers) are not licensed seats.
  */
-export async function decideEntitlement(q: Queryable, tenantId: string, unit: Unit, now: Date, graceDays: number, features?: Feature[]): Promise<EntitlementDecision> {
+export async function decideEntitlement(q: Queryable, tenantId: string, unit: Unit, now: Date, graceDays: number, features?: Feature[], count = 1): Promise<EntitlementDecision> {
   await q.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`entitlement:${tenantId}:${unit}`]);
   const t = (await q.query<Row>('SELECT billing_class, kind FROM tenants WHERE id=$1', [tenantId])).rows[0];
   if (t?.billing_class === 'internal') return { allowed: true, reason: 'internal' };
@@ -69,10 +69,11 @@ export async function decideEntitlement(q: Queryable, tenantId: string, unit: Un
   if (!lim) return { allowed: false, reason: 'not_licensed', limit: 0 };
   if (lim.unlimited) return { allowed: true, reason: 'unlimited', limit: null };
   const used = await countUnit(q, tenantId, unit), limit = num(lim.quantity);
-  return used < limit ? { allowed: true, reason: 'licensed', used, limit } : { allowed: false, reason: 'limit_reached', used, limit };
+  // `count` > 1 previews a batch (CSV dry run): allowed only if all of it fits.
+  return used + count <= limit ? { allowed: true, reason: 'licensed', used, limit } : { allowed: false, reason: 'limit_reached', used, limit };
 }
 
-const REASON_TEXT: Record<EntitlementReason, string> = {
+export const REASON_TEXT: Record<EntitlementReason, string> = {
   internal: 'internal organisation', consumer: 'consumer accounts are not licensed seats', first_administrator: 'the organisation\'s first administrator (onboarding)', licensed: 'within licence', unlimited: 'unlimited licence',
   feature_not_licensed: 'the subscription does not include the product or feature this needs',
   no_subscription: 'the organisation has no active subscription', not_licensed: 'the subscription does not include this unit',

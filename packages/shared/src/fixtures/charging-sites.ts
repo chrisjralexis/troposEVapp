@@ -8,7 +8,9 @@
 // Coordinates are WGS84 and were reverse-geocoded against OpenStreetMap by the
 // design team — do not round or "tidy" them.
 
-export type NetworkId = 'reap' | 'green' | 'gog';
+// 'other' (Phase C.3, DRV-01): any operator network Tropos Driver has no brand style for (every newly onboarded
+// customer network). Before, an unknown code crashed the Driver map; such sites now render with a neutral style.
+export type NetworkId = 'reap' | 'green' | 'gog' | 'other';
 export type SiteAccess = 'public' | 'restricted';
 export type SiteStatus = 'live' | 'planned';
 /** `unknown` = no current report (e.g. a cached registry shown offline). Never treated as available. */
@@ -69,7 +71,11 @@ export const NETWORKS: Record<NetworkId, Network> = {
   reap: { id: 'reap', name: 'REAP Charge', short: 'REAP', color: '#174C4F', ink: '#FFFFFF', tint: '#E7EEEE', deep: '#0E3336' },
   green: { id: 'green', name: 'Green Power', short: 'GP', color: '#0E8F6E', ink: '#FFFFFF', tint: '#E6F4F0', deep: '#0A6E55' },
   gog: { id: 'gog', name: 'Government of Grenada', short: 'GoG', color: '#3D5A98', ink: '#FFFFFF', tint: '#EAEEF7', deep: '#2B4171' },
+  other: { id: 'other', name: 'Other operator', short: 'Other', color: '#5F6270', ink: '#FFFFFF', tint: '#F3F1EC', deep: '#3E404C' },
 };
+
+/** Network style for a code from Core: a known brand, else the neutral 'other' style (never undefined). */
+export const networkIdOf = (code: string | null | undefined): NetworkId => (code && code in NETWORKS ? (code as NetworkId) : 'other');
 
 
 const c = (type: string, kw: number, mode: 'DC' | 'AC', state: ConnectorState, extra?: Partial<Connector>): Connector => ({
