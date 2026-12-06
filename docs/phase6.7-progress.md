@@ -4,8 +4,9 @@
 |---|---|
 | **Branch** | `feature/tropos-phase6.7-public-data`, stacked on Phase 6.6 (`feature/tropos-phase6.6-quality-ux`, PR #17), with 6.6 merged forward by an ordinary merge commit |
 | **Phase 6.7.1** | **Complete.** Real World Bank data validated and ingested into QA databases, with integrity, licence and revision controls |
-| **Phase 6.7.2** | **Core complete:** Grenada profile, country comparison, quality view, sources and NDC document references, territory registry. Membership verification is pending (network) |
-| **Not started** | 6.7.3: NASA POWER, Open Charge Map, Energy/Operations/Driver reference layers |
+| **Phase 6.7.2** | **Complete,** except membership verification (network). CI run 47651885159 on `18b155e`: all 5 jobs green |
+| **Phase 6.7.3** | **Done, with blocked items:** version integrity (0039), fail-closed licensing, territory registry restructure, NASA POWER and Open Charge Map adapters (**fixture-tested only**), Energy solar resource, Driver and Operations public charging, branding foundations. Full report: [phase6.7.3-completion-report.md](phase6.7.3-completion-report.md) |
+| **Not started** | 6.7.4: live NASA POWER and Open Charge Map retrieval, membership verification, scheduled refreshes |
 
 ## 1 · The supplied dataset, independently verified
 
@@ -87,7 +88,9 @@ npm run public-data:ingest -w @tropos/core-api -- worldbank-snapshot.json --expe
 | Indicators | Display | Customer API | Export | Derived figures | Public repository |
 |---|---|---|---|---|---|
 | Population, GDP, electricity access | Yes | Yes | Yes | Yes | **No** (pending review) |
-| The five IEA-derived | Yes, with World Bank **and** IEA attribution | No | No | No | No |
+| The five IEA-derived | **No since 6.7.3:** listed as references (name, provider, link), values stored for internal licence review only | No | No | No | No |
+
+In 6.7.2 the IEA-derived series were displayed. Phase 6.7.3 (finding B) treats commercial display as unconfirmed, because a screen's JSON payload is also a copy on the user's device. They are now AMBER.
 
 **Attribution on every view and export:**
 - "Source: World Bank, World Development Indicators (CC BY 4.0), dataset version 2026-11-11. Original data: … Shown by Tropos without endorsement by the publisher or the data provider."
@@ -155,7 +158,14 @@ Transition and Energy link back to the Experience Centre in development sign-in.
 | Visual baselines (`VISUAL=1`) | 4/4. The Experience Centre baseline was updated deliberately after review (new testing-modes section) |
 | Upgrade preflight | "safe to migrate" |
 | Backup and restore drill (PostgreSQL) | Verified, including 2,912 public observations restored |
-| Cross-browser | CI job (see the PR) |
+| Cross-browser | CI run 47651885159 on `18b155e`: success (sweep 160 visits, 0 findings) |
+
+**Phase 6.7.3 (6 December 2026):**
+- `npm run check`: pass.
+- Core on PostgreSQL 16: 550 passed, 1 skipped.
+- Upgrade preflight: safe to migrate.
+- Backup drill: verified.
+- Browser suite and CI on the final head: see the 6.7.3 report §12 and PR #18.
 
 New public-data tests: shared 15 and Core 20, including concurrency on real PostgreSQL and the reproduced API licensing defect. All use synthetic fixtures; CI needs no network.
 
@@ -170,18 +180,21 @@ See docs/public-data/permission-requests.md. The key ones:
 | 7 | UNFCCC: reuse of extracted NDC figures | Structured NDC data |
 | Network | Allow caricom.org, oecs.int, the World Bank terms pages and power.larc.nasa.gov | Membership verification, licence review, NASA POWER |
 
-## 10 · Remaining for Phase 6.7.3
+## 10 · Phase 6.7.3 outcome and what remains
 
-- **NASA POWER adapter:** resource data and modelled PV, kept apart from measured data. Needs the host allowed.
-- **Open Charge Map adapter,** against labelled fixtures. Needs an API key; none has been created.
-- **Reference layers:**
-  - Energy: solar resource and modelled output;
-  - Operations: public infrastructure and benchmarks, never shown as REAP assets;
-  - Driver: licensed public chargers, never controllable.
-- **6.7.4:**
-  - scheduled refreshes and a suspension UI;
-  - Driver return link (Driver is React Native Web: not added in this phase);
-  - handover.
+**Built in 6.7.3, fixture-tested only:**
+- NASA POWER adapter, with Energy's "Solar resource" tab;
+- Open Charge Map adapter, with Driver's "Other public chargers" and Operations' "Public charging context";
+- Driver return link.
+
+**Remaining for 6.7.4:**
+- live retrieval of both sources, with documentation and licence review;
+- membership verification;
+- scheduled refreshes and a suspension UI;
+- third-party listings on the Driver map;
+- handover refresh.
+
+The full list is in the 6.7.3 report §20.
 
 **No closed-beta or commercial readiness is claimed.** Public figures are reference statistics, not verified by Tropos.
 

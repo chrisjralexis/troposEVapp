@@ -127,7 +127,8 @@ test('Phase 6.7.3: listings show provider, licence, reported (not live) status a
   // No charging, payment or reservation action exists on a third-party listing.
   const card = page.getByLabel(/Synthetic listing 1, .*Third-party listing\./);
   await expect(card.getByText(/Start|Pay|Reserve|Directions/)).toHaveCount(0);
-  await page.getByRole('radio', { name: 'CHAdeMO' }).click();
+  await page.getByRole('button', { name: 'CHAdeMO', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'CHAdeMO', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByText('No third-party listings to show for CHAdeMO.')).toBeVisible();
   await expect(page.getByText(/3 listings are held back until their data provider's licence is confirmed/)).toBeVisible();
 });

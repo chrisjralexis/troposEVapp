@@ -28,9 +28,10 @@ export function PublicChargers({ territory = 'GD' }: { territory?: string }) {
       <Text style={s.note}>From a public directory, not run by Tropos. You cannot start, pay for or reserve these in Tropos. Status is as last reported, not live.</Text>
       {!IS_LIVE ? <Text style={s.note}>Shown when the app is connected to Tropos Core (not in the offline demo).</Text> : (
         <>
-          <View style={s.chips} accessibilityRole="radiogroup" accessibilityLabel="Connector type">
+          {/* Toggle buttons with aria-pressed: React Native Web does not emit aria-checked for role=radio (axe: aria-required-attr). */}
+          <View style={s.chips} role="group" aria-label="Connector type">
             {CONNECTOR_FILTERS.map((c) => (
-              <Pressable key={c} onPress={() => setConnector(c)} accessibilityRole="radio" accessibilityState={{ checked: connector === c }} style={[s.chip, connector === c && s.chipOn]}>
+              <Pressable key={c} onPress={() => setConnector(c)} role="button" aria-pressed={connector === c} style={[s.chip, connector === c && s.chipOn]}>
                 <Text style={[s.chipText, connector === c && s.chipTextOn]}>{c}</Text>
               </Pressable>
             ))}
