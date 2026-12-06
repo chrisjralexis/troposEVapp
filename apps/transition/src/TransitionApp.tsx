@@ -60,6 +60,17 @@ function useLoad<T>(fn: (() => Promise<T>) | null, deps: unknown[]) {
 
 /** Phase 6.6: one rendering of "loading" and "could not load" for every panel. A failure is an alert with Try again;
  *  it never reads as a loading message, and never as an empty result. */
+// C.4 MRV-03: the regional statement mirrors the per-indicator assessment from Core; it never says "comparable" on
+// its own authority. "Insufficient information" (too few usable values) is not the same as "incomparable".
+const COMPARABILITY_TEXT: Record<string, string> = {
+  comparable: 'Comparable: every indicator has at least two countries with usable data on the same basis.',
+  comparable_with_caveats: 'Comparable with caveats (listed per indicator):',
+  incomparable: 'Not comparable for at least one indicator (reasons per indicator):',
+  insufficient_information: 'Insufficient information to compare for at least one indicator:',
+};
+const ASSESSMENT_LABEL: Record<string, string> = { comparable: 'comparable', comparable_with_caveats: 'comparable with caveats', incomparable: 'not comparable', insufficient_information: 'insufficient information' };
+const INDICATOR_LABEL: Record<string, string> = { re_generation_share: 'Renewable generation share', re_supply_share: 'Renewable supply share', re_capacity_share: 'Renewable capacity share', fossil_generation_share: 'Fossil generation share', ev_stock: 'EV stock' };
+
 function Pending({ s, what }: { s: { error?: string; reload?: () => void }; what: string }) {
   return s.error
     ? <p className="banner" role="alert">Could not load {what}. {s.error}{s.reload ? <> <button onClick={s.reload}>Try again</button></> : null}</p>
@@ -677,8 +688,10 @@ function Regional({ client }: { client: Client }) {
         <>
           <p className="sub">{r.data.note}</p><Basis b={r.data.dataBasis} />
           {!r.data.harmonised ? <p className="sub" role="note">Not harmonised: datasets were submitted under different methodology registers ({r.data.methodologyVersions.join(', ')}).</p> : null}
-          {r.data.compatibility ? <div role="note" aria-label="Comparability" className="sub" style={{ marginTop: 8 }}><strong>{r.data.compatibility.comparable ? 'Comparable: same method versions and period construction.' : 'Compare with care:'}</strong>
-            {r.data.compatibility.issues.length ? <ul>{r.data.compatibility.issues.map((t: string) => <li key={t}>{t}</li>)}</ul> : null} {r.data.compatibility.boundaryNote}</div> : null}
+          {r.data.compatibility ? <div role="note" aria-label="Comparability" className="sub" style={{ marginTop: 8 }}><strong>{COMPARABILITY_TEXT[r.data.compatibility.assessment as string] ?? (r.data.compatibility.comparable ? 'Comparable.' : 'Compare with care:')}</strong>
+            {r.data.compatibility.indicators ? <ul>{Object.entries(r.data.compatibility.indicators as Record<string, any>).map(([k, a]) => (
+              <li key={k}>{INDICATOR_LABEL[k] ?? k}: {ASSESSMENT_LABEL[a.assessment as string] ?? a.assessment} ({a.usable} countr{a.usable === 1 ? 'y' : 'ies'} with usable data){[...a.reasons, ...a.caveats].length ? ` — ${[...a.reasons, ...a.caveats].join(' ')}` : ''}</li>))}</ul>
+              : r.data.compatibility.issues.length ? <ul>{r.data.compatibility.issues.map((t: string) => <li key={t}>{t}</li>)}</ul> : null} {r.data.compatibility.boundaryNote}</div> : null}
           <div className="table-scroll" tabIndex={0}><table style={{ marginTop: 10 }}><thead><tr><th>Jurisdiction</th><th>Renewable generation share</th><th>Renewable capacity share</th><th>Fossil-fuel share of generation</th><th>Electric vehicles</th><th>Boundary and period</th></tr></thead>
             <tbody>{r.data.jurisdictions.map((j: any) => j.included
               ? <tr key={j.jurisdiction}><td>{j.name}{j.synthetic ? <> <span className="pill warn">SYNTHETIC</span></> : null}</td><td>{v(j.reGenerationShare)}</td><td>{v(j.reCapacityShare)}</td><td>{v(j.fossilGenerationShare)}</td><td>{v(j.evStock)}</td><td className="sub">{j.compatibility ? <>{j.compatibility.boundary.join(', ')} · {j.compatibility.periodBasis} · generation share v{j.compatibility.methods.re_generation_share ?? '—'}</> : '—'}</td></tr>

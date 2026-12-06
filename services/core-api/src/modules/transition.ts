@@ -8,7 +8,7 @@
 import { DEFAULT_TIMEZONE, localDate, csvCell } from '@tropos/shared';
 import type { Context, Hono } from 'hono';
 import { z } from 'zod';
-import { computeIndicators, CURRENT_METHODS, DATASET_KINDS, deriveAnnual, monthRange, GENERATION_TECH, granularityOf, METHOD_REGISTER_VERSION, ndcProgress, PERIOD_RE, RENEWABLE_TECH, methodFor,
+import { assessComparability, computeIndicators, generationMix, type RegionalEntry, parseSystemSelection, CURRENT_METHODS, DATASET_KINDS, deriveAnnual, monthRange, GENERATION_TECH, granularityOf, METHOD_REGISTER_VERSION, ndcProgress, PERIOD_RE, RENEWABLE_TECH, methodFor,
   TRANSITION_FACTORS, TRANSITION_METHODS, validateSubmission, CSV_HEADERS, INSTALLED_STAGES, PIPELINE_STAGES, PROJECT_STAGES, type CoverageDecl, type DataStatus, type IndicatorValue, type Observation } from '@tropos/shared';
 import { createHash } from 'node:crypto';
 import { approvalFor, insertObservation, methodApprovals, observations, OBS_KINDS, periodInputs, periodsOf, rangeInputs, reproduce, writeManifest, yearInputs } from '../services/transition-data';
@@ -118,18 +118,15 @@ export function registerTransition(app: Hono<Env>, deps: Deps) {
       const complete = [];
       for (const y of periods) { const b = (await yearInputs(q, pub.used, y)).basis; if (b === 'annual_dataset' || b === 'derived_12_months') complete.push(y); }
       const period = periodQ ? PERIOD.parse(periodQ) : complete.at(-1) ?? periods.at(-1) ?? null;
-      const want = (c.req.query('systems') ?? '').split(',').filter(Boolean);
-      const sel = want.length ? want.filter((s) => systems.some((x) => x.id === s)) : systems.map((x) => x.id as string);
-      if (want.length && sel.length !== want.length) throw new ApiError('bad_request', 'unknown electricity system for this jurisdiction');
       const all = systems.map((x) => x.id as string);
+      const pick = parseSystemSelection(c.req.query('systems'), all); // MRV-01: a set, validated, canonical order
+      if (!pick.ok) throw new ApiError('bad_request', pick.error);
+      const sel = pick.systems;
       const inputs = period ? await periodInputs(q, pub.used, period) : { obs: [], notes: [], datasets: [] };
       const periodObs = inputs.obs;
       const indicators = period ? computeIndicators(periodObs, sel as string[], { allSystems: all }) : [];
       // Generation by technology over the selected systems (battery excluded; a missing input makes that technology null).
-      const mix = (GENERATION_TECH as readonly string[]).map((t) => {
-        const rows = periodObs.filter((o) => o.metric === 'generation_mwh' && o.technology === t && o.coverage !== 'not_applicable' && o.systemId != null && (sel as string[]).includes(o.systemId));
-        return { technology: t, renewable: (RENEWABLE_TECH as readonly string[]).includes(t), mwh: rows.length && rows.every((o) => o.value != null) ? Math.round(rows.reduce((a, o) => a + o.value!, 0)) : null, reported: rows.length > 0 };
-      }).filter((m) => m.reported);
+      const mix = generationMix(periodObs, sel, all); // MRV-02: coverage, missing systems and subtotal basis per technology
       const trend = [];
       for (const per of periods) {
         const yi = await yearInputs(q, pub.used, per, sel as string[]);
@@ -166,17 +163,16 @@ export function registerTransition(app: Hono<Env>, deps: Deps) {
     const r = await tx(p, async (q) => {
       const systems = (await q.query<Row>('SELECT id, name FROM transition_systems WHERE jurisdiction=$1 ORDER BY id', [code])).rows;
       const all = systems.map((x) => x.id as string);
-      const want = (rq.systems ?? '').split(',').filter(Boolean);
-      if (want.some((w) => !all.includes(w))) throw new ApiError('bad_request', 'unknown electricity system for this jurisdiction');
-      const sel = want.length ? want : all;
+      const pick = parseSystemSelection(rq.systems, all); // MRV-01
+      if (!pick.ok) throw new ApiError('bad_request', pick.error);
+      const sel = pick.systems;
       const pub = await published(q, code);
       const avail = periodsOf(pub.used);
       const point = (period: string, ind: IndicatorValue[], obs: Observation[], extra: object) => ({
         period, ...extra,
         indicators: Object.fromEntries(SERIES_KEYS.map((k) => { const i = ind.find((x) => x.indicator === k); return [k, i ? { value: i.value, unit: i.unit, status: i.status, coverage: i.coverage.level, method: i.method, inputStatus: i.inputStatus,
           numerator: i.numerator, denominator: i.denominator, reason: i.reason, secondary: i.secondary ?? null } : null]; })),
-        mix: (GENERATION_TECH as readonly string[]).map((t) => { const rows = obs.filter((o) => o.metric === 'generation_mwh' && o.technology === t && o.coverage !== 'not_applicable' && o.systemId != null && sel.includes(o.systemId));
-          return { technology: t, renewable: (RENEWABLE_TECH as readonly string[]).includes(t), mwh: rows.length && rows.every((o) => o.value != null) ? Math.round(rows.reduce((a, o) => a + o.value!, 0)) : null, reported: rows.length > 0 }; }).filter((m) => m.reported),
+        mix: generationMix(obs, sel, all), // MRV-02
       });
       if (rq.granularity === 'monthly') {
         const months = avail.monthly;
@@ -782,17 +778,18 @@ export function registerTransition(app: Hono<Env>, deps: Deps) {
           methods: Object.fromEntries(['re_generation_share', 're_capacity_share'].map((k) => [k, ind.find((i) => i.indicator === k)?.method ?? null])) },
         reGenerationShare: pick('re_generation_share'), reSupplyShare: pick('re_supply_share'), reCapacityShare: pick('re_capacity_share'), fossilGenerationShare: pick('fossil_generation_share'), evStock: pick('ev_stock') };
     });
-    const inc = rows.filter((x) => x.included) as { synthetic: boolean; compatibility: { periodBasis: string; methods: Record<string, unknown> } }[];
-    const issues = [
-      ...(versions.size > 1 ? [`Different methodology registers: ${[...versions].join(', ')}.`] : []),
-      ...(new Set(inc.map((x) => x.compatibility.periodBasis.replace(/^\d+ /, ''))).size > 1 ? ['Periods are built differently (an annual dataset in one country, monthly datasets in another).'] : []),
-      ...(new Set(inc.map((x) => JSON.stringify(x.compatibility.methods))).size > 1 ? ['Indicator method versions differ between countries.'] : []),
-      ...(inc.some((x) => x.synthetic) && inc.some((x) => !x.synthetic) ? ['Synthetic and submitted data are mixed.'] : []),
-    ];
+    // MRV-03: comparability is assessed per indicator over the countries with usable values (shared, unit-tested).
+    const REGIONAL_KEYS = ['re_generation_share', 're_supply_share', 're_capacity_share', 'fossil_generation_share', 'ev_stock'] as const;
+    const FIELD: Record<(typeof REGIONAL_KEYS)[number], string> = { re_generation_share: 'reGenerationShare', re_supply_share: 'reSupplyShare', re_capacity_share: 'reCapacityShare', fossil_generation_share: 'fossilGenerationShare', ev_stock: 'evStock' };
+    const entries: RegionalEntry[] = rows.filter((x) => x.included).map((x: any) => ({ jurisdiction: x.jurisdiction, synthetic: x.synthetic, periodBasis: x.compatibility.periodBasis,
+      registerVersions: x.methodologyVersions, indicators: Object.fromEntries(REGIONAL_KEYS.map((k) => [k, x[FIELD[k]]])) }));
+    const assessed = assessComparability(entries, REGIONAL_KEYS);
+    const issues = [...assessed.issues, ...(entries.length === 0 ? ['No country has published, shared data for this period.'] : [])];
     await deps.db.sys((q) => audit(q, c, { tenantId: null, action: 'transition.regional.viewed', category: 'data_access', targetType: 'region', targetId: 'CARICOM', detail: { period } }));
     return c.json({
       period, region: 'CARICOM', harmonised: versions.size <= 1, methodologyVersions: [...versions], jurisdictions: rows,
-      compatibility: { comparable: issues.length === 0, issues, boundaryNote: 'Each country is shown for its own declared electricity systems; boundaries are listed per country and are not adjusted.' },
+      compatibility: { comparable: assessed.comparable, assessment: assessed.assessment, indicators: assessed.indicators, issues,
+        boundaryNote: 'Each country is shown for its own declared electricity systems; boundaries are listed per country and are not adjusted.' },
       dataBasis: basis(ds, r.ds.length - ds.length),
       note: 'Only published data that each country has chosen to share regionally, calculated with one methodology version. Not official regional statistics unless stated by the institutions concerned.',
     });
