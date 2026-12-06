@@ -18,3 +18,4 @@ export * from './domain/transition';
 export * from './fixtures/reap-pilot';
 export * from './csv';
 export * from './design-tokens';
+export * from './public-data';
