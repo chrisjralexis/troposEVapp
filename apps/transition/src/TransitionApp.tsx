@@ -28,8 +28,8 @@ export const ACCOUNTS = [
   { email: 'transition.regional@example.invalid', label: 'Regional analyst (synthetic)', note: 'CARICOM comparison only' },
 ];
 
-type Section = 'dashboard' | 'analytics' | 'quality' | 'register' | 'ndc' | 'submissions' | 'review' | 'methodology' | 'reports' | 'regional';
-const SECTIONS: [Section, string][] = [['dashboard', 'Country dashboard'], ['analytics', 'Monthly analytics'], ['quality', 'Data quality'], ['register', 'Project register'], ['ndc', 'NDC tracker'], ['submissions', 'Data submissions'], ['review', 'Review queue'],
+type Section = 'dashboard' | 'public' | 'analytics' | 'quality' | 'register' | 'ndc' | 'submissions' | 'review' | 'methodology' | 'reports' | 'regional';
+const SECTIONS: [Section, string][] = [['dashboard', 'Country dashboard'], ['public', 'Public data'], ['analytics', 'Monthly analytics'], ['quality', 'Data quality'], ['register', 'Project register'], ['ndc', 'NDC tracker'], ['submissions', 'Data submissions'], ['review', 'Review queue'],
   ['methodology', 'Methodology'], ['reports', 'Reports'], ['regional', 'Regional comparison']];
 const parse = (): { section: Section; code: string | null } => {
   const m = /^#\/(\w+)(?:\/([A-Z]{2}))?/.exec(location.hash);
@@ -140,6 +140,7 @@ export function TransitionApp() {
         {me.data.synthetic ? <div className="banner" role="note"><b>Synthetic demonstration data.</b> Nothing here was supplied by a government, utility or regulator. Grenada figures are invented; Islands A and B are fictional.</div> : null}
         {toast ? <div role="status" className={`banner`} style={toast.tone === 'ok' ? { background: 'var(--ok-bg)', color: 'var(--ok-fg)' } : undefined}>{toast.msg}</div> : null}
         {section === 'dashboard' && code ? <Dashboard client={client} code={code} /> : null}
+        {section === 'public' && code ? <PublicData client={client} code={code} bearer={bearer} /> : null}
         {section === 'analytics' && code ? <Analytics client={client} code={code} /> : null}
         {section === 'quality' && code ? <Quality client={client} code={code} /> : null}
         {section === 'register' && code ? <Register client={client} code={code} /> : null}
@@ -682,3 +683,71 @@ function Regional({ client }: { client: Client }) {
     </section>
   );
 }
+
+// ── Public data (Phase 6.7) ─────────────────────────────────────────────────────────────────────────────────────
+// National reference statistics from licensed public sources (World Bank WDI first). Kept visually and in the data
+// apart from the datasets submitted through Tropos: these are the publisher's figures, not Tropos measurements, not
+// independently verified, and shown only when the indicator's licence allows display (enforced in Core).
+type PublicObs = { period: string; value: number | null; provenance: string; datasetVersion: string; retrievedAt: string; originalRef: string };
+type PublicInd = { source: string; code: string; name: string; unit: string; decimals: number | null; licence: { status: string; name: string | null; url: string | null; evidence: string | null }; attribution: string; exportable: boolean; observations: PublicObs[] };
+type PublicSrc = { id: string; publisher: string; datasetName: string; originalUrl: string; licence: { status: string; name: string | null }; verification: string; lastIngestedAt: string | null; qualityLimitations: string | null };
+
+function PublicData({ client, code, bearer }: { client: Client; code: string; bearer: () => Promise<string | null> }) {
+  const d = useLoad(() => client.request<{ territory: string; note: string; indicators: PublicInd[] }>('GET', `/v1/public-data/observations?territory=${encodeURIComponent(code)}`), [client, code]);
+  const src = useLoad(() => client.request<{ data: PublicSrc[]; membershipVerified: boolean }>('GET', '/v1/public-data/sources'), [client]);
+  const fmtV = (v: number | null, i: PublicInd) => (v == null ? '—' : `${v.toLocaleString('en-GB', { maximumFractionDigits: i.decimals ?? 1, minimumFractionDigits: 0 })}${i.unit === '%' ? ' %' : ''}`);
+  const download = async () => {
+    const t = await bearer();
+    const r = await fetch(`${API}/v1/public-data/observations.csv?territory=${encodeURIComponent(code)}`, { headers: t ? { authorization: `Bearer ${t}` } : {} });
+    if (!r.ok) return;
+    const a = document.createElement('a'); a.href = URL.createObjectURL(await r.blob()); a.download = `tropos-public-${code}.csv`; a.click(); URL.revokeObjectURL(a.href);
+  };
+  const latest = (i: PublicInd) => [...i.observations].reverse().find((o) => o.value != null) ?? null;
+  return (
+    <>
+      <section className="card" aria-labelledby="pub-h">
+        <h2 id="pub-h">Public reference data · {code}</h2>
+        <p className="sub">National statistics published by the source named on each row. They describe the country, not Tropos-connected assets or the datasets submitted here, and Tropos has not verified them independently. A year without a published value shows "—", never zero.</p>
+        {d.error || !d.data ? <Pending s={d} what="public data" /> : d.data.indicators.length === 0 ? (
+          <p className="sub">No public indicator is cleared for display for {code} yet. Sources stay hidden until their licence allows it (see the source register below).</p>
+        ) : (
+          <>
+            <div className="row" style={{ justifyContent: 'flex-end' }}>{d.data.indicators.some((i) => i.exportable) ? <button onClick={download}>Download CSV (with attribution)</button> : null}</div>
+            <div className="table-scroll" tabIndex={0} role="region" aria-label="Public indicators"><table>
+              <thead><tr><th scope="col">Indicator</th><th scope="col">Latest value</th><th scope="col">Recent years</th><th scope="col">Source and licence</th></tr></thead>
+              <tbody>{d.data.indicators.map((i) => {
+                const l = latest(i); const recent = i.observations.slice(-6);
+                const v0 = i.observations[i.observations.length - 1];
+                return (
+                  <tr key={i.code}>
+                    <td><b>{i.name}</b><br /><span className="mono sub">{i.code}</span></td>
+                    <td>{l ? <><b>{fmtV(l.value, i)}</b><br /><span className="sub">{l.period} · PUBLICLY REPORTED</span></> : '—'}</td>
+                    <td className="mono">{recent.map((o) => <span key={o.period} style={{ display: 'inline-block', marginRight: 10 }} title={o.value == null ? 'not published by the source' : undefined}>{o.period}: {fmtV(o.value, i)}</span>)}</td>
+                    <td className="sub">{i.attribution}<br />Licence: <span className={`pill ${i.licence.status === 'green' ? 'ok' : 'warn'}`}>{i.licence.status.toUpperCase()}</span> {i.licence.name ?? '—'}<br />Dataset version {v0?.datasetVersion ?? '—'} · retrieved {v0 ? v0.retrievedAt.slice(0, 10) : '—'}</td>
+                  </tr>
+                );
+              })}</tbody>
+            </table></div>
+            <p className="sub">{d.data.note}</p>
+          </>
+        )}
+      </section>
+      <section className="card" aria-labelledby="pubsrc-h">
+        <h2 id="pubsrc-h">Source register</h2>
+        <p className="sub">Every public source Tropos knows about, with its licence status. GREEN: use verified as permitted, with conditions. AMBER: under review, not shown or redistributed. RED: restricted. Publicly accessible does not mean openly licensed.</p>
+        {src.error || !src.data ? <Pending s={src} what="the source register" /> : (
+          <div className="table-scroll" tabIndex={0} role="region" aria-label="Public data sources"><table>
+            <thead><tr><th scope="col">Source</th><th scope="col">Licence</th><th scope="col">Status</th><th scope="col">Last ingested</th></tr></thead>
+            <tbody>{src.data.data.map((x) => (
+              <tr key={x.id}><td><a href={x.originalUrl} target="_blank" rel="noopener noreferrer">{x.publisher}</a><br /><span className="sub">{x.datasetName}</span></td>
+                <td className="sub">{x.licence.name ?? 'Unknown (treated as AMBER)'}</td>
+                <td><span className={`pill ${x.licence.status === 'green' ? 'ok' : 'warn'}`}>{x.licence.status.toUpperCase()}</span></td>
+                <td className="sub">{x.lastIngestedAt ? x.lastIngestedAt.slice(0, 10) : 'never'}</td></tr>
+            ))}</tbody>
+          </table></div>
+        )}
+      </section>
+    </>
+  );
+}
+

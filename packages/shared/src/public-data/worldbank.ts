@@ -86,3 +86,29 @@ export function wbLicenceFromMetadata(body: unknown, code: string): { type: stri
 
 /** Only an explicit Creative Commons Attribution 4.0 statement makes an indicator GREEN. */
 export const isCcBy4 = (licenceType: string | null | undefined) => !!licenceType && /^cc[\s-]?by[\s-]?4\.0$/i.test(licenceType.replace(/\s+/g, ' ').replace('BY-4.0', 'BY 4.0').trim());
+
+/**
+ * Why a World Bank snapshot bundle may NOT be committed to the (public) repository; empty = allowed.
+ * A bundle must carry its own evidence: for every indicator it contains, that indicator's metadata response stating
+ * CC BY 4.0. Anything else (other hosts, failed requests, indicators without evidence) blocks the commit.
+ */
+export function wbBundleCommitViolations(bundle: unknown, sourceStatus: 'green' | 'amber' | 'red' | null): string[] {
+  const v: string[] = [];
+  if (sourceStatus === 'red' || sourceStatus === null) v.push(`source status ${sourceStatus ?? 'unknown'}: no data files may be committed`);
+  const b = bundle as { kind?: unknown; sourceId?: unknown; requests?: unknown };
+  if (!isObj(b) || b.kind !== 'tropos.public-data.snapshot' || b.sourceId !== 'worldbank.wdi' || !Array.isArray(b.requests)) return [...v, 'not a World Bank snapshot bundle'];
+  const cleared = new Set<string>();
+  for (const r of b.requests as Record<string, unknown>[]) {
+    const m = /^https:\/\/api\.worldbank\.org\/v2\/sources\/2\/series\/([A-Z0-9.]+)\/metadata\?/.exec(String(r?.url ?? ''));
+    if (!m || r.status !== 200 || typeof r.body !== 'string') continue;
+    try { if (isCcBy4(wbLicenceFromMetadata(JSON.parse(r.body), m[1]!)?.type)) cleared.add(m[1]!); } catch { /* unreadable metadata clears nothing */ }
+  }
+  for (const r of b.requests as Record<string, unknown>[]) {
+    const url = String(r?.url ?? '');
+    if (/\/metadata\?/.test(url) && url.startsWith('https://api.worldbank.org/')) continue;
+    const m = /^https:\/\/api\.worldbank\.org\/v2\/country\/[A-Z]{2}\/indicator\/([A-Z0-9.]+)\?/.exec(url);
+    if (!m) { v.push(`request outside the World Bank data API: ${url.slice(0, 80)}`); continue; }
+    if (!cleared.has(m[1]!)) v.push(`${m[1]}: no CC BY 4.0 statement in this bundle's metadata for it`);
+  }
+  return [...new Set(v)];
+}

@@ -75,3 +75,18 @@ describe('World Bank parsing (synthetic fixtures)', () => {
     expect(isCcBy4(null)).toBe(false);
   });
 });
+
+describe('committed public data files (synthetic bundles)', () => {
+  const metaReq = (i: string, lic: string) => ({ url: `https://api.worldbank.org/v2/sources/2/series/${i}/metadata?format=json`, status: 200, body: JSON.stringify({ source: [{ concept: [{ variable: [{ id: i, metatype: [{ id: 'License_Type', value: lic }] }] }] }] }) });
+  const dataReq = (i: string) => ({ url: `https://api.worldbank.org/v2/country/GD/indicator/${i}?format=json`, status: 200, body: '[]' });
+  const b = (requests: unknown[]) => ({ kind: 'tropos.public-data.snapshot', sourceId: 'worldbank.wdi', createdAt: 'x', requests });
+  it('allows a bundle only when every indicator in it carries CC BY 4.0 evidence', async () => {
+    const { wbBundleCommitViolations } = await import('../src/public-data');
+    expect(wbBundleCommitViolations(b([metaReq('A.B', 'CC BY-4.0'), dataReq('A.B')]), 'green')).toEqual([]);
+    expect(wbBundleCommitViolations(b([metaReq('A.B', 'Custom'), dataReq('A.B')]), 'green')[0]).toMatch(/A\.B: no CC BY 4\.0/);
+    expect(wbBundleCommitViolations(b([dataReq('A.B')]), 'green')).toHaveLength(1);
+    expect(wbBundleCommitViolations(b([metaReq('A.B', 'CC BY-4.0'), { url: 'https://example.invalid/x', status: 200, body: '' }]), 'green')[0]).toMatch(/outside/);
+    expect(wbBundleCommitViolations(b([]), 'red')[0]).toMatch(/RED|red/);
+    expect(wbBundleCommitViolations({ hello: 1 }, 'green')).toContain('not a World Bank snapshot bundle');
+  });
+});

@@ -1,0 +1,66 @@
+# Public data dictionary
+
+**Migration:** `0037_public_data.sql`. Public data has no tenant column. It is reference data shared by every organisation and kept apart from customer and synthetic records.
+
+## Tables
+
+| Table | Purpose |
+|---|---|
+| `public_data_sources` | Each source, with its licence terms (status, the four permissions, attribution, third-party restrictions), coverage, update frequency, last ingestion, last licence review, verification, reviewer and `suspended` |
+| `public_indicators` | One row per (source, indicator). Holds the **effective** licence for that indicator, the evidence for it, and two flags set by the licence policy at each ingestion: `customer_visible` and `exportable` |
+| `public_observations` | Values (detailed below) |
+| `public_ingestion_runs` | Each run: mode (live, snapshot or fixture), the bundle's SHA-256, counts (seen, inserted, unchanged, revised, rejected) and a quality report (errors; per territory and indicator, years with a value and the first and last years) |
+
+**`public_observations` fields:**
+
+| Field | Meaning |
+|---|---|
+| source and indicator | Where the value comes from |
+| territory | ISO 3166-1 alpha-2 |
+| boundary | National, subnational or regional |
+| period | `YYYY` or `YYYY-MM` |
+| value | `NULL` = not published by the source |
+| unit | As displayed |
+| provenance | See below |
+| original reference | The request URL |
+| publication date | The dataset's "last updated" date |
+| retrieval time | When Tropos fetched it |
+| method version | |
+| quality flags | For example the World Bank's `obs_status` |
+| dataset version | |
+| licence reference | |
+| run | The ingestion run that recorded it |
+| `superseded_by` | Set once, when a later version of the dataset publishes a different value |
+
+**Observations are immutable** (trigger `public_observation_guard`): no updates except `superseded_by`, and no deletes.
+
+## Provenance values
+
+| Value | Meaning |
+|---|---|
+| `publicly_reported` | Published by the source. Not verified by Tropos |
+| `officially_submitted` | Submitted by an institution through an official process |
+| `independently_verified` | Checked against an independent source, with evidence |
+| `modelled` | Model output, such as NASA POWER irradiance |
+| `estimated` | An estimate by the source or Tropos (always labelled) |
+| `forecast` | A projection. Never mixed with actuals |
+| `simulated` | Synthetic demonstration data |
+| `user_supplied` | Entered by a user |
+| `unavailable` | No value published (stored as `NULL`, shown "—") |
+
+Licensing is a **separate dimension**. A publicly reported value is not thereby verified, or approved for redistribution.
+
+## World Bank indicators (6.7.1 scope)
+
+| Code | Indicator | Unit |
+|---|---|---|
+| SP.POP.TOTL | Population, total | people |
+| NY.GDP.MKTP.CD | GDP (current US$) | USD |
+| EG.ELC.ACCS.ZS | Access to electricity | % of population |
+| EG.ELC.RNEW.ZS | Renewable electricity output | % of total electricity output |
+| EG.ELC.RNWX.ZS | Electricity from renewable sources excluding hydroelectric | % of total |
+| EG.FEC.RNEW.ZS | Renewable energy consumption | % of total final energy consumption |
+| EG.USE.ELEC.KH.PC | Electric power consumption | kWh per person |
+| EG.ELC.LOSS.ZS | Transmission and distribution losses | % of output |
+
+Values are stored exactly as the API returns them; there is no conversion. A renewable *generation share* is never computed from *capacity*, and national NDC progress is never computed from electricity-sector data alone.

@@ -68,6 +68,16 @@ async function inspect(page: Page, app: string, screen: string, width: number) {
         break;
       }
     }
+    // Content can overflow a box that itself fits (a long unbroken word): report the innermost such box.
+    if (!culprit) {
+      for (const e of Array.from(document.querySelectorAll('body *')).reverse()) {
+        const el = e as HTMLElement;
+        if (el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).overflowX === 'visible' && el.getBoundingClientRect().width > 0) {
+          culprit = `${el.tagName.toLowerCase()} content overflows its box (${el.clientWidth}px box, ${el.scrollWidth}px content, "${(el.textContent || '').trim().slice(0, 60)}")`;
+          break;
+        }
+      }
+    }
     return { sw: document.documentElement.scrollWidth, w, culprit };
   });
   if (o.sw > o.w + 1) findings.push({ app, screen, width, kind: 'overflow', detail: `content ${o.sw}px wide in a ${o.w}px viewport; widest: ${o.culprit}` });
@@ -124,7 +134,7 @@ for (const width of WIDTHS) {
     watch(page, 'transition', () => cur, width);
     await page.setViewportSize({ width, height: 900 });
     for (const [as, sections] of [
-      ['transition.viewer', ['dashboard/GD', 'analytics/GD', 'quality/GD', 'register/GD', 'ndc/GD', 'submissions/GD', 'methodology/GD', 'reports/GD']],
+      ['transition.viewer', ['dashboard/GD', 'public/GD', 'analytics/GD', 'quality/GD', 'register/GD', 'ndc/GD', 'submissions/GD', 'methodology/GD', 'reports/GD']],
       ['transition.reviewer', ['review/GD']],
       ['transition.regional', ['regional']],
     ] as const) {
@@ -170,6 +180,6 @@ test.afterAll(() => {
 
 // The gate: runs last (serial mode) and fails if any screen produced a finding.
 test('QA sweep: no findings on any screen', () => {
-  expect(visited.length).toBeGreaterThanOrEqual(79 * WIDTHS.length);
+  expect(visited.length).toBeGreaterThanOrEqual(80 * WIDTHS.length);
   expect(findings, findings.map((f) => `[${f.kind}] ${f.app} ${f.screen} @${f.width}: ${f.detail}`).join('\n')).toEqual([]);
 });

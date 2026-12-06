@@ -23,7 +23,7 @@ TOKEN=$(curl -s -X POST localhost:4000/v1/auth/dev-login -H "content-type: appli
 curl -s localhost:4000/v1/sites -H "authorization: Bearer $TOKEN" | jq '.[0] | {id, name}'
 ```
 
-**Operations:** 220.
+**Operations:** 223.
 
 ## System and identity (20)
 
@@ -196,7 +196,7 @@ curl -s localhost:4000/v1/sites -H "authorization: Bearer $TOKEN" | jq '.[0] | {
 | POST | `/v1/work-orders/{id}/customer-acknowledgement` | Customer accepts or disputes completed maintenance (once). A dispute needs a note, alerts REAP and does not alter the technician record |  | 200 409 | [assets.ts](../../../services/core-api/src/modules/assets.ts) |
 | POST | `/v1/work-orders/{id}/state` | Work order lifecycle; closing requires findings; closing clears the linked alarm and returns the device to service |  | 200 422 | [assets.ts](../../../services/core-api/src/modules/assets.ts) |
 
-## Platform, organisations and reporting (74)
+## Platform, organisations and reporting (77)
 
 | Method | Path | Purpose | Query | Responses | Implemented in |
 |---|---|---|---|---|---|
@@ -250,6 +250,9 @@ curl -s localhost:4000/v1/sites -H "authorization: Bearer $TOKEN" | jq '.[0] | {
 | POST | `/v1/privacy/requests/{id}/decide` | Approve or reject an erasure request. Approval anonymises personal data, revokes sessions and consents, and retains financial and audit records under the pseudonymous id. Refused while a session is active or a wallet balance remains |  | 200 409 422 | [privacy.ts](../../../services/core-api/src/modules/privacy.ts) |
 | GET | `/v1/privacy/retention` | Retention policies by data class (proposals pending counsel) |  | 200 | [privacy.ts](../../../services/core-api/src/modules/privacy.ts) |
 | POST | `/v1/privacy/retention/{dataClass}` | Change a retention period (not for financial or audit classes; audited) |  | 200 422 | [privacy.ts](../../../services/core-api/src/modules/privacy.ts) |
+| GET | `/v1/public-data/observations` | Public reference observations for one territory, only for indicators whose licence allows display (row-level security); each value with source, licence, attribution, dataset version and retrieval time; missing = null | territory?, indicator?, history? | 200 400 401 | [public-data.ts](../../../services/core-api/src/modules/public-data.ts) |
+| GET | `/v1/public-data/observations.csv` | CSV of exportable public indicators for one territory, with attribution and licence lines; formula-safe | territory? | 200 400 401 | [public-data.ts](../../../services/core-api/src/modules/public-data.ts) |
+| GET | `/v1/public-data/sources` | Public-data source register (Phase 6.7) with licence status (GREEN/AMBER/RED), permissions, evidence and per-indicator visibility; describes sources, returns no values |  | 200 401 | [public-data.ts](../../../services/core-api/src/modules/public-data.ts) |
 | GET | `/v1/reports/emissions` | Decarbonisation report with workings (measured energy; estimated avoided CO2, km, litres; unavailable items null; small groups suppressed). format=csv for workings |  | 200 | [planning.ts](../../../services/core-api/src/modules/planning.ts) |
 | GET | `/v1/reports/grid` | Grid impact - measured average charging load by local hour and share in the evening peak. System load and feeder headroom are unavailable (no utility feed) |  | 200 | [planning.ts](../../../services/core-api/src/modules/planning.ts) |
 | GET | `/v1/reports/host-statement` | Site-owner statement — hosted-site revenue and host share under the site agreement (json or csv) | format? | 200 | [reports.ts](../../../services/core-api/src/modules/reports.ts) |

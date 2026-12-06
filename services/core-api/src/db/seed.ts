@@ -180,6 +180,7 @@ export async function seed(db: Db, opts: SeedOptions = {}) {
     ]);
     await q.query(`INSERT INTO case_events (case_id, tenant_id, actor_user_id, kind, body, created_at) SELECT id, tenant_id, reporter_user_id, 'created', description, created_at FROM support_cases`);
     await seedTransition(q, now);
+    await seedPublicData(q);
   });
   return { energyIntervals: (await db.query<{ n: number }>('SELECT count(*)::int AS n FROM energy_intervals')).rows[0]!.n };
 }
@@ -245,3 +246,23 @@ async function seedTransition(q: Queryable, now: Date) {
     }
   }
 }
+
+/**
+ * Phase 6.7: load the public-data snapshots committed under data/public/worldbank/ (real World Bank data, each file
+ * carrying its own CC BY 4.0 evidence; checked by scripts/check-public-data.ts). Public data is NOT synthetic and is
+ * not truncated by the seed: re-seeding re-ingests idempotently. Absent directory (for example a production image) =
+ * nothing to load; production loads snapshots with `npm run public-data:ingest`.
+ */
+async function seedPublicData(q: Queryable) {
+  const { readdirSync, readFileSync } = await import('node:fs');
+  const { createHash } = await import('node:crypto');
+  const { ingestWorldBankBundle } = await import('../services/public-data');
+  const dir = new URL('../../../../data/public/worldbank/', import.meta.url);
+  let files: string[] = [];
+  try { files = readdirSync(dir).filter((f) => f.endsWith('.json')).sort(); } catch { return; }
+  for (const f of files) {
+    const raw = readFileSync(new URL(f, dir), 'utf8');
+    await ingestWorldBankBundle(q, JSON.parse(raw), { mode: 'snapshot', sha256: createHash('sha256').update(raw).digest('hex') });
+  }
+}
+

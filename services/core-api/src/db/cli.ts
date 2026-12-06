@@ -8,7 +8,7 @@ import { profileOf } from '../config';
 const cmd = process.argv[2];
 const cfg = loadConfig();
 const profile = profileOf(cfg);
-if (profile === 'production' && !['migrate', 'bootstrap-admin', 'verify'].includes(cmd ?? '')) throw new Error(`refusing to ${cmd} a production database`);
+if (profile === 'production' && !['migrate', 'bootstrap-admin', 'verify', 'public-data-ingest'].includes(cmd ?? '')) throw new Error(`refusing to ${cmd} a production database`);
 if (profile === 'staging' && cmd === 'reset') throw new Error('refusing to reset a staging database (restore from backup instead: scripts/db-restore.sh)');
 const db = await openDb(cfg);
 if (cmd === 'verify') {
@@ -24,6 +24,23 @@ if (cmd === 'verify') {
   console.log(r.ok ? 'verify: all required checks passed' : 'verify: FAILED (see FAIL lines)');
   await db.close();
   process.exit(r.ok ? 0 : 1);
+}
+if (cmd === 'public-data-ingest') {
+  // Phase 6.7: record a public-data snapshot bundle (scripts/public-data/fetch-worldbank.mts). Adds versioned rows only;
+  // never deletes or overwrites history. Licence checks decide what is stored and what users may see.
+  const file = process.argv[3];
+  if (!file) throw new Error('usage: npm run public-data:ingest -w @tropos/core-api -- <bundle.json>');
+  const { readFileSync } = await import('node:fs');
+  const { createHash } = await import('node:crypto');
+  const { ingestWorldBankBundle } = await import('../services/public-data');
+  const raw = readFileSync(file, 'utf8');
+  await migrate(db);
+  const r = await db.sys((q) => ingestWorldBankBundle(q, JSON.parse(raw), { mode: 'snapshot', sha256: createHash('sha256').update(raw).digest('hex') }));
+  console.log(`public-data ingest run ${r.runId}: ${r.status}; seen ${r.seen}, inserted ${r.inserted}, unchanged ${r.unchanged}, revised ${r.revised}, rejected ${r.rejected}`);
+  for (const [code, i] of Object.entries(r.report.indicators)) console.log(`  ${code}: ${i.licence.toUpperCase()} visible=${i.customerVisible} exportable=${i.exportable} (${i.evidence})`);
+  for (const e of r.report.errors.slice(0, 20)) console.log(`  ! ${e}`);
+  await db.close();
+  process.exit(r.status === 'succeeded' || r.status === 'partial' ? 0 : 1);
 }
 if (cmd === 'reset') {
   await db.exec('DROP SCHEMA public CASCADE; CREATE SCHEMA public;');

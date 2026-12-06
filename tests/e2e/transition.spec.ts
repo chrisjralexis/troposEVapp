@@ -215,3 +215,40 @@ test('reports: monthly, quality, pipeline and evidence downloads; release histor
   await expect(page.getByRole('note', { name: 'Comparability' })).toBeVisible();
   await expect(page.getByRole('row').filter({ hasText: 'Grenada' }).first()).toContainText('GD-MAIN');
 });
+
+test('Phase 6.7: public data shows only cleared indicators, with source, licence, dataset version, and "—" for unpublished years', async ({ page }) => {
+  // SYNTHETIC response in the API's shape (dataset version 2099): tests the rendering rules, not real figures.
+  await page.route(/\/v1\/public-data\/observations\?/, (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
+    territory: 'GD', note: 'Public reference statistics from the cited source. They describe the country, not Tropos-connected assets, and are not independently verified by Tropos.',
+    indicators: [{ source: 'worldbank.wdi', code: 'EG.ELC.ACCS.ZS', name: 'Access to electricity (% of population)', unit: '%', decimals: 1,
+      licence: { status: 'green', name: 'CC BY 4.0', url: 'https://datacatalog.worldbank.org/public-licenses#cc-by', evidence: 'synthetic' },
+      attribution: 'Source: World Bank, World Development Indicators (CC BY 4.0).', exportable: true,
+      observations: [
+        { period: '2097', value: 90.5, provenance: 'publicly_reported', datasetVersion: '2099-01-01', retrievedAt: '2099-02-01T00:00:00.000Z', originalRef: 'synthetic' },
+        { period: '2098', value: null, provenance: 'unavailable', datasetVersion: '2099-01-01', retrievedAt: '2099-02-01T00:00:00.000Z', originalRef: 'synthetic' },
+      ] }],
+  }) }));
+  await page.goto(`${BASE}/?as=${encodeURIComponent('transition.viewer@example.invalid')}#/public/GD`);
+  await expect(page.getByRole('heading', { name: /Public reference data/ })).toBeVisible({ timeout: 20_000 });
+  const row = page.getByRole('row', { name: /Access to electricity/ });
+  await expect(row).toContainText('90.5 %');
+  await expect(row).toContainText('2097 · PUBLICLY REPORTED'); // the latest year WITH a value, not the latest year
+  await expect(row).toContainText('2098: —');
+  await expect(row).not.toContainText('2098: 0');
+  await expect(row).toContainText('World Bank');
+  await expect(row).toContainText('CC BY 4.0');
+  await expect(row).toContainText('Dataset version 2099-01-01');
+  await expect(page.getByText(/not Tropos-connected assets/).first()).toBeVisible();
+  // The register is real (from Core): IRENA is RED, unknown terms are AMBER.
+  await expect(page.getByRole('row', { name: /IRENA/ })).toContainText('RED');
+  const r = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze();
+  expect(r.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical')).toEqual([]);
+});
+
+test('Phase 6.7: with nothing cleared, the public data section says so instead of showing empty figures', async ({ page }) => {
+  await page.route(/\/v1\/public-data\/observations\?/, (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ territory: 'GD', note: 'x', indicators: [] }) }));
+  await page.goto(`${BASE}/?as=${encodeURIComponent('transition.viewer@example.invalid')}#/public/GD`);
+  await expect(page.getByRole('heading', { name: /Public reference data/ })).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText(/No public indicator is cleared for display/)).toBeVisible();
+  await expect(page.getByRole('row', { name: /World Development Indicators/ })).toContainText('AMBER');
+});

@@ -14,6 +14,7 @@
     "db:seed": "tsx src/db/cli.ts seed",
     "db:reset": "tsx src/db/cli.ts reset",
     "db:bootstrap-admin": "tsx src/db/cli.ts bootstrap-admin",
+    "public-data:ingest": "tsx src/db/cli.ts public-data-ingest",
     "build": "node build.mjs",
     "start:prod": "node dist/server.mjs",
     "db:migrate:prod": "node dist/cli.mjs migrate",

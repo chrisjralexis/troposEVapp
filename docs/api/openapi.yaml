@@ -364,6 +364,12 @@ paths:
     get: { summary: 'Platform health (platform admin)', responses: { '200': { description: ok } } }
 
   # ── Phase 2 (beta readiness) ──────────────────────────────────────────────
+  /v1/public-data/sources:
+    get: { summary: 'Public-data source register (Phase 6.7) with licence status (GREEN/AMBER/RED), permissions, evidence and per-indicator visibility; describes sources, returns no values', responses: { '200': { description: ok }, '401': { description: sign in required } } }
+  /v1/public-data/observations:
+    get: { summary: 'Public reference observations for one territory, only for indicators whose licence allows display (row-level security); each value with source, licence, attribution, dataset version and retrieval time; missing = null', parameters: [{ name: territory, in: query, required: true, schema: { type: string } }, { name: indicator, in: query, schema: { type: string } }, { name: history, in: query, schema: { type: string, enum: ['1'] } }], responses: { '200': { description: ok }, '400': { description: unsupported territory }, '401': { description: sign in required } } }
+  /v1/public-data/observations.csv:
+    get: { summary: 'CSV of exportable public indicators for one territory, with attribution and licence lines; formula-safe', parameters: [{ name: territory, in: query, required: true, schema: { type: string } }], responses: { '200': { description: CSV }, '400': { description: unsupported territory }, '401': { description: sign in required } } }
   /v1/territories:
     get: { summary: 'Territory configuration (currency, timezone, VAT, emission factor) — Grenada first', security: [], responses: { '200': { description: ok } } }
   /v1/auth/logout-all:
