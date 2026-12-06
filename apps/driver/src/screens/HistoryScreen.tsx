@@ -52,7 +52,7 @@ export default function HistoryScreen() {
       <View style={styles.list}>
         {sessions.map((s) => (
           <Pressable key={s.id} style={styles.sessionRow} onPress={() => openReceipt(s)} accessibilityRole="button"
-            accessibilityLabel={`${s.site}, ${s.date}, ${s.kwh} kilowatt hours, ${s.grossMinor == null && s.currency == null ? formatMoney(s.costXcd) : `${(s.grossMinor ?? 0) / 100} ${s.currency ?? ''}`}. Open receipt`}>
+            accessibilityHint="Opens the receipt">
             <View style={{ flex: 1 }}>
               <Text style={styles.sessionSite}>{s.site}</Text>
               <Text style={styles.sessionDate}>{s.date}</Text>

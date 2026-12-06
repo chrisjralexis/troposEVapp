@@ -27,7 +27,7 @@ export function Depot({ v }: { v: V }) {
                   <div style={{ "marginTop": "9px", "font": "600 12.5px Archivo,sans-serif", "color": `${b.fg}` }}>
                     {b.vehicle}
                   </div>
-                  <div style={{ "marginTop": "auto", "font": "500 10px 'JetBrains Mono',monospace", "color": `${b.fg}`, "opacity": ".75" }}>
+                  <div style={{ "marginTop": "auto", "font": "500 10px 'JetBrains Mono',monospace", "color": `${b.fg}` }}>
                     {b.detail}
                   </div>
                 </div>

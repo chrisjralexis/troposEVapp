@@ -149,7 +149,7 @@ export default function MapScreen() {
               const st = statusLabel(s);
               return (
                 <View key={s.id} style={styles.listCard}>
-                  <Pressable onPress={() => openStation(s.id)} accessibilityRole="button" accessibilityLabel={`${s.name}, ${s.parish}. ${st.text}. ${s.maxKw} kilowatts. ${priceOf(s)}. ${distanceText(s.crow, live)}. Open details`}>
+                  <Pressable onPress={() => openStation(s.id)} accessibilityRole="button" accessibilityHint="Opens the charger details">
                   <NetworkRow site={s} />
                   <View style={styles.listTop}>
                     <View style={{ flex: 1, paddingRight: 10 }}>

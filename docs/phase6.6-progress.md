@@ -4,7 +4,7 @@
 |---|---|
 | **Branch** | `feature/tropos-phase6.6-quality-ux`, from `faaeb99` (Phase 6.5 head; CI #220/#221 green) |
 | **Draft PR** | against `feature/tropos-phase6.5-pilot-safety` |
-| **Current micro-phase** | 6.6A: QA and defect remediation |
+| **Current micro-phase** | 6.6C complete: final run and handover documents. Owner acceptance pending |
 | **Defects** | [qa/defect-register.md](qa/defect-register.md) |
 | **Resuming** | continue with the first checklist item that is not **Done** |
 
@@ -61,3 +61,45 @@ Each workflow is exercised **through the public API** across the applications' r
 | E · Energy data integrity: import → gaps stay gaps → KPIs → report | `energy-import`, `energy-integrity`, `report-integrity`, `energy.spec` (Phase 6.6 D) | Pass |
 | F · Transition reporting: submission → review → two-person release → manifest → reports | `transition-governance`, `transition-release`, `transition-reports`, `transition.spec` | Pass |
 | G · Organisation and access: deactivate/reactivate, roles, cross-organisation refusal | `cross-platform` deactivation, `isolation-matrix`, `platform-orgs`, Operations 403/401 e2e | Pass |
+
+## 6.6B checklist
+
+| Item | Status |
+|---|---|
+| Visual baseline and UX audit | **Done**: [qa/ux-audit.md](qa/ux-audit.md). Screenshots were reviewed and kept outside the repository; 4 visual baselines are committed (opt-in) |
+| Design language (semantic tokens, handbook) | **Done**: `packages/shared/src/design-tokens.ts`, [handbook/14](handbook/14-design-language.md); drift and contrast tests |
+| UI polish per app | **Done** as corrections only (D66-12, 13, 15–20); no redesign |
+| Responsive 320–1920 px | **Done**: 632 visits; D66-17 fixed |
+| Cross-browser | Chromium and Pixel 7 emulation local; Firefox, WebKit and iPhone emulation in the new CI job |
+| Accessibility: axe on every screen (WCAG 2.0–2.2 A/AA), keyboard | **Done**: 41 serious findings → 0 (D66-19, D66-20); `keyboard.spec.ts` |
+| Performance before/after | **Done**: bundle sizes and first-screen timings ([qa/test-results.md](qa/test-results.md) §3); no optimisation needed for this phase's changes |
+
+## 6.6C checklist
+
+| Item | Status |
+|---|---|
+| Reusable QA system | **Done**: sweep, failure matrix, keyboard, visual (never auto-updated), cross-browser job |
+| Final full run | PostgreSQL 507/507; `npm run check` pass; browser suite: see "Final run" below |
+| Owner acceptance guide (A, B, C) | **Done**: [qa/owner-acceptance-testing.md](qa/owner-acceptance-testing.md). **Acceptance itself pending** |
+| Handover backlog | **Done**: completion report §24 |
+| Completion report (25 sections) | **Done**: [phase6.6-completion-report.md](phase6.6-completion-report.md) |
+
+## Final run
+
+6 Dec 2026, local, Chromium, `CI=1` (flaky tests fail the run):
+- browser suite **154 passed, 4 skipped** (the opt-in visual suite), 0 flaky;
+- sweep 158 visits, 0 findings;
+- PostgreSQL **507/507**;
+- `npm run check` pass.
+
+The browser suite was 104 at Phase 6.5. The 50 new tests are 9 sweep, 30 failure matrix, 5 keyboard, and the regression tests.
+
+## Resume instructions
+
+If this phase is resumed:
+1. Check out the branch.
+2. Run `npm ci`, then `npm run e2e:prepare`.
+3. Run `CI=1 npm run test:e2e`.
+4. Check the PR's CI.
+
+The remaining work is in the completion report §24, and owner acceptance.

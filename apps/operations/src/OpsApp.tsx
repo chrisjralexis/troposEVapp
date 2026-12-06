@@ -138,7 +138,7 @@ export class OpsApp extends Component<OpsProps, any> {
 
   log(action, object?, cls?) {
     this._seq = (this._seq || 0) + 1;
-    const entry = this.auditEntry({ time: this.nowHM(), actor: 'M. Joseph (you)', action, object, orgName: this.orgs[this.state.orgIx], cls, corr: this.corrId(Date.now() + ':' + this._seq + action) });
+    const entry = this.auditEntry({ time: this.nowHM(), actor: `${this.isDemo() ? 'M. Joseph' : ((this.state.live as any)?.[this.state.role]?.me?.user?.displayName ?? 'You')} (you)`, action, object, orgName: this.orgs[this.state.orgIx], cls, corr: this.corrId(Date.now() + ':' + this._seq + action) });
     this.setState((st) => ({ auditExtra: [entry].concat(st.auditExtra || []) }));
   }
 
@@ -473,7 +473,7 @@ export class OpsApp extends Component<OpsProps, any> {
         pressed: i === fvIx ? 'true' : 'false',
         rowBg: i === fvIx ? '#F7F9FF' : 'transparent',
         socColor: v.soc < 25 ? '#C13B2E' : (st2 ? '#5F6270' : '#14151A'),
-        ageColor: st2 ? '#B4700A' : '#5F6270',
+        ageColor: st2 ? '#85631C' : '#5F6270',
         readyColor: v.readyBy === 'WILL MISS' ? '#C13B2E' : (v.readyBy === 'READY' ? '#0A6E55' : (v.readyBy === 'PAUSED' ? '#7A4E06' : '#54576A')),
         stBg: st.bg, stFg: st.fg, stDot: st.dot,
       };
@@ -579,7 +579,7 @@ export class OpsApp extends Component<OpsProps, any> {
         { label: 'Gross charging revenue', note: 'All sessions at this site', value: cur + ' 7 733', color: '#0E2E30', font: '600 14px Archivo,sans-serif', valueFont: '600 15px \'JetBrains Mono\',monospace' },
         { label: 'Energy cost and processing fees', note: 'Utility and card fees', value: '\u2212 ' + cur + ' 3 946', color: '#D8D5CF', font: '500 13.5px Archivo,sans-serif', valueFont: '500 14px \'JetBrains Mono\',monospace' },
         { label: 'Operator and platform fees', note: 'REAP Charge operation, Tropos software', value: '\u2212 ' + cur + ' 2 367', color: '#D8D5CF', font: '500 13.5px Archivo,sans-serif', valueFont: '500 14px \'JetBrains Mono\',monospace' },
-        { label: 'Host share · 18.4% of gross', note: 'Per agreement HA-2026-014', value: cur + ' 1 420', color: '#0E8F6E', font: '600 14px Archivo,sans-serif', valueFont: '600 16px \'JetBrains Mono\',monospace' },
+        { label: 'Host share · 18.4% of gross', note: 'Per agreement HA-2026-014', value: cur + ' 1 420', color: '#0A6E55', font: '600 14px Archivo,sans-serif', valueFont: '600 16px \'JetBrains Mono\',monospace' },
       ],
       hostEvents: [
         { dot: '#C13B2E', title: 'GA-03 faulted for 2 h 14 m', body: 'EVSE overtemperature on 11 September. Resolved by REAP the same day; excluded from your uptime figure.' },
@@ -608,11 +608,11 @@ export class OpsApp extends Component<OpsProps, any> {
       fleetVehicles, fv,
       readyKpis: [
         { label: 'IN THIS WINDOW', value: String(rawFleet.length) + ' / 28', note: 'departures before 09:00', color: '#14151A' },
-        { label: 'READY TO GO', value: String(rawFleet.filter((v) => v.status === 'READY').length), note: 'above their departure SOC', color: '#0E8F6E' },
+        { label: 'READY TO GO', value: String(rawFleet.filter((v) => v.status === 'READY').length), note: 'above their departure SOC', color: '#0A6E55' },
         { label: 'CHARGING', value: String(rawFleet.filter((v) => v.status === 'CHARGING' || v.status === 'PRIORITY' || v.status === 'DATA STALE').length), note: 'drawing power now', color: '#2B54D8' },
         { label: 'WAITING BY PLAN', value: String(rawFleet.filter((v) => v.status === 'WAITING').length), note: 'deferred, still make deadline', color: '#14151A' },
         { label: 'ACTION REQUIRED', value: String(rawFleet.filter((v) => v.status === 'ACTION REQUIRED').length), note: 'every exception in the fleet', color: '#C13B2E' },
-        { label: 'STALE TELEMETRY', value: String(rawFleet.filter((v) => v.age.indexOf('ago') >= 0).length), note: 'vehicle not reporting', color: '#B4700A' },
+        { label: 'STALE TELEMETRY', value: String(rawFleet.filter((v) => v.age.indexOf('ago') >= 0).length), note: 'vehicle not reporting', color: '#85631C' },
       ],
       staleBanner: staleCount + (staleCount === 1 ? ' vehicle has' : ' vehicles have') + ' not reported in over an hour ('
         + staleIds.join(', ') + '). Their battery levels below are the last known values, not current ones — the charger state beside them is live where the charger is still talking. Do not dispatch on a stale reading.',
@@ -669,8 +669,8 @@ export class OpsApp extends Component<OpsProps, any> {
       disputeKpis: [
         { label: 'OPEN CASES', value: String(caseList.length), note: awaiting + (awaiting === 1 ? ' awaiting the driver' : ' awaiting the driver'), color: '#14151A' },
         { label: 'REFUNDED MTD', value: this.money(refundedMtd, 2), note: cur + ' across 9 sessions', color: '#14151A' },
-        { label: 'REFUND RATE', value: '0.8%', note: 'of settled sessions', color: '#0E8F6E' },
-        { label: 'MEDIAN RESOLUTION', value: '6h 20m', note: 'target is under 24 hours', color: '#0E8F6E' },
+        { label: 'REFUND RATE', value: '0.8%', note: 'of settled sessions', color: '#0A6E55' },
+        { label: 'MEDIAN RESOLUTION', value: '6h 20m', note: 'target is under 24 hours', color: '#0A6E55' },
         { label: 'BREACHING SLA', value: String(breaching.length), note: breaching.length ? breaching[0].id + ' · ' + breaching[0].age + ' open' : 'none open', color: '#C13B2E' },
       ],
       supportHeading: words[supportOpen] + ' open contacts',
@@ -700,8 +700,8 @@ export class OpsApp extends Component<OpsProps, any> {
         { label: 'EVS REGISTERED', value: '386', note: '4.1% of new registrations', color: '#14151A' },
         { label: 'PUBLIC SITES', value: '14', note: '58 connectors, 4 operators', color: '#14151A' },
         { label: 'ENERGY YTD', value: '286 MWh', note: 'metered at the charge point', color: '#14151A' },
-        { label: 'CO₂ AVOIDED YTD', value: '142 t', note: 'against a petrol baseline', color: '#0E8F6E' },
-        { label: 'NETWORK UPTIME', value: '96.8%', note: 'national weighted average', color: '#0E8F6E' },
+        { label: 'CO₂ AVOIDED YTD', value: '142 t', note: 'against a petrol baseline', color: '#0A6E55' },
+        { label: 'NETWORK UPTIME', value: '96.8%', note: 'national weighted average', color: '#0A6E55' },
         { label: 'PARISHES BELOW RATIO', value: String(belowNames.length), note: belowNames.join(', '), color: '#C13B2E' },
       ],
       natMonths: [
@@ -744,7 +744,7 @@ export class OpsApp extends Component<OpsProps, any> {
       gridKpis: [
         { label: 'SYSTEM PEAK', value: '31.4 MW', note: 'yesterday at 19:00', color: '#14151A' },
         { label: 'CHARGING AT PEAK', value: '1.9 MW', note: '6% of system peak', color: '#14151A' },
-        { label: 'PEAK COINCIDENCE', value: '0.61', note: 'charging load vs system peak', color: '#B4700A' },
+        { label: 'PEAK COINCIDENCE', value: '0.61', note: 'charging load vs system peak', color: '#85631C' },
         { label: 'AT 2030 TARGET', value: '+9 MW', note: 'unmanaged evening charging', color: '#C13B2E' },
       ],
       loadHours: [
@@ -786,11 +786,11 @@ export class OpsApp extends Component<OpsProps, any> {
       portKpis: [
         { label: 'SITES', value: '14', note: '5 parishes', color: '#14151A' },
         { label: 'CHARGERS', value: '41', note: '39 online', color: '#14151A' },
-        { label: 'AVAILABLE NOW', value: '26', note: 'of 58 connectors', color: '#0E8F6E' },
+        { label: 'AVAILABLE NOW', value: '26', note: 'of 58 connectors', color: '#0A6E55' },
         { label: 'NEEDS ATTENTION', value: '2', note: '1 faulted, 1 no comms', color: '#C13B2E' },
         { label: 'ENERGY MTD', value: '31 440', note: 'kWh', color: '#14151A' },
         { label: 'SPEND MTD', value: this.money(41500), note: cur, color: '#14151A' },
-        { label: 'UPTIME 30D', value: '98.9%', note: 'contract target 98.0%', color: '#0E8F6E' },
+        { label: 'UPTIME 30D', value: '98.9%', note: 'contract target 98.0%', color: '#0A6E55' },
         { label: 'CO₂ AVOIDED', value: '19.4 t', note: 'vs petrol equivalent', color: '#14151A' },
       ],
       portfolio: [
@@ -822,7 +822,7 @@ export class OpsApp extends Component<OpsProps, any> {
       fleetKpis: [
         { label: 'VEHICLES', value: '28', note: '2 depots', color: '#14151A' },
         { label: 'CHARGING NOW', value: '9', note: 'of 12 connectors', color: '#2B54D8' },
-        { label: 'READY TO DEPART', value: '14', note: 'above minimum SOC', color: '#0E8F6E' },
+        { label: 'READY TO DEPART', value: '14', note: 'above minimum SOC', color: '#0A6E55' },
         { label: 'ACTION REQUIRED', value: '3', note: 'will miss departure', color: '#C13B2E' },
         { label: 'ENERGY TODAY', value: '612', note: 'kWh', color: '#14151A' },
         { label: 'COST TODAY', value: this.money(1132), note: cur, color: '#14151A' },
@@ -898,7 +898,7 @@ export class OpsApp extends Component<OpsProps, any> {
         { label: 'REVENUE TODAY', value: this.money(2375), note: cur, color: '#14151A' },
         { label: 'REVENUE MTD', value: this.money(28640), note: cur, color: '#14151A' },
         { label: 'UTILISATION', value: '41%', note: 'connector hours', color: '#14151A' },
-        { label: 'UPTIME 30D', value: '98.6%', note: 'target 99.0%', color: '#B4700A' },
+        { label: 'UPTIME 30D', value: '98.6%', note: 'target 99.0%', color: '#85631C' },
       ],
       revBars,
       opAlerts: [
@@ -1169,7 +1169,7 @@ export class OpsApp extends Component<OpsProps, any> {
       closePanels,
       unread: String(s.unread),
       bellDot: s.unread > 0 ? '#E58A7D' : '#A9C6C5',
-      bellLabel: s.unread > 0 ? s.unread + ' unread alerts' : 'Alerts, none unread',
+      bellLabel: `${s.unread} ${s.unread === 1 ? 'alert' : 'alerts'} unread`, userName: 'Marcia Joseph', userEmail: 'm.joseph@example.invalid', userInitials: 'MJ',
       alertsOpen: s.panel === 'alerts', alertsExpanded: s.panel === 'alerts' ? 'true' : 'false',
       toggleAlerts: () => this.setState({ panel: s.panel === 'alerts' ? null : 'alerts' }),
       markRead: () => { this.setState({ unread: 0, panel: null }); this.toast('All alerts marked as read.'); },

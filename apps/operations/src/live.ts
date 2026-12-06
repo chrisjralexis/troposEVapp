@@ -212,6 +212,11 @@ export function applyLive(out: any, live: Live, h: Helpers): any {
   const d = live.data;
   const { s, money, cur } = h;
   const o: any = { ...out };
+  // Phase 6.6: the account button and menu show the person actually signed in, never the design sample.
+  const u = live.me?.user as { displayName?: string; email?: string } | undefined;
+  const nm = (u?.displayName || u?.email || 'Signed-in user').trim();
+  o.userName = nm; o.userEmail = u?.email ?? '';
+  o.userInitials = nm.split(/[\s@.]+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join('') || '?';
   const fail = (e: unknown) => h.toast(h.apiError(e), 'warn');
   // Unavailable is not empty (model/datasets.ts): say which, and never leave design samples in place.
   const unavailable = (k: string) => live.availability?.[k] != null && live.availability[k]!.state !== 'current';
@@ -485,7 +490,7 @@ export function applyLive(out: any, live: Live, h: Helpers): any {
       departs: r.assignment?.departureAt ? hm(r.assignment.departureAt) : '—', needs: r.assignment?.requiredSocPct != null ? r.assignment.requiredSocPct + '%' : '—',
       charger: r.charging ? `${r.charging.charger} · ${r.charging.powerKw ?? '—'} kW` : 'Not plugged in', readyBy: r.readiness,
       pick: () => h.setState({ fvIx: i, fvEdit: null }), pressed: i === fvIx ? 'true' : 'false', rowBg: i === fvIx ? '#F7F9FF' : 'transparent',
-      socColor: r.soc.value == null ? '#5F6270' : r.soc.value < 25 ? '#C13B2E' : stale ? '#5F6270' : '#14151A', ageColor: stale || !r.soc.observedAt ? '#B4700A' : '#5F6270',
+      socColor: r.soc.value == null ? '#5F6270' : r.soc.value < 25 ? '#C13B2E' : stale ? '#5F6270' : '#14151A', ageColor: stale || !r.soc.observedAt ? '#85631C' : '#5F6270',
       readyColor: r.readiness === 'ACTION REQUIRED' ? '#C13B2E' : r.readiness === 'READY' ? '#0A6E55' : '#54576A', stBg: k[0], stFg: k[1], stDot: k[2] }; });
     const fv = ready[fvIx];
     if (fv) {
@@ -578,7 +583,7 @@ export function applyLive(out: any, live: Live, h: Helpers): any {
         { label: 'Gross charging revenue', note: 'All sessions at this site, VAT-inclusive', value: `${cur} ${money(xcd(x0.gross))}`, color: '#0E2E30', font: '600 14px Archivo,sans-serif', valueFont: "600 15px 'JetBrains Mono',monospace" },
         { label: 'VAT', note: 'Collected for the Inland Revenue Division', value: `− ${cur} ${money(xcd(x0.tax))}`, color: '#D8D5CF', font: '500 13.5px Archivo,sans-serif', valueFont: "500 14px 'JetBrains Mono',monospace" },
         { label: 'Net charging revenue', note: 'Ex-VAT', value: `${cur} ${money(xcd(x0.net))}`, color: '#D8D5CF', font: '500 13.5px Archivo,sans-serif', valueFont: "500 14px 'JetBrains Mono',monospace" },
-        { label: `Host share · ${x0.hostSharePct}% of net`, note: `Per agreement ${x0.agreementRef}`, value: `${cur} ${money(xcd(x0.hostShare))}`, color: '#0E8F6E', font: '600 14px Archivo,sans-serif', valueFont: "600 16px 'JetBrains Mono',monospace" },
+        { label: `Host share · ${x0.hostSharePct}% of net`, note: `Per agreement ${x0.agreementRef}`, value: `${cur} ${money(xcd(x0.hostShare))}`, color: '#0A6E55', font: '600 14px Archivo,sans-serif', valueFont: "600 16px 'JetBrains Mono',monospace" },
       ];
     }
     o.openStatement = async () => {
@@ -644,12 +649,14 @@ export function applyLive(out: any, live: Live, h: Helpers): any {
     const span = 12 * 3_600_000;
     const pctOf = (iso: string | null) => (iso ? Math.max(0, Math.min(100, ((Date.parse(iso) - t0.getTime()) / span) * 100)) : 0);
     o.hours = Array.from({ length: 12 }, (_, i) => String((new Date(t0.getTime() + i * 3_600_000).getUTCHours() + 20) % 24).padStart(2, '0'));
-    const col: Record<string, [string, string]> = { 'OFF-PEAK': ['#174C4F', '#E3E52C'], 'PEAK REQUIRED': ['#B4700A', '#fff'], 'WILL MISS': ['#C13B2E', '#fff'], 'PLAN ON STALE DATA': ['#9A9DA8', '#fff'], READY: ['#0E8F6E', '#fff'], 'NO DATA': ['#E4E2DD', '#54576A'] };
+    const col: Record<string, [string, string]> = { 'OFF-PEAK': ['#174C4F', '#E3E52C'], 'PEAK REQUIRED': ['#85631C', '#fff'], 'WILL MISS': ['#C13B2E', '#fff'], 'PLAN ON STALE DATA': ['#666A77', '#fff'], READY: ['#0A6E55', '#fff'], 'NO DATA': ['#E4E2DD', '#54576A'] };
     o.schedule = (d.schedule.data as any[]).map((r) => {
       const [bg, fg] = col[r.status] ?? ['#2B54D8', '#fff'];
       const left = pctOf(r.start), right = pctOf(r.end);
       return { vehicle: `${r.plate} · ${r.model}`, charger: `${r.depot ?? 'Depot'} · ${r.chargerKw} kW${r.kwSource.startsWith('assumed') ? ' (assumed)' : ''}`,
-        left: left.toFixed(1) + '%', width: r.start ? Math.max(3, right - left).toFixed(1) + '%' : '0%', deadline: pctOf(r.departureAt).toFixed(1) + '%', color: bg, textColor: fg,
+        left: left.toFixed(1) + '%', width: r.start ? Math.max(3, right - left).toFixed(1) + '%' : '0%', deadline: pctOf(r.departureAt).toFixed(1) + '%', color: bg,
+        // Phase 6.6: with no charging window there is no bar behind the label, so the label takes the status colour (readable on the page) instead of white.
+        textColor: r.start || bg === '#E4E2DD' ? fg : bg,
         label: r.status === 'NO DATA' ? 'NO DATA — no battery reading' : r.status === 'READY' ? 'Ready' : `${r.socPct} → ${r.requiredSocPct}% · ${r.status}${r.accepted ? ' · accepted' : ''}` };
     });
     o.optLabel = 'Accept advisory plan';
@@ -746,7 +753,7 @@ export function applyLive(out: any, live: Live, h: Helpers): any {
     o.gridKpis = [
       { label: 'SYSTEM PEAK', value: '—', note: 'No utility data feed', color: '#5F6270' },
       { label: 'CHARGING AT PEAK', value: g.chargingPeak ? `${g.chargingPeak.avgKw} kW` : '—', note: g.chargingPeak ? `busiest hour ${String(g.chargingPeak.hour).padStart(2, '0')}:00 (average)` : 'suppressed below 5 sessions', color: '#14151A' },
-      { label: 'PEAK COINCIDENCE', value: g.shareInEveningPeak == null ? '—' : `${Math.round(g.shareInEveningPeak * 100)}%`, note: 'of charging energy falls 17:00–21:00', color: '#B4700A' },
+      { label: 'PEAK COINCIDENCE', value: g.shareInEveningPeak == null ? '—' : `${Math.round(g.shareInEveningPeak * 100)}%`, note: 'of charging energy falls 17:00–21:00', color: '#85631C' },
       { label: 'AT 2030 TARGET', value: '—', note: 'Needs the national EV forecast and utility data', color: '#5F6270' },
     ];
     o.feeders = [{ name: 'Feeder headroom is not available — the utility does not share feeder data with Tropos', value: '—', c: '#C9C6BE', w: '0%' }];
@@ -830,7 +837,7 @@ export function applyLive(out: any, live: Live, h: Helpers): any {
     const unread = s.unreadLive ?? src.length;
     o.unread = String(unread);
     o.bellDot = unread > 0 ? '#E58A7D' : '#A9C6C5';
-    o.bellLabel = unread > 0 ? `${unread} alerts` : 'Alerts, none unread';
+    o.bellLabel = `${unread} ${unread === 1 ? 'alert' : 'alerts'} unread`;
     o.markRead = () => { h.setState({ unreadLive: 0, panel: null }); h.toast('Alerts marked as read for this session.'); };
   }
 

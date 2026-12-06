@@ -3,7 +3,7 @@
 **What this is.** The visual rules shared by Driver, Operations, Energy, Transition and the Experience Centre. It writes down the Claude Design direction the applications already follow; it is not a redesign.
 
 **Source of truth:** `packages/shared/src/design-tokens.ts`.
-- `packages/shared/test/design-tokens.test.ts` keeps Driver's `theme.ts` and Transition's `:root` variables equal to it.
+- `services/core-api/test/design-tokens.test.ts` keeps Driver's `theme.ts` and Transition's `:root` variables equal to it.
 - The same test checks text contrast.
 - Energy and Operations repeat the same values inline, from the original design files. New code there should import `tokens` instead.
 

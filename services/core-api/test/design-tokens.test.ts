@@ -1,8 +1,8 @@
-// Phase 6.6: the design tokens are the palette the apps already use; this keeps Driver and Transition in step with
+// Phase 6.6 (repository-wide check, kept here because this suite has Node file access): the design tokens are the palette the apps already use; this keeps Driver and Transition in step with
 // them and keeps every text token readable (WCAG 2.2 AA 4.5:1 for normal text).
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { contrastRatio, tokens } from '../src/design-tokens';
+import { contrastRatio, tokens } from '@tropos/shared';
 
 const root = new URL('../../../', import.meta.url);
 const read = (p: string) => readFileSync(new URL(p, root), 'utf8');

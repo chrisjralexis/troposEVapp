@@ -1,6 +1,6 @@
 // Tropos design language (Phase 6.6): the palette the four applications already use, given semantic names.
 // It records the Claude Design direction; it does not change it. Driver (apps/driver/src/theme.ts) and Transition
-// (apps/transition/src/styles.css :root) are checked against these values by packages/shared/test/design-tokens.test.ts,
+// (apps/transition/src/styles.css :root) are checked against these values by services/core-api/test/design-tokens.test.ts,
 // so a colour cannot drift in one app silently. Energy and Operations use the same values inline (from the original
 // design files); new code there should take them from here. Documented in docs/handbook/14-design-language.md.
 //
@@ -47,10 +47,8 @@ export const tokens = {
 
 /** WCAG relative-luminance contrast ratio between two #RRGGBB colours. */
 export function contrastRatio(a: string, b: string): number {
-  const lum = (hex: string) => {
-    const [r, g, b2] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
-    return 0.2126 * r + 0.7152 * g + 0.0722 * b2;
-  };
-  const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p);
-  return (x + 0.05) / (y + 0.05);
+  const ch = (hex: string, i: number) => { const c = parseInt(hex.slice(i, i + 2), 16) / 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
+  const lum = (hex: string) => 0.2126 * ch(hex, 1) + 0.7152 * ch(hex, 3) + 0.0722 * ch(hex, 5);
+  const la = lum(a), lb = lum(b);
+  return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
 }

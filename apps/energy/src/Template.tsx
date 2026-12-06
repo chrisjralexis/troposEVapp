@@ -316,7 +316,7 @@ export function Template({ v }: { v: V }) {
                     <div aria-hidden="true" style={{ "paddingLeft": "44px", "display": "flex" }}>
                       {(v.days ?? []).map((d: any, d$i: number) => (
                         <Fragment key={d$i}>
-                          <span style={{ "flex": "1", "minWidth": "0", "textAlign": "center", "font": "400 11px Archivo,sans-serif", "color": "#B4700A" }}>
+                          <span style={{ "flex": "1", "minWidth": "0", "textAlign": "center", "font": "400 11px Archivo,sans-serif", "color": "#85631C" }}>
                             {d.mark}
                           </span>
                         </Fragment>

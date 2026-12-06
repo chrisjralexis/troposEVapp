@@ -508,3 +508,14 @@ test('Phase 6.2: an unknown payment outcome goes through a reconciliation case; 
   await page.getByRole('button', { name: /^Payment reconciliation/ }).first().click();
   await expect(page.getByRole('table', { name: 'Reconciliation cases' })).toContainText('RESOLVED');
 });
+
+test('Phase 6.6: the account button and menu name the person signed in, never the design sample', async ({ page }) => {
+  await page.goto('http://127.0.0.1:3000/?role=operator&view=op-overview');
+  await expect(page.getByTestId('data-notice')).toContainText(/Tropos Core/, { timeout: 20_000 });
+  const btn = page.getByRole('button', { name: /account menu for/ });
+  await expect(btn).not.toHaveAccessibleName(/Marcia Joseph/);
+  await btn.click();
+  const menu = page.getByRole('menu', { name: 'Account' });
+  await expect(menu).toContainText('operator@example.invalid');
+  await expect(menu).not.toContainText('Marcia Joseph');
+});

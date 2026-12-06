@@ -13,6 +13,8 @@ export default defineConfig({
   // accepted (Phase 6.4). Investigate the cause; do not raise the retry count to hide it.
   retries: process.env.CI ? 1 : 0,
   failOnFlakyTests: !!process.env.CI,
+  // Visual baselines are written only on an explicit --update-snapshots; a missing baseline fails (Phase 6.6).
+  updateSnapshots: 'none',
   workers: 1,
   reporter: [['list'], ['html', { open: 'never', outputFolder: 'playwright-report' }]],
   use: { trace: 'off', screenshot: 'only-on-failure' },
