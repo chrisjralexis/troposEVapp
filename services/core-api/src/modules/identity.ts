@@ -8,6 +8,7 @@ import { ROLES, type Role } from '@tropos/shared';
 import type { Deps, Env } from './common';
 import { audit, body, iso, newId, num, requireAuth } from './common';
 import { hasPerm, tenantsWith } from '../auth/principal';
+import { assertWithinLimit } from './saas';
 import { ApiError, notFound } from '../http/errors';
 
 type Row = Record<string, unknown>;
@@ -80,6 +81,11 @@ export function registerIdentity(app: Hono<Env>, deps: Deps) {
       if (existing && inv.tenant_id !== 'ten_platform' && (await q.query<Row>(`SELECT 1 FROM memberships WHERE user_id=$1 AND role='platform_admin'`, [existing.id])).rows[0])
         throw new ApiError('forbidden', 'platform administrators cannot join customer organisations; request support access instead');
       const userId = (existing?.id as string) ?? newId('usr').toLowerCase();
+      // COMM-02 / C2-LIC-02: a person new to this organisation takes a licensed seat (checked under the entitlement
+      // lock, in this transaction, so concurrent acceptances cannot exceed it). Someone who already holds any role
+      // here (an extra role, a re-invitation) is not a new seat.
+      if (!existing || !(await q.query<Row>('SELECT 1 FROM memberships WHERE tenant_id=$1 AND user_id=$2', [inv.tenant_id, existing.id])).rows[0])
+        await assertWithinLimit(deps, q, inv.tenant_id as string, 'user');
       if (!existing) await q.query('INSERT INTO users (id, auth_subject, email, display_name) VALUES ($1,$2,$3,$4)', [userId, authSubject, inv.email, req.displayName]);
       else if (authSubject) await q.query('UPDATE users SET auth_subject=coalesce(auth_subject,$2) WHERE id=$1', [userId, authSubject]);
       await q.query(`INSERT INTO memberships (tenant_id,user_id,role,site_ids,granted_by) VALUES ($1,$2,$3,$4,$5) ON CONFLICT (tenant_id,user_id,role) DO UPDATE SET site_ids=EXCLUDED.site_ids`,
@@ -100,6 +106,9 @@ export function registerIdentity(app: Hono<Env>, deps: Deps) {
     if (!canAdminister(p, req.tenantId, req.role)) throw new ApiError('forbidden', 'cannot grant this role in this organisation');
     await deps.db.sys(async (q) => {
       if (!(await q.query<Row>('SELECT 1 FROM users WHERE id=$1', [req.userId])).rows[0]) throw notFound('user');
+      // Same seat rule as invitation acceptance: the other route by which a person joins an organisation.
+      if (!(await q.query<Row>('SELECT 1 FROM memberships WHERE tenant_id=$1 AND user_id=$2', [req.tenantId, req.userId])).rows[0])
+        await assertWithinLimit(deps, q, req.tenantId, 'user');
       await q.query(`INSERT INTO memberships (tenant_id,user_id,role,site_ids,granted_by) VALUES ($1,$2,$3,$4,$5) ON CONFLICT (tenant_id,user_id,role) DO UPDATE SET site_ids=EXCLUDED.site_ids, granted_by=EXCLUDED.granted_by`,
         [req.tenantId, req.userId, req.role, req.siteIds ?? null, p.userId]);
       await audit(q, c, { tenantId: req.tenantId, action: 'membership.granted', category: 'auth', targetType: 'user', targetId: req.userId, detail: { role: req.role, siteIds: req.siteIds ?? null } });

@@ -88,7 +88,8 @@ export function registerAssets(app: Hono<Env>, deps: Deps) {
     if (!hasPerm(p, 'energy.write', req.tenantId)) throw new ApiError('forbidden', 'energy.write required for this organisation');
     await deps.db.tx({ tenantIds: [req.tenantId], userId: p.userId }, async (q) => {
       if ((await q.query<Row>('SELECT 1 FROM energy_sites WHERE id=$1', [req.id])).rows[0]) throw new ApiError('conflict', 'site id already exists');
-      await assertWithinLimit(deps, q, req.tenantId, 'site');
+      // COMM-03: an Energy site needs the Energy product, not just a spare site unit.
+      await assertWithinLimit(deps, q, req.tenantId, 'site', { features: ['energy.monitoring'] });
       let pf = (await q.query<Row>('SELECT id FROM portfolios WHERE tenant_id=$1 AND name=$2', [req.tenantId, req.portfolio])).rows[0]?.id as string | undefined;
       if (!pf) { pf = newId('pf'); await q.query('INSERT INTO portfolios (id,tenant_id,name) VALUES ($1,$2,$3)', [pf, req.tenantId, req.portfolio]); }
       // Sites created through the API are real client records (record_kind defaults to 'client'); never synthetic.
@@ -130,6 +131,9 @@ export function registerAssets(app: Hono<Env>, deps: Deps) {
     const id = newId('edev');
     await deps.db.tx({ tenantIds: [s.tenant_id as string], userId: p.userId }, async (q) => {
       if ((await q.query<Row>('SELECT 1 FROM energy_devices WHERE manufacturer=$1 AND serial=$2', [req.manufacturer, req.serial])).rows[0]) throw new ApiError('conflict', 'a device with this manufacturer and serial already exists');
+      // COMM-01: energy assets are a licensed quantity (in-service devices). A warranty replacement swaps one device
+      // for another in a single transaction and is not a net addition, so it is not counted again.
+      await assertWithinLimit(deps, q, s.tenant_id as string, 'asset', { features: ['energy.monitoring'] });
       await q.query(`INSERT INTO energy_devices (id,tenant_id,energy_site_id,kind,manufacturer,model,serial,rated_kw,capacity_kwh,dc_kwp,adapter,warranty_until,installed_on) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
         [id, s.tenant_id, s.id, req.kind, req.manufacturer, req.model, req.serial, req.ratedKw ?? null, req.capacityKwh ?? null, req.dcKwp ?? null, req.adapter, req.warrantyUntil ?? null, req.installedOn ?? null]);
       await audit(q, c, { tenantId: s.tenant_id as string, action: 'energy.device.added', category: 'energy', targetType: 'device', targetId: id, detail: { kind: req.kind, manufacturer: req.manufacturer } });

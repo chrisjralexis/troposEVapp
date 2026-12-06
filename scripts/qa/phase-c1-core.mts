@@ -1,6 +1,6 @@
 // Manual evidence runner, not a replacement for the existing security/tenant tests.
 // Exit 2 means reproduced unmet commercial/security expectations; exit 1 is a harness failure.
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { openCore } from './core-http-fixture.mts';
@@ -12,6 +12,8 @@ const owner = 'c1.owner@example.invalid';
 const manager = 'c1.manager@example.invalid';
 const tenant = 'ten_c1_solar';
 const siteId = 'esite_c1_proposed';
+// The output folder is gitignored, so a fresh checkout does not have it (C.2.2 harness fix).
+await mkdir(resolve('generated-artifacts'), { recursive: true });
 const dir = await mkdtemp(resolve('generated-artifacts/c1-db-'));
 let api: Awaited<ReturnType<typeof openCore>> | undefined;
 let failure: string | undefined;
@@ -85,6 +87,22 @@ try {
   status('invitation-cannot-be-reused', 422, (await req('POST', '/v1/invitations/accept', {
     body: { token: invitation, displayName: 'C1 Synthetic Owner' },
   })).status);
+  // C.2.2B (COMM-02): seats need a subscription; only the onboarding administrator is exempt. Before REAP assigns
+  // one, a second person cannot join. Then the subscription is assigned and the manager joins within the licence.
+  const early = await req('POST', '/v1/invitations', { as: owner, body: { tenantId: tenant, email: 'c1.early@example.invalid', role: 'energy_manager' } });
+  status('user-before-subscription-refused', 409, early.status === 201 ? (await req('POST', '/v1/invitations/accept', {
+    body: { token: early.json.token, displayName: 'C1 Synthetic Early User' },
+  })).status : early.status);
+  const subscription = {
+    tenantId: tenant, planId: 'energy_per_site', billingPeriod: 'annual',
+    limits: { site: 1, asset: 5, user: 2 },
+    agreementRef: 'SYNTHETIC-C1-NO-PURCHASE',
+    reason: 'Synthetic Phase C.1 licence verification; no purchase or real agreement',
+  };
+  status('owner-cannot-self-assign-subscription', 403,
+    (await req('POST', '/v1/platform/subscriptions', { as: owner, body: subscription })).status);
+  status('admin-assigns-subscription', 201,
+    (await req('POST', '/v1/platform/subscriptions', { as: admin, body: subscription })).status);
   const invite = await req('POST', '/v1/invitations', { as: owner, body: {
     tenantId: tenant, email: manager, role: 'energy_manager',
   } });
@@ -97,16 +115,6 @@ try {
     as: owner, body: { tenantId: 'ten_reap', email: 'c1.outside@example.invalid', role: 'energy_manager' },
   })).status);
 
-  const subscription = {
-    tenantId: tenant, planId: 'energy_per_site', billingPeriod: 'annual',
-    limits: { site: 1, asset: 5, user: 2 },
-    agreementRef: 'SYNTHETIC-C1-NO-PURCHASE',
-    reason: 'Synthetic Phase C.1 licence verification; no purchase or real agreement',
-  };
-  status('owner-cannot-self-assign-subscription', 403,
-    (await req('POST', '/v1/platform/subscriptions', { as: owner, body: subscription })).status);
-  status('admin-assigns-subscription', 201,
-    (await req('POST', '/v1/platform/subscriptions', { as: admin, body: subscription })).status);
   status('create-proposed-site', 201,
     (await req('POST', '/v1/energy/sites', { as: manager, body: site(siteId) })).status);
   status('licensed-site-limit', 409,
