@@ -12,7 +12,7 @@
 //   null with provenance 'unavailable' (rendered "—"), never 0.
 // - Public figures are reference statistics, not activity on Tropos-connected assets: responses say so.
 import type { Hono } from 'hono';
-import { CARIBBEAN_TERRITORIES, csvCell, membershipVerified, PUBLIC_SOURCES, WB_INDICATORS } from '@tropos/shared';
+import { CARIBBEAN_TERRITORIES, csvCell, membershipVerified, PUBLIC_DOCUMENTS, PUBLIC_SOURCES, WB_INDICATORS } from '@tropos/shared';
 import type { Deps, Env } from './common';
 import { iso, requireAuth } from './common';
 import { ctxFor } from '../auth/principal';
@@ -74,6 +74,8 @@ export function registerPublicData(app: Hono<Env>, deps: Deps) {
         };
       }),
       territories: CARIBBEAN_TERRITORIES, membershipVerified,
+      // Document references only (no extracted content); kept apart from the institutional submission workflow.
+      documents: PUBLIC_DOCUMENTS,
     });
   });
 
@@ -156,6 +158,8 @@ export function registerPublicData(app: Hono<Env>, deps: Deps) {
       indicator: indicatorDto(ind, versions.sort().pop() ?? null), year: chosen, rows,
       coverage: { selected: terrs.length, withValue: rows.filter((r) => r.status === 'value').length, noSeries: rows.filter((r) => r.status === 'no_series').length },
       rankable: !!ind.derivatives_permitted,
+      // series=1: every published year per territory (values as published; nothing derived), for trend views.
+      series: c.req.query('series') === '1' ? Object.fromEntries(terrs.map((t) => [t, obs.filter((o) => o.territory === t).map((o) => ({ period: o.period, value: o.value == null ? null : Number(o.value) }))])) : undefined,
       note: 'Same indicator and the same observation year for every territory. No regional average is computed. The selection is not complete CARICOM coverage unless every member is listed with a value.',
     });
   });

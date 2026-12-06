@@ -52,3 +52,4 @@ select,input,textarea{border:1px solid #D8D5CF;border-radius:8px;padding:8px;bac
   .report-print table { font-size: 10pt; }
   .pill { border: 1px solid #000; background: none !important; color: #000 !important; }
 }
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
