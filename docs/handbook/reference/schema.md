@@ -7,7 +7,7 @@
 
 **Row-level security (RLS):** every request transaction switches to the non-owner role `tropos_app` (`SET LOCAL ROLE`) with the caller's tenant list and user id set (services/core-api/src/db/db.ts); the owner role is used for migrations and the reviewed `db.sys()` paths. "RLS" below lists each table's policies; tables without RLS hold no customer data or are reachable only through reviewed privileged paths (docs/security/privileged-paths.json).
 
-**Tables:** 93. **Migrations:** 40.
+**Tables:** 95. **Migrations:** 41.
 
 ## Contents
 
@@ -16,7 +16,7 @@
 - **Charging and vehicles:** [`charger_commands`](#charger_commands), [`chargers`](#chargers), [`charging_plans`](#charging_plans), [`charging_sessions`](#charging_sessions), [`connectors`](#connectors), [`consents`](#consents), [`csms_messages`](#csms_messages), [`csms_transactions`](#csms_transactions), [`depots`](#depots), [`driver_favourites`](#driver_favourites), [`session_meter_values`](#session_meter_values), [`sites`](#sites), [`vehicle_assignments`](#vehicle_assignments), [`vehicle_telemetry`](#vehicle_telemetry), [`vehicles`](#vehicles)
 - **Energy and maintenance:** [`alarms`](#alarms), [`device_readings`](#device_readings), [`documents`](#documents), [`energy_devices`](#energy_devices), [`energy_intervals`](#energy_intervals), [`energy_sites`](#energy_sites), [`inspection_findings`](#inspection_findings), [`inspections`](#inspections), [`integration_connections`](#integration_connections), [`maintenance_plans`](#maintenance_plans), [`portfolios`](#portfolios), [`report_acknowledgements`](#report_acknowledgements), [`report_schedules`](#report_schedules), [`telemetry_raw`](#telemetry_raw), [`warranty_claims`](#warranty_claims), [`work_orders`](#work_orders)
 - **Identity, organisations and access:** [`approval_requests`](#approval_requests), [`auth_refresh_history`](#auth_refresh_history), [`auth_sessions`](#auth_sessions), [`data_requests`](#data_requests), [`departments`](#departments), [`invitations`](#invitations), [`memberships`](#memberships), [`privacy_preferences`](#privacy_preferences), [`retention_policies`](#retention_policies), [`support_access_grants`](#support_access_grants), [`tenants`](#tenants), [`users`](#users)
-- **Platform, audit and operations:** [`audit_events`](#audit_events), [`audit_seals`](#audit_seals), [`case_events`](#case_events), [`idempotency_keys`](#idempotency_keys), [`incident_events`](#incident_events), [`incidents`](#incidents), [`jobs`](#jobs), [`notifications`](#notifications), [`public_data_sources`](#public_data_sources), [`public_indicators`](#public_indicators), [`public_ingestion_runs`](#public_ingestion_runs), [`public_observation_confirmations`](#public_observation_confirmations), [`public_observations`](#public_observations), [`push_tokens`](#push_tokens), [`rate_limit_buckets`](#rate_limit_buckets), [`schema_migrations`](#schema_migrations), [`security_events`](#security_events), [`support_cases`](#support_cases), [`territories`](#territories), [`territory_versions`](#territory_versions)
+- **Platform, audit and operations:** [`audit_events`](#audit_events), [`audit_seals`](#audit_seals), [`case_events`](#case_events), [`idempotency_keys`](#idempotency_keys), [`incident_events`](#incident_events), [`incidents`](#incidents), [`jobs`](#jobs), [`notifications`](#notifications), [`public_charging_site_confirmations`](#public_charging_site_confirmations), [`public_charging_sites`](#public_charging_sites), [`public_data_sources`](#public_data_sources), [`public_indicators`](#public_indicators), [`public_ingestion_runs`](#public_ingestion_runs), [`public_observation_confirmations`](#public_observation_confirmations), [`public_observations`](#public_observations), [`push_tokens`](#push_tokens), [`rate_limit_buckets`](#rate_limit_buckets), [`schema_migrations`](#schema_migrations), [`security_events`](#security_events), [`support_cases`](#support_cases), [`territories`](#territories), [`territory_versions`](#territory_versions)
 
 ## Tropos Transition
 
@@ -1951,6 +1951,60 @@ Created in `0007_closed_beta` · RLS: own_rows (ALL)
 | `read_at` | timestamp with time zone | yes |  |  |
 
 **Keys:** FK FOREIGN KEY (user_id) REFERENCES users(id); PK PRIMARY KEY (id)
+
+### public_charging_site_confirmations
+
+_No description yet: add a COMMENT ON TABLE in a new migration._
+
+Created in `0041_public_charging_sites` · RLS: public_charging_site_confirmations_read (SELECT) · Triggers: public_charging_confirmations_guard → public_charging_confirmation_guard()
+
+| Column | Type | Null | Default | Description |
+|---|---|:-:|---|---|
+| `listing_id` | bigint |  |  |  |
+| `dataset_version` | text |  |  |  |
+| `run_id` | bigint |  |  |  |
+| `retrieved_at` | timestamp with time zone |  |  |  |
+
+**Keys:** FK FOREIGN KEY (listing_id) REFERENCES public_charging_sites(id); FK FOREIGN KEY (run_id) REFERENCES public_ingestion_runs(id); PK PRIMARY KEY (listing_id, dataset_version)
+
+### public_charging_sites
+
+Third-party publicly reported charging locations (Phase 6.7.3). Never Tropos-managed assets; read-only; no control, payment or reservation.
+
+Created in `0041_public_charging_sites` · RLS: public_charging_sites_read (SELECT) · Triggers: public_charging_sites_guard → public_charging_site_guard()
+
+| Column | Type | Null | Default | Description |
+|---|---|:-:|---|---|
+| `id` | bigint |  | `nextval('public_charging_sites_id_seq'::regclass)` |  |
+| `source_id` | text |  |  |  |
+| `source_record_id` | text |  |  |  |
+| `territory` | text |  |  |  |
+| `name` | text | yes |  |  |
+| `town` | text | yes |  |  |
+| `latitude` | numeric |  |  |  |
+| `longitude` | numeric |  |  |  |
+| `connectors` | jsonb |  | `'[]'::jsonb` |  |
+| `access` | jsonb |  | `'{}'::jsonb` |  |
+| `operator` | text | yes |  |  |
+| `data_provider` | text | yes |  |  |
+| `provider_licence` | text | yes |  |  |
+| `provider_url` | text | yes |  |  |
+| `reported_operational` | boolean | yes |  |  |
+| `number_of_points` | integer | yes |  |  |
+| `date_last_verified` | timestamp with time zone | yes |  |  |
+| `date_last_status_update` | timestamp with time zone | yes |  |  |
+| `display_permitted` | boolean |  |  |  |
+| `content_hash` | text |  |  |  |
+| `dataset_version` | text |  |  |  |
+| `retrieved_at` | timestamp with time zone |  |  |  |
+| `original_ref` | text |  |  |  |
+| `run_id` | bigint |  |  |  |
+| `superseded_by` | bigint | yes |  |  |
+| `recorded_at` | timestamp with time zone |  | `now()` |  |
+
+**Keys:** FK FOREIGN KEY (run_id) REFERENCES public_ingestion_runs(id); FK FOREIGN KEY (source_id) REFERENCES public_data_sources(id); FK FOREIGN KEY (superseded_by) REFERENCES public_charging_sites(id); PK PRIMARY KEY (id); unique UNIQUE (source_id, source_record_id, dataset_version); unique index public_charging_sites_source_id_source_record_id_dataset_ve_key
+
+**Checks:** (((latitude >= ('-90'::integer)::numeric) AND (latitude <= (90)::numeric))); (((longitude >= ('-180'::integer)::numeric) AND (longitude <= (180)::numeric))); ((source_record_id ~ '^[A-Z]{2,5}-[0-9]{1,12}$'::text)); ((territory ~ '^[A-Z]{2}$'::text))
 
 ### public_data_sources
 

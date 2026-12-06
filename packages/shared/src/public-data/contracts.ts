@@ -55,8 +55,10 @@ export type VersionDecision =
  * order as text (ISO dates). Phase 6.7.3 finding A: compare with the NEWEST version that published or confirmed the
  * current value, not the first one, or a late older snapshot can replace a value a newer one confirmed.
  */
-export function decideVersion(history: VersionHistoryRow[], version: string, value: number | null): VersionDecision {
-  const eq = (v: string | null) => (v === null ? value === null : value !== null && Number(v) === value);
+export function decideVersion(history: VersionHistoryRow[], version: string, value: number | string | null, same?: (stored: string | null) => boolean): VersionDecision {
+  // Numbers compare numerically (NUMERIC text "5.10" equals 5.1); strings (for example a record's content hash)
+  // compare exactly. `same` overrides both.
+  const eq = same ?? ((v: string | null) => (v === null ? value === null : value !== null && (typeof value === 'number' ? Number(v) === value : v === value)));
   const atVersion = history.filter((h) => h.version === version);
   if (atVersion.length && !atVersion.some((h) => eq(h.value))) return { kind: 'conflict', recorded: atVersion[0]!.value };
   const current = history.filter((h) => h.current);

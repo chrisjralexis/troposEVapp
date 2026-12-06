@@ -388,3 +388,47 @@ export function CsmsReview({ client, toast }: ConsoleProps) {
     </Wrap>
   );
 }
+
+/**
+ * Publicly reported charging infrastructure (Phase 6.7.3). Context only, kept apart from the three kinds of charger
+ * Operations shows elsewhere:
+ *   1. REAP-owned or managed chargers  Chargers screen; OCPP control there, with confirmation;
+ *   2. third-party public listings     this screen; read-only, never manageable, no start, payment, reservation or command;
+ *   3. simulated demonstration chargers sandbox data, labelled as such on the Chargers screen.
+ * Status is as last reported to a public directory, not live availability.
+ */
+export function PublicChargingContext({ client }: ConsoleProps) {
+  const [connector, setConnector] = useState('');
+  const [d, reload, err] = useLoad<{ items: any[]; withheld: number; attribution: string; note: string; source: { licenceStatus: string; verification: string } }>(client, `/v1/public-data/charging-sites?territory=GD${connector ? `&connector=${encodeURIComponent(connector)}` : ''}`);
+  return (
+    <Wrap>
+      <div style={card}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', gap: '10px', alignItems: 'baseline' }}>
+          <div style={h}>Public charging context · Grenada</div>
+          <span style={pill('#EEF1FE', '#2B54D8')}>THIRD-PARTY · READ-ONLY</span>
+        </div>
+        <div style={sub}>Charging locations reported by others to a public directory (Open Charge Map). They are not REAP assets and cannot be managed, started, priced, reserved or controlled here; REAP-managed chargers are on the Chargers screen. Status is as last reported, not live availability.</div>
+        <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'end', marginTop: '12px' }}>
+          <label style={lbl}>Connector<select value={connector} onChange={(e) => setConnector(e.target.value)} style={input}>
+            <option value="">All</option>{['Type 2', 'CCS', 'CHAdeMO', 'Type 1', 'Tesla', 'Domestic', 'Other'].map((c) => <option key={c} value={c}>{c}</option>)}</select></label>
+          <button style={btn} onClick={reload}>Refresh</button>
+        </div>
+        {!d ? <Loading err={err} /> : (
+          <>
+            <Table label="Third-party public charging listings" cols={['Listing', 'Connectors', 'Reported status', 'Last verified', 'Data provider and licence']}
+              empty={d.withheld ? `No listing is cleared for display. ${d.withheld} held back until their data provider's licence is confirmed.` : `No listing is cleared for display. Source licence: ${d.source.licenceStatus.toUpperCase()} (${d.source.verification}); listings appear once it has been reviewed.`}
+              rows={d.items.map((x) => [
+                <><div style={{ font: '600 12.5px Archivo,sans-serif' }}>{x.name ?? 'Unnamed listing'}</div><div style={mono}>{x.id} · {x.town ?? '—'}</div></>,
+                (x.connectors ?? []).length ? (x.connectors as any[]).map((c) => `${c.family}${c.powerKw != null ? ` ${c.powerKw} kW` : ''}${c.quantity ? ` ×${c.quantity}` : ''}`).join(', ') : '—',
+                x.reportedStatus === 'reported_operational' ? 'Reported working (not live)' : x.reportedStatus === 'reported_not_operational' ? 'Reported not working (not live)' : 'Unknown',
+                <>{t16(x.lastVerified).slice(0, 10)}{x.freshness !== 'fresh' ? <> <Pill k="warning">{x.freshness === 'stale' ? 'STALE' : 'NEVER VERIFIED'}</Pill></> : null}</>,
+                `${x.dataProvider?.title ?? '—'}${x.dataProvider?.licence ? ` (${x.dataProvider.licence})` : ''}`,
+              ])} />
+            {d.items.length && d.withheld ? <div style={sub}>{d.withheld} further listing{d.withheld === 1 ? ' is' : 's are'} held back until their data provider's licence is confirmed.</div> : null}
+            <div style={{ ...sub, marginTop: '10px' }}>{d.attribution}</div>
+          </>
+        )}
+      </div>
+    </Wrap>
+  );
+}

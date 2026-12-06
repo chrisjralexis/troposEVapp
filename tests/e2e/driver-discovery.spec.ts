@@ -91,3 +91,43 @@ test.describe('offline during a session', () => {
     await expect(page.getByText('CHARGING', { exact: true })).toBeVisible();
   });
 });
+
+// ── Phase 6.7.3: third-party public listings (Open Charge Map through Core) ──
+const synthListing = (id: number, o: Record<string, unknown> = {}) => ({
+  id: `OCM-${id}`, kind: 'public_third_party', controllable: false, bookable: false, payable: false, name: `Synthetic listing ${id}`, town: "St George's", latitude: 12.05, longitude: -61.75,
+  connectors: [{ type: 'CCS (Type 2)', family: 'CCS', powerKw: 50, current: 'DC', quantity: 1 }], access: { publicAccess: true }, operator: 'Synthetic operator',
+  dataProvider: { title: 'Synthetic provider', licence: 'Synthetic licence', url: null }, reportedStatus: 'reported_operational', lastVerified: '2099-01-01T00:00:00.000Z', freshness: 'fresh', ...o,
+});
+
+test('Phase 6.7.3: third-party listings sit apart from Tropos chargers; with nothing cleared, the list says why', async ({ page }) => {
+  await signIn(page);
+  await page.getByText('Map', { exact: true }).last().click();
+  await expect(page.getByText('OTHER PUBLIC CHARGERS · THIRD-PARTY LISTINGS')).toBeVisible();
+  await expect(page.getByText(/You cannot start, pay for or reserve these in Tropos\. Status is as last reported, not live\./)).toBeVisible();
+  await expect(page.getByText(/No third-party listings to show\./)).toBeVisible({ timeout: 15_000 }); // the real register: AMBER, nothing stored
+});
+
+test('Phase 6.7.3: listings show provider, licence, reported (not live) status and staleness; connector filter; failure is recoverable', async ({ page }) => {
+  let fail = true;
+  await page.route(/\/v1\/public-data\/charging-sites\?/, (r) => {
+    if (fail) { fail = false; return r.fulfill({ status: 503, contentType: 'application/json', body: '{"error":{"code":"unavailable","message":"x"}}' }); }
+    const ccs = new URL(r.request().url()).searchParams.get('connector') === 'CHAdeMO';
+    return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ territory: 'GD', items: ccs ? [] : [synthListing(1), synthListing(2, { freshness: 'stale', reportedStatus: 'unknown', lastVerified: '2090-01-01T00:00:00.000Z' })], withheld: ccs ? 3 : 1, attribution: 'SYNTHETIC attribution.', note: 'x', source: { licenceStatus: 'green' } }) });
+  });
+  await signIn(page);
+  await page.getByText('Map', { exact: true }).last().click();
+  await expect(page.getByText('Third-party listings could not be loaded.')).toBeVisible({ timeout: 15_000 });
+  await page.getByText('Try again', { exact: true }).click();
+  await expect(page.getByText('Synthetic listing 1')).toBeVisible();
+  await expect(page.getByText('Reported working (not live)').first()).toBeVisible();
+  await expect(page.getByText(/STALE · not verified for over a year/)).toBeVisible();
+  await expect(page.getByText('Status unknown')).toBeVisible();
+  await expect(page.getByText(/listed by Synthetic provider \(Synthetic licence\)/).first()).toBeVisible();
+  await expect(page.getByText(/1 more held back pending licence review/)).toBeVisible();
+  // No charging, payment or reservation action exists on a third-party listing.
+  const card = page.getByLabel(/Synthetic listing 1, .*Third-party listing\./);
+  await expect(card.getByText(/Start|Pay|Reserve|Directions/)).toHaveCount(0);
+  await page.getByRole('radio', { name: 'CHAdeMO' }).click();
+  await expect(page.getByText('No third-party listings to show for CHAdeMO.')).toBeVisible();
+  await expect(page.getByText(/3 listings are held back until their data provider's licence is confirmed/)).toBeVisible();
+});

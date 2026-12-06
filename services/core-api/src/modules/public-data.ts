@@ -17,7 +17,7 @@
 //   null with provenance 'unavailable' (rendered "—"), never 0.
 // - Public figures are reference statistics, not activity on Tropos-connected assets: responses say so.
 import type { Hono } from 'hono';
-import { CARIBBEAN_TERRITORIES, CARICOM_TERRITORIES, NATIONAL_STAT_SOURCES, POWER_ATTRIBUTION, POWER_PARAMETERS, POWER_POINTS, powerPoint, csvCell, KNOWN_GAPS, MEMBERSHIP_COUNTS, membershipVerified, PUBLIC_DOCUMENTS, PUBLIC_SOURCES, WB_INDICATORS } from '@tropos/shared';
+import { CARIBBEAN_TERRITORIES, CARICOM_TERRITORIES, connectorFamily, NATIONAL_STAT_SOURCES, OCM_ATTRIBUTION, staleness, POWER_ATTRIBUTION, POWER_PARAMETERS, POWER_POINTS, powerPoint, csvCell, KNOWN_GAPS, MEMBERSHIP_COUNTS, membershipVerified, PUBLIC_DOCUMENTS, PUBLIC_SOURCES, WB_INDICATORS } from '@tropos/shared';
 import type { Deps, Env } from './common';
 import { iso, requireAuth } from './common';
 import { ctxFor } from '../auth/principal';
@@ -256,6 +256,49 @@ export function registerPublicData(app: Hono<Env>, deps: Deps) {
       restricted: ind.filter((i) => !i.customer_visible || i.suspended).map((i) => ({ code: i.code, name: i.name, unit: i.unit,
         reason: i.suspended ? 'Source suspended.' : `Licence status ${String(i.licence_status).toUpperCase()}: data-use conditions not yet confirmed, so values are not shown.` })),
       note: 'Modelled public resource data. Kept apart from national statistics and from measured site production.',
+    });
+  });
+
+  /**
+   * Publicly reported charging locations (Phase 6.7.3; Open Charge Map). Read-only and third-party: every item says
+   * so (kind 'public_third_party', controllable/bookable/payable false), carries its data provider and licence, and
+   * reports status as last reported, never as live availability. Only records whose provider licence allows display
+   * are returned (row-level security); the number withheld is reported so the list is not mistaken for complete.
+   * Tropos-managed chargers are served elsewhere (/v1/sites, /v1/chargers) and never mixed in here.
+   */
+  app.get('/v1/public-data/charging-sites', async (c) => {
+    const p = requireAuth(c);
+    const territory = territoryParam(c);
+    const connector = c.req.query('connector');
+    const FAMILIES = ['Type 2', 'CCS', 'CHAdeMO', 'Type 1', 'Tesla', 'Domestic', 'Other'];
+    if (connector && !FAMILIES.includes(connector)) throw new ApiError('bad_request', `connector must be one of ${FAMILIES.join(', ')}`);
+    const rows = (await deps.db.tx(ctxFor(p), (q) => q.query<Row>(
+      `SELECT * FROM public_charging_sites WHERE territory=$1 AND superseded_by IS NULL ORDER BY name NULLS LAST, source_record_id LIMIT 1000`, [territory]))).rows;
+    // How many current listings exist but are not cleared for display (count only; no content leaves the database).
+    const withheld = await deps.db.sys(async (q) => Number((await q.query<Row>(
+      `SELECT count(*)::int AS n FROM public_charging_sites WHERE territory=$1 AND superseded_by IS NULL AND NOT display_permitted`, [territory])).rows[0]?.n ?? 0));
+    const src = PUBLIC_SOURCES.find((x) => x.id === 'openchargemap')!;
+    const now = deps.now();
+    const items = rows.map((r) => {
+      const conns = (Array.isArray(r.connectors) ? r.connectors : []) as { type: string | null; powerKw: number | null; current: string | null; quantity: number | null }[];
+      return {
+        id: r.source_record_id, kind: 'public_third_party' as const, controllable: false, bookable: false, payable: false,
+        name: r.name ?? null, town: r.town ?? null, latitude: Number(r.latitude), longitude: Number(r.longitude),
+        connectors: conns.map((x) => ({ ...x, family: connectorFamily(x.type) })),
+        access: r.access ?? {}, operator: r.operator ?? null,
+        dataProvider: { title: r.data_provider ?? null, licence: r.provider_licence ?? null, url: r.provider_url ?? null },
+        reportedStatus: r.reported_operational === true ? 'reported_operational' : r.reported_operational === false ? 'reported_not_operational' : 'unknown',
+        lastVerified: iso(r.date_last_verified), lastStatusUpdate: iso(r.date_last_status_update),
+        // A listing not verified for over a year is stale; no verification date at all is unknown, never fresh.
+        freshness: staleness(iso(r.date_last_verified), now, 365),
+        retrievedAt: iso(r.retrieved_at), datasetVersion: r.dataset_version,
+      };
+    }).filter((x) => !connector || x.connectors.some((k) => k.family === connector));
+    c.header('cache-control', 'no-store');
+    return c.json({
+      territory, source: { id: src.id, publisher: src.publisher, licenceStatus: src.status, verification: src.verification, originalUrl: src.originalUrl },
+      attribution: OCM_ATTRIBUTION, items, withheld,
+      note: 'Third-party listings for discovery only. Status is as last reported, not live availability. Tropos cannot start, reserve, pay for or control these chargers.',
     });
   });
 

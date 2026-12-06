@@ -34,6 +34,7 @@ if (cmd === 'public-data-ingest') {
   const { createHash } = await import('node:crypto');
   const { ingestWorldBankBundle } = await import('../services/public-data');
   const { ingestPowerBundle } = await import('../services/public-data-power');
+  const { ingestOcmBundle } = await import('../services/public-data-ocm');
   // --expect-sha256 <hex>: refuse the file unless it is byte-for-byte the published snapshot (e.g. the GitHub artifact).
   const ei = process.argv.indexOf('--expect-sha256');
   const expectSha256 = ei > 0 ? process.argv[ei + 1] : undefined;
@@ -43,7 +44,7 @@ if (cmd === 'public-data-ingest') {
   await migrate(db);
   const bundle = JSON.parse(raw) as { sourceId?: string };
   // The bundle names its source; each source has its own adapter (and refuses bundles of another source).
-  const ingest = bundle.sourceId === 'nasa.power' ? ingestPowerBundle : ingestWorldBankBundle;
+  const ingest = bundle.sourceId === 'nasa.power' ? ingestPowerBundle : bundle.sourceId === 'openchargemap' ? ingestOcmBundle : ingestWorldBankBundle;
   const r = await db.sys((q) => ingest(q, bundle, { mode: 'snapshot', sha256: sha, expectSha256 }));
   console.log(`public-data ingest run ${r.runId}: ${r.status}; seen ${r.seen}, inserted ${r.inserted}, unchanged ${r.unchanged}, revised ${r.revised}, older ignored ${r.older}, conflicts ${r.conflicts}, rejected ${r.rejected}`);
   for (const [code, i] of Object.entries(r.report.indicators)) console.log(`  ${code}: ${i.licence.toUpperCase()} display=${i.customerVisible} api=${i.api} export=${i.exportable} derive=${i.derive} (${i.evidence})`);

@@ -15,6 +15,7 @@ has not verified them independently. Publicly accessible is not the same as open
 | [source-register.md](source-register.md) | Every source, with its licence status and evidence (GREEN / AMBER / RED) |
 | [licensing-matrix.md](licensing-matrix.md) | What each status allows: storage, display, API, export, committed files |
 | [nasa-power.md](nasa-power.md) | NASA POWER adapter, solar-resource API and Energy screen: data flow, validation, PV estimate, failure modes, live-run checklist |
+| [open-charge-map.md](open-charge-map.md) | Open Charge Map adapter: public vs managed vs simulated chargers, per-record licensing, data minimisation, key handling, live-run checklist |
 | [data-dictionary.md](data-dictionary.md) | Tables, fields, provenance values, indicators |
 | [permission-requests.md](permission-requests.md) | Institutional permissions still needed |
 | [../phase6.7-progress.md](../phase6.7-progress.md) | Progress, blockers and next steps |

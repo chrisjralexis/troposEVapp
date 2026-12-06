@@ -519,3 +519,25 @@ test('Phase 6.6: the account button and menu name the person signed in, never th
   await expect(menu).toContainText('operator@example.invalid');
   await expect(menu).not.toContainText('Marcia Joseph');
 });
+
+// ── Phase 6.7.3: public charging context (third-party, read-only) ──
+test('Phase 6.7.3: operator sees public charging context apart from managed chargers; read-only; nothing cleared means an explained empty table', async ({ page }) => {
+  await page.goto(`${OPS}/?role=operator`);
+  await signedIn(page);
+  await page.getByRole('button', { name: /^Public charging context/ }).first().click();
+  await expect(page.getByText('THIRD-PARTY · READ-ONLY')).toBeVisible();
+  await expect(page.getByText(/They are not REAP assets and cannot be managed, started, priced, reserved or controlled here/)).toBeVisible();
+  const table = page.getByRole('table', { name: 'Third-party public charging listings' });
+  await expect(table).toContainText(/No listing is cleared for display\. Source licence: AMBER/);
+  await page.route(/\/v1\/public-data\/charging-sites\?/, (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ territory: 'GD', withheld: 2, attribution: 'SYNTHETIC attribution.', note: 'x', source: { licenceStatus: 'green', verification: 'verified' },
+    items: [{ id: 'OCM-7', name: 'Synthetic listing 7', town: 'Grenville', connectors: [{ family: 'Type 2', powerKw: 22, quantity: 2 }], reportedStatus: 'reported_not_operational', lastVerified: null, freshness: 'unknown', dataProvider: { title: 'Synthetic provider', licence: 'Synthetic licence' } }] }) }));
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  const row = table.getByRole('row', { name: /Synthetic listing 7/ });
+  await expect(row).toContainText('Type 2 22 kW ×2');
+  await expect(row).toContainText('Reported not working (not live)');
+  await expect(row).toContainText('NEVER VERIFIED');
+  await expect(row.getByRole('button')).toHaveCount(0); // no start, reset or any command
+  await expect(page.getByText(/2 further listings are held back/)).toBeVisible();
+  const r = await new AxeBuilder({ page }).include('[data-testid="console"]').withTags(['wcag2a', 'wcag2aa']).analyze();
+  expect(r.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical')).toEqual([]);
+});

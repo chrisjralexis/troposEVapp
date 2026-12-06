@@ -28,7 +28,7 @@ Monorepo for the Tropos ecosystem. Five products share a backend, an identity mo
 | `packages/shared` | Domain model and rules: units, money, RBAC, capabilities, energy KPIs, Transition indicators, fixtures | — |
 | `packages/api-client` | Typed client and sign-in helpers used by every app | — |
 | `packages/design-tokens` | Brand tokens shared by mobile and web | — |
-| `database/migrations` | PostgreSQL schema with row-level security (0001–0040) | `npm run db:migrate` |
+| `database/migrations` | PostgreSQL schema with row-level security (0001–0041) | `npm run db:migrate` |
 | `docs/` | [Handbook](docs/handbook/README.md), ADRs, OpenAPI, runbooks, historical phase reports | [docs/README.md](docs/README.md) |
 
 ## Quick start

@@ -102,8 +102,8 @@
       "pattern": "the caller's own data (export, preferences, erasure request); privacy governance for platform admins"
     },
     "src/modules/public-data.ts": {
-      "count": 1,
-      "pattern": "public-data quality: ingestion runs and revision counts, read only after a platform_admin check (runs are not granted to the app role)"
+      "count": 2,
+      "pattern": "public-data quality: ingestion runs and revision counts, read only after a platform_admin check (runs are not granted to the app role); Phase 6.7.3 charging sites: a COUNT of listings withheld pending licence review for one validated territory (no row content leaves the database)"
     },
     "src/modules/recon-cases.ts": {
       "count": 9,

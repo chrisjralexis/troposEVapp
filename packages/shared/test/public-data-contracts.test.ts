@@ -143,3 +143,27 @@ describe('NASA POWER adapter (synthetic fixtures)', () => {
     expect(() => estimatePvYield({ kWp: Number.NaN, peakSunHours: 5, performanceRatio: 0.8 })).toThrow(/capacity/);
   });
 });
+
+describe('Open Charge Map adapter (synthetic fixtures)', () => {
+  it('builds a keyless request from registered values; the open-data filter is on and comments are excluded', async () => {
+    const { buildOcmUrl } = await import('../src/public-data');
+    const u = new URL(buildOcmUrl({ countryCode: 'GD' }));
+    expect(u.host).toBe('api.openchargemap.io');
+    expect(Object.fromEntries(u.searchParams)).toEqual({ output: 'json', countrycode: 'GD', maxresults: '500', compact: 'true', verbose: 'false', opendata: 'true', includecomments: 'false' });
+    expect(u.href).not.toMatch(/key/i);
+    expect(() => buildOcmUrl({ countryCode: 'gd&key=x' })).toThrow(/alpha-2/);
+    expect(() => buildOcmUrl({ countryCode: 'GD', maxResults: 1e6 })).toThrow(/maxResults/);
+  });
+  it('parses only the fields Tropos needs; contact details, comments and photos are never read', async () => {
+    const { parseOcmPois, connectorFamily, ocmRecordDisplayable, ALLOWED_PROVIDER_LICENCES } = await import('../src/public-data');
+    const p = parseOcmPois([{ ID: 7, AddressInfo: { Title: 'X', Latitude: 12.05, Longitude: -61.75, Country: { ISOCode: 'GD' }, ContactTelephone1: '+1 473 555 0100' }, UserComments: [{ Comment: 'hello' }], MediaItems: [{ ItemURL: 'u' }],
+      DataProvider: { ID: 1, Title: 'P', License: 'L' }, Connections: [{ ConnectionType: { Title: 'Type 2 (Socket Only)' }, PowerKW: 22 }, { ConnectionType: { Title: 'Mystery' }, PowerKW: -4 }] }], { countryCode: 'GD' });
+    expect(p.errors).toEqual([]);
+    expect(JSON.stringify(p.sites)).not.toMatch(/555 0100|hello|ItemURL/);
+    expect(p.sites[0]!.connectors.map((c) => [connectorFamily(c.type), c.powerKw])).toEqual([['Type 2', 22], ['Other', null]]);
+    expect(ALLOWED_PROVIDER_LICENCES).toEqual([]); // nothing verified yet: no record is displayable
+    expect(ocmRecordDisplayable(p.sites[0]!)).toBe(false);
+    expect(ocmRecordDisplayable(p.sites[0]!, ['L'])).toBe(true);
+    expect(parseOcmPois({ error: 'x' }, { countryCode: 'GD' }).errors[0]).toMatch(/not a POI list/);
+  });
+});

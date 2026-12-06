@@ -23,7 +23,7 @@ TOKEN=$(curl -s -X POST localhost:4000/v1/auth/dev-login -H "content-type: appli
 curl -s localhost:4000/v1/sites -H "authorization: Bearer $TOKEN" | jq '.[0] | {id, name}'
 ```
 
-**Operations:** 227.
+**Operations:** 228.
 
 ## System and identity (20)
 
@@ -196,7 +196,7 @@ curl -s localhost:4000/v1/sites -H "authorization: Bearer $TOKEN" | jq '.[0] | {
 | POST | `/v1/work-orders/{id}/customer-acknowledgement` | Customer accepts or disputes completed maintenance (once). A dispute needs a note, alerts REAP and does not alter the technician record |  | 200 409 | [assets.ts](../../../services/core-api/src/modules/assets.ts) |
 | POST | `/v1/work-orders/{id}/state` | Work order lifecycle; closing requires findings; closing clears the linked alarm and returns the device to service |  | 200 422 | [assets.ts](../../../services/core-api/src/modules/assets.ts) |
 
-## Platform, organisations and reporting (81)
+## Platform, organisations and reporting (82)
 
 | Method | Path | Purpose | Query | Responses | Implemented in |
 |---|---|---|---|---|---|
@@ -250,6 +250,7 @@ curl -s localhost:4000/v1/sites -H "authorization: Bearer $TOKEN" | jq '.[0] | {
 | POST | `/v1/privacy/requests/{id}/decide` | Approve or reject an erasure request. Approval anonymises personal data, revokes sessions and consents, and retains financial and audit records under the pseudonymous id. Refused while a session is active or a wallet balance remains |  | 200 409 422 | [privacy.ts](../../../services/core-api/src/modules/privacy.ts) |
 | GET | `/v1/privacy/retention` | Retention policies by data class (proposals pending counsel) |  | 200 | [privacy.ts](../../../services/core-api/src/modules/privacy.ts) |
 | POST | `/v1/privacy/retention/{dataClass}` | Change a retention period (not for financial or audit classes; audited) |  | 200 422 | [privacy.ts](../../../services/core-api/src/modules/privacy.ts) |
+| GET | `/v1/public-data/charging-sites` | Publicly reported third-party charging locations for one territory (Open Charge Map), read-only: only records whose data-provider licence allows display; each item kind public_third_party, controllable/bookable/payable false, provider and licence, reported status (not live), last verified and freshness; count of withheld listings; no-store | territory?, connector? | 200 400 401 | [public-data.ts](../../../services/core-api/src/modules/public-data.ts) |
 | GET | `/v1/public-data/compare` | Regional comparison: one display-cleared indicator, one observation year, several territories; value, unavailable or no_series per territory, latest value and staleness; coverage counts; rankable only when derived figures are licensed; no regional average | indicator?, territories?, year?, series? | 200 400 401 404 | [public-data.ts](../../../services/core-api/src/modules/public-data.ts) |
 | GET | `/v1/public-data/observations` | Customer API: public reference observations for one territory, only for indicators whose licence allows redistribution through an API (api_permitted; display-only indicators such as IEA-derived series are excluded); each value with source, provider, licence, attribution, dataset version and retrieval time; missing = null | territory?, indicator?, history? | 200 400 401 | [public-data.ts](../../../services/core-api/src/modules/public-data.ts) |
 | GET | `/v1/public-data/observations.csv` | CSV of exportable public indicators for one territory, with attribution and licence lines; formula-safe | territory? | 200 400 401 | [public-data.ts](../../../services/core-api/src/modules/public-data.ts) |
