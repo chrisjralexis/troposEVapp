@@ -1,12 +1,14 @@
 // Actual loopback HTTP against an owned, isolated synthetic PGlite instance.
 // Exit 2 = reproduced unmet expectations; exit 1 = harness/setup failure.
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { openCore } from './core-http-fixture.mts';
 
 type Result = { id: string; expected: string; observed: string; state: 'pass' | 'issue' | 'blocked' | 'review' };
 const checks: Result[] = [];
+// The output folder is gitignored, so a fresh checkout does not have it (C.2.2 harness fix).
+await mkdir(resolve('generated-artifacts'), { recursive: true });
 const dir = await mkdtemp(resolve('generated-artifacts/c2-db-'));
 const admin = 'admin@example.invalid';
 const net = 'ten_c2_network', fleet = 'ten_c2_fleet', gov = 'ten_c2_institution';

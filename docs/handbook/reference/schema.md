@@ -7,7 +7,7 @@
 
 **Row-level security (RLS):** every request transaction switches to the non-owner role `tropos_app` (`SET LOCAL ROLE`) with the caller's tenant list and user id set (services/core-api/src/db/db.ts); the owner role is used for migrations and the reviewed `db.sys()` paths. "RLS" below lists each table's policies; tables without RLS hold no customer data or are reachable only through reviewed privileged paths (docs/security/privileged-paths.json).
 
-**Tables:** 95. **Migrations:** 41.
+**Tables:** 95. **Migrations:** 42.
 
 ## Contents
 
@@ -369,7 +369,7 @@ Created in `0027_transition` · RLS: off
 
 Wallet ledger (top-ups, charges, refunds) in minor units. Unique per payment/session for each kind, so a credit or debit is applied once (0021).
 
-Created in `0002_charging` · RLS: tenant_isolation (ALL) · Triggers: ledger_entries_no_delete → tropos_block_delete()
+Created in `0002_charging` · RLS: ledger_entries_own_read (SELECT), tenant_isolation (ALL) · Triggers: ledger_entries_no_delete → tropos_block_delete()
 
 | Column | Type | Null | Default | Description |
 |---|---|:-:|---|---|
@@ -503,7 +503,7 @@ Created in `0007_closed_beta` · RLS: off · Triggers: payment_webhooks_no_delet
 
 Payments (card, wallet, fleet account) for sessions and top-ups. status authorised = outcome not confirmed; captured only on provider confirmation.
 
-Created in `0002_charging` · RLS: payments_payer_read (SELECT), tenant_isolation (ALL) · Triggers: payments_no_delete → tropos_block_delete()
+Created in `0002_charging` · RLS: payments_own_read (SELECT), payments_payer_read (SELECT), tenant_isolation (ALL) · Triggers: payments_no_delete → tropos_block_delete()
 
 | Column | Type | Null | Default | Description |
 |---|---|:-:|---|---|
@@ -672,7 +672,7 @@ Created in `0014_saas` · RLS: tenant_isolation (ALL)
 
 Driver prepaid wallets, one per person and currency. balance_minor must equal the sum of the person's ledger entries.
 
-Created in `0002_charging` · RLS: tenant_isolation (ALL)
+Created in `0002_charging` · RLS: tenant_isolation (ALL), wallets_own_read (SELECT)
 
 | Column | Type | Null | Default | Description |
 |---|---|:-:|---|---|
