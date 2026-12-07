@@ -23,7 +23,7 @@ TOKEN=$(curl -s -X POST localhost:4000/v1/auth/dev-login -H "content-type: appli
 curl -s localhost:4000/v1/sites -H "authorization: Bearer $TOKEN" | jq '.[0] | {id, name}'
 ```
 
-**Operations:** 260.
+**Operations:** 261.
 
 ## System and identity (20)
 
@@ -222,7 +222,7 @@ curl -s localhost:4000/v1/sites -H "authorization: Bearer $TOKEN" | jq '.[0] | {
 | POST | `/v1/work-orders/{id}/customer-acknowledgement` | Customer accepts or disputes completed maintenance (once). A dispute needs a note, alerts REAP and does not alter the technician record |  | 200 409 | [assets.ts](../../../services/core-api/src/modules/assets.ts) |
 | POST | `/v1/work-orders/{id}/state` | Work order lifecycle; closing requires findings; closing clears the linked alarm and returns the device to service |  | 200 422 | [assets.ts](../../../services/core-api/src/modules/assets.ts) |
 
-## Platform, organisations and reporting (88)
+## Platform, organisations and reporting (89)
 
 | Method | Path | Purpose | Query | Responses | Implemented in |
 |---|---|---|---|---|---|
@@ -239,6 +239,7 @@ curl -s localhost:4000/v1/sites -H "authorization: Bearer $TOKEN" | jq '.[0] | {
 | GET | `/v1/ecosystem/consents` | Reporting consents of an organisation and the contributions that used its data (org_admin of that organisation; C.5.5) | tenantId? | 200 403 503 | [ecosystem-reporting.ts](../../../services/core-api/src/modules/ecosystem-reporting.ts) |
 | POST | `/v1/ecosystem/consents` | Grant per-indicator consent for one jurisdiction (org_admin; own jurisdiction only; optional expiresOn date; idempotent, also under concurrency; audited) |  | 200 201 403 404 422 503 | [ecosystem-reporting.ts](../../../services/core-api/src/modules/ecosystem-reporting.ts) |
 | POST | `/v1/ecosystem/consents/revoke` | Revoke a consent; contributions under review that used it are withdrawn (org_admin; audited) |  | 200 403 404 503 | [ecosystem-reporting.ts](../../../services/core-api/src/modules/ecosystem-reporting.ts) |
+| GET | `/v1/ecosystem/own-preview` | What an organisation would contribute: its OWN monthly figures for one indicator and year (org_admin of that organisation; never shown to institutions; not recorded in the release ledger) | tenantId?, indicator?, period? | 200 403 503 | [ecosystem-reporting.ts](../../../services/core-api/src/modules/ecosystem-reporting.ts) |
 | GET | `/v1/emission-factors` *(public)* | Versioned emission factors |  | 200 | [system.ts](../../../services/core-api/src/modules/system.ts) |
 | POST | `/v1/findings/{id}/accept-risk` | Asset manager accepts the residual risk (not allowed for critical findings) |  | 200 | [energy-services.ts](../../../services/core-api/src/modules/energy-services.ts) |
 | POST | `/v1/findings/{id}/resolve` | Resolve a finding with closure evidence attached to it; follow-up work order must be done |  | 200 | [energy-services.ts](../../../services/core-api/src/modules/energy-services.ts) |

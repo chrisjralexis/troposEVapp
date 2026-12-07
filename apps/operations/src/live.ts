@@ -824,6 +824,8 @@ export function applyLive(out: any, live: Live, h: Helpers): any {
   o.canWriteVehicles = (live.me.permissions ?? []).includes('vehicles.write');
   o.canWriteWorkOrders = (live.me.permissions ?? []).includes('workorders.write');
   o.isPlatformAdmin = live.role === 'admin';
+  // C.6.3: reporting consent belongs to the organisation's administrator (Core checks again on every request).
+  o.isOrgAdmin = (live.me.memberships ?? []).some((m: any) => m.role === 'org_admin' && m.tenantId === live.tenantId);
   // Self-loading screens (platform console, reconciliation): they fetch through the same session-bound client.
   o.console = { client: h.client, toast: h.toast, userId: live.me.user.id, tenantId: live.tenantId,
     tenants: live.role === 'admin' ? (d.tenants as any[]).map((t) => ({ id: t.id, name: t.name })) : live.tenants };

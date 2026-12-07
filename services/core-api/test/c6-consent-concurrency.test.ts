@@ -74,6 +74,23 @@ describe('C.6.0 consent lifecycle', () => {
   });
 });
 
+describe('C.6.3 own-data preview', () => {
+  it('shows an organisation only its own public-site figures; nobody else may call it; nothing enters the ledger', async () => {
+    const before = (await sys(`SELECT count(*)::int n FROM ecosystem_release_ledger`))[0].n;
+    const r = await h.req('GET', '/v1/ecosystem/own-preview?tenantId=ten_green&indicator=ops.charging_sessions&period=2026', { as: GREEN_ADMIN });
+    expect(r.status).toBe(200);
+    const own = Number((await sys(`SELECT count(*)::int n FROM charging_sessions cs JOIN sites s ON s.id=cs.site_id WHERE cs.state='completed' AND cs.simulated AND s.access='public'
+      AND s.tenant_id='ten_green' AND cs.meter_start_wh IS NOT NULL AND cs.meter_stop_wh IS NOT NULL AND to_char(cs.ended_at AT TIME ZONE 'America/Grenada','YYYY')='2026'`))[0].n);
+    expect(r.json.ownFigures.reduce((a: number, c: any) => a + (c.value ?? 0), 0)).toBe(own);
+    expect(r.json.ownFigures.find((c: any) => c.period === '2026-03')).toEqual({ period: '2026-03', value: null, records: null });
+    expect(JSON.stringify(r.json)).not.toMatch(/ten_reap|ten_gog/);
+    expect((await h.req('GET', '/v1/ecosystem/own-preview?tenantId=ten_green&indicator=ops.charging_sessions&period=2026', { as: REAP_ADMIN })).status).toBe(403);
+    expect((await h.req('GET', '/v1/ecosystem/own-preview?tenantId=ten_green&indicator=ops.charging_sessions&period=2026', { as: CONTRIB })).status).toBe(403);
+    expect((await h.req('GET', '/v1/ecosystem/own-preview?tenantId=ten_green&indicator=ops.charging_sessions&period=2026-10', { as: GREEN_ADMIN })).status).toBe(400);
+    expect((await sys(`SELECT count(*)::int n FROM ecosystem_release_ledger`))[0].n).toBe(before);
+  });
+});
+
 describe.skipIf(!PG)('C.6.0 races (PostgreSQL)', () => {
   it('submission racing a revocation never leaves an open contribution that relies on a revoked consent', async () => {
     for (let i = 0; i < 6; i++) {

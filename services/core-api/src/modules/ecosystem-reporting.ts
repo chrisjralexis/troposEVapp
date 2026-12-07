@@ -148,10 +148,13 @@ export function registerEcosystemReporting(app: Hono<Env>, deps: Deps) {
     if (!isOrgAdmin(p, tenantId)) throw new ApiError('forbidden', 'only the organisation\'s administrator manages its reporting consent');
     const r = await deps.db.sys(async (q) => ({
       consents: (await q.query<Row>('SELECT id, jurisdiction, indicator, granted_at, revoked_at, expires_at FROM ecosystem_consents WHERE tenant_id=$1 ORDER BY id', [tenantId])).rows,
+      jurisdiction: ((await q.query<Row>('SELECT j.code FROM tenants t JOIN transition_jurisdictions j ON j.code=t.territory WHERE t.id=$1', [tenantId])).rows[0]?.code as string) ?? null,
       used: (await q.query<Row>(`SELECT k.id, k.jurisdiction, k.indicator, k.period_label, k.state, k.created_at FROM ecosystem_contributions k
         WHERE k.consent_ids && (SELECT coalesce(array_agg(id), '{}') FROM ecosystem_consents WHERE tenant_id=$1) ORDER BY k.created_at DESC LIMIT 100`, [tenantId])).rows,
     }));
     return c.json({
+      // The one jurisdiction this organisation can contribute to (its territory), or null if there is none.
+      jurisdiction: r.jurisdiction,
       indicators: CONTRIBUTION_INDICATORS,
       consents: r.consents.map((x) => ({ id: num(x.id), jurisdiction: x.jurisdiction, indicator: x.indicator, grantedAt: iso(x.granted_at), revokedAt: iso(x.revoked_at), expiresAt: iso(x.expires_at),
         active: x.revoked_at == null && (x.expires_at == null || new Date(iso(x.expires_at)!) > deps.now()) })),
@@ -204,6 +207,38 @@ export function registerEcosystemReporting(app: Hono<Env>, deps: Deps) {
       return { id: num(cur.id), withdrawnContributions: w.length };
     });
     return c.json({ ...out, active: false });
+  });
+
+  // C.6.3: what an organisation would contribute: ITS OWN figures only (no other organisation's data, so no disclosure
+  // control is needed and nothing is recorded in the release ledger). Institutions never see this view; they see only
+  // the combined, suppressed aggregate.
+  app.get('/v1/ecosystem/own-preview', async (c) => {
+    enabled();
+    const p = requireAuth(c);
+    const parsed = z.object({ tenantId: z.string().regex(/^ten_[a-z0-9_]+$/), indicator: INDICATOR, period: YEAR }).safeParse({ tenantId: c.req.query('tenantId'), indicator: c.req.query('indicator'), period: c.req.query('period') });
+    if (!parsed.success) throw new ApiError('bad_request', parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; '));
+    const q0 = parsed.data;
+    if (!isOrgAdmin(p, q0.tenantId)) throw new ApiError('forbidden', 'only the organisation\'s administrator manages its reporting consent');
+    const r = await deps.db.sys(async (q) => {
+      const t = (await q.query<Row>('SELECT territory FROM tenants WHERE id=$1', [q0.tenantId])).rows[0];
+      const j = t && (await q.query<Row>('SELECT code, demonstration FROM transition_jurisdictions WHERE code=$1', [t.territory])).rows[0];
+      if (!j) throw new ApiError('unprocessable', 'there is no Tropos Transition jurisdiction for this organisation\'s territory');
+      const tz = String((await q.query<Row>('SELECT timezone FROM territories WHERE code=$1', [j.code])).rows[0]?.timezone ?? 'UTC');
+      const per = localPeriod(q0.period, tz)!;
+      const ind = contributionIndicator(q0.indicator)!;
+      const rows = (await units(q, { code: String(j.code), indicator: ind, from: per.from, to: per.to, tz, demonstration: !!j.demonstration })).filter((x) => x.t === q0.tenantId);
+      const sessions = ind.unit === 'sessions', round = (v: number) => (sessions ? Math.round(v) : Math.round(v * 1000) / 1000);
+      const months = Array.from({ length: 12 }, (_, i) => `${q0.period}-${String(i + 1).padStart(2, '0')}`).map((m) => {
+        const rs = rows.filter((x) => x.m === m && x.n > 0);
+        const records = ind.record === 'site' ? new Set(rs.map((x) => x.key)).size : rs.reduce((a, x) => a + x.n, 0);
+        return { period: m, value: records ? round(rs.reduce((a, x) => a + (sessions ? x.n : x.mwh), 0)) : null, records: records || null };
+      });
+      const active = (await activeConsents(q, String(j.code), q0.indicator)).rows.some((x) => x.tenant_id === q0.tenantId);
+      return { jurisdiction: j.code, demonstration: !!j.demonstration, ind, months, active, excluded: rows.reduce((a, x) => a + x.bad, 0) };
+    });
+    return c.json({ indicator: r.ind, jurisdiction: r.jurisdiction, period: q0.period, synthetic: r.demonstration, consentActive: r.active,
+      ownFigures: r.months, excludedRecords: r.excluded,
+      note: 'Your organisation\'s own figures, shown only to you. The institution never sees them separately: it sees one combined figure for all consenting organisations, and only when at least 3 organisations, 5 records and no single organisation above 75 % are involved (otherwise it is withheld).' });
   });
 
   // ── Institutional side ──

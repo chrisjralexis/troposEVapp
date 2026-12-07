@@ -153,3 +153,49 @@ function WorkOrderStep({ wo, client, busy, run }: { wo: WO | undefined; client: 
     </div>
   );
 }
+
+// ── Reporting to institutions (C.6.3): consent per indicator, own figures, where the data was used ─────────────────
+type Consent = { id: number; jurisdiction: string; indicator: string; grantedAt: string; revokedAt: string | null; expiresAt: string | null; active: boolean };
+type Indicator = { id: string; name: string; definition: string; unit: string; scope: string; notFor: string; product: string };
+export function ReportingConsent({ client, toast, tenantId }: ConsoleProps) {
+  const [data, reload, err] = useLoad<{ jurisdiction: string | null; indicators: Indicator[]; consents: Consent[]; usedIn: { id: string; indicator: string; period: string; state: string; at: string }[] }>(client, tenantId ? `/v1/ecosystem/consents?tenantId=${tenantId}` : null);
+  const [year, setYear] = useState(String(new Date().getUTCFullYear()));
+  const [own, setOwn] = useState<{ indicator: string; rows: { period: string; value: number | null; records: number | null }[]; note: string } | null>(null);
+  const [expiry, setExpiry] = useState('');
+  const { busy, run } = useRun(toast, reload);
+  if (!tenantId) return null;
+  if (err && /not enabled/i.test(err)) return <section style={card} aria-labelledby="rep-h"><div id="rep-h" style={h}>Reporting to institutions</div><div style={sub}>Sharing aggregates with government institutions is not enabled in this deployment.</div></section>;
+  const active = (ind: string) => data?.consents.find((x) => x.indicator === ind && x.active) ?? null;
+  return (
+    <section style={card} aria-labelledby="rep-h">
+      <div id="rep-h" style={h}>Reporting to institutions</div>
+      <div style={sub}>You may choose to share <b>aggregates</b> of your data with the energy-transition institutions of your jurisdiction, one indicator at a time. They never see your organisation, sites, sessions, vehicles, drivers, customers or money: only one combined figure for all consenting organisations, withheld when fewer than 3 organisations or 5 records are involved or one organisation dominates. Figures are inputs to the institution's own work, never published by Tropos and never presented as official statistics. You can withdraw at any time; contributions still under review are then withdrawn.</div>
+      {!data ? <Loading err={err} /> : !data.jurisdiction ? <div style={sub}>Tropos Transition has no jurisdiction for your organisation's territory, so there is nothing to share.</div> : (
+        <>
+          <Table label="Reporting consent by indicator" cols={['Indicator', 'What it counts', 'Your consent', '']} empty="No indicators."
+            rows={data.indicators.map((i) => { const a = active(i.id); return [<b>{i.name}</b>, <span style={{ ...sub, marginTop: 0 }}>{i.definition} <b>Not for:</b> {i.notFor}</span>,
+              a ? <Pill k="active">{a.expiresAt ? `UNTIL ${a.expiresAt.slice(0, 10)}` : 'SHARING'}</Pill> : <Pill k="ended">NOT SHARED</Pill>,
+              <span style={{ display: 'inline-flex', gap: '6px', flexWrap: 'wrap' }}>
+                {a ? <button type="button" style={btn} disabled={busy} onClick={() => { if (window.confirm(`Stop sharing “${i.name}”? Contributions under review that use your data are withdrawn.`)) void run(() => client.request('POST', '/v1/ecosystem/consents/revoke', { tenantId, jurisdiction: a.jurisdiction, indicator: i.id }), 'Sharing stopped.'); }}>Stop sharing…</button>
+                  : <button type="button" style={dark} disabled={busy} onClick={() => void run(() => client.request('POST', '/v1/ecosystem/consents', { tenantId, jurisdiction: data.jurisdiction, indicator: i.id, ...(expiry ? { expiresOn: expiry } : {}) }), `Sharing “${i.name}”.`)}>Share</button>}
+                <button type="button" style={btn} onClick={() => void client.request<any>('GET', `/v1/ecosystem/own-preview?tenantId=${tenantId}&indicator=${i.id}&period=${year}`).then((r) => setOwn({ indicator: i.name, rows: r.ownFigures, note: r.note }), (e) => toast(errText(e), 'warn'))}>Your figures</button>
+              </span>]; })} />
+          <div style={{ marginTop: '10px', display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'flex-end' }}>
+            <label style={lbl}>Share until (optional)<input type="date" style={input} value={expiry} onChange={(e) => setExpiry(e.target.value)} /></label>
+            <label style={lbl}>Year for “Your figures”<input style={input} inputMode="numeric" maxLength={4} value={year} onChange={(e) => setYear(e.target.value.replace(/\D/g, ''))} /></label>
+          </div>
+          {own ? (
+            <div style={{ marginTop: '12px' }}>
+              <div style={{ ...h, fontSize: '13px' }}>Your own figures: {own.indicator}, {year}</div>
+              <div style={sub}>{own.note}</div>
+              <Table label="Your own monthly figures" cols={['Month', 'Value', 'Records']} empty="No data." rows={own.rows.map((r) => [r.period, r.value ?? '—', r.records ?? '—'])} />
+            </div>
+          ) : null}
+          <div style={{ ...h, fontSize: '13px', marginTop: '16px' }}>Where your data was used</div>
+          <Table label="Contributions that used your data" cols={['Indicator', 'Year', 'State', 'Date']} empty="Not used in any contribution yet."
+            rows={data.usedIn.map((u) => [data.indicators.find((i) => i.id === u.indicator)?.name ?? u.indicator, u.period, <Pill k={u.state === 'accepted' ? 'approved' : u.state === 'withdrawn' || u.state === 'returned' ? 'ended' : 'pending'}>{u.state.toUpperCase()}</Pill>, <span style={mono}>{t16(u.at)}</span>])} />
+        </>
+      )}
+    </section>
+  );
+}

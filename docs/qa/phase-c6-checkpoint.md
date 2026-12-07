@@ -8,7 +8,7 @@
 | C.6.0 | Cross-product reporting remediation (defects A, B, C; consent; concurrency) | **done** | Below |
 | C.6.1 | Operations workflows in the browser | **done** | Below |
 | C.6.2 | Transition institutional onboarding and invitations | **done** | Below |
-| C.6.3 | Cross-product reporting interfaces | pending (allowed: C.6.0 passes) | |
+| C.6.3 | Cross-product reporting interfaces | **done** (Operations and Transition; Energy-only customers: see limits) | Below |
 | C.6.4 | Commercial pilot readiness | pending | |
 | C.6.5 | UI/UX polish and comprehensive QA | pending | |
 | Docs | Handover, current status, demo guide, report, PR | pending | |
@@ -113,3 +113,26 @@ A further bug in my own fix was found and corrected before commit: charging ener
 | `c6-transition-invitations.test.ts` | 5 tests on PGlite and PostgreSQL: authority, concurrent single use, expiry, revocation, separation of duties at both points, isolation, application role denied |
 | e2e `transition.spec.ts` C.6.2 | Invite, accept in a fresh browser, one jurisdiction only, link refused on reuse, list shows accepted |
 | Transition e2e overall | 20 passed |
+
+## C.6.3 evidence (started only after C.6.0 passed)
+
+**Operations → Users & access → "Reporting to institutions"** (organisation administrators only):
+- Purpose and scope, per-indicator Share and Stop sharing (with confirmation), and an optional end date.
+- "Your figures": a new endpoint, `GET /v1/ecosystem/own-preview`, shows the organisation's own monthly figures only. It is never shown to institutions and is not written to the ledger.
+- "Where your data was used", with states.
+
+**Transition → "Commercial contributions"** (contributors, reviewers and publishers; never viewers; shown only where the feature is on, via `contributionsEnabled` in `/v1/transition/me`):
+- Explanation; a preview by indicator and year, with released and withheld months, reasons, definition, scope, quality, disclosure policy and provenance; submit.
+- A queue and detail view with history; review, accept and return (with a reason) by role.
+- Labelled throughout as **not official statistics, never published by Tropos**, with a synthetic flag.
+
+**Feature status:** still disabled by default. Only the e2e API (test profile) runs with it on.
+
+**Limits:**
+- Energy-only customers (no Operations organisation administrator in the fixtures) can use the same API, but the Energy app has no consent screen yet.
+- The organisation's "submission" is its consent; the institution prepares and submits the aggregate (design decision, docs/75).
+
+**Tests:**
+- API: own-preview (scoping, 403 for others, 400 for months, no ledger rows).
+- e2e `c6-reporting.spec.ts` (2 tests): sharing in Operations; preview, submit, review and accept in Transition by three people; "used in" shown to the organisation; axe finds no serious or critical issues on either screen; unauthorised people get no screens and API refusals.
+- QA sweep: 186 visits, 0 findings. Transition e2e: 20 passed.
