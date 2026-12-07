@@ -7,16 +7,16 @@ import { caseEventText, reconExceptions, resolutionHint, type CaseEvent, type Re
 
 export interface ConsoleProps { client: { request: <T = any>(m: 'GET' | 'POST', p: string, b?: unknown) => Promise<T> }; toast: (m: string, tone?: string) => void; userId: string; tenants?: { id: string; name: string }[]; /** The organisation selected in the header (Phase C.2.2). */ tenantId?: string | null }
 
-const card = { background: '#fff', border: '1px solid #D8D5CF', borderRadius: '12px', padding: '18px' } as const;
-const h = { font: '600 15px Archivo,sans-serif' } as const;
-const sub = { marginTop: '4px', font: '400 12.5px/1.5 Archivo,sans-serif', color: '#5F6270' } as const;
-const input = { height: '34px', padding: '0 10px', border: '1px solid #D8D5CF', borderRadius: '8px', font: '400 13px Archivo,sans-serif', minWidth: 0, background: '#fff' } as const;
-const btn = { height: '32px', padding: '0 12px', border: '1px solid #D8D5CF', background: '#fff', borderRadius: '8px', font: '600 12.5px Archivo,sans-serif', cursor: 'pointer' } as const;
-const dark = { ...btn, background: '#174C4F', border: '1px solid #174C4F', color: '#F1F5F3' } as const;
-const lbl = { display: 'grid', gap: '4px', font: '500 12px Archivo,sans-serif', color: '#54576A' } as const;
+export const card = { background: '#fff', border: '1px solid #D8D5CF', borderRadius: '12px', padding: '18px' } as const;
+export const h = { font: '600 15px Archivo,sans-serif' } as const;
+export const sub = { marginTop: '4px', font: '400 12.5px/1.5 Archivo,sans-serif', color: '#5F6270' } as const;
+export const input = { height: '34px', padding: '0 10px', border: '1px solid #D8D5CF', borderRadius: '8px', font: '400 13px Archivo,sans-serif', minWidth: 0, background: '#fff' } as const;
+export const btn = { height: '32px', padding: '0 12px', border: '1px solid #D8D5CF', background: '#fff', borderRadius: '8px', font: '600 12.5px Archivo,sans-serif', cursor: 'pointer' } as const;
+export const dark = { ...btn, background: '#174C4F', border: '1px solid #174C4F', color: '#F1F5F3' } as const;
+export const lbl = { display: 'grid', gap: '4px', font: '500 12px Archivo,sans-serif', color: '#54576A' } as const;
 const th = { textAlign: 'left' as const, padding: '7px 8px', font: "500 10px 'JetBrains Mono',monospace", letterSpacing: '.06em', textTransform: 'uppercase' as const, color: '#5F6270', borderBottom: '1px solid #EFEDE8' };
 const td = { padding: '8px', borderBottom: '1px solid #EFEDE8', font: '400 12.5px/1.45 Archivo,sans-serif', verticalAlign: 'top' as const };
-const mono = { font: "400 11.5px 'JetBrains Mono',monospace", color: '#54576A' } as const;
+export const mono = { font: "400 11.5px 'JetBrains Mono',monospace", color: '#54576A' } as const;
 const pill = (bg: string, fg: string) => ({ display: 'inline-block', padding: '2px 8px', borderRadius: '999px', background: bg, color: fg, font: "600 10px 'JetBrains Mono',monospace", letterSpacing: '.05em', whiteSpace: 'nowrap' as const });
 const TONE: Record<string, [string, string]> = {
   pending: ['#FDF6E7', '#7A4E06'], approved: ['#E6F4F0', '#0A6E55'], rejected: ['#FDF1EF', '#8E2B20'], expired: ['#F3F1EC', '#5F6270'], cancelled: ['#F3F1EC', '#5F6270'],
@@ -27,11 +27,11 @@ const TONE: Record<string, [string, string]> = {
   done: ['#E6F4F0', '#0A6E55'], failed: ['#FDF1EF', '#8E2B20'], dead: ['#FDF1EF', '#8E2B20'], running: ['#EEF1FE', '#2B54D8'], queued: ['#F3F1EC', '#5F6270'],
   balanced: ['#E6F4F0', '#0A6E55'], exceptions: ['#FDF1EF', '#8E2B20'],
 };
-const Pill = ({ k, children }: { k: string; children?: ReactNode }) => { const [bg, fg] = TONE[k] ?? ['#F3F1EC', '#54576A']; return <span style={pill(bg, fg)}>{children ?? k.toUpperCase()}</span>; };
-const t16 = (iso: string | null | undefined) => (iso ? iso.slice(0, 16).replace('T', ' ') : '—');
-const errText = (e: unknown) => (e as any)?.body?.error?.message ?? (e as any)?.message ?? 'Request failed';
+export const Pill = ({ k, children }: { k: string; children?: ReactNode }) => { const [bg, fg] = TONE[k] ?? ['#F3F1EC', '#54576A']; return <span style={pill(bg, fg)}>{children ?? k.toUpperCase()}</span>; };
+export const t16 = (iso: string | null | undefined) => (iso ? iso.slice(0, 16).replace('T', ' ') : '—');
+export const errText = (e: unknown) => (e as any)?.body?.error?.message ?? (e as any)?.message ?? 'Request failed';
 
-function useLoad<T>(client: ConsoleProps['client'], path: string | null) {
+export function useLoad<T>(client: ConsoleProps['client'], path: string | null) {
   const [data, setData] = useState<T | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const load = useCallback(() => { if (!path) return; setErr(null); client.request<T>('GET', path).then(setData, (e) => setErr(failureText(e))); }, [client, path]);
@@ -39,7 +39,7 @@ function useLoad<T>(client: ConsoleProps['client'], path: string | null) {
   return [data, load, err] as const;
 }
 
-function Table({ cols, rows, empty, label }: { cols: string[]; rows: ReactNode[][]; empty: string; label: string }) {
+export function Table({ cols, rows, empty, label }: { cols: string[]; rows: ReactNode[][]; empty: string; label: string }) {
   return (
     <div className="ops-scroll" tabIndex={0} role="region" aria-label="Table (scrolls sideways)" style={{ marginTop: '12px', overflowX: 'auto' }}>
       <table aria-label={label} style={{ width: '100%', borderCollapse: 'collapse' }}>
@@ -52,7 +52,7 @@ function Table({ cols, rows, empty, label }: { cols: string[]; rows: ReactNode[]
     </div>
   );
 }
-const Loading = ({ err }: { err: string | null }) => <div role={err ? 'alert' : 'status'} style={{ ...sub, marginTop: '12px', color: err ? '#8E2B20' : '#5F6270' }}>{err ? `Could not load: ${err}` : 'Loading…'}</div>;
+export const Loading = ({ err }: { err: string | null }) => <div role={err ? 'alert' : 'status'} style={{ ...sub, marginTop: '12px', color: err ? '#8E2B20' : '#5F6270' }}>{err ? `Could not load: ${err}` : 'Loading…'}</div>;
 const Wrap = ({ children }: { children: ReactNode }) => <div data-testid="console" style={{ maxWidth: '1080px', display: 'flex', flexDirection: 'column', gap: '14px' }}>{children}</div>;
 
 // ── Approvals and support access ───────────────────────────────────────────────────────────

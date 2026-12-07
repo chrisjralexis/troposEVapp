@@ -64,7 +64,7 @@ function LiveSession() {
       {v.phase === 'interrupted' ? (
         <View style={styles.noticeCard}>
           <Text style={styles.noticeTitle}>CHARGER STOPPED REPORTING</Text>
-          <Text style={styles.noticeBody}>Tropos lost contact with the charger, so the final reading is not known yet. It is settled when the charger reconnects or REAP operations reconcile it. Use the stop button on the charger if you need to leave now.</Text>
+          <Text style={styles.noticeBody}>Tropos lost contact with the charger, so the final reading is not known yet. You are never billed an estimate: the session is settled from the charger's own final reading when it reconnects, or reconciled by REAP operations. Stopping from the app is not possible meanwhile; use the stop button on the charger if you need to leave now.</Text>
         </View>
       ) : null}
       {v.phase === 'finalising' ? (

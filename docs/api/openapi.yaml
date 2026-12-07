@@ -421,8 +421,10 @@ paths:
     get: { summary: 'Case thread (reporter or operator)', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: ok } } }
   /v1/support/cases/{id}/reply:
     post: { summary: 'Operator reply (support.manage); optional state change', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: ok } } }
+  /v1/support/cases/{id}/assignees:
+    get: { summary: 'People who may be assigned this case: active accounts with support.manage in the case organisation (names and ids only; support.manage on the case)', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: ok }, '404': { description: not found or not permitted } } }
   /v1/support/cases/{id}/assign:
-    post: { summary: 'Assign, reassign or unassign (userId null) a support case to a person who handles support in the case organisation (support.manage); audited; the reporter does not see assignment events', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: assigned (changed false when already so) }, '404': { description: not found or not permitted }, '409': { description: resolved case }, '422': { description: assignee cannot handle support here } } }
+    post: { summary: 'Assign, reassign or unassign (userId null) a support case to a person who handles support in the case organisation (support.manage); optional expectedAssigneeUserId for stale-update protection (409); audited; the reporter does not see assignment events', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: assigned (changed false when already so) }, '404': { description: not found or not permitted }, '409': { description: resolved case }, '422': { description: assignee cannot handle support here } } }
   /v1/support/cases/{id}/decision:
     post: { summary: 'Decide a dispute — refund (via payment outbox) or decline with a reason (payments.refund)', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: decided }, '409': { description: already decided }, '422': { description: exceeds refundable } } }
   /v1/fleet/readiness:
@@ -544,6 +546,8 @@ paths:
     post: { summary: 'Stop generating work orders from a plan', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: deactivated } } }
   /v1/work-orders/{id}/assignees:
     get: { summary: 'People eligible to be assigned this work order (workorders.write membership covering the site)', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: ok } } }
+  /v1/chargers/alarms:
+    get: { summary: 'Open and recently cleared charger alarms (14 days) with any linked work order, for the Operations maintenance journey (workorders.read; RLS and site scope)', responses: { '200': { description: ok }, '403': { description: workorders.read required } } }
   /v1/work-orders/{id}/assign:
     post: { summary: 'Assign or unassign a technician (eligible people only; audited)', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: assigned }, '422': { description: not eligible } } }
   /v1/alarms/{id}/acknowledge:

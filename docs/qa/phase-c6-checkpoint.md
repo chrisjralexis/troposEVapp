@@ -6,7 +6,7 @@
 | # | Microphase | State | Evidence |
 |---|---|---|---|
 | C.6.0 | Cross-product reporting remediation (defects A, B, C; consent; concurrency) | **done** | Below |
-| C.6.1 | Operations workflows in the browser | pending | |
+| C.6.1 | Operations workflows in the browser | **done** | Below |
 | C.6.2 | Transition institutional onboarding and invitations | pending | |
 | C.6.3 | Cross-product reporting interfaces | pending (allowed: C.6.0 passes) | |
 | C.6.4 | Commercial pilot readiness | pending | |
@@ -55,3 +55,34 @@ A further bug in my own fix was found and corrected before commit: charging ener
 `npm run check`: Core 645 passed, 5 skipped.
 
 **Migration:** `0047_contribution_disclosure.sql`.
+
+## C.6.1 evidence
+
+**Support:**
+- Case panel under the inbox: assign, reassign and unassign from a narrowly scoped staff list (`GET /v1/support/cases/{id}/assignees`, which returns names and ids of the case organisation's support staff only).
+- History, with staff ids shown as names.
+- Resolve and reopen.
+- Stale updates: `expectedAssigneeUserId` and `expectedState` give a 409, the assignment update is conditional on the assignee it read, and the screen reloads and says so.
+- A resolved case takes no reply until it is reopened.
+- The inbox Owner column shows the real assignee.
+
+**Failed jobs:** a System health panel for platform administrators only. It shows attempts, the limit and the redacted error, with a confirm step before a retry. Operators have no screen, and the API returns 403.
+
+**Maintenance:**
+- `GET /v1/chargers/alarms` (RLS and site scope).
+- A Chargers → Charger maintenance panel: alarm → work order → technician (notified) → schedule → start → close with findings (alarm cleared) → cancel with confirmation.
+
+**Charging interruption:**
+- Operations shows "CHARGER LOST · AWAITING READING" (tone: bad) instead of "IN PROGRESS". `sessionCounts` counts interrupted sessions separately.
+- The Driver message states that no estimate is ever billed and that stopping from the app is not possible meanwhile (text only; no visual change).
+- Whether a resumed transaction returns to "charging" is a policy decision (DEC-C5-02); it is not implemented.
+
+**Tests:**
+
+| Suite | Result |
+|---|---|
+| Core API (`c5-journeys`: assignee list, stale assign and reply, resolved reply, charger alarms, notification) | Pass |
+| Operations unit tests | 45 |
+| e2e `c6-operations.spec.ts` | 3 |
+| e2e `operations.spec.ts` and the QA sweep | 48, no regressions |
+| `npm run check` | Core 647 passed, 5 skipped |

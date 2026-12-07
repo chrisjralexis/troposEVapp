@@ -17,12 +17,15 @@ export type PaymentLabel = 'IN PROGRESS' | 'FAILED' | 'INVOICED' | 'PAID' | stri
 /** What the operator sees in the payment column. A completed session whose payment is not captured shows the
  *  payment status itself (for example AUTHORISED while a card outcome is unconfirmed), never PAID. */
 export function paymentLabel(x: Pick<OperatorSession, 'state' | 'paymentMethod' | 'paymentStatus'>): PaymentLabel {
+  // C.6.1: an interrupted session is not "in progress": Tropos lost the charger and the final reading is unknown. It is
+  // settled from the CSMS meter values when the charger reports the end (or the operator reconciles it).
+  if (x.state === 'interrupted') return 'CHARGER LOST · AWAITING READING';
   if (x.state !== 'completed') return x.state === 'failed' ? 'FAILED' : 'IN PROGRESS';
   if (x.paymentMethod === 'fleet_account') return 'INVOICED';
   if (x.paymentStatus === 'captured') return 'PAID';
   return (x.paymentStatus ?? '—').toUpperCase();
 }
-export const paymentTone = (l: PaymentLabel): 'ok' | 'bad' | 'neutral' => (l === 'PAID' || l === 'INVOICED' ? 'ok' : l === 'FAILED' ? 'bad' : 'neutral');
+export const paymentTone = (l: PaymentLabel): 'ok' | 'bad' | 'neutral' => (l === 'PAID' || l === 'INVOICED' ? 'ok' : l === 'FAILED' || l.startsWith('CHARGER LOST') ? 'bad' : 'neutral');
 
 export interface SessionRow { id: string; driver: string; charger: string; start: string; dur: string; kwh: string; cost: string; currency: string | null; payment: PaymentLabel; tone: 'ok' | 'bad' | 'neutral' }
 /** One row of the sessions table. The cost carries its own currency (sites may bill in different currencies). */
@@ -61,5 +64,7 @@ export function revenueByDay(sessions: OperatorSession[], currency: string, days
 
 export function sessionCounts(sessions: OperatorSession[]) {
   const active = sessions.filter(isActive);
-  return { active: active.length, activeSites: new Set(active.map((x) => x.siteId)).size, completed: sessions.filter((x) => x.state === 'completed').length };
+  return { active: active.length, activeSites: new Set(active.map((x) => x.siteId)).size, completed: sessions.filter((x) => x.state === 'completed').length,
+    /** C.6.1: sessions whose charger stopped reporting; they need attention and are never counted as charging. */
+    interrupted: sessions.filter((x) => x.state === 'interrupted').length };
 }

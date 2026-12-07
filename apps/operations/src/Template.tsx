@@ -27,6 +27,7 @@ import { Readiness } from './views/Readiness';
 import { FleetAccess } from './views/FleetAccess';
 import { Notice } from './views/Notice';
 import { Audit } from './views/Audit';
+import { ChargerMaintenance, JobFailures, SupportCasePanel } from './Workflows';
 import { CsmsReview, FleetVehicleOnboarding, PaymentReconciliation, PublicChargingContext, PlatformApprovals, PlatformIncidents, PlatformIntegrations, PlatformSubscriptions, PlatformTerritories } from './PlatformConsole';
 import { Disputes } from './views/Disputes';
 import { Support } from './views/Support';
@@ -222,11 +223,13 @@ export function Template({ v }: { v: V }) {
             {v.vCosts ? <Costs v={v} /> : null}
             {v.vOpOverview ? <OpOverview v={v} /> : null}
             {v.vChargers ? <Chargers v={v} /> : null}
+            {v.vChargers && v.console && v.canWriteWorkOrders ? <div style={{ marginTop: '14px' }}><ChargerMaintenance {...v.console} /></div> : null}
             {v.vSessions ? <Sessions v={v} /> : null}
             {v.vTariffs ? <Tariffs v={v} /> : null}
             {v.vRevenue ? <Revenue v={v} /> : null}
             {v.vHostSite ? <HostSite v={v} /> : null}
             {v.vHealth ? <Health v={v} /> : null}
+            {v.vHealth && v.console && v.isPlatformAdmin ? <div style={{ marginTop: '14px' }}><JobFailures {...v.console} /></div> : null}
             {v.vPortfolio ? <Portfolio v={v} /> : null}
             {v.vDepartments ? <Departments v={v} /> : null}
             {v.vAccess ? <Access v={v} /> : null}
@@ -248,6 +251,7 @@ export function Template({ v }: { v: V }) {
             {(v.vApprovals || v.vIncidents || v.vIntegrations || v.vTerritories || v.vReconciliation || v.vSubscriptions || v.vCsmsReview || v.vPublicChargers) && !v.console ? <div style={{ maxWidth: '860px', padding: '18px', background: '#fff', border: '1px solid #D8D5CF', borderRadius: '12px', font: '400 13px/1.5 Archivo,sans-serif', color: '#5F6270' }}>This screen works only when connected to Tropos Core. Sign in to load live data; it has no design sample.</div> : null}
             {v.vDisputes ? <Disputes v={v} /> : null}
             {v.vSupport ? <Support v={v} /> : null}
+            {v.vSupport && v.casePanel ? <SupportCasePanel key={v.casePanel.caseId} {...v.casePanel} /> : null}
             {v.vNational ? <National v={v} /> : null}
             {v.vEmissions ? <Emissions v={v} /> : null}
             {v.vGrid ? <Grid v={v} /> : null}

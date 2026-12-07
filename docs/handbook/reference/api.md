@@ -23,7 +23,7 @@ TOKEN=$(curl -s -X POST localhost:4000/v1/auth/dev-login -H "content-type: appli
 curl -s localhost:4000/v1/sites -H "authorization: Bearer $TOKEN" | jq '.[0] | {id, name}'
 ```
 
-**Operations:** 254.
+**Operations:** 256.
 
 ## System and identity (20)
 
@@ -115,7 +115,7 @@ curl -s localhost:4000/v1/sites -H "authorization: Bearer $TOKEN" | jq '.[0] | {
 | POST | `/v1/wallet/topups` | Top up via payment sandbox (idempotent) |  | 201 402 | [charging.ts](../../../services/core-api/src/modules/charging.ts) |
 | POST | `/v1/wallet/topups/checkout` | Start a hosted-checkout wallet top-up. Auth: bearer. Idempotent (idempotencyKey). Card details are entered on the provider's page; the wallet is credited ONLY by a signed capture webhook, never by the redirect back to the app. Poll /v1/payments/{id}/status. |  | 201 400 401 409 | [payments.ts](../../../services/core-api/src/modules/payments.ts) |
 
-## Charging, sites and vehicles (43)
+## Charging, sites and vehicles (44)
 
 | Method | Path | Purpose | Query | Responses | Implemented in |
 |---|---|---|---|---|---|
@@ -123,6 +123,7 @@ curl -s localhost:4000/v1/sites -H "authorization: Bearer $TOKEN" | jq '.[0] | {
 | POST | `/v1/chargers/{id}/commands` | Queue a charger command (chargers.command). Success is never inferred — completed only on confirmation. |  | 202 404 | [charging.ts](../../../services/core-api/src/modules/charging.ts) |
 | POST | `/v1/chargers/{id}/commission` | Commission a charger (simulated BootNotification + heartbeat; requires a published tariff) |  | 200 422 | [network.ts](../../../services/core-api/src/modules/network.ts) |
 | GET | `/v1/chargers/{id}/messages` | OCPP message log for a charger (received frames, normalised events, outcome) |  | 200 | [csms.ts](../../../services/core-api/src/modules/csms.ts) |
+| GET | `/v1/chargers/alarms` | Open and recently cleared charger alarms (14 days) with any linked work order, for the Operations maintenance journey (workorders.read; RLS and site scope) |  | 200 403 | [maintenance.ts](../../../services/core-api/src/modules/maintenance.ts) |
 | GET | `/v1/chargers/resolve` | Resolve a scanned charger code (tropos:OCPPID:n, https://…/c/OCPPID/n or EVSE id) to site, charger and connector, with that site's tariff in force (tariff null = not priced, not startable) | code? | 200 400 404 | [driver.ts](../../../services/core-api/src/modules/driver.ts) |
 | GET | `/v1/commands/{id}` | Command status |  | 200 | [charging.ts](../../../services/core-api/src/modules/charging.ts) |
 | POST | `/v1/csms/{source}/callback/{token}` *(public)* | CSMS → Tropos: station response to a command Tropos dispatched (CitrineOS callbackUrl); settles the charger command once | command? | 200 | [csms.ts](../../../services/core-api/src/modules/csms.ts) |
@@ -217,7 +218,7 @@ curl -s localhost:4000/v1/sites -H "authorization: Bearer $TOKEN" | jq '.[0] | {
 | POST | `/v1/work-orders/{id}/customer-acknowledgement` | Customer accepts or disputes completed maintenance (once). A dispute needs a note, alerts REAP and does not alter the technician record |  | 200 409 | [assets.ts](../../../services/core-api/src/modules/assets.ts) |
 | POST | `/v1/work-orders/{id}/state` | Work order lifecycle; closing requires findings; closing clears the linked alarm and returns the device to service |  | 200 422 | [assets.ts](../../../services/core-api/src/modules/assets.ts) |
 
-## Platform, organisations and reporting (87)
+## Platform, organisations and reporting (88)
 
 | Method | Path | Purpose | Query | Responses | Implemented in |
 |---|---|---|---|---|---|
@@ -292,7 +293,8 @@ curl -s localhost:4000/v1/sites -H "authorization: Bearer $TOKEN" | jq '.[0] | {
 | GET | `/v1/subscription` | Own organisation: plan, bundle, features, subscription status/trial/period, licensed quantities vs measured usage |  | 200 404 | [saas.ts](../../../services/core-api/src/modules/saas.ts) |
 | GET | `/v1/support/cases` | Support inbox (support.manage) |  | 200 | [support.ts](../../../services/core-api/src/modules/support.ts) |
 | POST | `/v1/support/cases` | Report an issue — routed to the site operator |  | 201 | [support.ts](../../../services/core-api/src/modules/support.ts) |
-| POST | `/v1/support/cases/{id}/assign` | Assign, reassign or unassign (userId null) a support case to a person who handles support in the case organisation (support.manage); audited; the reporter does not see assignment events |  | 200 404 409 422 | [support.ts](../../../services/core-api/src/modules/support.ts) |
+| POST | `/v1/support/cases/{id}/assign` | Assign, reassign or unassign (userId null) a support case to a person who handles support in the case organisation (support.manage); optional expectedAssigneeUserId for stale-update protection (409); audited; the reporter does not see assignment events |  | 200 404 409 422 | [support.ts](../../../services/core-api/src/modules/support.ts) |
+| GET | `/v1/support/cases/{id}/assignees` | People who may be assigned this case: active accounts with support.manage in the case organisation (names and ids only; support.manage on the case) |  | 200 404 | [support.ts](../../../services/core-api/src/modules/support.ts) |
 | POST | `/v1/support/cases/{id}/decision` | Decide a dispute — refund (via payment outbox) or decline with a reason (payments.refund) |  | 200 409 422 | [support.ts](../../../services/core-api/src/modules/support.ts) |
 | GET | `/v1/support/cases/{id}/events` | Case thread (reporter or operator) |  | 200 | [support.ts](../../../services/core-api/src/modules/support.ts) |
 | POST | `/v1/support/cases/{id}/reply` | Operator reply (support.manage); optional state change |  | 200 | [support.ts](../../../services/core-api/src/modules/support.ts) |

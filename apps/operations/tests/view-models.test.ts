@@ -18,6 +18,14 @@ test('payment label: never PAID unless captured; unconfirmed card outcome stays 
   assert.equal(paymentLabel(s({ state: 'failed' })), 'FAILED');
 });
 
+test('C.6.1: an interrupted session is shown as a lost charger awaiting its reading, never as in progress or charging', () => {
+  const l = paymentLabel(s({ state: 'interrupted', gross: null, endedAt: null }));
+  assert.equal(l, 'CHARGER LOST · AWAITING READING');
+  assert.equal(sessionRow(s({ state: 'interrupted', gross: null, endedAt: null }), money, NOW.getTime()).tone, 'bad');
+  const c = sessionCounts([s({ state: 'interrupted' }), s({ state: 'charging' })]);
+  assert.deepEqual([c.active, c.interrupted], [1, 1]);
+});
+
 test('session row keeps the currency with the cost and shows unavailable energy as —', () => {
   const r = sessionRow(s({ gross: { amountMinor: 2500, currency: 'BBD' }, energyKwh: null, receiptNumber: 'R-1' }), money, NOW.getTime());
   assert.deepEqual([r.id, r.cost, r.currency, r.kwh, r.dur, r.tone], ['R-1', '25.00', 'BBD', '—', '1:00:00', 'ok']);
@@ -43,7 +51,7 @@ test('daily revenue bars use one currency; other currencies are counted, not con
 });
 
 test('session counts: active states and sites', () => {
-  assert.deepEqual(sessionCounts([s({ state: 'charging' }), s({ state: 'finishing', siteId: 'site_b' }), s({})]), { active: 2, activeSites: 2, completed: 1 });
+  assert.deepEqual(sessionCounts([s({ state: 'charging' }), s({ state: 'finishing', siteId: 'site_b' }), s({})]), { active: 2, activeSites: 2, completed: 1, interrupted: 0 });
 });
 
 const c = (o: Partial<OperatorCharger>): OperatorCharger => ({ id: 'chg_1', ocppId: 'GD-1', siteName: 'Site', lifecycle: 'live', freshness: 'live', lastSeenAt: '2026-12-03T14:59:00Z', utilisation30d: 0.2,

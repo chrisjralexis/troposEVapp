@@ -8,6 +8,9 @@ export interface SupportCase {
   category: string;
   channel: string;
   reporter: string;
+  /** C.6.1: the assigned staff member (null = unassigned). */
+  assigneeUserId?: string | null;
+  assigneeName?: string | null;
   description: string;
   ageHours: number;
   siteName: string | null;

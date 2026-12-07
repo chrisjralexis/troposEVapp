@@ -357,10 +357,12 @@ export function applyLive(out: any, live: Live, h: Helpers): any {
       const pick = sup.find((x) => x.id === s.supportPickLive) ?? sup[0]!;
       o.supportRows = sup.map((x) => { const [bg, fg] = supportStateStyle(x.state); const on = x.id === pick.id; return {
         id: caseRef(x.id, 'SP'), channel: supportChannel(x.channel), who: x.reporter, subject: x.description,
-        session: x.receiptNumber ?? '—', owner: x.state === 'open' ? 'Unassigned' : 'Operator', age: ageLabel(x.ageHours), state: supportState(x.state), bg, fg,
+        session: x.receiptNumber ?? '—', owner: x.assigneeName ?? (x.assigneeUserId ? 'Assigned' : 'Unassigned'), age: ageLabel(x.ageHours), state: supportState(x.state), bg, fg,
         pick: () => h.setState({ supportPickLive: x.id }), pressed: on ? 'true' : 'false', rowBg: on ? '#F7F9FF' : 'transparent' }; });
       o.supportHeading = `${sup.filter((x) => x.state !== 'resolved').length} open · from Tropos Core`;
       o.replyTarget = `${caseRef(pick.id, 'SP')} · ${pick.reporter} via ${pick.channel}`;
+      // C.6.1: assignment, history and resolution for the picked case (self-loading panel; Core enforces every rule).
+      o.casePanel = { client: h.client, toast: h.toast, reload: h.reload, caseId: pick.id, caseRef: caseRef(pick.id, 'SP'), state: pick.state, assigneeUserId: pick.assigneeUserId ?? null };
       o.replies = out.replies.map((r: any) => ({ label: r.label, send: async () => {
         if (pick.state === 'resolved') { h.toast('This case is resolved. Pick an open case first.', 'warn'); return; }
         try { await h.client.replyCase(pick.id, { body: `[Standard reply] ${r.label}`, state: 'waiting' }); h.toast(`“${r.label}” sent. The case is now waiting on the driver.`); h.reload(); } catch (e) { fail(e); }
@@ -820,6 +822,8 @@ export function applyLive(out: any, live: Live, h: Helpers): any {
   }
   // Fleet registration panel (C.2.2D) only for people who may register vehicles; Core checks again on every request.
   o.canWriteVehicles = (live.me.permissions ?? []).includes('vehicles.write');
+  o.canWriteWorkOrders = (live.me.permissions ?? []).includes('workorders.write');
+  o.isPlatformAdmin = live.role === 'admin';
   // Self-loading screens (platform console, reconciliation): they fetch through the same session-bound client.
   o.console = { client: h.client, toast: h.toast, userId: live.me.user.id, tenantId: live.tenantId,
     tenants: live.role === 'admin' ? (d.tenants as any[]).map((t) => ({ id: t.id, name: t.name })) : live.tenants };
