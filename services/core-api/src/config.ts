@@ -74,6 +74,8 @@ const Env = z.object({
   /** Cross-product reporting (C.5.5): consenting organisations' Operations/Energy aggregates offered to a jurisdiction's
    *  institutions for review. Off by default everywhere; production refuses on until an approved integration plan exists. */
   CROSS_PRODUCT_REPORTING: z.enum(['off', 'on']).default('off'),
+  // C.7.1: how revised releases of an already released year are treated (docs/75 §4). `frozen` until DEC-C5-01 approves a method.
+  CONTRIBUTION_REVISIONS: z.enum(['frozen', 'assessed']).default('frozen'),
   CLAMAV_HOST: z.string().default('127.0.0.1'),
   CLAMAV_PORT: z.coerce.number().int().default(3310),
   /** Read-only energy vendor polling. Off by default everywhere; turn on per environment once a

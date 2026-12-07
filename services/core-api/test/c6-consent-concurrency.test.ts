@@ -44,7 +44,7 @@ describe('C.6.0 consent lifecycle', () => {
     const list = (await h.req('GET', '/v1/ecosystem/consents?tenantId=ten_green', { as: GREEN_ADMIN })).json.consents;
     expect(list).toEqual([expect.objectContaining({ indicator: ENERGY, active: false, expiresAt: expect.any(String) })]);
     // Green's consent has lapsed: two organisations remain, so nothing is released (and nothing is differenced).
-    expect((await preview(ENERGY)).json).toMatchObject({ status: 'suppressed', total: { value: null } });
+    expect((await preview(ENERGY)).json).toMatchObject({ status: 'withheld', total: { value: null } });
     expect((await consent(GREEN_ADMIN, 'ten_green', ENERGY)).status).toBe(201);
     expect((await sys(`SELECT count(*)::int n FROM ecosystem_consents WHERE tenant_id='ten_green' AND indicator=$1 AND revoked_at IS NULL`, [ENERGY]))[0].n).toBe(1);
   });

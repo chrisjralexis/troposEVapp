@@ -1,6 +1,6 @@
 # Cross-product reporting: architecture, data contract and disclosure methodology
 
-**Status:** a tested slice, built in C.5.5 and corrected in C.6.0. It is **disabled by default** (`CROSS_PRODUCT_REPORTING=off`), and production refuses `on` at startup.
+**Status:** a tested slice, built in C.5.5, corrected in C.6.0, and its revision control, consent revalidation and response metadata rebuilt in C.7.1 (defects C7-01, C7-05, C7-06). It is **disabled by default** (`CROSS_PRODUCT_REPORTING=off`), and production refuses `on` at startup.
 
 Turning it on outside demo or test needs REAP's explicit approval and an authorised integration plan (docs/06-integrations.md). Nothing is ever published. No commercial-to-government reporting is enabled.
 
@@ -78,7 +78,7 @@ Requests are checked in this order:
 
 There is no private-charging indicator. One would need an explicit, separately labelled indicator and approval.
 
-## 4. Disclosure-control methodology (C.6.0)
+## 4. Disclosure-control methodology (C.6.0, revised C.7.1)
 
 The rules are implemented as a pure function, `services/core-api/src/services/disclosure.ts`, unit-tested in `test/disclosure.test.ts`.
 
@@ -97,26 +97,42 @@ The rules are implemented as a pure function, `services/core-api/src/services/di
    These are demonstration defaults. With two organisations, each could subtract its own figure and learn the other's, which is why the minimum is three.
 3. **A small year** releases nothing.
 4. **Sticky suppression.** A month hidden in any earlier release of the grid stays hidden. A later release therefore cannot reveal it next to an earlier total.
-5. **Revisions** (late data, consent changes). Comparing two releases must not isolate a small group, so:
-   - If the set of organisations differs from an earlier release by 1 or 2 organisations, in either direction, **everything is withheld** (`withheld_revision`).
-   - If the year's total changed by fewer than 5 records, everything is withheld.
-   - A month whose value changed by fewer than 5 records is hidden.
-6. **Complementary suppression**, repeated until stable (defect C). The hidden months together are recoverable as the total minus the visible months, so together they must not be small. If they are, the smallest visible month is hidden too.
+5. **Revisions** (late data, corrections, consent changes; rebuilt in C.7.1 after defect C7-01). Two releases of the same grid can be subtracted, so **the difference is itself a release**. C.6 checked only the overall organisation set and the size of the record change, which let 30 → 35 sessions through when all five came from one organisation. Now:
+   - **Organisation set.** If it differs from an earlier release by 1 or 2 organisations, in either direction, everything is withheld.
+   - **`frozen` mode (the default, `CONTRIBUTION_REVISIONS=frozen`).** Once a year has been released, a later release may only repeat figures already shown. A different year total withholds everything; a month whose figure would differ is hidden. This is the conservative model to use until an institution approves a revision method (DEC-C5-01). In practice it means a year should be prepared **after it has closed** and its late data has arrived.
+   - **`assessed` mode** (selectable, not the default). The change is treated as a cell of its own. A per-organisation snapshot, kept in the ledger and never returned, lets each changed figure be checked: the change must involve at least 3 organisations and 5 changed records, with no organisation above 75 % of the change. Absolute changes are used, so additions, deletions and corrections all count, and a corrected record whose count did not change counts as one changed record. A year whose change fails is withheld; a month whose change fails is hidden. An earlier release without a snapshot (recorded before C.7) cannot be assessed and is treated as frozen.
+6. **Complementary suppression**, repeated until stable (defect C). The hidden months together are recoverable as the total minus the visible months, so together they must not be small. In `assessed` mode their combined change since every earlier release must also be safe. If either fails, the smallest visible month is hidden too.
+7. **Linked indicators** (C.7.1, C7-06). Charging sessions and their metered energy share the same records, so a session count is released by both. Releases of the linked indicator constrain this one on records, organisation set and hidden months, and both are serialised by one lock.
+
+**What the response itself discloses** (C.7.1, C7-06). The figures are not the only output:
+
+| Field | Rule |
+|---|---|
+| `status` | `published`, `partly_suppressed` or **`withheld`**. Every cause of withholding (no consent, no data, too few records or organisations, dominance, revision) gives the same status, so the status cannot reveal that one organisation consented, withdrew, or changed its data |
+| `reasons` | One generic sentence when withheld. The specific cause is written to the audit trail (`ecosystem.contribution.previewed`, `detail.cause`), which institutions cannot read |
+| `cells` | When withheld, all 12 are `suppressed`. A no-data / suppressed pattern would show which months a few organisations were active in. In a released year, months without records are `no_data`: hiding them would not help, because hidden months are recoverable as total minus visible |
+| `coverage` | The number of consenting organisations with data, only for a released year; it is bound by the organisation-set rule |
+| `quality` | `excludedRecords` is always null (no exact count). `excludedRecordsBand` (`0`, `1–4`, `5+`) only for a released year, and only if it matches every earlier release of the year |
+| `suppression` | The thresholds and revision mode in force; the number of suppressed cells (visible from the cells anyway) |
 
 **What this addresses:**
 - Recovering a hidden month from the annual total and the visible months (rule 6).
 - Recovering it from a separately requested month (fixed granularity).
 - Recovering it from an earlier release's total (rules 4–5).
+- Recovering one or two organisations' change from two releases (rule 5, C7-01).
 - Recovering one organisation's figure from consent changes (rule 5).
+- Recovering a change through a linked indicator (rule 7, C7-06).
+- Learning from the response's status, reasons, cell pattern or quality fields (C7-06).
 - Dominance (rule 2).
 - Single-contributor disclosure (rule 2).
 
 **Known limits** (decisions needed before any real use):
 - **Thresholds.** 5 records, 3 organisations and 75 % dominance are demonstration defaults, not approved by any statistics office.
-- **Strict revision rule.** Once a year has been released, a single organisation joining or leaving withholds that year until at least three organisations change together. In practice, revisions need an institutional policy, for example releasing only closed years once, or scheduled revisions.
-- **Linked tables.** Different indicators over the same records (sessions and MWh) are controlled separately. Comparing them can reveal average energy per session, which is not considered sensitive here.
+- **Frozen by default.** A year released early (for example by a preview during the year) cannot be revised until a revision method is approved. An institution should prepare a year once it has closed. `assessed` mode is engineered and tested but is not an approved method.
+- **Combinations of three or more releases** are not proven safe in `assessed` mode: each new release is checked against every earlier one pairwise, and linear combinations of several changes are not analysed. This is one reason `frozen` is the default.
+- **Linked values.** Sessions and MWh constrain each other on records only. Comparing them reveals average energy per session, which is not considered sensitive here.
+- **Zeros.** In a released year, a month with no records is shown as no data, which tells the reader that none of the (at least 3) consenting organisations was active that month.
 - **Prior knowledge.** Contributors know their own figures. An organisation with a large share learns more about the others than an outsider does. The dominance rule limits but does not remove this.
-- **Value changes with unchanged records** (energy corrections) are caught only through rule 5's record difference, together with sticky suppression.
 - **No noise or rounding** is applied. Values are exact when released.
 - **Thresholds are global constants**, not per-jurisdiction settings.
 
@@ -128,7 +144,9 @@ The rules are implemented as a pure function, `services/core-api/src/services/di
 ## 6. Consent lifecycle
 
 - **Grants.** One active consent per organisation, indicator and jurisdiction. An optional expiry date must be in the future. Concurrent grants are idempotent.
-- **Revocation and expiry.** Both end the consent. Revocation keeps the row and withdraws the contributions under review that used it; accepted contributions keep their history.
+- **Revocation and expiry.** Both end the consent at that instant (`expires_at` ≤ now is expired). Revocation keeps the row and withdraws the contributions under review that used it. **Expiry (C.7.1, C7-05)** has no event of its own, so every read or decision on a contribution first re-checks, under lock, that all the consents it relied on are still active. If one is not, the contribution is withdrawn with a system event saying whether consent expired or was revoked, review and acceptance are refused (409), and its figures are no longer shown. Consents are locked `FOR SHARE` before the contribution, in the same order revocation uses, so a decision racing a revocation either completes first (and the revocation then leaves the accepted contribution alone) or sees the revocation.
+- **Accepted contributions** keep their figures and history, which are immutable. Their detail states `consentEndedSinceAcceptance`. What an institution may do with them after consent ends is **DEC-C7-03** (not decided here).
+- **Returned contributions** stop showing their figures once a relied-on consent ends.
 - **Re-grant.** A new grant is a new row.
 - **Transparency.** An organisation administrator sees which contributions used its data.
 
@@ -147,6 +165,11 @@ The rules are implemented as a pure function, `services/core-api/src/services/di
 | `test/disclosure.test.ts` | Each rule on its own, including the reviewer's 420 / 354 / 62 / 4 numbers |
 | `test/c5-cross-product.test.ts` (revised) | The end-to-end flow, authority, isolation, separation of duties, revocation, the application role denied, synthetic data, and revision through the API |
 | `test/c6-consent-concurrency.test.ts` | Concurrent grants, expiry, membership changes. On PostgreSQL only: submission racing revocation (6 iterations), concurrent decisions, and concurrent submissions |
+| `test/c7-disclosure-adversarial.test.ts` | C7-01 adversarial matrix under both revision modes: scenarios A, B and C, deletions, cancelling changes, MWh corrections, distinct sites, added months, multiple historical releases, legacy ledger entries, linked indicators |
+| `test/c7-consent-review.test.ts` | C7-05: review and acceptance after expiry (exact boundary), list sweep, re-grant, immutable accepted history, expiry vs revocation; on PostgreSQL, acceptance racing revocation |
+| `test/c7-metadata-disclosure.test.ts` | C7-06: indistinguishable withheld responses, no identifiers, linked indicators through the API, excluded-records band |
+
+The full matrix with each attack, expected outcome and test is in `qa/c7-disclosure-assurance-matrix.md`.
 
 ## 8. Not built
 

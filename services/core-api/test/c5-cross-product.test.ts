@@ -56,7 +56,8 @@ describe('cross-product reporting (C.5.5, revised C.6.0)', () => {
     expect((await preview(SESSIONS, '2026-10')).status).toBe(400); // months only inside a year's grid
     const r = await preview(SESSIONS, '2026');
     expect(r.status).toBe(200);
-    expect(r.json).toMatchObject({ status: 'no_consent', total: { value: null }, coverage: { consentingOrganisationsWithData: null }, stored: false });
+    expect(r.json).toMatchObject({ status: 'withheld', total: { value: null }, coverage: { consentingOrganisationsWithData: null }, stored: false });
+    expect(r.json.cells.every((c: any) => c.status === 'suppressed')).toBe(true); // C7-06: no no-data pattern when nothing is released
     expect(r.json.coverage).not.toHaveProperty('troposOrganisationsWithData'); // how many organisations hold data is not disclosed
     expect((await submit(SESSIONS, '2026')).status).toBe(422);
     expect((await sys(`SELECT count(*)::int n FROM ecosystem_contributions`))[0].n).toBe(0);
@@ -79,10 +80,10 @@ describe('cross-product reporting (C.5.5, revised C.6.0)', () => {
 
   it('one or two organisations are withheld (each could learn the other\'s figure); nothing can be submitted', async () => {
     expect(CONTRIBUTION_MIN_ORGANISATIONS).toBe(3);
-    expect((await preview(SESSIONS, '2026')).json).toMatchObject({ status: 'suppressed', total: { value: null, records: null } });
+    expect((await preview(SESSIONS, '2026')).json).toMatchObject({ status: 'withheld', total: { value: null, records: null } });
     expect((await consent(GREEN_ADMIN, 'ten_green')).status).toBe(201);
     const two = (await preview(SESSIONS, '2026')).json;
-    expect(two).toMatchObject({ status: 'suppressed', total: { value: null }, coverage: { consentingOrganisationsWithData: null } });
+    expect(two).toMatchObject({ status: 'withheld', total: { value: null }, coverage: { consentingOrganisationsWithData: null }, quality: { excludedRecords: null, excludedRecordsBand: null } });
     expect(two.cells.every((c: any) => c.value === null)).toBe(true);
     expect((await submit(SESSIONS, '2026')).status).toBe(422);
     expect((await sys(`SELECT count(*)::int n FROM ecosystem_release_ledger`))[0].n).toBe(0); // nothing shown, nothing recorded
@@ -101,7 +102,7 @@ describe('cross-product reporting (C.5.5, revised C.6.0)', () => {
     for (const c of r.cells.filter((x: any) => x.status === 'published')) expect(c.value).toBe(await sessionsIn(ALL, c.period));
     expect((await sys(`SELECT kind, orgs FROM ecosystem_release_ledger`))).toEqual([{ kind: 'preview', orgs: ['ten_gog', 'ten_green', 'ten_reap'] }]);
     // Energy (MWh) needs its own consent.
-    expect((await preview(ENERGY, '2026')).json.status).toBe('no_consent');
+    expect((await preview(ENERGY, '2026')).json.status).toBe('withheld');
   });
 
   it('only a contributor of the jurisdiction prepares; isolation from other jurisdictions and from commercial users', async () => {
@@ -110,14 +111,14 @@ describe('cross-product reporting (C.5.5, revised C.6.0)', () => {
     expect((await preview(SESSIONS, '2026', REAP_ADMIN)).status).toBe(404);
     expect((await preview(SESSIONS, '2026', U.admin)).status).toBe(404);
     expect((await preview(SESSIONS, '2026', XA)).status).toBe(404);
-    expect((await preview(SESSIONS, '2026', XA, 'XA')).json).toMatchObject({ status: 'no_consent', total: { value: null } });
+    expect((await preview(SESSIONS, '2026', XA, 'XA')).json).toMatchObject({ status: 'withheld', total: { value: null } });
     expect((await submit(SESSIONS, '2026', CONTRIB, 'tag_gd_regulator')).status).toBe(403);
   });
 
   let accepted = '';
   it('submission → review → acceptance by different people; duplicates refused; nothing published; no identifiers inside', async () => {
     const s0 = await submit(SESSIONS, '2026');
-    expect(s0.status).toBe(201);
+    expect(s0.status, JSON.stringify(s0.json)).toBe(201);
     const id = s0.json.id as string;
     expect((await submit(SESSIONS, '2026')).status).toBe(409);
     expect((await h.req('GET', '/v1/transition/jurisdictions/GD/contributions', { as: VIEWER })).status).toBe(403);
@@ -169,7 +170,7 @@ describe('cross-product reporting (C.5.5, revised C.6.0)', () => {
     expect((await h.req('GET', `/v1/transition/contributions/${id}`, { as: REVIEWER })).json.state).toBe('withdrawn');
     expect((await decide(id, REVIEWER, 'review')).status).toBe(409);
     expect((await h.req('GET', `/v1/transition/contributions/${accepted}`, { as: REVIEWER })).json.state).toBe('accepted');
-    expect((await preview(SESSIONS, '2026')).json).toMatchObject({ status: 'suppressed', total: { value: null } }); // two organisations left
+    expect((await preview(SESSIONS, '2026')).json).toMatchObject({ status: 'withheld', total: { value: null } }); // two organisations left
     expect((await consent(REAP_ADMIN, 'ten_reap')).status).toBe(201);
     expect((await preview(SESSIONS, '2026')).json.total.value).toBe(await sessionsIn(ALL, '2026'));
     expect((await sys(`SELECT count(*)::int n FROM ecosystem_consents WHERE tenant_id='ten_reap'`))[0].n).toBe(2);
@@ -179,7 +180,7 @@ describe('cross-product reporting (C.5.5, revised C.6.0)', () => {
     for (const [admin, t] of [[REAP_ADMIN, 'ten_reap'], [GOG_ADMIN, 'ten_gog']] as const) expect((await consent(admin, t, GEN)).status).toBe(201);
     for (const t of ['ten_harbour', 'ten_coral']) await sys(`INSERT INTO ecosystem_consents (tenant_id,jurisdiction,indicator,granted_by,granted_at) VALUES ($1,'GD',$2,'usr_c55_reap_admin',now())`, [t, GEN]);
     const r = (await preview(GEN, '2026')).json;
-    expect(r).toMatchObject({ status: 'suppressed', total: { value: null }, coverage: { consentingOrganisationsWithData: null }, indicator: { unit: 'MWh', record: 'monitored site' } });
+    expect(r).toMatchObject({ status: 'withheld', total: { value: null }, coverage: { consentingOrganisationsWithData: null }, indicator: { unit: 'MWh', record: 'monitored site' } });
     expect(r.quality.excludedRecords).toBeNull(); // not disclosed for a withheld release
   });
 
@@ -193,7 +194,7 @@ describe('cross-product reporting (C.5.5, revised C.6.0)', () => {
   it('synthetic exclusion: a real jurisdiction never counts synthetic records; a demonstration one counts only synthetic records', async () => {
     const ind = contributionIndicator(SESSIONS)!;
     const at = (demonstration: boolean) => h.deps.db.sys((q) => computeContribution(q, { code: 'GD', indicator: ind, period: '2026', demonstration, consenting: ALL, now: h.deps.now() }));
-    expect(await at(false)).toMatchObject({ status: 'no_data', total: { value: null }, synthetic: false });
+    expect(await at(false)).toMatchObject({ status: 'withheld', _status: 'no_data', total: { value: null }, synthetic: false });
     const before = (await at(true)).total.value!;
     const one = (await sys(`SELECT cs.id FROM charging_sessions cs JOIN sites s ON s.id=cs.site_id WHERE cs.state='completed' AND s.access='public' AND s.tenant_id='ten_green' ORDER BY cs.id DESC LIMIT 1`))[0].id;
     await sys(`UPDATE charging_sessions SET simulated=false WHERE id=$1`, [one]);
@@ -207,8 +208,10 @@ describe('cross-product reporting (C.5.5, revised C.6.0)', () => {
     const two = (await sys(`SELECT cs.id FROM charging_sessions cs JOIN sites s ON s.id=cs.site_id WHERE cs.state='completed' AND cs.simulated AND s.access='public' AND s.tenant_id='ten_reap' ORDER BY cs.id LIMIT 2`)).map((r) => r.id);
     await sys(`UPDATE charging_sessions SET started_at='2025-06-01T12:00:00Z', ended_at='2025-06-01T13:00:00Z' WHERE id = ANY($1)`, [two]);
     const r = (await preview(SESSIONS, '2026')).json;
-    expect(r).toMatchObject({ status: 'withheld_revision', total: { value: null } });
-    expect(r.reasons.join(' ')).toMatch(/changed by fewer than 5 records/);
+    expect(r).toMatchObject({ status: 'withheld', total: { value: null } });
+    expect(r.reasons).toHaveLength(1); // C7-06: one generic reason; the cause is in the audit trail only
+    const cause = (await sys(`SELECT detail FROM audit_events WHERE action='ecosystem.contribution.previewed' ORDER BY id DESC LIMIT 1`))[0].detail;
+    expect(cause).toMatchObject({ status: 'withheld', cause: 'withheld_revision' });
     expect((await submit(SESSIONS, '2026')).status).toBe(422);
   });
 });

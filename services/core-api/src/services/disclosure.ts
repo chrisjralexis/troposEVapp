@@ -1,5 +1,6 @@
-// Disclosure control for cross-product contributions (Phase C.6.0). Pure: no database access, so every rule is unit
-// tested on its own. Methodology, limits and open policy decisions: docs/75-cross-product-reporting.md §4.
+// Disclosure control for cross-product contributions (Phase C.6.0, revision control rebuilt in C.7.1). Pure: no database
+// access, so every rule is unit tested on its own. Methodology, limits and open policy decisions:
+// docs/75-cross-product-reporting.md §4.
 //
 // The unit of release is a fixed grid: one calendar year of one indicator for one jurisdiction, with a monthly breakdown.
 // Every figure ever shown for that grid (preview or submission) is recorded in a release ledger, and each new release is
@@ -11,22 +12,33 @@
 //  2. Primary suppression of a cell (or the year): fewer than minRecords records, fewer than minOrganisations
 //     organisations, or one organisation above maxShare of the value (dominance).
 //  3. A small year suppresses everything.
-//  4. Sticky suppression: a month hidden in any earlier release of the same grid stays hidden, so a later release cannot
-//     reveal it next to an earlier total.
-//  5. Revisions: if the set of organisations differs from an earlier release by 1..minOrganisations-1 organisations (in
-//     either direction), the difference would isolate them: everything is withheld. If the year's total changes with a
-//     record difference of 1..minRecords-1, everything is withheld. A month whose value changed with a record difference
-//     below minRecords is hidden.
-//  6. Complementary suppression, repeated until stable: the hidden months taken together must not themselves be small
-//     (they are recoverable as total − visible months); if they are, the smallest visible month is hidden too.
+//  4. Sticky suppression: a month hidden in any earlier release of the same grid stays hidden.
+//  5. Revisions (C.7.1, defect C7-01). Two figures released for the same grid can be subtracted, so the DIFFERENCE is
+//     itself a release. C.6 tested only the overall organisation set and the size of the record change, which let a
+//     change made by one or two organisations through (30 → 35 sessions, all from one organisation). Now:
+//       • `frozen` (the default until the methodology is approved): once a year has been released, a later release may
+//         only repeat figures already shown. Anything that would show a different figure is withheld as a whole.
+//       • `assessed`: the change is treated as a cell of its own. Using a per-organisation snapshot kept (never shown)
+//         in the ledger, every changed figure — the year, each month shown, and the hidden months taken together — must
+//         have its change made by at least minOrganisations organisations and minRecords changed records, with no
+//         organisation above maxShare of the change (absolute changes, so additions, deletions and corrections all
+//         count). A change in the year that fails withholds everything; a month whose change fails is hidden. An
+//         earlier release without a snapshot (recorded before C.7) cannot be assessed: it is treated as frozen.
+//     In both modes, an organisation set that differs from an earlier release by 1..minOrganisations-1 is withheld.
+//  6. Complementary suppression, repeated until stable: the hidden months taken together must not themselves be small,
+//     and (in `assessed` mode) their combined change since every earlier release must be safe; otherwise the smallest
+//     visible month is hidden too.
 
-export interface DisclosurePolicy { minRecords: number; minOrganisations: number; maxShare: number }
+export type RevisionMode = 'frozen' | 'assessed';
+export interface DisclosurePolicy { minRecords: number; minOrganisations: number; maxShare: number; revisions?: RevisionMode }
 /** One aggregate row: a month, an organisation, and a record key (a site id, or a session batch key). `n` records. */
 export interface Unit { m: string; t: string; key: string; n: number; value: number }
-export interface LedgerEntry { orgs: string[]; total: { records: number; value: number } | null; cells: { period: string; records: number; value: number }[]; hidden: string[] }
+/** Per organisation and month: records, value and (for distinct-record indicators) the record keys. Ledger-only. */
+export type Snapshot = Record<string, Record<string, { n: number; value: number; keys?: string[] }>>;
+export interface LedgerEntry { orgs: string[]; total: { records: number; value: number } | null; cells: { period: string; records: number; value: number }[]; hidden: string[]; snapshot?: Snapshot }
 export interface Cell { period: string; value: number | null; records: number | null; status: 'published' | 'suppressed' | 'no_data' }
 export type ReleaseStatus = 'published' | 'partly_suppressed' | 'suppressed' | 'no_data' | 'withheld_revision';
-export interface Release { status: ReleaseStatus; total: Cell & { organisations: number | null }; cells: Cell[]; reasons: string[]; orgs: string[] }
+export interface Release { status: ReleaseStatus; total: Cell & { organisations: number | null }; cells: Cell[]; reasons: string[]; orgs: string[]; snapshot: Snapshot }
 
 interface Group { period: string; records: number; value: number; orgs: number; maxShare: number }
 
@@ -43,60 +55,126 @@ export function group(units: Unit[], period: string, distinctKeys: boolean): Gro
 
 const isSmall = (g: Group, p: DisclosurePolicy) => g.records > 0 && (g.records < p.minRecords || g.orgs < p.minOrganisations || g.maxShare > p.maxShare);
 
-export function decideRelease(units: Unit[], months: string[], o: { policy: DisclosurePolicy; distinctKeys: boolean; ledger: LedgerEntry[]; round: (v: number) => number }): Release {
-  const P = o.policy;
+export function snapshotOf(units: Unit[], distinctKeys: boolean): Snapshot {
+  const s: Snapshot = {};
+  for (const u of units) {
+    const c = ((s[u.t] ??= {})[u.m] ??= { n: 0, value: 0, ...(distinctKeys ? { keys: [] } : {}) });
+    c.n += u.n; c.value += u.value;
+    if (distinctKeys && !c.keys!.includes(u.key)) c.keys!.push(u.key);
+  }
+  return s;
+}
+
+/** The change between two snapshots over a set of months, as a cell of its own. A record that changed value without
+ *  the record count changing (a correction) counts as one changed record. */
+export function changeOf(now: Snapshot, then: Snapshot, months: string[], distinctKeys: boolean, eps: number, recordsOnly = false) {
+  const orgs = new Set([...Object.keys(now), ...Object.keys(then)]);
+  let records = 0, value = 0, changed = 0, maxRec = 0, maxVal = 0;
+  for (const t of orgs) {
+    let dn: number, dv = 0;
+    if (distinctKeys) {
+      const a = new Set(months.flatMap((m) => now[t]?.[m]?.keys ?? [])), b = new Set(months.flatMap((m) => then[t]?.[m]?.keys ?? []));
+      dn = [...a].filter((k) => !b.has(k)).length + [...b].filter((k) => !a.has(k)).length;
+    } else dn = Math.abs(months.reduce((s, m) => s + (now[t]?.[m]?.n ?? 0) - (then[t]?.[m]?.n ?? 0), 0));
+    dv = Math.abs(months.reduce((s, m) => s + (now[t]?.[m]?.value ?? 0) - (then[t]?.[m]?.value ?? 0), 0));
+    if (dv <= eps || recordsOnly) dv = 0;
+    if (dn === 0 && dv === 0) continue;
+    const r = Math.max(dn, 1);
+    changed++; records += r; value += dv; maxRec = Math.max(maxRec, r); maxVal = Math.max(maxVal, dv);
+  }
+  return { organisations: changed, records, value, maxShare: Math.max(records ? maxRec / records : 0, value ? maxVal / value : 0) };
+}
+const changeSafe = (ch: ReturnType<typeof changeOf>, p: DisclosurePolicy) =>
+  ch.organisations === 0 || (ch.organisations >= p.minOrganisations && ch.records >= p.minRecords && ch.maxShare <= p.maxShare);
+
+/** `linked`: releases of OTHER indicators over the same records (charging sessions and their metered energy). Their
+ *  record counts are the same statistic, so they constrain this release on records, organisations and hidden months
+ *  (C.7.1, C7-06: linked indicators). */
+export function decideRelease(units: Unit[], months: string[], o: { policy: DisclosurePolicy; distinctKeys: boolean; ledger: LedgerEntry[]; linked?: LedgerEntry[]; round: (v: number) => number }): Release {
+  const P = o.policy, mode: RevisionMode = P.revisions ?? 'frozen';
+  const eps = 1e-9; // any change counts, even one that rounding would hide
   const orgs = [...new Set(units.filter((u) => u.n > 0).map((u) => u.t))].sort();
+  const snapshot = snapshotOf(units, o.distinctKeys);
   const year = group(units, 'total', o.distinctKeys);
   const months0 = months.map((m) => group(units.filter((u) => u.m === m), m, o.distinctKeys));
   const reasons: string[] = [];
   const nothing = (status: ReleaseStatus, why?: string): Release => {
     if (why) reasons.push(why);
-    return { status, orgs, reasons, total: { period: 'total', value: null, records: null, status: year.records ? 'suppressed' : 'no_data', organisations: null },
+    return { status, orgs, reasons, snapshot, total: { period: 'total', value: null, records: null, status: year.records ? 'suppressed' : 'no_data', organisations: null },
       cells: months0.map((g) => ({ period: g.period, value: null, records: null, status: g.records ? 'suppressed' as const : 'no_data' as const })) };
   };
   if (year.records === 0) return nothing('no_data');
   if (isSmall(year, P)) return nothing('suppressed', 'the year is below the disclosure thresholds (records, organisations or dominance)');
 
-  // 5a. Revisions that would isolate a few organisations, or a few records in the total, withhold everything.
-  for (const L of o.ledger) {
+  const linked = o.linked ?? [];
+  const earlier = o.ledger.filter((L) => L.total); // only releases that showed figures constrain this one
+  const earlierLinked = linked.filter((L) => L.total);
+  for (const L of [...o.ledger, ...linked]) {
     const added = orgs.filter((t) => !L.orgs.includes(t)).length, removed = L.orgs.filter((t) => !orgs.includes(t)).length;
     if ((added > 0 && added < P.minOrganisations) || (removed > 0 && removed < P.minOrganisations))
       return nothing('withheld_revision', `the organisations differ from an earlier release of this year by fewer than ${P.minOrganisations}; comparing the two would isolate them`);
-    if (L.total) {
-      const dr = Math.abs(year.records - L.total.records);
-      if (o.round(year.value) !== L.total.value && dr < P.minRecords)
-        return nothing('withheld_revision', `the year's total changed by fewer than ${P.minRecords} records since an earlier release; the difference would isolate them`);
-    }
+  }
+  const yearValue = o.round(year.value);
+  const frozenAgainst = (L: LedgerEntry) => mode === 'frozen' || !L.snapshot;
+  for (const L of earlier) {
+    const same = yearValue === L.total!.value && year.records === L.total!.records;
+    if (same) continue;
+    if (frozenAgainst(L)) return nothing('withheld_revision', 'figures for this year were already released and would now differ; under the frozen-release model (the default until the methodology is approved, DEC-C5-01) revised figures are withheld');
+    if (!changeSafe(changeOf(snapshot, L.snapshot!, months, o.distinctKeys, eps), P))
+      return nothing('withheld_revision', `the change since an earlier release of this year involves fewer than ${P.minOrganisations} organisations or ${P.minRecords} records, or is dominated by one organisation; comparing the two releases would isolate it`);
+  }
+
+  for (const L of earlierLinked) {
+    if (year.records === L.total!.records) continue;
+    if (frozenAgainst(L)) return nothing('withheld_revision', 'a linked indicator over the same records was released with a different record count; under the frozen-release model the difference is withheld');
+    if (!changeSafe(changeOf(snapshot, L.snapshot!, months, o.distinctKeys, eps, true), P))
+      return nothing('withheld_revision', 'the record count differs from a linked indicator\'s release by a change attributable to few organisations');
   }
 
   const hidden = new Set<string>();
   for (const g of months0) if (isSmall(g, P)) hidden.add(g.period); // 2. primary
-  for (const L of o.ledger) for (const m of L.hidden) if (months0.find((g) => g.period === m)?.records) hidden.add(m); // 4. sticky
-  for (const L of o.ledger) for (const c of L.cells) { // 5b. revised months
-    const g = months0.find((x) => x.period === c.period);
-    if (g && g.records && o.round(g.value) !== c.value && Math.abs(g.records - c.records) < P.minRecords) hidden.add(c.period);
+  for (const L of [...o.ledger, ...linked]) for (const m of L.hidden) if (months0.find((g) => g.period === m)?.records) hidden.add(m); // 4. sticky
+  // 5. revised months: a month whose shown figure would differ from an earlier release.
+  for (const g of months0) {
+    if (!g.records || hidden.has(g.period)) continue;
+    for (const L of earlier) {
+      const c = L.cells.find((x) => x.period === g.period);
+      if (c && c.value === o.round(g.value) && c.records === g.records) continue;
+      // Shown differently before, or not shown before (no data then): a change. Frozen ledgers allow no change; the
+      // year-level check above already guarantees an unchanged total in that case, so the month is hidden.
+      if (frozenAgainst(L) || !changeSafe(changeOf(snapshot, L.snapshot!, [g.period], o.distinctKeys, eps), P)) { hidden.add(g.period); break; }
+    }
+    for (const L of earlierLinked) {
+      if (hidden.has(g.period)) break;
+      const c = L.cells.find((x) => x.period === g.period);
+      if (c && c.records === g.records) continue;
+      if (frozenAgainst(L) || !changeSafe(changeOf(snapshot, L.snapshot!, [g.period], o.distinctKeys, eps, true), P)) hidden.add(g.period);
+    }
   }
-  // 6. Complementary suppression until the hidden months together are not small.
-  for (;;) {
-    const withData = months0.filter((g) => g.records > 0);
-    const hid = withData.filter((g) => hidden.has(g.period));
-    if (!hid.length) break;
-    const combined = group(units.filter((u) => hidden.has(u.m)), 'hidden', o.distinctKeys);
-    if (!isSmall(combined, P)) break;
-    const next = withData.filter((g) => !hidden.has(g.period)).sort((a, b) => a.records - b.records || a.period.localeCompare(b.period))[0];
-    if (!next) break; // every month hidden: only the (safe) total is released
+  // 6. Complementary suppression until the hidden months together are not small, and their combined change is safe.
+  const hiddenUnsafe = () => {
+    const H = [...hidden].filter((m) => months0.find((g) => g.period === m)!.records > 0);
+    if (!H.length) return false;
+    if (isSmall(group(units.filter((u) => hidden.has(u.m)), 'hidden', o.distinctKeys), P)) return true;
+    return earlier.some((L) => L.snapshot && mode === 'assessed' && !changeSafe(changeOf(snapshot, L.snapshot, [...hidden], o.distinctKeys, eps), P))
+      || earlierLinked.some((L) => L.snapshot && mode === 'assessed' && !changeSafe(changeOf(snapshot, L.snapshot, [...hidden], o.distinctKeys, eps, true), P));
+  };
+  while (hiddenUnsafe()) {
+    const next = months0.filter((g) => g.records > 0 && !hidden.has(g.period)).sort((a, b) => a.records - b.records || a.period.localeCompare(b.period))[0];
+    if (!next) break; // every month hidden: only the (checked) total is released
     hidden.add(next.period);
   }
   const cells: Cell[] = months0.map((g) => !g.records ? { period: g.period, value: null, records: null, status: 'no_data' }
     : hidden.has(g.period) ? { period: g.period, value: null, records: null, status: 'suppressed' } : { period: g.period, value: o.round(g.value), records: g.records, status: 'published' });
   if (hidden.size) reasons.push(`${hidden.size} month(s) withheld (small groups, dominance, earlier releases or complementary suppression)`);
-  return { status: hidden.size ? 'partly_suppressed' : 'published', orgs, reasons, cells,
-    total: { period: 'total', value: o.round(year.value), records: year.records, status: 'published', organisations: year.orgs } };
+  return { status: hidden.size ? 'partly_suppressed' : 'published', orgs, reasons, cells, snapshot,
+    total: { period: 'total', value: yearValue, records: year.records, status: 'published', organisations: year.orgs } };
 }
 
-/** What a release adds to the ledger: only what was shown. */
-export function ledgerEntry(r: Release): LedgerEntry {
+/** What a release adds to the ledger: what was shown, plus the per-organisation snapshot used to assess later changes
+ *  (kept only in the ledger table, which has no application-role grant and is never returned). */
+export function ledgerEntry(r: Omit<Release, 'snapshot'> & { snapshot?: Snapshot }): LedgerEntry {
   return { orgs: r.orgs, total: r.total.status === 'published' ? { records: r.total.records!, value: r.total.value! } : null,
     cells: r.cells.filter((c) => c.status === 'published').map((c) => ({ period: c.period, records: c.records!, value: c.value! })),
-    hidden: r.cells.filter((c) => c.status === 'suppressed').map((c) => c.period) };
+    hidden: r.cells.filter((c) => c.status === 'suppressed').map((c) => c.period), ...(r.snapshot ? { snapshot: r.snapshot } : {}) };
 }
