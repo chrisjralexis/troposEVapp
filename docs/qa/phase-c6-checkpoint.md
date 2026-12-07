@@ -10,8 +10,8 @@
 | C.6.2 | Transition institutional onboarding and invitations | **done** | Below |
 | C.6.3 | Cross-product reporting interfaces | **done** (Operations and Transition; Energy-only customers: see limits) | Below |
 | C.6.4 | Commercial pilot readiness | **done** | Below |
-| C.6.5 | UI/UX polish and comprehensive QA | pending | |
-| Docs | Handover, current status, demo guide, report, PR | pending | |
+| C.6.5 | UI/UX polish and comprehensive QA | **done** | `phase-c6-report.md` §4 |
+| Docs | Handover, current status, demo guide, report, PR | **done** | `00-current-status.md`, `phase-c6-report.md` |
 
 ## C.6.0 evidence
 
