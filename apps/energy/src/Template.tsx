@@ -16,6 +16,23 @@ const input = { minHeight: '34px', padding: '0 10px', border: '1px solid #D8D5CF
 const lbl = { display: 'grid', gap: '4px', font: '500 12px Archivo,sans-serif', color: '#54576A' } as const;
 
 
+
+/** When the strip scrolls (narrow screens), open it at the most recent days, which matter most (C.5.1). */
+function endOfStrip(el: HTMLDivElement | null) {
+  if (el && !el.dataset.opened) { el.scrollLeft = el.scrollWidth; el.dataset.opened = '1'; }
+}
+
+/** Roving focus within the day strip (C.5.1): Arrow keys move one day, Home/End to the first and last day. */
+function dayKeys(e: React.KeyboardEvent<HTMLDivElement>) {
+  const days = [...e.currentTarget.querySelectorAll<HTMLButtonElement>('button.en-day')];
+  const at = days.indexOf(document.activeElement as HTMLButtonElement);
+  if (at < 0) return;
+  const to = e.key === 'ArrowRight' ? at + 1 : e.key === 'ArrowLeft' ? at - 1 : e.key === 'Home' ? 0 : e.key === 'End' ? days.length - 1 : null;
+  if (to == null || !days[to]) return;
+  e.preventDefault();
+  days[at]!.tabIndex = -1; days[to]!.tabIndex = 0; days[to]!.focus();
+}
+
 export function Template({ v }: { v: V }) {
   return (
     <>
@@ -291,10 +308,15 @@ export function Template({ v }: { v: V }) {
                       <div aria-hidden="true" style={{ "position": "absolute", "left": "0", "top": "-26px", "width": "38px", "textAlign": "right", "font": "400 10px 'JetBrains Mono',monospace", "color": "#5F6270" }}>
                         kWh
                       </div>
-                      <div style={{ "position": "absolute", "left": "44px", "right": "0", "top": "0", "bottom": "0", "display": "flex", "alignItems": "stretch" }}>
+                      {/* C.5.1 (A11Y-768-01): each day is at least 24 px wide (WCAG 2.5.8); when the month does not fit,
+                          the strip scrolls sideways instead of shrinking targets (they were 7-22 px at 320-768 px).
+                          One Tab stop for the whole strip; Arrow/Home/End move between days (roving focus). */}
+                      <div className="en-days" role="group" aria-label="Days of the month (use the arrow keys)" onKeyDown={dayKeys} ref={endOfStrip} style={{ "position": "absolute", "left": "44px", "right": "0", "top": "0", "bottom": "0", "display": "flex", "alignItems": "stretch", "overflowX": "auto", "overflowY": "hidden" }}>
                         {(v.days ?? []).map((d: any, d$i: number) => (
                           <Fragment key={d$i}>
-                            <button className="en-day" onClick={d.pick} onMouseEnter={d.pick} onFocus={d.pick} aria-label={d.aria} aria-pressed={d.pressed} style={{ "flex": "1", "minWidth": "0", "height": "100%", "padding": "0", "border": "0", "background": "transparent", "cursor": "pointer", "position": "relative" }}>
+                            <button className="en-day" onClick={d.pick} onMouseEnter={d.pick} onFocus={d.pick} aria-label={d.aria} aria-pressed={d.pressed}
+                              tabIndex={(v.days.some((x: any) => x.pressed === 'true') ? d.pressed === 'true' : d$i === 0) ? 0 : -1}
+                              style={{ "flex": "1 0 24px", "minWidth": "24px", "height": "100%", "padding": "0", "border": "0", "background": "transparent", "cursor": "pointer", "position": "relative" }}>
                               <span className="en-hover" style={{ "position": "absolute", "inset": "0", "background": `${d.bg}`, "borderRadius": "3px" }}></span>
                               <span style={{ "position": "absolute", "left": "0", "right": "0", "bottom": "0", "top": "0", "display": "flex", "alignItems": "flex-end", "justifyContent": "center", "gap": "1px" }}>
                                 <span style={{ "width": "36%", "maxWidth": "12px", "height": `${d.genH}`, "background": "#00918A", "borderRadius": "3px 3px 0 0" }}></span>
@@ -387,14 +409,16 @@ export function Template({ v }: { v: V }) {
                 ) : null}
               </div>
               <div style={{ "marginTop": "16px", "display": "grid", "gridTemplateColumns": "repeat(auto-fit,minmax(min(100%,340px),1fr))", "gap": "12px", "alignItems": "start" }}>
-                <div tabIndex={0} role="region" aria-label="Equipment and integrations (scrolls sideways on small screens)" style={{ "display": v.show.equipment ? "block" : "none", "background": "#fff", "border": "1px solid #E4E2DD", "borderRadius": "14px", "padding": "16px", "minWidth": "0", "overflowX": "auto" }}>
+                {/* C.5.1 (A11Y-768-02): the table wrapper below is what scrolls, so IT is the focusable, labelled region
+                    (the card was focusable but never scrolled, leaving the real scroller out of keyboard reach). */}
+                <div style={{ "display": v.show.equipment ? "block" : "none", "background": "#fff", "border": "1px solid #E4E2DD", "borderRadius": "14px", "padding": "16px", "minWidth": "0" }}>
                   <h2 style={{ "margin": "0 0 4px", "font": "600 16px Archivo,sans-serif" }}>
                     Equipment & integrations
                   </h2>
                   <p style={{ "margin": "0 0 12px", "font": "400 12.5px/1.5 Archivo,sans-serif", "color": "#5F6270", "textWrap": "pretty" }}>
                     CONNECTED appears only after an authorised integration-test plan is signed off. None are connected in this build.
                   </p>
-                  <div style={{ "overflowX": "auto" }}>
+                  <div className="en-scroll" tabIndex={0} role="region" aria-label="Equipment and integrations table (scrolls sideways on small screens)" style={{ "overflowX": "auto" }}>
                     <table style={{ "width": "100%", "borderCollapse": "collapse", "minWidth": "520px" }}>
                       <thead>
                         <tr>

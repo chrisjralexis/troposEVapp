@@ -49,8 +49,8 @@
 | A11Y-C3-01 | Medium | Contrast 2.38:1 on two Driver hero labels | **Fixed** | QA sweep gate |
 | A11Y-C3-02 | Medium | Notification card spoken name omitted visible text | **Fixed** | QA sweep gate |
 | UX-01 | Low | "Help & contact" has no help content | **Open** (owner to supply support channel) | — |
-| A11Y-768-01 | Medium | Energy calendar day cells below target size at 768 px (axe `target-size`, 4 screens) | **Open** (C.4/C.5) | QA sweep with `QA_SWEEP_WIDTHS` including 768 |
-| A11Y-768-02 | Medium | Energy equipment screen: scrollable region not keyboard-focusable at 768 px | **Open** (C.5) | same |
+| A11Y-768-01 | Medium | Energy calendar day cells below target size at 768 px (axe `target-size`, 4 screens). C.5 also found 7–10 px targets at 320–430 px, hidden because axe runs only at the widest swept width | **Fixed in C.5.1**: 24 px minimum per day, the strip scrolls sideways (opening at the latest day), one Tab stop with arrow keys | `energy.spec.ts` (C.5.1); Energy sweep 0 findings at 8 widths |
+| A11Y-768-02 | Medium | Energy equipment screen: scrollable region not keyboard-focusable at 768 px | **Fixed in C.5.1**: the element that scrolls is the focusable, labelled region | same |
 | A11Y-768-03 | Medium | Transition analytics share chart: scrollable region not keyboard-focusable at 768 px | **Fixed in C.4** (`c1d1295`) | Transition QA sweep |
 
 ## C.4 defects (detail in `phase-c4-defects.md`)

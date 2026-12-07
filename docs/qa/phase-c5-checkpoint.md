@@ -1,0 +1,21 @@
+# Phase C.5 checkpoint (living document)
+
+**Branch:** `feature/tropos-c5-ecosystem`, from `472ee2b` (C.4 tip, PR #21, CI run #303 green).
+**Started:** 7 December 2026. Updated at every microphase commit.
+
+## Checklist and acceptance criteria
+
+| # | Microphase | Acceptance criteria | State |
+|---|---|---|---|
+| C.5.0 | Baseline | Branch created from the verified C.4 head; `npm run check` baseline recorded; this checklist | **done**: baseline `npm run check` passes (Core 603 + 2 skipped, shared 120, api-client 9, Driver 53) |
+| C.5.1 | Energy accessibility | A11Y-768-01/02 fixed in the shared components. Energy QA sweep: 0 findings at 320–1920 px with 768 as the axe width. No regression in Operations or Transition | **done** |
+| C.5.2 | Transition onboarding (ONB-01) | Platform-admin-only API for jurisdictions, agencies, systems, memberships and regional analysts. Dry run, idempotent, transactional, audited. Refuses self-escalation and changes that alter published history. Cross-tenant and negative tests. OpenAPI entries. Minimal UI | pending |
+| C.5.3 | Transition Docker smoke | Isolated compose override and container-smoke phase with Transition enabled; CI job; remote result recorded (not claimed locally) | pending |
+| C.5.4 | Workflow journeys | Charging interruption and reconnection, maintenance lifecycle, case assignment, failed-job retry: valid and invalid transitions, authorisation, persisted state; evidence matrix | pending |
+| C.5.5 | Cross-product reporting | Per-indicator tenant consent, institutional authority, aggregation with small-count and secondary suppression, contribution preview into the Transition workflow, disabled by default; affirmative and negative tests | pending |
+| C.5.6 | Polish | Small, tested improvements in touched modules; generated docs current | pending |
+| C.5.7 | Final QA and report | Full suites; CI green on the final commit; `phase-c5-report.md`; readiness assessment; draft PR stacked on #21 | pending |
+
+## Continuation notes
+
+- **C.5.1:** Energy sweep 0 findings (200 visits at 320–1920 px). Day targets: 7.3/9.6/21.9 px before at 320/390/768 px; 24 px after; desktop unchanged (30.5/37.7 px). The change is Energy-only (`Template.tsx`, `template.css`), so Operations and Transition are not affected. Screenshots: `docs/screenshots/c5/`.
