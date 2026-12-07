@@ -53,6 +53,23 @@
 | A11Y-768-02 | Medium | Energy equipment screen: scrollable region not keyboard-focusable at 768 px | **Fixed in C.5.1**: the element that scrolls is the focusable, labelled region | same |
 | A11Y-768-03 | Medium | Transition analytics share chart: scrollable region not keyboard-focusable at 768 px | **Fixed in C.4** (`c1d1295`) | Transition QA sweep |
 
+## C.7 defects (independent review of C.6, and found during C.7)
+
+Each defect was reproduced before it was fixed. Details: `c7-disclosure-assurance-matrix.md`, `c7-identity-invitation-evidence.md`, `phase-c7-report.md` §2.
+
+| ID | Severity | Reproduction (on C.6, `ff438bf`) | Fix (C.7) | Regression evidence | Remaining risk |
+|---|---|---|---|---|---|
+| C7-01 | High (disclosure) | 30 → 35 sessions all from one organisation, +6 from two, and a dominated change were all **published** | Revisions treated as releases. **Frozen** by default; **assessed** mode applies the thresholds to the change itself, using a per-organisation ledger snapshot | `c7-disclosure-adversarial.test.ts` (27); `disclosure.test.ts` tightened | Assessed mode is not proven against combinations of 3 or more releases; frozen is the default |
+| C7-05 | High (consent) | A contribution was **reviewed (200)** after a relied-on consent expired | List, detail and decision re-check consents under lock; lapsed means withdrawn, 409, figures hidden; accepted contributions are immutable and flagged | `c7-consent-review.test.ts` (PostgreSQL race included) | What to do with accepted contributions after consent ends: DEC-C7-03 |
+| C7-06 | Medium (disclosure) | Linked indicators: MWh released a session count differing from the sessions release by one organisation (**reproduced**). Distinct statuses and reasons, the no-data/suppressed pattern, and the excluded-records band leaked causes | One outward `withheld` status with a generic reason (the cause goes to audit); all cells suppressed when withheld; band only, only when unchanged; linked releases constrain each other | `c7-metadata-disclosure.test.ts`; adversarial linked tests | Zero months in a released year are visible (documented) |
+| C7-02 | High (onboarding) | With an IdP, a new institutional user could not accept: the page only said "sign in first", the callback dropped the link, and **the middleware refused the unlinked IdP token (401)** on the Transition route | The invitation travels through a fresh IdP sign-in; the BFF accepts it, then starts the session; middleware exemption added | `c7-transition-oidc.test.ts`; `tests/e2e-oidc` | Real IdP not yet chosen (DEC-C4-01) |
+| C7-03 | Medium | A Tropos session token at the accept endpoint gave **HTTP 500** | 401 with a clear message (both accept routes) | Same | None known |
+| C7-04 | Medium | An expired, unused invitation **blocked any new invitation** for that person and role, permanently | Migration 0049: superseded invitations (history kept, final by trigger); automatic supersede of expired ones; renew; exact expiry boundary | Same, with PostgreSQL races | None known |
+| C7-07 | High (found in C.7) | Web OIDC sign-in fetched the IdP from page JavaScript; every app's CSP (`connect-src 'self'`) blocks that, so **real sign-in would fail in all three web apps** | Server-side code exchange in the shared BFF (`/bff/oidc/login`, `/bff/oidc/callback`); IdP tokens never reach the page | `tests/e2e-oidc` (every sign-in goes through it) | Provider-specific behaviour to re-test with the real IdP |
+| C7-08 | Medium (found in C.7) | Organisation invitations had **no browser acceptance screen** (API only) | Operations acceptance screen (development and IdP) | `tests/e2e/c7-org-invitation.spec.ts`; `tests/e2e-oidc` test 4 | Driver app deep link for invitations (native package) |
+| C7-09 | Low (found in C.7) | After an IdP sign-in every app landed on `/`, losing the deep link | Validated in-app hash restored after sign-in (no URLs, no open redirect) | `auth.test.ts`; `tests/e2e-oidc` test 1 | None known |
+| C7-10 | Low (accessibility, found in C.7) | Energy portfolio table's sideways-scroll region was not keyboard-focusable on phones (axe `scrollable-region-focusable`) | Focusable, labelled region (no visual change) | `tests/e2e/c7-energy-reporting.spec.ts` (phone) | None known |
+
 ## C.6 defects (independent review of the C.5 cross-product reporting slice)
 
 | ID | Severity | Summary | Status | Evidence |
@@ -93,6 +110,12 @@
 | ONB-01 | Gap | Jurisdiction onboarding needs developer SQL | **Closed in C.5.2** (API and UI; Transition invitations remain) |
 
 ## Decisions required from the owner
+
+C.7 additions (consolidated in `phase-c7-report.md` §8):
+- **DEC-C7-01:** revision method for cross-product reporting: keep **frozen** (default) or approve **assessed** after statistical review; part of DEC-C5-01.
+- **DEC-C7-02:** whether institutional publishers (and reviewers) must use MFA. Today it is not required for Transition roles.
+- **DEC-C7-03:** what an institution may do with an **accepted** contribution after a contributing organisation's consent ends.
+- **DEC-C6-01 (now concrete):** e-mail provider, sending domain and template wording. The software is ready behind an interface (doc 77).
 
 C.4 additions (detail in `phase-c4-transition-report.md` §11):
 - **DEC-C4-01:** which identity provider is approved, and whether it implies `email_verified`.

@@ -11,6 +11,8 @@
 | Tropos session: 15-minute access token and a rotating refresh token; reuse of a rotated token revokes the session | `modules/auth.ts`, `auth_sessions`, `auth_refresh_history` | `SESSION_SECRET` of at least 32 characters, rotation via `SESSION_SECRET_PREVIOUS` |
 | Sign out everywhere and deactivation | `users.session_epoch`; deactivation takes effect on the next request | Dev tokens carry the epoch |
 | Web: the refresh token only in an HttpOnly, SameSite=Strict, `__Host-` cookie; CSRF header on `/bff`; access token in memory | `tools/bff.mjs`, `apps/*/server.mjs` | Strict CSP and security headers on every page |
+| C.7.2: web OIDC completed **server-side**: `GET /bff/oidc/login` builds the authorization redirect for this app's own root only; `POST /bff/oidc/callback` exchanges the code (PKCE verifier from the page), optionally accepts an invitation with the IdP token, then starts the session. IdP tokens never reach page JavaScript; the page CSP keeps `connect-src 'self'` | `tools/bff.mjs`, `beginBffSignIn` / `completeBffSignIn` | Open redirects refused; only an in-app `#/…` route is restored after sign-in (`safeReturnHash`) |
+| Invitations (organisation and Transition): single use, SHA-256 at rest, bound to the IdP's verified e-mail, expire **at** `expires_at`, renewable (superseded history kept); links leave the address bar at once and are e-mailed through the outbox (AES-256-GCM at rest, erased after delivery) | `modules/identity.ts`, `modules/transition-admin.ts`, `services/messages.ts` | `c7-transition-oidc.test.ts`, `c7-messages.test.ts`, `tests/e2e-oidc` |
 | Driver: tokens in the platform secure store | `apps/driver/src/data/auth.ts` (expo-secure-store) | `EXPO_PUBLIC_*` values are public: never secrets |
 
 ## 6.2 · Authorisation and isolation
@@ -71,6 +73,11 @@ Production refuses to start with any of:
 - an upload scanner set to `none`.
 
 ## 6.6 · Invariants to keep (checklist for reviewers)
+
+- (C.7) Never store a plaintext secret in `outbound_messages.params`, a job payload, an audit record or a log line; secrets go through `queueMessage({ secret })` only.
+- (C.7) Any new route that accepts an IdP token from a not-yet-linked person must be added to the middleware's `unlinkedOk` list and verify the token itself.
+- (C.7) Cross-product reporting: every institutional response field is disclosure-controlled; a new field needs a review entry in `qa/c7-disclosure-assurance-matrix.md`.
+
 
 - [ ] A new endpoint checks permission **and**, where it acts on a site, site scope; it has a cross-organisation negative test and an OpenAPI entry.
 - [ ] No new `db.sys(` without an inventory entry and a reason.

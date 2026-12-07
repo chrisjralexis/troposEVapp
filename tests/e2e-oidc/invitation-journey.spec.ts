@@ -18,9 +18,11 @@ async function idpSignIn(page: Page, email: string, o: { mfa?: boolean; verified
 
 /** The platform administrator signs in (with MFA) and invites a person; returns the sandbox acceptance link. */
 async function invite(page: Page, email: string, role = 'contributor') {
-  await page.goto(TR);
+  // C.7.5: a deep link survives the identity-provider round trip (an in-app hash only; never a URL).
+  await page.goto(`${TR}/#/onboarding`);
   await page.getByRole('button', { name: 'Sign in' }).click();
   await idpSignIn(page, 'admin@example.invalid', { mfa: true });
+  await expect(page).toHaveURL(`${TR}/#/onboarding`);
   await expect(page.getByRole('heading', { name: 'Jurisdiction onboarding' })).toBeVisible({ timeout: 20_000 });
   const table = page.getByRole('region', { name: 'Jurisdictions' });
   await table.getByRole('row').filter({ has: page.getByRole('cell', { name: 'GD', exact: true }) }).getByRole('button', { name: 'Open' }).click();
@@ -123,3 +125,21 @@ test('C.7.2: open redirects, forged callbacks and cross-site session calls are r
   await page.goto(`${TR}/?code=${'c'.repeat(30)}&state=not-the-one`);
   await expect(page.getByRole('alert')).toContainText(/state mismatch/);
 });
+
+test('C.7.5: an organisation invitation is accepted in Operations through the identity provider, and the person enters with their role', async ({ page, request }) => {
+  const OPS = 'http://127.0.0.1:3300', API = 'http://127.0.0.1:4300';
+  // The platform administrator's session (MFA) from the provider's test endpoint, then an invitation through the API.
+  const idt = (await (await request.post(`${IDP}/test/token`, { data: { sub: 'mock|' + (await sha('admin@example.invalid')).slice(0, 20), amr: ['pwd', 'mfa'] } })).json()).id_token;
+  const s = await (await request.post(`${API}/v1/auth/session`, { data: { idToken: idt } })).json();
+  const email = `gog.new.manager.${Date.now()}@example.invalid`;
+  const inv = await (await request.post(`${API}/v1/invitations`, { headers: { authorization: `Bearer ${s.accessToken}` }, data: { tenantId: 'ten_gog', email, role: 'fleet_manager' } })).json();
+  expect(inv.token).toBeTruthy();
+  await page.goto(`${OPS}/?invite=${inv.token}`);
+  await expect(page).toHaveURL(`${OPS}/?invitation=1`);
+  await page.getByLabel('Your name, as colleagues should see it').fill('SYNTHETIC new fleet manager');
+  await page.getByRole('button', { name: 'Sign in and accept' }).click();
+  await idpSignIn(page, email);
+  await expect(page.getByText(/Invitation accepted: you are now fleet manager/)).toBeVisible({ timeout: 30_000 });
+  await expect(page).toHaveURL(`${OPS}/`);
+});
+const sha = async (t: string) => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)))).map((b) => b.toString(16).padStart(2, '0')).join('');

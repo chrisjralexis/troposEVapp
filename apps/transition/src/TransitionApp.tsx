@@ -107,12 +107,15 @@ export function TransitionApp() {
         const q = new URLSearchParams(location.search);
         if (q.has('code') || q.has('error')) {
           // C.7.2: the web server (BFF) exchanges the code, accepts a pending invitation and starts the session.
+          let ret = '';
           try {
             const r = await completeBffSignIn(location.href, kv);
+            ret = r.returnHash;
             holder.adopt(r.accessToken); setToken(r.accessToken);
             if (r.invitation) { kv.set(INVITE_KEY, null); setWelcome(`Invitation accepted: you are now a ${r.invitation.role} for ${r.invitation.jurisdiction}.`); }
           } catch (e) { a = { ...a, error: e instanceof Error ? e.message : 'Sign-in failed' }; }
-          history.replaceState(null, '', '/');
+          history.replaceState(null, '', '/' + (ret || ''));
+          if (ret) setRoute(parse());
         } else setToken(await holder.accessToken());
       }
       setAuth({ ...a, checking: false });
@@ -122,7 +125,7 @@ export function TransitionApp() {
     ? createTroposClient({ baseUrl: API, getToken: () => holder.accessToken(), onUnauthorized: async () => { const ok = await holder.refresh(); if (!ok) setToken(null); return ok; }, timeoutMs: 20_000 })
     : createTroposClient({ baseUrl: API, getToken: () => token, timeoutMs: 20_000 }), [token, auth.mode]);
   const signIn = async (email: string) => {
-    if (auth.mode === 'oidc') { if (auth.oidc) location.assign(await beginBffSignIn(kv, { redirectUri: `${location.origin}/` })); return; }
+    if (auth.mode === 'oidc') { if (auth.oidc) location.assign(await beginBffSignIn(kv, { redirectUri: `${location.origin}/`, returnHash: location.hash })); return; }
     try { const r = await createTroposClient({ baseUrl: API }).devLogin(email); store.set(r.token); setToken(r.token); } catch (e) { setToast({ msg: errText(e), tone: 'warn' }); }
   };
   useEffect(() => { // Experience Centre deep link (development sign-in only): /?as=<synthetic account>

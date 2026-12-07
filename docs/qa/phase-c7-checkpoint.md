@@ -24,13 +24,14 @@
 | C.7.1 C7-01 revision disclosure | Done | `f812db9` | Reproduced (A 30→35, B 80→86, C 80→92 all published on C.6). `c7-disclosure-adversarial.test.ts` (27 tests); `disclosure.test.ts` tightened |
 | C.7.1 C7-05 consent expiry in review | Done | `f812db9` | Reproduced (review after expiry returned 200). `c7-consent-review.test.ts`; PostgreSQL race passes |
 | C.7.1 C7-06 metadata | Done | `f812db9` | Linked-indicator leak reproduced (test fails with the linked check off). `c7-metadata-disclosure.test.ts` |
-| C.7.2 OIDC institutional onboarding (C7-02/03/04, plus C7-07 found) | Done | (this commit) | `c7-transition-oidc.test.ts` (PGlite and PostgreSQL); `tests/e2e-oidc` (3 browser tests, `npm run test:e2e:oidc`, added to the CI e2e job); `c7-identity-invitation-evidence.md` |
-| C.7.3 transactional communications | Next | | |
-| C.7.4 Energy reporting consent UI | Pending | | |
-| C.7.5 identity and journey review | Pending | | |
-| C.7.6 staging preparation | Pending | | |
-| C.7.7 integration and pilot packages | Pending | | |
-| C.7.8 regression verification | Pending | | |
+| C.7.2 OIDC institutional onboarding (C7-02/03/04, plus C7-07 found) | Done | `1f7ca38` | `c7-transition-oidc.test.ts` (PGlite and PostgreSQL); `tests/e2e-oidc` (3 browser tests, `npm run test:e2e:oidc`, added to the CI e2e job); `c7-identity-invitation-evidence.md` |
+| C.7.3 transactional communications | Done | (C.7.3–C.7.7 commit) | Migration 0050 (outbox); `src/services/messages.ts`; `c7-messages.test.ts` (13, PGlite and PostgreSQL); Operations Messages panel; `docs/77-transactional-communications.md` |
+| CI trigger change | Done | `7348958` | Pull requests and `main` only; draft PR #24 opened |
+| C.7.4 Energy reporting consent UI | Done | (C.7.3–C.7.7 commit) | `apps/energy/src/Reporting.tsx`; `c7-energy-consent.test.ts` (API, 3); `tests/e2e/c7-energy-reporting.spec.ts` (desktop and phone, accessibility, refusals). Also fixed: the Energy portfolio table's sideways-scroll region was not keyboard-focusable on phones (axe `scrollable-region-focusable`) |
+| C.7.5 identity and journey review | Done | (C.7.3–C.7.7 commit) | C7-08 Operations invitation screen (`tests/e2e/c7-org-invitation.spec.ts`, `tests/e2e-oidc` test 4); C7-09 deep link kept through sign-in; review table in the report §3 |
+| C.7.6 staging preparation | Done | (C.7.3–C.7.7 commit) | `docs/78-staging-setup-guide.md`, `deploy/Caddyfile.example`, compose and env templates; local Docker rehearsal in C.7.8 |
+| C.7.7 integration and pilot packages | Done | (C.7.3–C.7.7 commit) | `qa/c7-pilot-readiness-matrix.md` |
+| C.7.8 regression verification | In progress | | Upgrade rehearsal (C.6 → C.7 on PostgreSQL with data) passed; secret history scan clean; licence inventory 0 flagged; audit: 0 high/critical, 3 moderate (unchanged Expo chain) |
 | Handover docs, PR, CI | Pending | | |
 
 ## How to resume

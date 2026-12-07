@@ -381,7 +381,7 @@ test('C.6.2 institutional invitation: an administrator invites, the person accep
   await p3.goto(link);
   await p3.getByLabel(/Your name/).fill('Someone else');
   await p3.getByRole('button', { name: 'Accept invitation' }).click();
-  await expect(p3.getByRole('alert')).toContainText(/invalid, used, revoked or expired/);
+  await expect(p3.getByRole('alert')).toContainText(/invalid, used, revoked(, replaced)? or expired/);
   await page.reload();
   await page.goto(`${BASE}/#/onboarding`);
   await table.getByRole('row').filter({ has: page.getByRole('cell', { name: 'XA', exact: true }) }).getByRole('button', { name: 'Open' }).click();

@@ -12,6 +12,8 @@ import { createApp } from '../../services/core-api/src/http/app';
 import { createChargingService } from '../../services/core-api/src/services/charging';
 // @ts-expect-error untyped ESM module
 import { createServer as transitionServer } from '../../apps/transition/server.mjs';
+// @ts-expect-error untyped ESM module
+import { createServer as operationsServer } from '../../apps/operations/server.mjs';
 
 const IDP = process.env.OIDC_E2E_IDP ?? 'http://127.0.0.1:4310';
 const API_PORT = 4300, TR_PORT = 5276;
@@ -25,3 +27,4 @@ const app = createApp(deps, createChargingService(deps));
 serve({ fetch: app.fetch, port: API_PORT, hostname: '127.0.0.1' }, () => console.log(`OIDC test Core on ${API_PORT}`));
 process.env.TROPOS_API_URL = `http://127.0.0.1:${API_PORT}`;
 transitionServer({ env: 'test' }).listen(TR_PORT, '127.0.0.1', () => console.log(`OIDC test Transition on ${TR_PORT}`));
+operationsServer({ env: 'test' }).listen(3300, '127.0.0.1', () => console.log('OIDC test Operations on 3300'));

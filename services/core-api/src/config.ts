@@ -68,6 +68,16 @@ const Env = z.object({
   PAYMENT_WEBHOOK_SECRET: z.string().default('dev-only-webhook-secret-change-me-0000'),
   /** Upload malware scanning: none (documents marked not_scanned) | clamav (clamd INSTREAM). Required in production. */
   UPLOAD_SCANNER: z.enum(['none', 'clamav']).default('none'),
+  // C.7.3 transactional messages. `log` (development and test only) records redacted metadata and never sends; `off`
+  // sends nothing and marks messages not_configured. A real provider adapter is added when one is chosen (DEC-C6-01).
+  MAIL_PROVIDER: z.enum(['off', 'log']).optional(),
+  MAIL_FROM: z.string().default('Tropos Systems <no-reply@tropos.example.invalid>'),
+  MAIL_RATE_PER_RECIPIENT_HOUR: z.coerce.number().int().min(1).max(100).default(5),
+  MAIL_RATE_PER_SCOPE_HOUR: z.coerce.number().int().min(1).max(10_000).default(200),
+  // Public addresses of the web apps, used to build links in messages (https outside the demo).
+  WEB_URL_TRANSITION: z.string().url().default('http://localhost:5176'),
+  WEB_URL_OPERATIONS: z.string().url().default('http://localhost:3000'),
+  WEB_URL_ENERGY: z.string().url().default('http://localhost:5174'),
   /** Institutional (aggregate) reports: include synthetic (simulated) records, labelled and never official?
    *  Default: on in demo/test only, off elsewhere. Production refuses on (Phase 6 WS3). */
   REPORTS_INCLUDE_SYNTHETIC: z.enum(['on', 'off']).optional(),
@@ -156,7 +166,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const raw = Env.parse(env);
   const r = resolveCapabilities(env, raw);
   const c: Config = { ...raw, SIMULATION: r.simulation, DEPLOYMENT_PROFILE: r.profile, CAPS: r.caps, ENTITLEMENT_MODE: raw.ENTITLEMENT_MODE ?? (raw.TROPOS_ENV === 'production' ? 'enforce' : 'report'),
-    REPORTS_INCLUDE_SYNTHETIC: raw.REPORTS_INCLUDE_SYNTHETIC ?? (profileOf(raw) === 'demo' ? 'on' : 'off') };
+    REPORTS_INCLUDE_SYNTHETIC: raw.REPORTS_INCLUDE_SYNTHETIC ?? (profileOf(raw) === 'demo' ? 'on' : 'off'),
+    MAIL_PROVIDER: raw.MAIL_PROVIDER ?? (profileOf(raw) === 'demo' ? 'log' : 'off') };
   const profile = profileOf(c);
   if (profile !== 'demo') {
     // Development sign-in, automatic demo accounts and role switching are demo-only.
@@ -167,6 +178,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     if (c.AUTH_RATE_LIMIT_PER_MIN > 60) throw new Error(`AUTH_RATE_LIMIT_PER_MIN above 60 is only allowed in demo/test (credential stuffing protection)`);
     if (c.RATE_LIMIT_STORE !== 'postgres') throw new Error(`RATE_LIMIT_STORE=postgres is required in ${c.TROPOS_ENV} (shared across instances)`);
     if (c.OBJECT_STORAGE === 's3' && !c.S3_BUCKET) throw new Error('S3_BUCKET is required when OBJECT_STORAGE=s3');
+    if (c.MAIL_PROVIDER === 'log') throw new Error(`MAIL_PROVIDER=log is for development and test only, not ${c.TROPOS_ENV}`);
+    // Links in sent messages must be https outside the demo (checked whenever a sending provider is configured).
+    if (c.MAIL_PROVIDER !== 'off') for (const k of ['WEB_URL_TRANSITION', 'WEB_URL_OPERATIONS', 'WEB_URL_ENERGY'] as const)
+      if (!c[k].startsWith('https://')) throw new Error(`${k} must be an https:// address in ${c.TROPOS_ENV} (links in messages)`);
   }
   if (c.CHARGING_ADAPTER === 'citrineos' && c.ALLOW_UNVERIFIED_CSMS !== 'on') throw new Error('CHARGING_ADAPTER=citrineos is not verified against a live CSMS yet: set ALLOW_UNVERIFIED_CSMS=on (staging/test only)');
   if (profile === 'production') {

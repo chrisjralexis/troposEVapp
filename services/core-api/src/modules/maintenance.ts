@@ -147,7 +147,7 @@ export function registerMaintenance(app: Hono<Env>, deps: Deps) {
       await audit(q, c, { tenantId: w.tenant_id as string, action: 'workorder.assigned', category: 'energy', targetType: 'work_order', targetId: w.id as string, detail: { assignee: req.assigneeUserId } });
     });
     // C.6.1: the technician is told (after commit; a failed notification never undoes the assignment).
-    if (req.assigneeUserId && req.assigneeUserId !== p.userId) await notify(deps, { userId: req.assigneeUserId, tenantId: w.tenant_id as string, kind: 'system', title: 'Work order assigned to you', body: String(w.title).slice(0, 200), refType: 'work_order', refId: w.id as string });
+    if (req.assigneeUserId && req.assigneeUserId !== p.userId) await notify(deps, { userId: req.assigneeUserId, tenantId: w.tenant_id as string, kind: 'system', title: 'Work order assigned to you', body: String(w.title).slice(0, 200), refType: 'work_order', refId: w.id as string, email: { product: w.energy_site_id ? 'energy' : 'operations' } });
     return c.json({ id: w.id, assigneeUserId: req.assigneeUserId });
   });
 

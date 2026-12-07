@@ -6,11 +6,24 @@
 
 | | |
 |---|---|
-| Branch | `feature/tropos-c6-correctness` (draft PR stacked on #22) |
-| Based on | `7678b33` (C.5 tip) |
-| Last completed | **C.6** (C.6.0–C.6.5): see `phase-c6-report.md` and `phase-c6-checkpoint.md` |
+| Branch | `feature/tropos-c7-pilot-assurance` (draft PR #24, stacked on #23) |
+| Based on | `ff438bf` (C.6 tip) |
+| Last completed | **C.7** (C.7.0–C.7.8): see `phase-c7-report.md` and `phase-c7-checkpoint.md` |
 | Authoritative current status | [`docs/00-current-status.md`](../00-current-status.md) |
-| Next action | Owner review of the stacked pull requests (#20 → #21 → #22 → C.6); decisions listed in the C.6 report §9 |
+| Next action | Owner review of the stacked pull requests (#20 → … → #23 → #24); decisions in the C.7 report §8 |
+
+## Checkpoint C.7 (7 December 2026)
+
+| Microphase | Outcome |
+|---|---|
+| C.7.0 | Baseline verified (`ff438bf`, CI 47819191611 green); checkpoint created |
+| C.7.1 | Disclosure remediation: C7-01 revision control (frozen default, assessed mode), C7-05 consent revalidation, C7-06 metadata and linked indicators |
+| C.7.2 | Institutional onboarding with an IdP (C7-02/03/04) and server-side OIDC for all web apps (C7-07); mock OIDC browser journey in CI |
+| C.7.3 | Transactional messages: outbox, encrypted secrets, templates, retries, rate limits, admin view; provider off |
+| C.7.4 | Energy-only reporting consent screen |
+| C.7.5 | Identity and journey review: organisation invitation screen (C7-08), deep-link return (C7-09), accessibility fix (C7-10) |
+| C.7.6–C.7.7 | Staging setup guide; pilot readiness matrix and integration acceptance packages |
+| C.7.8 | Full regression verification; report; PR |
 
 ## Checkpoint C.6 (7 December 2026)
 

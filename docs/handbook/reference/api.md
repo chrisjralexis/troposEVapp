@@ -23,7 +23,7 @@ TOKEN=$(curl -s -X POST localhost:4000/v1/auth/dev-login -H "content-type: appli
 curl -s localhost:4000/v1/sites -H "authorization: Bearer $TOKEN" | jq '.[0] | {id, name}'
 ```
 
-**Operations:** 262.
+**Operations:** 264.
 
 ## System and identity (20)
 
@@ -223,7 +223,7 @@ curl -s localhost:4000/v1/sites -H "authorization: Bearer $TOKEN" | jq '.[0] | {
 | POST | `/v1/work-orders/{id}/customer-acknowledgement` | Customer accepts or disputes completed maintenance (once). A dispute needs a note, alerts REAP and does not alter the technician record |  | 200 409 | [assets.ts](../../../services/core-api/src/modules/assets.ts) |
 | POST | `/v1/work-orders/{id}/state` | Work order lifecycle; closing requires findings; closing clears the linked alarm and returns the device to service |  | 200 422 | [assets.ts](../../../services/core-api/src/modules/assets.ts) |
 
-## Platform, organisations and reporting (89)
+## Platform, organisations and reporting (91)
 
 | Method | Path | Purpose | Query | Responses | Implemented in |
 |---|---|---|---|---|---|
@@ -268,6 +268,8 @@ curl -s localhost:4000/v1/sites -H "authorization: Bearer $TOKEN" | jq '.[0] | {
 | POST | `/v1/platform/incidents/{id}/update` | Platform admin: add a note, change status or severity |  | 200 | [platform.ts](../../../services/core-api/src/modules/platform.ts) |
 | GET | `/v1/platform/integrations` | Platform admin: integration connection health across organisations (states only) |  | 200 | [platform.ts](../../../services/core-api/src/modules/platform.ts) |
 | GET | `/v1/platform/jobs` | Platform admin: background jobs by state (default dead) | state? | 200 | [platform.ts](../../../services/core-api/src/modules/platform.ts) |
+| GET | `/v1/platform/messages` | C.7.3: transactional messages (platform admin): provider, counts by state, latest 200 with redacted recipient, template, subject, state, attempts and redacted last error. Never bodies, links or secrets. Query state=comma list |  | 200 401 403 | [platform.ts](../../../services/core-api/src/modules/platform.ts) |
+| POST | `/v1/platform/messages/{id}/cancel` | C.7.3: cancel a queued message (platform admin); its secret is erased. Audited |  | 200 403 404 409 | [platform.ts](../../../services/core-api/src/modules/platform.ts) |
 | GET | `/v1/platform/overview` | Platform admin: organisations with counts and states, health, jobs, open incidents, pending approvals (no customer records) |  | 200 403 | [platform.ts](../../../services/core-api/src/modules/platform.ts) |
 | GET | `/v1/platform/security-events` | Platform admin: security events (hashed client addresses) | severity? | 200 | [platform.ts](../../../services/core-api/src/modules/platform.ts) |
 | GET | `/v1/platform/subscriptions` | Platform admin: subscriptions and usage across organisations |  | 200 | [saas.ts](../../../services/core-api/src/modules/saas.ts) |

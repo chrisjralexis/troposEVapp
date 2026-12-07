@@ -76,3 +76,12 @@ describe('Phase 6.5: a dropped connection is not a session expiry', () => {
   });
 });
 
+
+describe('C.7.5 return path after sign-in', () => {
+  it('only an in-app hash route is kept; URLs, other origins and scripts are dropped', async () => {
+    const { safeReturnHash } = await import('../src/auth');
+    expect(safeReturnHash('#/submissions/GD')).toBe('#/submissions/GD');
+    for (const bad of ['https://evil.example.invalid', '//evil.example.invalid', '#//evil.example.invalid/x?', 'javascript:alert(1)', '#/x"><script>', '/somewhere', 42, null, '#/' + 'a'.repeat(300)])
+      expect(safeReturnHash(bad)).toBe('');
+  });
+});

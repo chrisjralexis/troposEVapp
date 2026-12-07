@@ -16,6 +16,7 @@ import { audit, body, iso, newId, num, requireAuth } from './common';
 import { ApiError, notFound } from '../http/errors';
 import { recordSecurityEvent, sealAudit, verifyAuditChain } from '../services/security';
 import { healthChecks } from '../services/monitor';
+import { redactAddress } from '../services/messages';
 import { clientIp } from '../http/client-ip';
 import { snapshotTerritory, territoryReadiness } from './regional';
 
@@ -103,6 +104,31 @@ export function registerPlatform(app: Hono<Env>, deps: Deps) {
     const rows = (await deps.db.sys((q) => q.query<Row>(`SELECT id, kind, state, attempts, max_attempts, last_error, run_at, updated_at, dedupe_key FROM jobs WHERE state = ANY($1) ORDER BY id DESC LIMIT 200`,
       [(c.req.query('state') ?? 'dead').split(',').filter((x) => ['queued', 'running', 'done', 'dead'].includes(x)).slice(0, 5)]))).rows;
     return c.json({ data: rows.map((j) => ({ id: num(j.id), kind: j.kind, state: j.state, attempts: num(j.attempts), maxAttempts: num(j.max_attempts), lastError: j.last_error ?? null, runAt: iso(j.run_at), updatedAt: iso(j.updated_at) })) });
+  });
+
+  // C.7.3: transactional messages (platform administrators). Recipients are redacted; message bodies, links and
+  // secrets are never returned (the secret is ciphertext at rest and erased after delivery).
+  const MSG_STATES = ['queued', 'sent', 'failed', 'not_configured', 'rate_limited', 'cancelled', 'delivered', 'bounced'];
+  app.get('/v1/platform/messages', async (c) => {
+    requirePlatform(c);
+    const states = (c.req.query('state') ?? MSG_STATES.join(',')).split(',').filter((x) => MSG_STATES.includes(x)).slice(0, 8);
+    const rows = (await deps.db.sys((q) => q.query<Row>(`SELECT id, channel, template, recipient, tenant_id, jurisdiction, subject_type, subject_id, state, provider, attempts, last_error, created_at, sent_at,
+        secret_ciphertext IS NOT NULL AS holds_secret FROM outbound_messages WHERE state = ANY($1) ORDER BY created_at DESC LIMIT 200`, [states]))).rows;
+    const counts = Object.fromEntries((await deps.db.sys((q) => q.query<Row>(`SELECT state, count(*)::int n FROM outbound_messages GROUP BY state`))).rows.map((r) => [r.state, num(r.n)]));
+    return c.json({ provider: deps.mail.name, counts, data: rows.map((m) => ({ id: m.id, channel: m.channel, template: m.template, recipient: redactAddress(String(m.recipient)), tenantId: m.tenant_id ?? null,
+      jurisdiction: m.jurisdiction ?? null, subject: m.subject_type ? { type: m.subject_type, id: m.subject_id } : null, state: m.state, provider: m.provider ?? null, attempts: num(m.attempts),
+      lastError: m.last_error ?? null, holdsSecret: !!m.holds_secret, createdAt: iso(m.created_at), sentAt: iso(m.sent_at) })) });
+  });
+  app.post('/v1/platform/messages/:id/cancel', async (c) => {
+    const p = requirePlatform(c);
+    const r = await deps.db.sys(async (q) => {
+      const u = (await q.query<Row>(`UPDATE outbound_messages SET state='cancelled', secret_ciphertext=NULL, last_error='cancelled by a platform administrator', updated_at=$2 WHERE id=$1 AND state='queued' RETURNING id`, [c.req.param('id'), deps.now().toISOString()])).rows[0];
+      if (!u) { if (!(await q.query<Row>('SELECT 1 FROM outbound_messages WHERE id=$1', [c.req.param('id')])).rows[0]) throw notFound('message'); throw new ApiError('conflict', 'only a queued message can be cancelled'); }
+      await audit(q, c, { tenantId: null, action: 'platform.message.cancelled', category: 'config', targetType: 'message', targetId: String(u.id) });
+      return u;
+    });
+    void p;
+    return c.json({ id: r.id, state: 'cancelled' });
   });
 
   // Integration health across organisations (states only).

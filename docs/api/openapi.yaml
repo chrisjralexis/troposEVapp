@@ -751,6 +751,10 @@ paths:
     get: { summary: 'Platform admin: accounts (identity and roles) of one or all organisations', parameters: [{ name: tenantId, in: query, schema: { type: string } }], responses: { '200': { description: ok } } }
   /v1/platform/users/{id}/suspend:
     post: { summary: 'Platform admin: suspend a compromised account immediately (revokes all sessions; audited; security event)', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: suspended } } }
+  /v1/platform/messages:
+    get: { summary: 'C.7.3: transactional messages (platform admin): provider, counts by state, latest 200 with redacted recipient, template, subject, state, attempts and redacted last error. Never bodies, links or secrets. Query state=comma list', responses: { '200': { description: messages }, '401': { description: not signed in }, '403': { description: platform administrators only } } }
+  /v1/platform/messages/{id}/cancel:
+    post: { summary: 'C.7.3: cancel a queued message (platform admin); its secret is erased. Audited', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: cancelled }, '403': { description: platform administrators only }, '404': { description: not found }, '409': { description: not queued } } }
   /v1/platform/jobs:
     get: { summary: 'Platform admin: background jobs by state (default dead)', parameters: [{ name: state, in: query, schema: { type: string } }], responses: { '200': { description: ok } } }
   /v1/platform/integrations:

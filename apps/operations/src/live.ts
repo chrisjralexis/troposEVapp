@@ -57,6 +57,8 @@ export let AUTH: AuthInfo = { profile: 'demo', mode: 'dev', oidc: null, notice: 
 const holder = createBffSessionHolder('');
 
 /** Read /v1/meta; finish an OIDC redirect if we are on /auth/callback. Returns whether a person must sign in. */
+/** A message to show once after an invitation was accepted during sign-in (C.7.5). */
+export let welcome = '';
 export async function initAuth(): Promise<{ signInRequired: boolean; error?: string }> {
   const meta: any = await createTroposClient({ baseUrl: API }).meta();
   const oidc = meta.authMode === 'oidc' && meta.auth?.issuer && meta.auth?.clientId
@@ -67,7 +69,10 @@ export async function initAuth(): Promise<{ signInRequired: boolean; error?: str
   if (location.pathname === '/auth/callback') {
     try {
       // C.7.2: the web server exchanges the code and starts the session (the page's CSP never reaches the IdP).
-      holder.adopt((await completeBffSignIn(location.href, webStore)).accessToken);
+      const r = await completeBffSignIn(location.href, webStore);
+      holder.adopt(r.accessToken);
+      // C.7.5: an organisation invitation accepted during this sign-in.
+      if (r.invitation) { try { sessionStorage.removeItem('tropos.ops.invite'); } catch { /* */ } welcome = `Invitation accepted: you are now ${r.invitation.role?.replace(/_/g, ' ')}.`; }
     } catch (e) { history.replaceState(null, '', '/'); return { signInRequired: true, error: e instanceof Error ? e.message : 'Sign-in failed' }; }
     history.replaceState(null, '', '/');
   }

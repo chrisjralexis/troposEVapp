@@ -12,6 +12,7 @@ import { InspectionsCard, WarrantyCard } from './Inspections';
 import { OnboardingCard } from './Onboarding';
 import { formatMoney, type EnergySiteSummaryDto, experienceCentreUrl } from '@tropos/shared';
 import { SolarResourceCard } from './SolarResource';
+import { ReportingConsentCard } from './Reporting';
 import { Template } from './Template';
 
 const API = (import.meta.env.VITE_TROPOS_API_URL as string | undefined) ?? '/api';
@@ -110,9 +111,11 @@ export function EnergyApp() {
         let error = meta.authMode === 'oidc' && !oidc ? 'Sign-in is not configured (OIDC_CLIENT_ID missing on the API).' : '';
         if (oidc && (new URLSearchParams(location.search).has('code') || new URLSearchParams(location.search).has('error'))) {
           // C.7.2: completed by the web server (BFF); the IdP token never reaches the page.
-          try { const r = await completeBffSignIn(location.href, kv); holder.adopt(r.accessToken); setToken(r.accessToken); }
+          let ret = '';
+          try { const r = await completeBffSignIn(location.href, kv); holder.adopt(r.accessToken); setToken(r.accessToken); ret = r.returnHash; }
           catch (e) { error = e instanceof Error ? e.message : 'Sign-in failed'; }
-          history.replaceState(null, '', '/');
+          history.replaceState(null, '', '/' + ret);
+          if (ret) dispatchEvent(new HashChangeEvent('hashchange'));
         } else if (oidc) setToken(await holder.accessToken());
         setAuth({ mode: meta.authMode, oidc, profile: meta.profile ?? 'demo', error });
       } catch { setAuth({ mode: null, oidc: null, profile: 'unknown', error: 'Tropos Core cannot be reached, so sign-in is not available. Check your connection and retry.' }); }
@@ -153,7 +156,7 @@ export function EnergyApp() {
   };
 
   const signIn = async (email: string, keepSection = false) => {
-    if (auth.mode === 'oidc') { if (auth.oidc) location.assign(await beginBffSignIn(kv, { redirectUri: auth.oidc.redirectUri })); return; }
+    if (auth.mode === 'oidc') { if (auth.oidc) location.assign(await beginBffSignIn(kv, { redirectUri: auth.oidc.redirectUri, returnHash: location.hash })); return; }
     try { const r = await createTroposClient({ baseUrl: API }).devLogin(email); store.set(r.token); setToken(r.token); if (!keepSection) location.hash = ''; }
     catch (e) { toast(errText(e), 'warn'); }
   };
@@ -392,11 +395,17 @@ export function EnergyApp() {
     isPlanned: !!isPlanned,
     chartTitle: BUCKET_TITLE[bucket],
     periodChips: <PeriodChips value={bucket} onPick={(b) => { setBucket(b as 'day'); setUi((u) => ({ ...u, dayIx: null })); }} />,
-    portfolioExtras: can('energy.write') ? (ui.form === 'site-new'
+    portfolioExtras: (<>
+      {can('energy.write') ? (ui.form === 'site-new'
       ? <SiteForm mode="create" tenants={[...new Map((me?.tenants ?? []).filter((t) => t.role === 'energy_manager' || t.role === 'platform_admin').map((t) => [t.id, { id: t.id, name: t.name }])).values()]}
           onCancel={() => setUi((u) => ({ ...u, form: null }))}
           onSave={(f) => void act('site', () => client.request('POST', '/v1/energy/sites', { tenantId: f.tenantId, portfolio: f.portfolio, id: f.id, name: f.name, segment: f.segment, parish: f.parish, lat: Number(f.lat), lng: Number(f.lng), dcKwp: Number(f.dcKwp), ...(f.acKw ? { acKw: Number(f.acKw) } : {}), refYieldPerDay: Number(f.refYieldPerDay || 4.4), ...(f.commissionedOn ? { commissionedOn: f.commissionedOn } : {}) }), 'Site registered.')} />
-      : <button onClick={() => setUi((u) => ({ ...u, form: 'site-new' }))} style={{ marginTop: '16px', minHeight: '34px', padding: '0 13px', border: '1px solid #174C4F', borderRadius: '8px', background: '#174C4F', color: '#F6F5F2', font: '600 12.5px Archivo,sans-serif', cursor: 'pointer' }}>Register a client site</button>) : null,
+      : <button onClick={() => setUi((u) => ({ ...u, form: 'site-new' }))} style={{ marginTop: '16px', minHeight: '34px', padding: '0 13px', border: '1px solid #174C4F', borderRadius: '8px', background: '#174C4F', color: '#F6F5F2', font: '600 12.5px Archivo,sans-serif', cursor: 'pointer' }}>Register a client site</button>) : null}
+      {/* C.7.4: reporting consent for the organisation's administrator (Energy-only customers need no Operations access). */}
+      {(me?.tenants ?? []).some((t) => t.role === 'org_admin')
+        ? <ReportingConsentCard client={client} toast={(m, tone) => toast(m, tone)} tenants={[...new Map((me?.tenants ?? []).filter((t) => t.role === 'org_admin').map((t) => [t.id, { id: t.id, name: t.name }])).values()]} />
+        : null}
+    </>),
     siteExtras: d ? (<>
       {tab === 'overview' && can('energy.write') ? (ui.form === 'site-edit'
         ? <SiteForm mode="edit" initial={{ name: d.name, dcKwp: String(d.dcKwp), acKw: d.acKw == null ? '' : String(d.acKw), refYieldPerDay: '' }} onCancel={() => setUi((u) => ({ ...u, form: null }))}

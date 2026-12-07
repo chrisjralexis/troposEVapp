@@ -63,7 +63,8 @@ Only `Approved for production` may be enabled when `TROPOS_ENV=production`. Rais
 | WiPay | Hosted payment page + signed webhooks | Planned | no | Provider-neutral contract and sandbox simulator only | Read docs.wipayfinancial.com (blocked from the development environment) and a sandbox merchant account |
 | PowerTranz / First Atlantic Commerce | Gateway API (bank-provided) | Planned | no | None | Integration guide from the acquiring bank |
 | Vehicle telematics provider | OEM / aggregator API | Planned | yes | Simulated OEM adapter (Phase 3 contract) | VIN study and provider choice |
-| Managed identity provider (OIDC) | OIDC authorization code + PKCE | Synthetic contract tested | yes | Mock IdP in CI (staging and container smoke) | REAP's IdP tenant |
+| Managed identity provider (OIDC) | OIDC authorization code + PKCE | Synthetic contract tested | yes | Mock IdP in CI (staging and container smoke); C.7.2: browser sign-in and new-user invitation journeys (Transition, Operations) with authorization code + PKCE completed by the web server (tests/e2e-oidc) | REAP's IdP tenant (DEC-C4-01) |
+| Transactional e-mail provider | Provider API behind MessageProvider (outbox, encrypted links) | Synthetic contract tested | no | C.7.3: outbox, templates, retries, rate limits and redaction tested with the development log provider; staging and production default to off (nothing sent) | Provider choice, sending domain and DNS (DEC-C6-01) |
 
 ## 4 · Core API settings
 
@@ -108,6 +109,13 @@ From the configuration schema (`services/core-api/src/config.ts`). Production re
 | `S3_REGION` | `z.string().optional()` |
 | `PAYMENT_WEBHOOK_SECRET` | `z.string().default(<development only>)` |
 | `UPLOAD_SCANNER` | `z.enum(['none', 'clamav']).default('none')` |
+| `MAIL_PROVIDER` | `z.enum(['off', 'log']).optional()` |
+| `MAIL_FROM` | `z.string().default('Tropos Systems <no-reply@tropos.example.invalid>')` |
+| `MAIL_RATE_PER_RECIPIENT_HOUR` | `z.coerce.number().int().min(1).max(100).default(5)` |
+| `MAIL_RATE_PER_SCOPE_HOUR` | `z.coerce.number().int().min(1).max(10_000).default(200)` |
+| `WEB_URL_TRANSITION` | `z.string().url().default('http://localhost:5176')` |
+| `WEB_URL_OPERATIONS` | `z.string().url().default('http://localhost:3000')` |
+| `WEB_URL_ENERGY` | `z.string().url().default('http://localhost:5174')` |
 | `REPORTS_INCLUDE_SYNTHETIC` | `z.enum(['on', 'off']).optional()` |
 | `CROSS_PRODUCT_REPORTING` | `z.enum(['off', 'on']).default('off')` |
 | `CONTRIBUTION_REVISIONS` | `z.enum(['frozen', 'assessed']).default('frozen')` |

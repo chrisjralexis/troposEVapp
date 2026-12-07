@@ -37,6 +37,8 @@ export interface Deps {
   jobs: JobQueue;
   objects: ObjectStore;
   scanner: import('../storage/scanner').MalwareScanner;
+  /** C.7.3: transactional message provider (log in development and test, off elsewhere until one is chosen). */
+  mail: import('../services/messages').MessageProvider;
   /** Engine liveness (updated each tick; read by health checks). */
   heartbeat: { engineAt: Date | null; draining?: boolean };
 }

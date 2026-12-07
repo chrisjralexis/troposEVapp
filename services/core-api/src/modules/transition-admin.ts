@@ -25,6 +25,7 @@ import type { Hono } from 'hono';
 import { createHash, randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import { territoryByIso2 } from '@tropos/shared';
+import { deliveryOf, queueMessage } from '../services/messages';
 import { ApiError, notFound } from '../http/errors';
 import type { Queryable } from '../db/db';
 import { audit, body, iso, newId, num, requireAuth, type Deps, type Env } from './common';
@@ -247,7 +248,7 @@ export function registerTransitionAdmin(app: Hono<Env>, deps: Deps) {
       // Platform staff hold platform roles only; an institutional role is for the institution's own people.
       if ((await q.query<Row>(`SELECT 1 FROM memberships WHERE user_id=$1 AND role='platform_admin'`, [u.id])).rows[0])
         throw new ApiError('forbidden', 'platform administrators cannot hold institutional Transition roles');
-      const a = (await q.query<Row>('SELECT jurisdiction, kind FROM transition_agencies WHERE id=$1', [req.agencyId])).rows[0];
+      const a = (await q.query<Row>('SELECT jurisdiction, kind, name FROM transition_agencies WHERE id=$1', [req.agencyId])).rows[0];
       if (!a || a.jurisdiction !== code) throw new ApiError('unprocessable', `agency ${req.agencyId} is not a participating agency of ${code}`);
       if ((await q.query<Row>('SELECT 1 FROM transition_members WHERE user_id=$1 AND jurisdiction=$2 AND role=$3', [u.id, code, req.role])).rows[0])
         return { action: 'unchanged' as const, userId: u.id, role: req.role, dryRun: req.dryRun };
@@ -276,7 +277,7 @@ export function registerTransitionAdmin(app: Hono<Env>, deps: Deps) {
     const out = await write(req.dryRun, async (q) => {
       const j = await jurisdictionOf(q, code);
       if (!j) throw notFound('jurisdiction');
-      const a = (await q.query<Row>('SELECT jurisdiction, kind FROM transition_agencies WHERE id=$1', [req.agencyId])).rows[0];
+      const a = (await q.query<Row>('SELECT jurisdiction, kind, name FROM transition_agencies WHERE id=$1', [req.agencyId])).rows[0];
       if (!a || a.jurisdiction !== code) throw new ApiError('unprocessable', `agency ${req.agencyId} is not a participating agency of ${code}`);
       const u = (await q.query<Row>('SELECT id, disabled_at FROM users WHERE lower(email)=$1', [email])).rows[0];
       if (u?.disabled_at) throw new ApiError('unprocessable', 'this account is deactivated');
@@ -300,7 +301,10 @@ export function registerTransitionAdmin(app: Hono<Env>, deps: Deps) {
       await q.query(`INSERT INTO transition_invitations (id,jurisdiction,agency_id,email,role,token_hash,invited_by,expires_at,created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
         [id, code, req.agencyId, email, req.role, sha(token), p.userId, expires, deps.now().toISOString()]);
       await audit(q, c, { tenantId: null, action: 'transition.admin.invitation.created', category: 'auth', targetType: 'transition_invitation', targetId: id, detail: { jurisdiction: code, agencyId: req.agencyId, role: req.role } });
-      return { action: 'created' as const, id, expiresAt: expires, dryRun: req.dryRun };
+      // C.7.3: the link is e-mailed through the outbox, in this transaction (the token only as ciphertext).
+      const msg = await queueMessage(q, deps.cfg, deps.now(), { template: 'invitation.transition', to: email, secret: token, secretExpiresAt: expires, idempotencyKey: `invitation:${id}`,
+        jurisdiction: code, subjectType: 'transition_invitation', subjectId: id, createdBy: p.userId, params: { jurisdiction: code, jurisdictionName: j.name, agencyName: a.name, role: req.role, expiresAt: expires } });
+      return { action: 'created' as const, id, expiresAt: expires, dryRun: req.dryRun, delivery: msg.state };
     });
     // As for organisation invitations: production e-mails the token and never returns it; the sandbox returns it.
     return c.json({ ...out, ...(out.dryRun || deps.cfg.TROPOS_ENV === 'production' ? {} : { token }) }, out.dryRun ? 200 : 201);
@@ -312,7 +316,8 @@ export function registerTransitionAdmin(app: Hono<Env>, deps: Deps) {
     const rows = (await deps.db.sys((q) => q.query<Row>(`SELECT i.id, i.email, i.role, i.agency_id, i.expires_at, i.accepted_at, i.revoked_at, i.superseded_at, i.superseded_by, i.created_at, a.name agency_name
       FROM transition_invitations i JOIN transition_agencies a ON a.id=i.agency_id WHERE i.jurisdiction=$1 ORDER BY i.created_at DESC LIMIT 200`, [code]))).rows;
     const now = deps.now().getTime();
-    return c.json({ data: rows.map((r) => ({ id: r.id, email: r.email, role: r.role, agencyId: r.agency_id, agencyName: r.agency_name, expiresAt: iso(r.expires_at), createdAt: iso(r.created_at),
+    const delivery = await deps.db.sys((q) => deliveryOf(q, 'transition_invitation', rows.map((r) => String(r.id))));
+    return c.json({ data: rows.map((r) => ({ id: r.id, email: r.email, role: r.role, delivery: delivery.get(String(r.id)) ?? null, agencyId: r.agency_id, agencyName: r.agency_name, expiresAt: iso(r.expires_at), createdAt: iso(r.created_at),
       supersededBy: r.superseded_by ?? null,
       state: r.revoked_at ? 'revoked' : r.accepted_at ? 'accepted' : r.superseded_at ? 'superseded' : Date.parse(iso(r.expires_at)!) <= now ? 'expired' : 'pending' })) });
   });
@@ -351,7 +356,12 @@ export function registerTransitionAdmin(app: Hono<Env>, deps: Deps) {
       await q.query(`INSERT INTO transition_invitations (id,jurisdiction,agency_id,email,role,token_hash,invited_by,expires_at,created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
         [id, old.jurisdiction, old.agency_id, old.email, old.role, sha(token), p.userId, expires, now]);
       await audit(q, c, { tenantId: null, action: 'transition.admin.invitation.renewed', category: 'auth', targetType: 'transition_invitation', targetId: id, detail: { jurisdiction: old.jurisdiction, replaces: old.id, role: old.role } });
-      return { action: 'renewed' as const, id, replaces: old.id as string, expiresAt: expires };
+      const names = (await q.query<Row>('SELECT j.name jn, a.name an FROM transition_jurisdictions j JOIN transition_agencies a ON a.jurisdiction=j.code WHERE j.code=$1 AND a.id=$2', [old.jurisdiction, old.agency_id])).rows[0];
+      // Any message still queued for the replaced link is cancelled (its secret erased): only the new link is sent.
+      await q.query(`UPDATE outbound_messages SET state='cancelled', secret_ciphertext=NULL, last_error='replaced by a renewed invitation', updated_at=$2 WHERE subject_type='transition_invitation' AND subject_id=$1 AND state='queued'`, [old.id, now]);
+      const msg = await queueMessage(q, deps.cfg, deps.now(), { template: 'invitation.transition', to: String(old.email), secret: token, secretExpiresAt: expires, idempotencyKey: `invitation:${id}`,
+        jurisdiction: String(old.jurisdiction), subjectType: 'transition_invitation', subjectId: id, createdBy: p.userId, params: { jurisdiction: old.jurisdiction, jurisdictionName: names?.jn, agencyName: names?.an, role: old.role, expiresAt: expires } });
+      return { action: 'renewed' as const, id, replaces: old.id as string, expiresAt: expires, delivery: msg.state };
     });
     return c.json({ ...out, ...(deps.cfg.TROPOS_ENV === 'production' ? {} : { token }) }, 201);
   });

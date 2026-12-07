@@ -1,4 +1,5 @@
 import { serve } from '@hono/node-server';
+import { createMessageProvider } from './services/messages';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadConfig } from './config';
@@ -49,7 +50,7 @@ export async function buildDeps(env: NodeJS.ProcessEnv = process.env, overrides:
     cfg, db, auth: createAuthProvider(cfg), charging: chargingAdapter(cfg, db, now), payments: cfg.CAPS.payments === 'simulated' ? createPaymentSandbox({ now }) : disabledPayments(), now,
     sessions: createSessionService(cfg, db, now), log, errors: createErrorReporter(cfg, log), alerts,
     jobs: createJobQueue(db, now, (j) => alerts.alert(`job.dead.${j.kind}`, `Background job ${j.kind} #${j.id} failed permanently`, { error: j.error })),
-    objects: createObjectStore(cfg), scanner: cfg.UPLOAD_SCANNER === 'clamav' ? createClamAvScanner(cfg.CLAMAV_HOST, cfg.CLAMAV_PORT) : createNoScanner(), heartbeat: { engineAt: null }, ...overrides,
+    objects: createObjectStore(cfg), mail: createMessageProvider(cfg, log), scanner: cfg.UPLOAD_SCANNER === 'clamav' ? createClamAvScanner(cfg.CLAMAV_HOST, cfg.CLAMAV_PORT) : createNoScanner(), heartbeat: { engineAt: null }, ...overrides,
   };
 }
 
