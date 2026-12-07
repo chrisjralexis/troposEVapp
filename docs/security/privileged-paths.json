@@ -133,6 +133,10 @@
       "count": 10,
       "pattern": "reporter's own cases; operator queues after support.manage on the case tenant; reporter display names"
     },
+    "src/modules/transition-admin.ts": {
+      "count": 3,
+      "pattern": "Phase C.5.2 (ONB-01): Transition onboarding by platform administrators only (requirePlatformAdmin before any query). Reads the jurisdiction configuration (list and one jurisdiction with agencies, systems and role holders); writes jurisdictions, agencies, systems and Transition roles in one transaction per request (the app role has no write grant on these tables). Every write is audited; dry runs roll back. Triggers in 0044 refuse changes to the demonstration status or a used boundary and enforce one workflow role per person in real jurisdictions on this path too."
+    },
     "src/modules/transition.ts": {
       "count": 11,
       "pattern": "audit writes after the jurisdiction role check; regional comparison reads ONLY published datasets of jurisdictions that opted in (no row-level data returned); sharing decision written after the publisher check (the app role has no write grant on transition_jurisdictions) (Phase 6); Phase 6.2: two audit writes (methodology decision proposed / confirmed) after the role check and the append-only insert through RLS. Regional reads now aggregate monthly datasets through the same published-and-opted-in filter. Phase 6.2 \u00a710: one audit write for every CSV export (download helper), after the jurisdiction role check."

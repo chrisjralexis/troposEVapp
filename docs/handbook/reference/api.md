@@ -23,7 +23,7 @@ TOKEN=$(curl -s -X POST localhost:4000/v1/auth/dev-login -H "content-type: appli
 curl -s localhost:4000/v1/sites -H "authorization: Bearer $TOKEN" | jq '.[0] | {id, name}'
 ```
 
-**Operations:** 232.
+**Operations:** 244.
 
 ## System and identity (20)
 
@@ -50,10 +50,22 @@ curl -s localhost:4000/v1/sites -H "authorization: Bearer $TOKEN" | jq '.[0] | {
 | POST | `/v1/me/privacy` | Acknowledge the current privacy notice and/or update preferences (product updates, research contact, notification categories). Audited without personal content |  | 200 400 | [privacy.ts](../../../services/core-api/src/modules/privacy.ts) |
 | GET | `/v1/meta` *(public)* | Environment, simulation flags and notices |  | 200 | [system.ts](../../../services/core-api/src/modules/system.ts) |
 
-## Tropos Transition (20)
+## Tropos Transition (32)
 
 | Method | Path | Purpose | Query | Responses | Implemented in |
 |---|---|---|---|---|---|
+| GET | `/v1/transition/admin/jurisdictions` | C.5.2 onboarding (platform administrators only): every jurisdiction with counts and what is locked by existing data |  | 200 403 | [transition-admin.ts](../../../services/core-api/src/modules/transition-admin.ts) |
+| POST | `/v1/transition/admin/jurisdictions` | Onboard a jurisdiction; demonstration status must be stated; real codes must be in the territory registry; idempotent; dryRun; audited |  | 200 201 400 403 409 422 | [transition-admin.ts](../../../services/core-api/src/modules/transition-admin.ts) |
+| GET | `/v1/transition/admin/jurisdictions/{code}` | One jurisdiction: agencies, systems (with in-use flag), role holders and software readiness checks (institutional requirements are outside Tropos) |  | 200 403 404 | [transition-admin.ts](../../../services/core-api/src/modules/transition-admin.ts) |
+| POST | `/v1/transition/admin/jurisdictions/{code}/agencies` | Register a participating agency of the jurisdiction; idempotent; dryRun; audited |  | 200 201 400 403 404 409 422 | [transition-admin.ts](../../../services/core-api/src/modules/transition-admin.ts) |
+| POST | `/v1/transition/admin/jurisdictions/{code}/members` | Grant a Transition role to an existing account (never oneself, never a platform administrator); one workflow role per person in a real jurisdiction; idempotent; dryRun; audited |  | 200 201 403 404 409 422 | [transition-admin.ts](../../../services/core-api/src/modules/transition-admin.ts) |
+| POST | `/v1/transition/admin/jurisdictions/{code}/members/revoke` | Revoke a Transition role (not one's own); recorded decisions keep their actor |  | 200 403 404 | [transition-admin.ts](../../../services/core-api/src/modules/transition-admin.ts) |
+| POST | `/v1/transition/admin/jurisdictions/{code}/systems` | Register an electricity system (reporting boundary); id prefixed by the jurisdiction code; idempotent; dryRun; audited |  | 200 201 400 403 404 409 422 | [transition-admin.ts](../../../services/core-api/src/modules/transition-admin.ts) |
+| POST | `/v1/transition/admin/jurisdictions/{code}/update` | Update name, retention or hosting note; demonstration status only while the jurisdiction holds no datasets |  | 200 403 404 409 | [transition-admin.ts](../../../services/core-api/src/modules/transition-admin.ts) |
+| POST | `/v1/transition/admin/regional-analysts` | Grant regional-analyst access (published, opted-in data only) with a regional institution; never oneself; idempotent; audited |  | 200 201 403 409 422 | [transition-admin.ts](../../../services/core-api/src/modules/transition-admin.ts) |
+| POST | `/v1/transition/admin/regional-analysts/revoke` | Revoke regional-analyst access (not one's own) |  | 200 403 404 | [transition-admin.ts](../../../services/core-api/src/modules/transition-admin.ts) |
+| POST | `/v1/transition/admin/systems/{id}/remove` | Remove a system that no data refers to (dryRun=1 to check) |  | 200 403 404 409 | [transition-admin.ts](../../../services/core-api/src/modules/transition-admin.ts) |
+| POST | `/v1/transition/admin/systems/{id}/update` | Correct a system name; the boundary note only while no data refers to the system |  | 200 403 404 409 | [transition-admin.ts](../../../services/core-api/src/modules/transition-admin.ts) |
 | GET | `/v1/transition/jurisdictions/{code}/dashboard` | Country dashboard from PUBLISHED data: indicators with numerator, denominator, method and a coverage structure (complete, partial, unavailable); annual or monthly period (annual derived from twelve months only when complete; stocks never summed); trend; data basis | period?, systems? | 200 400 404 | [transition.ts](../../../services/core-api/src/modules/transition.ts) |
 | POST | `/v1/transition/jurisdictions/{code}/method-decisions` | Record an institution's approval or withdrawal of a definition or factor (reviewer or publisher); takes effect only when confirmed by a different publisher |  | 201 400 403 404 409 | [transition.ts](../../../services/core-api/src/modules/transition.ts) |
 | GET | `/v1/transition/jurisdictions/{code}/methods` | Global definitions and factors with THIS jurisdiction's confirmed approval status for a period, and its append-only decision record (approval never carries over between countries) | period? | 200 404 | [transition.ts](../../../services/core-api/src/modules/transition.ts) |

@@ -1,11 +1,11 @@
-# Tropos Transition: jurisdiction onboarding checklist (Phase C.4.3)
+# Tropos Transition: jurisdiction onboarding checklist (Phase C.4.3, updated C.5.2)
 
 **What this is.** A reusable checklist for bringing one jurisdiction into Tropos Transition for an institutional pilot.
 
 **What it is not.** It records no agreement and grants no access. Every "Owner" below is a role to be confirmed with the institutions concerned, not an assumption about who holds it.
 
 **Legend for "How today":**
-- **API/UI:** a supported product path exists.
+- **API/UI:** a supported product path exists. Since C.5.2 the onboarding API (`/v1/transition/admin/*`, platform administrators only) and the Transition **Onboarding** section cover jurisdictions, agencies, systems and roles, with Check (dry run) and Apply.
 - **Developer:** needs SQL or a code change by a developer, reviewed and audited.
 - **Manual:** outside the software (agreements, letters, meetings).
 
@@ -22,9 +22,9 @@
 
 | # | Item | Owner | How today | Done |
 |---|---|---|---|---|
-| B1 | Jurisdiction code (ISO 3166-1 alpha-2), name, and "demonstration" or "real" flag. A real jurisdiction can never hold synthetic data | REAP with the ministry | **Developer**: `transition_jurisdictions` row (no admin API) | ☐ |
-| B2 | Participating agencies (statistics office, utility, regulator, energy ministry, licensing authority) | Ministry | **Developer**: `transition_agencies` | ☐ |
-| B3 | Electricity systems: one per separately operated grid or island. Name, boundary note, isolated or interconnected. For Grenada the seeded `GD-MAIN`, `GD-CARRIACOU` and `GD-PM` are **synthetic** and must be confirmed | Utility; regulator | **Developer**: `transition_systems` | ☐ |
+| B1 | Jurisdiction code (ISO 3166-1 alpha-2), name, and "demonstration" or "real" flag. A real jurisdiction can never hold synthetic data | REAP with the ministry | **API/UI (C.5.2)**: `POST /v1/transition/admin/jurisdictions`; the status must be stated, and a real code must be in the territory registry; the status is fixed once data exists | ☐ |
+| B2 | Participating agencies (statistics office, utility, regulator, energy ministry, licensing authority) | Ministry | **API/UI (C.5.2)**: `POST /v1/transition/admin/jurisdictions/{code}/agencies` | ☐ |
+| B3 | Electricity systems: one per separately operated grid or island. Name, boundary note, isolated or interconnected. For Grenada the seeded `GD-MAIN`, `GD-CARRIACOU` and `GD-PM` are **synthetic** and must be confirmed | Utility; regulator | **API/UI (C.5.2)**: `POST …/systems`; the boundary is fixed once data refers to the system; unused systems can be removed. **The boundary itself must still be confirmed by the institutions** | ☐ |
 | B4 | Reporting period convention: calendar year or fiscal year; monthly where available | Statistics office | Manual. The code assumes calendar months and years | ☐ |
 | B5 | Units and conventions: net generation (MWh), capacity in MW AC (DC kept separately), storage MW and MWh, diesel in litres, EV stock at period end | Utility; statistics office | Built into the templates (`/templates/:scope`) | ☐ |
 | B6 | Time zone and language | Ministry | Configuration (territory registry) | ☐ |
@@ -33,11 +33,11 @@
 
 | # | Item | How today | Done |
 |---|---|---|---|
-| C1 | Contributors, per agency: may submit only for their own agency and jurisdiction | **Developer**: `transition_members` (no invitation flow for Transition roles yet) | ☐ |
-| C2 | Reviewers: review or return. They may not act on their own submission, and the reviewer of a dataset may not also approve it (enforced in the API and the database) | Developer, as C1 | ☐ |
-| C3 | Publishers: approve, then publish. They may not act on their own submission. Approval and review are always by different people, so every release involves at least the contributor, a reviewer and a different approver | Developer, as C1 | ☐ |
-| C4 | Viewers (read-only, published data only) | Developer, as C1 | ☐ |
-| C5 | Regional analysts: published, opted-in data only, never row-level | **Developer**: `transition_regional_members` | ☐ |
+| C1 | Contributors, per agency: may submit only for their own agency and jurisdiction | **API/UI (C.5.2)**: `POST …/members` for an existing Tropos account (never oneself, never a platform administrator). The person still needs a Tropos account first (no Transition invitation yet) | ☐ |
+| C2 | Reviewers: review or return. They may not act on their own submission, and the reviewer of a dataset may not also approve it (enforced in the API and the database) | API/UI (C.5.2). In a **real** jurisdiction one person holds at most one of contributor, reviewer and publisher (API and database) | ☐ |
+| C3 | Publishers: approve, then publish. They may not act on their own submission. Approval and review are always by different people, so every release involves at least the contributor, a reviewer and a different approver | API/UI (C.5.2). In a **real** jurisdiction one person holds at most one of contributor, reviewer and publisher (API and database) | ☐ |
+| C4 | Viewers (read-only, published data only) | API/UI (C.5.2). In a **real** jurisdiction one person holds at most one of contributor, reviewer and publisher (API and database) | ☐ |
+| C5 | Regional analysts: published, opted-in data only, never row-level | **API (C.5.2)**: `POST /v1/transition/admin/regional-analysts` with a regional institution | ☐ |
 | C6 | At least two distinct people for review and publication, or the workflow cannot complete | Manual | ☐ |
 
 ## D. Data ownership, sources and methods
@@ -67,8 +67,11 @@
 | F4 | Correction rehearsal: a correction creates a new version; the earlier release stays reproducible | ☐ |
 | F5 | Backup and restore rehearsal in the target environment | ☐ |
 
-## Gaps that need a developer today
+## Software status after C.5.2
 
-- **No administration API or CLI** for jurisdictions, agencies, systems or Transition members (B1–B3, C1–C5): each onboarding needs reviewed SQL. Estimate: 3–5 days for an audited admin API with separation-of-duties checks, plus 1–2 days of UI.
-- **No invitation flow** for Transition roles: the Core invitation flow covers organisation roles, not jurisdiction memberships.
-- **Calendar periods only.** Fiscal-year reporting would need a period convention per jurisdiction.
+| Done in software (tested) | Still needed |
+|---|---|
+| Jurisdiction, agency, system and role configuration through the API and the Onboarding section, with dry run, idempotent repeats, audit records and clear refusals | **Institutional:** the mandate, agreements, data-protection review, confirmed boundaries, methodology approval and a national emission factor (A1–A3, B3 content, D2–D3) |
+| History protection: demonstration status, used boundaries and used systems cannot change (API and database triggers) | **Software:** an invitation flow for Transition-only people. Today a Tropos account must exist first; creating one for an institution's staff still needs the platform's account process. Estimate 2–3 days |
+| Separation of duties in real jurisdictions; no self-grant; platform administrators cannot hold institutional roles | **Software:** fiscal-year reporting convention (calendar periods only); about 2–4 days |
+| Software readiness checks per jurisdiction (agencies, systems, roles, distinct reviewer and publisher) | **Software:** retiring a used system (only unused systems can be removed); about 1–2 days |

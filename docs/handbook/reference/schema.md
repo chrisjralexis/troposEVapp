@@ -7,7 +7,7 @@
 
 **Row-level security (RLS):** every request transaction switches to the non-owner role `tropos_app` (`SET LOCAL ROLE`) with the caller's tenant list and user id set (services/core-api/src/db/db.ts); the owner role is used for migrations and the reviewed `db.sys()` paths. "RLS" below lists each table's policies; tables without RLS hold no customer data or are reachable only through reviewed privileged paths (docs/security/privileged-paths.json).
 
-**Tables:** 95. **Migrations:** 43.
+**Tables:** 95. **Migrations:** 44.
 
 ## Contents
 
@@ -32,8 +32,10 @@ Created in `0027_transition` · RLS: off
 | `jurisdiction` | text | yes |  |  |
 | `name` | text |  |  |  |
 | `kind` | text |  |  |  |
+| `created_at` | timestamp with time zone | yes |  |  |
+| `created_by` | text | yes |  |  |
 
-**Keys:** FK FOREIGN KEY (jurisdiction) REFERENCES transition_jurisdictions(code); PK PRIMARY KEY (id); unique UNIQUE (id, jurisdiction); unique index transition_agencies_id_jurisdiction
+**Keys:** FK FOREIGN KEY (created_by) REFERENCES users(id); FK FOREIGN KEY (jurisdiction) REFERENCES transition_jurisdictions(code); PK PRIMARY KEY (id); unique UNIQUE (id, jurisdiction); unique index transition_agencies_id_jurisdiction
 
 **Checks:** ((kind = ANY (ARRAY['ministry'::text, 'utility'::text, 'regulator'::text, 'statistics'::text, 'developer'::text, 'regional'::text])))
 
@@ -71,7 +73,7 @@ Created in `0027_transition` · RLS: transition_datasets_insert (INSERT), transi
 
 Tropos Transition countries; regional_opt_in is the country's own sharing decision. Separate from commercial tenants.
 
-Created in `0027_transition` · RLS: off
+Created in `0027_transition` · RLS: off · Triggers: transition_jurisdiction_guard → transition_jurisdiction_guard()
 
 | Column | Type | Null | Default | Description |
 |---|---|:-:|---|---|
@@ -84,8 +86,10 @@ Created in `0027_transition` · RLS: off
 | `opt_in_decided_by` | text | yes |  |  |
 | `opt_in_decided_at` | timestamp with time zone | yes |  |  |
 | `demonstration` | boolean |  | `false` |  |
+| `created_at` | timestamp with time zone | yes |  |  |
+| `created_by` | text | yes |  | Platform administrator who onboarded the jurisdiction (null for seeded demonstration data) |
 
-**Keys:** FK FOREIGN KEY (opt_in_decided_by) REFERENCES users(id); PK PRIMARY KEY (code)
+**Keys:** FK FOREIGN KEY (created_by) REFERENCES users(id); FK FOREIGN KEY (opt_in_decided_by) REFERENCES users(id); PK PRIMARY KEY (code)
 
 **Checks:** ((code ~ '^[A-Z]{2}$'::text)); (((retention_years >= 1) AND (retention_years <= 100)))
 
@@ -107,7 +111,7 @@ Created in `0030_transition_release_integrity` · RLS: transition_legacy_read (S
 
 Per-jurisdiction roles: viewer, contributor (per agency), reviewer, publisher. Separation of duties is enforced in the database.
 
-Created in `0027_transition` · RLS: transition_members_own (SELECT)
+Created in `0027_transition` · RLS: transition_members_own (SELECT) · Triggers: transition_member_guard → transition_member_guard()
 
 | Column | Type | Null | Default | Description |
 |---|---|:-:|---|---|
@@ -116,8 +120,9 @@ Created in `0027_transition` · RLS: transition_members_own (SELECT)
 | `agency_id` | text |  |  |  |
 | `role` | text |  |  |  |
 | `created_at` | timestamp with time zone |  | `now()` |  |
+| `granted_by` | text | yes |  | Platform administrator who granted the role through the onboarding API (null for seeded data) |
 
-**Keys:** FK FOREIGN KEY (agency_id) REFERENCES transition_agencies(id); FK FOREIGN KEY (agency_id, jurisdiction) REFERENCES transition_agencies(id, jurisdiction); FK FOREIGN KEY (jurisdiction) REFERENCES transition_jurisdictions(code); FK FOREIGN KEY (user_id) REFERENCES users(id); PK PRIMARY KEY (user_id, jurisdiction, role)
+**Keys:** FK FOREIGN KEY (agency_id) REFERENCES transition_agencies(id); FK FOREIGN KEY (agency_id, jurisdiction) REFERENCES transition_agencies(id, jurisdiction); FK FOREIGN KEY (granted_by) REFERENCES users(id); FK FOREIGN KEY (jurisdiction) REFERENCES transition_jurisdictions(code); FK FOREIGN KEY (user_id) REFERENCES users(id); PK PRIMARY KEY (user_id, jurisdiction, role)
 
 **Checks:** ((role = ANY (ARRAY['viewer'::text, 'contributor'::text, 'reviewer'::text, 'publisher'::text])))
 
@@ -350,7 +355,7 @@ Created in `0027_transition` · RLS: transition_reviews_insert (INSERT), transit
 
 Electricity-system boundaries inside a jurisdiction (e.g. Grenada main grid, Carriacou, Petite Martinique).
 
-Created in `0027_transition` · RLS: off
+Created in `0027_transition` · RLS: off · Triggers: transition_system_guard → transition_system_guard()
 
 | Column | Type | Null | Default | Description |
 |---|---|:-:|---|---|
@@ -358,8 +363,10 @@ Created in `0027_transition` · RLS: off
 | `jurisdiction` | text |  |  |  |
 | `name` | text |  |  |  |
 | `boundary_note` | text |  |  |  |
+| `created_at` | timestamp with time zone | yes |  |  |
+| `created_by` | text | yes |  |  |
 
-**Keys:** FK FOREIGN KEY (jurisdiction) REFERENCES transition_jurisdictions(code); PK PRIMARY KEY (id); unique UNIQUE (id, jurisdiction); unique index transition_systems_id_jurisdiction
+**Keys:** FK FOREIGN KEY (created_by) REFERENCES users(id); FK FOREIGN KEY (jurisdiction) REFERENCES transition_jurisdictions(code); PK PRIMARY KEY (id); unique UNIQUE (id, jurisdiction); unique index transition_systems_id_jurisdiction
 
 **Checks:** ((id ~ '^[A-Z]{2}-[A-Z0-9_]+$'::text))
 

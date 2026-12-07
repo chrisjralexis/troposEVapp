@@ -319,3 +319,31 @@ test('C.4 MRV-02/03: an incomplete year shows "at least" subtotals with the miss
   await expect(note).toContainText('Renewable generation share: insufficient information');
   await expect(note).not.toContainText('Comparable: every indicator');
 });
+
+test('C.5.2 onboarding: a platform administrator sees only Onboarding; Check validates without writing; Apply creates; errors are explained', async ({ page }) => {
+  await page.goto(`${BASE}/?as=${encodeURIComponent('admin@example.invalid')}#/onboarding`);
+  await expect(page.getByRole('heading', { name: 'Jurisdiction onboarding' })).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText('Platform administrator · onboarding only')).toBeVisible();
+  const nav = page.getByRole('navigation', { name: 'Sections' });
+  await expect(nav.getByRole('link')).toHaveText(['Onboarding']); // no country data, no regional view
+  const table = page.getByRole('region', { name: 'Jurisdictions' });
+  await expect(table.getByRole('row').filter({ has: page.getByRole('cell', { name: 'GD', exact: true }) })).toContainText('DEMONSTRATION');
+  // The status must be chosen: Core refuses a jurisdiction without it.
+  const add = page.getByRole('region', { name: 'Add a jurisdiction' }).or(page.locator('section', { has: page.getByRole('heading', { name: 'Add a jurisdiction' }) }));
+  await add.getByLabel('Code (ISO 3166-1 alpha-2)').fill('XE');
+  await add.getByLabel('Name').fill('Island E (fictional demonstration, e2e)');
+  await add.getByRole('button', { name: 'Apply' }).click();
+  await expect(add.getByRole('alert')).toContainText(/validation failed|demonstration/i);
+  await add.getByLabel('Demonstration (synthetic data only)').check();
+  await add.getByRole('button', { name: 'Check' }).click();
+  await expect(add.getByRole('status')).toContainText('Check passed: would be created (nothing written)');
+  await expect(table.getByRole('row').filter({ has: page.getByRole('cell', { name: 'XE', exact: true }) })).toHaveCount(0);
+  await add.getByRole('button', { name: 'Apply' }).click();
+  await expect(add.getByRole('status')).toContainText('created');
+  await expect(table.getByRole('row').filter({ has: page.getByRole('cell', { name: 'XE', exact: true }) })).toBeVisible();
+  await table.getByRole('row').filter({ has: page.getByRole('cell', { name: 'XE', exact: true }) }).getByRole('button', { name: 'Open' }).click();
+  await expect(page.getByRole('heading', { name: 'XE: configuration' })).toBeVisible();
+  await expect(page.getByRole('list', { name: 'Software readiness checks' })).toContainText('✗ At least one participating agency');
+  const r = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
+  expect(r.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical').map((v) => v.id)).toEqual([]);
+});
