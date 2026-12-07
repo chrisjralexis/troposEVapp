@@ -7,11 +7,11 @@
 
 **Row-level security (RLS):** every request transaction switches to the non-owner role `tropos_app` (`SET LOCAL ROLE`) with the caller's tenant list and user id set (services/core-api/src/db/db.ts); the owner role is used for migrations and the reviewed `db.sys()` paths. "RLS" below lists each table's policies; tables without RLS hold no customer data or are reachable only through reviewed privileged paths (docs/security/privileged-paths.json).
 
-**Tables:** 99. **Migrations:** 47.
+**Tables:** 100. **Migrations:** 48.
 
 ## Contents
 
-- **Tropos Transition:** [`transition_agencies`](#transition_agencies), [`transition_datasets`](#transition_datasets), [`transition_jurisdictions`](#transition_jurisdictions), [`transition_legacy_releases`](#transition_legacy_releases), [`transition_members`](#transition_members), [`transition_method_confirmations`](#transition_method_confirmations), [`transition_method_decisions`](#transition_method_decisions), [`transition_ndc_targets`](#transition_ndc_targets), [`transition_observations`](#transition_observations), [`transition_policy_items`](#transition_policy_items), [`transition_projects`](#transition_projects), [`transition_regional_members`](#transition_regional_members), [`transition_releases`](#transition_releases), [`transition_reviews`](#transition_reviews), [`transition_systems`](#transition_systems)
+- **Tropos Transition:** [`transition_agencies`](#transition_agencies), [`transition_datasets`](#transition_datasets), [`transition_invitations`](#transition_invitations), [`transition_jurisdictions`](#transition_jurisdictions), [`transition_legacy_releases`](#transition_legacy_releases), [`transition_members`](#transition_members), [`transition_method_confirmations`](#transition_method_confirmations), [`transition_method_decisions`](#transition_method_decisions), [`transition_ndc_targets`](#transition_ndc_targets), [`transition_observations`](#transition_observations), [`transition_policy_items`](#transition_policy_items), [`transition_projects`](#transition_projects), [`transition_regional_members`](#transition_regional_members), [`transition_releases`](#transition_releases), [`transition_reviews`](#transition_reviews), [`transition_systems`](#transition_systems)
 - **Payments, wallet and money:** [`ledger_entries`](#ledger_entries), [`payment_disputes`](#payment_disputes), [`payment_operations`](#payment_operations), [`payment_recon_cases`](#payment_recon_cases), [`payment_recon_events`](#payment_recon_events), [`payment_webhooks`](#payment_webhooks), [`payments`](#payments), [`receipt_sequences`](#receipt_sequences), [`refunds`](#refunds), [`site_agreements`](#site_agreements), [`subscription_limits`](#subscription_limits), [`subscriptions`](#subscriptions), [`tariff_versions`](#tariff_versions), [`usage_snapshots`](#usage_snapshots), [`wallets`](#wallets)
 - **Charging and vehicles:** [`charger_commands`](#charger_commands), [`chargers`](#chargers), [`charging_plans`](#charging_plans), [`charging_sessions`](#charging_sessions), [`connectors`](#connectors), [`consents`](#consents), [`csms_messages`](#csms_messages), [`csms_transactions`](#csms_transactions), [`depots`](#depots), [`driver_favourites`](#driver_favourites), [`session_meter_values`](#session_meter_values), [`sites`](#sites), [`vehicle_assignments`](#vehicle_assignments), [`vehicle_telemetry`](#vehicle_telemetry), [`vehicles`](#vehicles)
 - **Energy and maintenance:** [`alarms`](#alarms), [`device_readings`](#device_readings), [`documents`](#documents), [`energy_devices`](#energy_devices), [`energy_intervals`](#energy_intervals), [`energy_sites`](#energy_sites), [`inspection_findings`](#inspection_findings), [`inspections`](#inspections), [`integration_connections`](#integration_connections), [`maintenance_plans`](#maintenance_plans), [`portfolios`](#portfolios), [`report_acknowledgements`](#report_acknowledgements), [`report_schedules`](#report_schedules), [`telemetry_raw`](#telemetry_raw), [`warranty_claims`](#warranty_claims), [`work_orders`](#work_orders)
@@ -68,6 +68,32 @@ Created in `0027_transition` · RLS: transition_datasets_insert (INSERT), transi
 **Keys:** FK FOREIGN KEY (agency_id) REFERENCES transition_agencies(id); FK FOREIGN KEY (agency_id, jurisdiction) REFERENCES transition_agencies(id, jurisdiction); FK FOREIGN KEY (jurisdiction) REFERENCES transition_jurisdictions(code); FK FOREIGN KEY (submitted_by) REFERENCES users(id); FK FOREIGN KEY (supersedes_id) REFERENCES transition_datasets(id); PK PRIMARY KEY (id); unique UNIQUE (id, jurisdiction); unique UNIQUE (series_key, version); unique index transition_datasets_id_jurisdiction; unique index transition_datasets_series_key_version_key; unique index transition_one_published_per_series (partial: (state = 'published'::text))
 
 **Checks:** ((kind = ANY (ARRAY['generation'::text, 'capacity'::text, 'projects'::text, 'ndc'::text, 'ev'::text, 'policy'::text]))); ((period_label ~ '^\d{4}(-\d{2})?$'::text)); ((period_label ~ '^\d{4}(-(0[1-9]\|1[0-2]))?$'::text)); ((series_key = ((((jurisdiction \|\| '\|'::text) \|\| kind) \|\| '\|'::text) \|\| period_label))); ((state = ANY (ARRAY['submitted'::text, 'validated'::text, 'returned'::text, 'reviewed'::text, 'approved'::text, 'published'::text, 'superseded'::text]))); ((version >= 1))
+
+### transition_invitations
+
+_No description yet: add a COMMENT ON TABLE in a new migration._
+
+Created in `0048_transition_invitations` · RLS: off
+
+| Column | Type | Null | Default | Description |
+|---|---|:-:|---|---|
+| `id` | text |  |  |  |
+| `jurisdiction` | text |  |  |  |
+| `agency_id` | text |  |  |  |
+| `email` | text |  |  |  |
+| `role` | text |  |  |  |
+| `token_hash` | text |  |  |  |
+| `invited_by` | text |  |  |  |
+| `expires_at` | timestamp with time zone |  |  |  |
+| `accepted_at` | timestamp with time zone | yes |  |  |
+| `accepted_user_id` | text | yes |  |  |
+| `revoked_at` | timestamp with time zone | yes |  |  |
+| `revoked_by` | text | yes |  |  |
+| `created_at` | timestamp with time zone |  |  |  |
+
+**Keys:** FK FOREIGN KEY (accepted_user_id) REFERENCES users(id); FK FOREIGN KEY (agency_id) REFERENCES transition_agencies(id); FK FOREIGN KEY (invited_by) REFERENCES users(id); FK FOREIGN KEY (jurisdiction) REFERENCES transition_jurisdictions(code); FK FOREIGN KEY (revoked_by) REFERENCES users(id); PK PRIMARY KEY (id); unique UNIQUE (token_hash); unique index transition_invitations_pending (partial: ((accepted_at IS NULL) AND (revoked_at IS NULL))); unique index transition_invitations_token_hash_key
+
+**Checks:** (((accepted_at IS NULL) OR (revoked_at IS NULL))); ((role = ANY (ARRAY['viewer'::text, 'contributor'::text, 'reviewer'::text, 'publisher'::text])))
 
 ### transition_jurisdictions
 

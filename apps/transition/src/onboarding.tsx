@@ -14,8 +14,10 @@ function useAction(client: Client, onDone: () => void) {
   const run = async (path: string, body: Record<string, unknown>, dryRun: boolean) => {
     setBusy(true); setResult(null);
     try {
-      const r = await client.request<{ action: string; dryRun: boolean; note?: string }>('POST', path, { ...body, dryRun });
-      setResult({ tone: 'ok', text: `${r.dryRun ? 'Check passed: would be ' : ''}${r.action}${r.dryRun ? ' (nothing written)' : ''}.${r.note ? ` ${r.note}` : ''}` });
+      const r = await client.request<{ action: string; dryRun: boolean; note?: string; token?: string; expiresAt?: string }>('POST', path, { ...body, dryRun });
+      // C.6.2: outside production the API returns an invitation's single-use token; show the acceptance link for testers.
+      const link = r.token ? ` Sandbox acceptance link (single use, expires ${r.expiresAt?.slice(0, 10) ?? 'in 7 days'}): ${location.origin}/?invite=${r.token}` : '';
+      setResult({ tone: 'ok', text: `${r.dryRun ? 'Check passed: would be ' : ''}${r.action}${r.dryRun ? ' (nothing written)' : ''}.${r.note ? ` ${r.note}` : ''}${link}` });
       if (!r.dryRun) onDone();
     } catch (e) {
       setResult({ tone: 'warn', text: (e as Error).message || 'The request failed.' });
@@ -41,8 +43,14 @@ export function Onboarding({ client, load }: { client: Client; load: <T>(path: s
   const list = load<{ data: any[] }>('/v1/transition/admin/jurisdictions');
   const [sel, setSel] = useState<string>('');
   const detail = load<any>(sel ? `/v1/transition/admin/jurisdictions/${sel}` : '');
-  const refresh = () => { list.reload?.(); detail.reload?.(); };
-  const jur = useAction(client, refresh), ag = useAction(client, refresh), sy = useAction(client, refresh), mem = useAction(client, refresh);
+  const invs = load<{ data: any[] }>(sel ? `/v1/transition/admin/jurisdictions/${sel}/invitations` : '');
+  const refresh = () => { list.reload?.(); detail.reload?.(); invs.reload?.(); };
+  const jur = useAction(client, refresh), ag = useAction(client, refresh), sy = useAction(client, refresh), mem = useAction(client, refresh), inv = useAction(client, refresh);
+  const [vf, setVf] = useState({ email: '', agencyId: '', role: 'viewer' });
+  const revoke = async (id: string) => {
+    if (!window.confirm('Revoke this invitation? The link stops working immediately.')) return;
+    try { await client.request('POST', `/v1/transition/admin/invitations/${id}/revoke`, {}); refresh(); } catch (e) { window.alert((e as Error).message); }
+  };
   const [jf, setJf] = useState({ code: '', name: '', demonstration: '' as '' | 'yes' | 'no' });
   const [af, setAf] = useState({ id: '', name: '', kind: 'ministry' });
   const [sf, setSf] = useState({ id: '', name: '', boundaryNote: '' });
@@ -110,10 +118,58 @@ export function Onboarding({ client, load }: { client: Client; load: <T>(path: s
               </div>
               <p className="sub">{detail.data.demonstration ? 'Demonstration: one person may hold several workflow roles.' : 'Real jurisdiction: one person holds at most one of contributor, reviewer and publisher.'}</p>
               <Buttons busy={mem.busy} onRun={(d) => mem.run(`/v1/transition/admin/jurisdictions/${sel}/members`, mf, d)} /><Feedback r={mem.result} />
+              <h3>Invite a person (no Tropos account needed)</h3>
+              <p className="sub">The person receives a single-use link valid for 7 days and gets exactly this role, for this agency, in {sel} only. They do not become a member of any commercial organisation. Platform administrators cannot be invited.</p>
+              <div className="row" style={{ alignItems: 'flex-end' }}>
+                <label>E-mail<input type="email" value={vf.email} onChange={(e) => setVf({ ...vf, email: e.target.value })} /></label>
+                <label>Agency<select value={vf.agencyId} onChange={(e) => setVf({ ...vf, agencyId: e.target.value })}><option value="">Choose…</option>{detail.data.agencies.map((a: any) => <option key={a.id} value={a.id}>{a.name}</option>)}</select></label>
+                <label>Role<select value={vf.role} onChange={(e) => setVf({ ...vf, role: e.target.value })}>{['viewer', 'contributor', 'reviewer', 'publisher'].map((r) => <option key={r}>{r}</option>)}</select></label>
+              </div>
+              <Buttons busy={inv.busy} onRun={(d) => inv.run(`/v1/transition/admin/jurisdictions/${sel}/invitations`, vf, d)} /><Feedback r={inv.result} />
+              {invs.data?.data.length ? (
+                <div className="table-scroll" tabIndex={0} role="region" aria-label="Invitations"><table>
+                  <thead><tr><th>E-mail</th><th>Role</th><th>Agency</th><th>State</th><th>Expires</th><th /></tr></thead>
+                  <tbody>{invs.data.data.map((x: any) => (
+                    <tr key={x.id}><td>{x.email}</td><td>{x.role}</td><td>{x.agencyName}</td><td>{x.state}</td><td>{x.expiresAt?.slice(0, 10)}</td>
+                      <td>{x.state === 'pending' ? <button type="button" onClick={() => void revoke(x.id)}>Revoke</button> : null}</td></tr>))}</tbody>
+                </table></div>
+              ) : <p className="sub">{invs.error ? `Invitations could not be loaded: ${invs.error}` : 'No invitations yet.'}</p>}
             </>
           )}
         </section>
       ) : null}
     </>
+  );
+}
+
+/** C.6.2: accept an institutional invitation from its link (/?invite=<token>). In development the API signs the person
+ *  in; with an identity provider they must be signed in as the invited person first (the API checks the e-mail). */
+export function AcceptInvitation({ api, token, bearer, onSignedIn, signInRequired }: { api: string; token: string; bearer: string | null; onSignedIn: (t: string | null) => void; signInRequired: boolean }) {
+  const [name, setName] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<Result>(null);
+  const accept = async () => {
+    setBusy(true); setResult(null);
+    try {
+      const r = await fetch(`${api}/v1/transition/invitations/accept`, { method: 'POST', headers: { 'content-type': 'application/json', ...(bearer ? { authorization: `Bearer ${bearer}` } : {}) }, body: JSON.stringify({ token, displayName: name.trim() }) });
+      const b = await r.json().catch(() => ({}));
+      if (!r.ok) { setResult({ tone: 'warn', text: b?.error?.message ?? 'The invitation could not be accepted.' }); return; }
+      history.replaceState(null, '', '/');
+      setResult({ tone: 'ok', text: `Accepted: you are now a ${b.role} for ${b.jurisdiction}.` });
+      onSignedIn(b.token ?? null);
+    } finally { setBusy(false); }
+  };
+  return (
+    <main className="tt-main"><section className="card" aria-labelledby="inv-h">
+      <h2 id="inv-h">Accept your Tropos Transition invitation</h2>
+      <p className="sub">This link works once. It gives you the role your institution's administrator chose, in one jurisdiction only.</p>
+      {signInRequired ? <p className="banner" role="alert">Sign in with your organisation's account first, as the person this invitation was sent to, then open the link again.</p> : (
+        <>
+          <label>Your name, as colleagues should see it<input value={name} onChange={(e) => setName(e.target.value)} maxLength={80} /></label>
+          <div className="row" style={{ marginTop: 8 }}><button type="button" disabled={busy || name.trim().length < 2} onClick={() => void accept()}>Accept invitation</button></div>
+        </>
+      )}
+      <Feedback r={result} />
+    </section></main>
   );
 }

@@ -23,7 +23,7 @@ TOKEN=$(curl -s -X POST localhost:4000/v1/auth/dev-login -H "content-type: appli
 curl -s localhost:4000/v1/sites -H "authorization: Bearer $TOKEN" | jq '.[0] | {id, name}'
 ```
 
-**Operations:** 256.
+**Operations:** 260.
 
 ## System and identity (20)
 
@@ -50,14 +50,17 @@ curl -s localhost:4000/v1/sites -H "authorization: Bearer $TOKEN" | jq '.[0] | {
 | POST | `/v1/me/privacy` | Acknowledge the current privacy notice and/or update preferences (product updates, research contact, notification categories). Audited without personal content |  | 200 400 | [privacy.ts](../../../services/core-api/src/modules/privacy.ts) |
 | GET | `/v1/meta` *(public)* | Environment, simulation flags and notices |  | 200 | [system.ts](../../../services/core-api/src/modules/system.ts) |
 
-## Tropos Transition (37)
+## Tropos Transition (41)
 
 | Method | Path | Purpose | Query | Responses | Implemented in |
 |---|---|---|---|---|---|
+| POST | `/v1/transition/admin/invitations/{id}/revoke` | Revoke a pending institutional invitation (platform admin; accepted invitations are not revoked: revoke the role instead) |  | 200 404 409 | [transition-admin.ts](../../../services/core-api/src/modules/transition-admin.ts) |
 | GET | `/v1/transition/admin/jurisdictions` | C.5.2 onboarding (platform administrators only): every jurisdiction with counts and what is locked by existing data |  | 200 403 | [transition-admin.ts](../../../services/core-api/src/modules/transition-admin.ts) |
 | POST | `/v1/transition/admin/jurisdictions` | Onboard a jurisdiction; demonstration status must be stated; real codes must be in the territory registry; idempotent; dryRun; audited |  | 200 201 400 403 409 422 | [transition-admin.ts](../../../services/core-api/src/modules/transition-admin.ts) |
 | GET | `/v1/transition/admin/jurisdictions/{code}` | One jurisdiction: agencies, systems (with in-use flag), role holders and software readiness checks (institutional requirements are outside Tropos) |  | 200 403 404 | [transition-admin.ts](../../../services/core-api/src/modules/transition-admin.ts) |
 | POST | `/v1/transition/admin/jurisdictions/{code}/agencies` | Register a participating agency of the jurisdiction; idempotent; dryRun; audited |  | 200 201 400 403 404 409 422 | [transition-admin.ts](../../../services/core-api/src/modules/transition-admin.ts) |
+| GET | `/v1/transition/admin/jurisdictions/{code}/invitations` | Institutional invitations of a jurisdiction with state (pending, accepted, revoked, expired); tokens are never listed (platform admin; C.6.2) |  | 200 403 | [transition-admin.ts](../../../services/core-api/src/modules/transition-admin.ts) |
+| POST | `/v1/transition/admin/jurisdictions/{code}/invitations` | Invite a person by e-mail to one Transition role for one agency (platform admin; sandbox addresses only in dev; dryRun; separation of duties in real jurisdictions; single-use token returned outside production only) |  | 200 201 403 409 422 | [transition-admin.ts](../../../services/core-api/src/modules/transition-admin.ts) |
 | POST | `/v1/transition/admin/jurisdictions/{code}/members` | Grant a Transition role to an existing account (never oneself, never a platform administrator); one workflow role per person in a real jurisdiction; idempotent; dryRun; audited |  | 200 201 403 404 409 422 | [transition-admin.ts](../../../services/core-api/src/modules/transition-admin.ts) |
 | POST | `/v1/transition/admin/jurisdictions/{code}/members/revoke` | Revoke a Transition role (not one's own); recorded decisions keep their actor |  | 200 403 404 | [transition-admin.ts](../../../services/core-api/src/modules/transition-admin.ts) |
 | POST | `/v1/transition/admin/jurisdictions/{code}/systems` | Register an electricity system (reporting boundary); id prefixed by the jurisdiction code; idempotent; dryRun; audited |  | 200 201 400 403 404 409 422 | [transition-admin.ts](../../../services/core-api/src/modules/transition-admin.ts) |
@@ -68,6 +71,7 @@ curl -s localhost:4000/v1/sites -H "authorization: Bearer $TOKEN" | jq '.[0] | {
 | POST | `/v1/transition/admin/systems/{id}/update` | Correct a system name; the boundary note only while no data refers to the system |  | 200 403 404 409 | [transition-admin.ts](../../../services/core-api/src/modules/transition-admin.ts) |
 | GET | `/v1/transition/contributions/{id}` | One contribution with its aggregate payload and review history (contributor, reviewer, publisher) |  | 200 404 503 | [ecosystem-reporting.ts](../../../services/core-api/src/modules/ecosystem-reporting.ts) |
 | POST | `/v1/transition/contributions/{id}/decision` | Review, return (reason required) or accept a contribution; separation of duties; accepted is an institutional input, not a publication |  | 200 403 409 503 | [ecosystem-reporting.ts](../../../services/core-api/src/modules/ecosystem-reporting.ts) |
+| POST | `/v1/transition/invitations/accept` | Accept an institutional invitation by single-use token (OIDC: the invited, verified e-mail); creates a Transition-only account if needed with exactly the invited role |  | 201 403 409 422 | [transition-admin.ts](../../../services/core-api/src/modules/transition-admin.ts) |
 | GET | `/v1/transition/jurisdictions/{code}/contributions` | Contributions of a jurisdiction (contributor, reviewer, publisher) |  | 200 403 404 503 | [ecosystem-reporting.ts](../../../services/core-api/src/modules/ecosystem-reporting.ts) |
 | POST | `/v1/transition/jurisdictions/{code}/contributions` | Hand a contribution to the jurisdiction review (contributor, own agency); never published by Tropos |  | 201 403 409 422 503 | [ecosystem-reporting.ts](../../../services/core-api/src/modules/ecosystem-reporting.ts) |
 | POST | `/v1/transition/jurisdictions/{code}/contributions/preview` | Cross-product contribution preview (contributor; off unless CROSS_PRODUCT_REPORTING=on). Body: indicator, period YYYY (annual grid only; months are cells). Public sites only; distinct contributors; minimum 5 records, 3 organisations, 75% dominance (demonstration defaults); complementary and sticky suppression; checked against the grid release ledger (withheld_revision). Figures shown are recorded in the ledger; no contribution stored |  | 200 403 404 409 503 | [ecosystem-reporting.ts](../../../services/core-api/src/modules/ecosystem-reporting.ts) |

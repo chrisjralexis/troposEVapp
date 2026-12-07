@@ -1,4 +1,4 @@
-# Tropos Transition: jurisdiction onboarding checklist (Phase C.4.3, updated C.5.2)
+# Tropos Transition: jurisdiction onboarding checklist (Phase C.4.3, updated C.5.2 and C.6.2)
 
 **What this is.** A reusable checklist for bringing one jurisdiction into Tropos Transition for an institutional pilot.
 
@@ -33,7 +33,7 @@
 
 | # | Item | How today | Done |
 |---|---|---|---|
-| C1 | Contributors, per agency: may submit only for their own agency and jurisdiction | **API/UI (C.5.2)**: `POST …/members` for an existing Tropos account (never oneself, never a platform administrator). The person still needs a Tropos account first (no Transition invitation yet) | ☐ |
+| C1 | Contributors, per agency: may submit only for their own agency and jurisdiction | **API/UI**: `POST …/members` for an existing Tropos account (C.5.2), or **`POST …/invitations`** for anyone else (C.6.2). An invitation is a single-use link, valid 7 days, giving exactly one role for one agency in one jurisdiction. It creates a Transition-only account, never a commercial membership. Never for oneself, never for a platform administrator | ☐ |
 | C2 | Reviewers: review or return. They may not act on their own submission, and the reviewer of a dataset may not also approve it (enforced in the API and the database) | API/UI (C.5.2). In a **real** jurisdiction one person holds at most one of contributor, reviewer and publisher (API and database) | ☐ |
 | C3 | Publishers: approve, then publish. They may not act on their own submission. Approval and review are always by different people, so every release involves at least the contributor, a reviewer and a different approver | API/UI (C.5.2). In a **real** jurisdiction one person holds at most one of contributor, reviewer and publisher (API and database) | ☐ |
 | C4 | Viewers (read-only, published data only) | API/UI (C.5.2). In a **real** jurisdiction one person holds at most one of contributor, reviewer and publisher (API and database) | ☐ |
@@ -72,6 +72,15 @@
 | Done in software (tested) | Still needed |
 |---|---|
 | Jurisdiction, agency, system and role configuration through the API and the Onboarding section, with dry run, idempotent repeats, audit records and clear refusals | **Institutional:** the mandate, agreements, data-protection review, confirmed boundaries, methodology approval and a national emission factor (A1–A3, B3 content, D2–D3) |
-| History protection: demonstration status, used boundaries and used systems cannot change (API and database triggers) | **Software:** an invitation flow for Transition-only people. Today a Tropos account must exist first; creating one for an institution's staff still needs the platform's account process. Estimate 2–3 days |
+| History protection: demonstration status, used boundaries and used systems cannot change (API and database triggers) | ~~Invitation flow for Transition-only people~~ **Done in C.6.2** (API, Onboarding UI, acceptance screen, tests). With a production identity provider, the invited person signs in first and the e-mail must match (verified) |
 | Separation of duties in real jurisdictions; no self-grant; platform administrators cannot hold institutional roles | **Software:** fiscal-year reporting convention (calendar periods only); about 2–4 days |
 | Software readiness checks per jurisdiction (agencies, systems, roles, distinct reviewer and publisher) | **Software:** retiring a used system (only unused systems can be removed); about 1–2 days |
+
+## How to invite a person (C.6.2)
+
+1. A platform administrator opens Transition → **Onboarding** → the jurisdiction → **Invite a person**.
+2. Enter the e-mail, agency and role, then press **Check** (nothing is written) and **Apply**.
+3. In development and staging, the screen shows a single-use acceptance link (`/?invite=…`). In production the token is never returned: it must be delivered by e-mail. **E-mail delivery is not built** (external dependency).
+4. The person opens the link, gives their name and accepts. In an identity-provider deployment, they must be signed in as the invited address, and it must be verified.
+5. Invitations can be revoked until accepted. After acceptance, revoke the role instead (`…/members/revoke`).
+6. In a real jurisdiction, separation of duties is checked at invitation time and again at acceptance.

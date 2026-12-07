@@ -7,7 +7,7 @@
 |---|---|---|---|
 | C.6.0 | Cross-product reporting remediation (defects A, B, C; consent; concurrency) | **done** | Below |
 | C.6.1 | Operations workflows in the browser | **done** | Below |
-| C.6.2 | Transition institutional onboarding and invitations | pending | |
+| C.6.2 | Transition institutional onboarding and invitations | **done** | Below |
 | C.6.3 | Cross-product reporting interfaces | pending (allowed: C.6.0 passes) | |
 | C.6.4 | Commercial pilot readiness | pending | |
 | C.6.5 | UI/UX polish and comprehensive QA | pending | |
@@ -86,3 +86,30 @@ A further bug in my own fix was found and corrected before commit: charging ener
 | e2e `c6-operations.spec.ts` | 3 |
 | e2e `operations.spec.ts` and the QA sweep | 48, no regressions |
 | `npm run check` | Core 647 passed, 5 skipped |
+
+## C.6.2 evidence
+
+**What was built:**
+- Migration `0048_transition_invitations.sql`: hashed single-use tokens, one pending invitation per person, jurisdiction and role, and no app-role grant.
+- Routes: create (with `dryRun`), list and revoke (platform administrators only), plus public acceptance by token.
+
+**Rules enforced:**
+- Acceptance locks the row and re-checks expiry and revocation.
+- In OIDC deployments, the invited e-mail must be verified.
+- A platform administrator cannot accept, and nobody can invite themselves.
+- The agency must belong to the jurisdiction.
+- Sandbox addresses only in dev.
+- Separation of duties is checked at invitation and again at acceptance (0044 trigger).
+- Acceptance creates a Transition-only account, with no commercial membership.
+
+**UI:**
+- Onboarding → **Invite a person**, the invitation list, and revoke with confirmation.
+- An acceptance screen at `/?invite=<token>`.
+
+**Tests:**
+
+| Suite | Result |
+|---|---|
+| `c6-transition-invitations.test.ts` | 5 tests on PGlite and PostgreSQL: authority, concurrent single use, expiry, revocation, separation of duties at both points, isolation, application role denied |
+| e2e `transition.spec.ts` C.6.2 | Invite, accept in a fresh browser, one jurisdiction only, link refused on reuse, list shows accepted |
+| Transition e2e overall | 20 passed |

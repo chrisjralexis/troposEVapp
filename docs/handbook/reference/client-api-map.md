@@ -37,7 +37,7 @@
 | File | API paths |
 |---|---|
 | [`TransitionApp.tsx`](../../../apps/transition/src/TransitionApp.tsx) | `/v1/public-data/compare`<br>`/v1/public-data/profile`<br>`/v1/public-data/quality`<br>`/v1/public-data/sources`<br>`/v1/transition/jurisdictions/{…}`<br>`/v1/transition/jurisdictions/{…}/method-decisions`<br>`/v1/transition/jurisdictions/{…}/methods`<br>`/v1/transition/jurisdictions/{…}/ndc`<br>`/v1/transition/jurisdictions/{…}/quality`<br>`/v1/transition/jurisdictions/{…}/register`<br>`/v1/transition/jurisdictions/{…}/releases`<br>`/v1/transition/jurisdictions/{…}/report`<br>`/v1/transition/jurisdictions/{…}/series`<br>`/v1/transition/jurisdictions/{…}/templates/{…}`<br>`/v1/transition/me`<br>`/v1/transition/method-decisions/{…}/confirm`<br>`/v1/transition/regional`<br>`/v1/transition/releases/{…}`<br>`/v1/transition/submissions`<br>`/v1/transition/submissions/preview`<br>`/v1/transition/submissions/{…}`<br>`/v1/transition/submissions/{…}/decision` |
-| [`onboarding.tsx`](../../../apps/transition/src/onboarding.tsx) | `/v1/transition/admin/jurisdictions`<br>`/v1/transition/admin/jurisdictions/{…}`<br>`/v1/transition/admin/jurisdictions/{…}/agencies`<br>`/v1/transition/admin/jurisdictions/{…}/members`<br>`/v1/transition/admin/jurisdictions/{…}/systems` |
+| [`onboarding.tsx`](../../../apps/transition/src/onboarding.tsx) | `/v1/transition/admin/invitations/{…}/revoke`<br>`/v1/transition/admin/jurisdictions`<br>`/v1/transition/admin/jurisdictions/{…}`<br>`/v1/transition/admin/jurisdictions/{…}/agencies`<br>`/v1/transition/admin/jurisdictions/{…}/invitations`<br>`/v1/transition/admin/jurisdictions/{…}/members`<br>`/v1/transition/admin/jurisdictions/{…}/systems` |
 
 ## Shared API client
 

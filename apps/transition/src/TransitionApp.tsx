@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { beginSignIn, completeSignIn, createBffSessionHolder, createTroposClient, failureText, TroposApiError, type KeyValueStore, type OidcSettings } from '@tropos/api-client';
 import { experienceCentreUrl } from '@tropos/shared';
 import { MixChart, TrendChart } from './charts';
-import { Onboarding } from './onboarding';
+import { AcceptInvitation, Onboarding } from './onboarding';
 import { fmt, SeriesChart } from './analytics';
 import { authUnreachable, COVERAGE_TEXT, createLatest, PERIOD_RE, periodChoices, resolveAuth, type AuthState, type CoverageLevel } from './state';
 
@@ -125,6 +125,10 @@ export function TransitionApp() {
   const notify = (msg: string, tone: 'ok' | 'warn' = 'ok') => { setToast({ msg, tone }); setTimeout(() => setToast((t) => (t?.msg === msg ? null : t)), 6000); };
 
   if (auth.checking) return <main className="tt-main"><p className="sub" role="status">Checking sign-in…</p></main>;
+  // C.6.2: invitation links (/?invite=<token>) are handled before sign-in in development; with OIDC, after it.
+  const inviteToken = new URLSearchParams(location.search).get('invite');
+  if (inviteToken) return <AcceptInvitation api={API} token={inviteToken} bearer={auth.mode === 'oidc' ? token : null} signInRequired={auth.mode === 'oidc' && !token}
+    onSignedIn={(t) => { if (t && auth.mode === 'dev') { store.set(t); setToken(t); } else if (!t) location.assign('/'); }} />;
   if (!token || !auth.mode) return <SignIn auth={auth} onSignIn={signIn} onRetry={() => { setAuth((x) => ({ ...x, checking: true })); setAuthTry((n) => n + 1); }} />;
   if (me.error) return <main className="tt-main"><div className="card"><h2>No Tropos Transition access</h2><p className="sub">{me.error}</p><button onClick={signOut}>Sign out</button></div></main>;
   if (!me.data) return <main className="tt-main"><p className="sub" role="status">Loading…</p></main>;
