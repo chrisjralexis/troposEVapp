@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { harness, T0, U } from './helpers';
 import { createCitrineOsAdapter, remoteStartId } from '../src/integrations/charging/citrineos';
 import { normalise, parseFrame, readSamples, sessionIdTag } from '../src/integrations/charging/ocpp';
+import { flagStaleCsmsTransactions } from '../src/services/csms';
 import { loadConfig } from '../src/config';
 
 const TOKEN = 'csms-test-token-0123456789abcdefghijklmnop';
@@ -202,6 +203,22 @@ describe('CSMS ingestion (raw OCPP-J frames as CitrineOS subscriptions deliver t
     expect(r.json.applied).toBe(true);
     expect((await h.deps.db.sys((q) => q.query<any>('SELECT state FROM charger_commands WHERE id=$1', [id]))).rows[0].state).toBe('rejected');
     expect((await h.req('POST', `/v1/csms/citrineos/callback/${TOKEN}?command=${id}`, { body: { status: 'Accepted' } })).json.applied).toBe(false); // settled once
+  });
+  // Last in this block: it advances the clock by 12 h.
+  it('C.5.6: a transaction silent for 6 h is flagged stale and its session interrupted (not left charging, not priced)', async () => {
+    const s = await startSession('c56-stale-0001');
+    expect((await call('StartTransaction', { connectorId: 1, idTag: s.ocpp_id_tag, meterStart: 50000, timestamp: at(300) }, 'c56-st')).json.outcome).toBe('applied');
+    await frame(charger.ocpp_id, [3, 'c56-st', { transactionId: 5601, idTagInfo: { status: 'Accepted' } }], 'csms');
+    expect((await session(s.id)).state).toBe('charging');
+    h.advance(12 * 3_600_000); // the last frame is stamped T0 + 5 h; the cut-off is now − 6 h
+    expect(await flagStaleCsmsTransactions(h.deps)).toBeGreaterThanOrEqual(1);
+    expect((await session(s.id)).state).toBe('interrupted');
+    expect(await tx(s.id)).toMatchObject({ reconciliation: 'stale' });
+    expect((await h.deps.db.sys((q) => q.query<any>(`SELECT count(*)::int n FROM audit_events WHERE target_id=$1 AND action='charging.session.interrupted'`, [s.id]))).rows[0].n).toBe(1);
+    expect(await flagStaleCsmsTransactions(h.deps)).toBe(0); // already flagged: nothing repeated
+    await call('StopTransaction', { transactionId: 5601, meterStop: 58000, timestamp: at(320), reason: 'Local' });
+    expect((await session(s.id)).state).toBe('completed');
+    expect(Number((await session(s.id)).meter_stop_wh)).toBe(58000);
   });
 });
 

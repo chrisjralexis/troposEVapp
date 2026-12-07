@@ -30,7 +30,7 @@ Each journey runs through the same HTTP API the apps use, on PGlite and on Postg
 | A later disconnection | A completed session is not interrupted again |
 | OCPP 2.0.1 variant | Interrupted by the real `closed` event; replayed old `seqNo` is `stale`; offline `Ended` recovers it |
 
-**Limits.** Only a CSMS `closed` event interrupts a session. A station that goes silent without the CSMS reporting a closed connection is flagged after 6 h by `csms.stale` (transaction marked for review) but the session itself is not interrupted by that job; see remaining work. A comms blip in which the station keeps charging and later sends normal meter values leaves the session `interrupted` until the transaction ends (by design of the shared state machine: `interrupted → finishing | completed`).
+**Limits.** Two signals interrupt a session: a CSMS `closed` connection event, and (C.5.6) the `csms.stale` job, which flags a transaction silent for 6 h and interrupts its session (test "C.5.6" in `csms.test.ts`). A comms blip in which the station keeps charging and later sends normal meter values leaves the session `interrupted` until the transaction ends. This follows from the shared state machine (`interrupted → finishing | completed`), and the driver cannot stop it remotely meanwhile. Whether a resumed transaction should return to `charging` is a product decision for REAP.
 
 ## B. Maintenance lifecycle
 
