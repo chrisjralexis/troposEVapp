@@ -20,12 +20,12 @@
 
 | Step | State | Commit | Evidence |
 |---|---|---|---|
-| C.7.0 baseline | Done | (this commit) | This file |
-| C.7.1 C7-01 revision disclosure | Done | (this commit) | Reproduced (A 30→35, B 80→86, C 80→92 all published on C.6). `c7-disclosure-adversarial.test.ts` (27 tests); `disclosure.test.ts` tightened |
-| C.7.1 C7-05 consent expiry in review | Done | (this commit) | Reproduced (review after expiry returned 200). `c7-consent-review.test.ts`; PostgreSQL race passes |
-| C.7.1 C7-06 metadata | Done | (this commit) | Linked-indicator leak reproduced (test fails with the linked check off). `c7-metadata-disclosure.test.ts` |
-| C.7.2 OIDC institutional onboarding (C7-02/03/04) | Next | | |
-| C.7.3 transactional communications | Pending | | |
+| C.7.0 baseline | Done | `f812db9` | This file |
+| C.7.1 C7-01 revision disclosure | Done | `f812db9` | Reproduced (A 30→35, B 80→86, C 80→92 all published on C.6). `c7-disclosure-adversarial.test.ts` (27 tests); `disclosure.test.ts` tightened |
+| C.7.1 C7-05 consent expiry in review | Done | `f812db9` | Reproduced (review after expiry returned 200). `c7-consent-review.test.ts`; PostgreSQL race passes |
+| C.7.1 C7-06 metadata | Done | `f812db9` | Linked-indicator leak reproduced (test fails with the linked check off). `c7-metadata-disclosure.test.ts` |
+| C.7.2 OIDC institutional onboarding (C7-02/03/04, plus C7-07 found) | Done | (this commit) | `c7-transition-oidc.test.ts` (PGlite and PostgreSQL); `tests/e2e-oidc` (3 browser tests, `npm run test:e2e:oidc`, added to the CI e2e job); `c7-identity-invitation-evidence.md` |
+| C.7.3 transactional communications | Next | | |
 | C.7.4 Energy reporting consent UI | Pending | | |
 | C.7.5 identity and journey review | Pending | | |
 | C.7.6 staging preparation | Pending | | |

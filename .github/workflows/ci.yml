@@ -169,6 +169,10 @@ jobs:
         env: { CI: '1' }
       - run: npm run test:e2e
         env: { CI: '1' }
+      # C.7.2: institutional invitation through a managed identity provider (mock OIDC, Core in OIDC mode, BFF).
+      - name: Identity-provider invitation journey (mock OIDC)
+        run: npm run test:e2e:oidc
+        env: { CI: '1' }
       - name: One-command demo smoke (start, health, Experience Centre links, clean shutdown)
         run: npm run demo:smoke
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2 (Node 24)

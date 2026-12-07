@@ -10,6 +10,11 @@
 //   • CSRF: every /bff call must carry `x-tropos-csrf: 1` (a custom header cannot be sent cross-site
 //     without a CORS preflight, which this server never grants) and, when present, an Origin equal
 //     to the request host. SameSite=Strict is the second layer.
+//   • C.7.2: OIDC is completed HERE, not in the page. GET /bff/oidc/login builds the authorization redirect and
+//     POST /bff/oidc/callback exchanges the code (PKCE; the verifier comes from the page that started the sign-in),
+//     optionally accepts an invitation with the identity-provider token, then starts the Tropos session. The
+//     identity-provider token never reaches page JavaScript, and the page's CSP (connect-src 'self') needs no IdP
+//     origin. Before C.7.2 the page fetched the IdP's discovery and token endpoints itself, which that CSP blocks.
 //   • /api/* is a same-origin proxy to Core (bearer token from memory); bodies ≤ 64 KB, except the
 //     document upload route (15 MB) and the energy CSV import (8 MB, the Core API's limit).
 const MAX_BODY = 64 * 1024;
@@ -77,6 +82,31 @@ export async function proxyApi(req, res, pathname, apiBase) {
 
 const parseCookies = (h = '') => Object.fromEntries(h.split(';').map((p) => p.trim().split('=')).filter((x) => x.length === 2).map(([k, v]) => [k, decodeURIComponent(v)]));
 
+/** OIDC settings published by Core (/v1/meta), cached for a minute; discovery cached with them. */
+let oidcCache = null;
+async function oidcSettings(apiBase) {
+  if (oidcCache && oidcCache.until > Date.now() && oidcCache.apiBase === apiBase) return oidcCache.value;
+  const meta = await (await fetch(new URL('/v1/meta', apiBase), { redirect: 'error' })).json();
+  const a = meta?.auth;
+  if (meta?.authMode !== 'oidc' || !a?.issuer || !a?.clientId) throw Object.assign(new Error('sign-in with an identity provider is not configured'), { status: 409 });
+  const d = await (await fetch(`${String(a.issuer).replace(/\/$/, '')}/.well-known/openid-configuration`, { redirect: 'error' })).json();
+  if (!d?.authorization_endpoint || !d?.token_endpoint) throw new Error('identity provider discovery failed');
+  const value = { issuer: a.issuer, clientId: a.clientId, audience: a.audience ?? null, authorize: d.authorization_endpoint, token: d.token_endpoint };
+  oidcCache = { apiBase, until: Date.now() + 60_000, value };
+  return value;
+}
+/** The redirect URI must be this web app's own: same host as the request, path "/" (Operations: "/auth/callback"), nothing else. The identity
+ *  provider checks it again against its registered list. Nothing user-supplied is ever used as a post-sign-in target. */
+function ownRedirect(req, value) {
+  try {
+    const u = new URL(String(value));
+    if (!['http:', 'https:'].includes(u.protocol) || u.host !== req.headers.host || !['/', '/auth/callback'].includes(u.pathname) || u.search || u.hash || u.username || u.password) return null;
+    return u.toString();
+  } catch { return null; }
+}
+const B64URL = (min, max) => new RegExp(`^[A-Za-z0-9_-]{${min},${max}}$`);
+const INVITE_ROUTES = { transition: '/v1/transition/invitations/accept', organisation: '/v1/invitations/accept' };
+
 export function cookieSettings(secure) {
   return secure ? { name: '__Host-tropos_rt', attrs: 'Path=/; HttpOnly; Secure; SameSite=Strict' } : { name: 'tropos_rt', attrs: 'Path=/bff; HttpOnly; SameSite=Strict' };
 }
@@ -88,6 +118,25 @@ export function cookieSettings(secure) {
 export async function handleBff(req, res, pathname, opts) {
   if (!pathname.startsWith('/bff/')) return false;
   const send = (status, obj, extra = {}) => { res.writeHead(status, { ...securityHeaders, ...hsts(), 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...extra }); res.end(JSON.stringify(obj)); };
+  if (pathname === '/bff/oidc/login' && req.method === 'GET') {
+    // A top-level navigation (no CSRF header possible). It only ever redirects to the configured identity provider,
+    // with this app's own root as the redirect URI; state and the PKCE challenge come from the page and are checked
+    // there on return.
+    const q = new URL(req.url, 'http://localhost').searchParams;
+    const redirectUri = ownRedirect(req, q.get('redirect_uri'));
+    if (!redirectUri || !B64URL(16, 128).test(q.get('state') ?? '') || !B64URL(43, 43).test(q.get('code_challenge') ?? '')) { send(400, { error: { code: 'bad_request', message: 'invalid sign-in request' } }); return true; }
+    try {
+      const o = await oidcSettings(opts.apiBase);
+      const p = new URLSearchParams({ response_type: 'code', client_id: o.clientId, redirect_uri: redirectUri, scope: 'openid profile email', state: q.get('state'), code_challenge: q.get('code_challenge'), code_challenge_method: 'S256' });
+      if (o.audience) p.set('audience', o.audience);
+      // Invitations ask the identity provider for a fresh sign-in, so a shared computer's existing IdP session is not
+      // silently used to accept someone else's invitation.
+      if (q.get('fresh') === '1') p.set('prompt', 'login');
+      res.writeHead(302, { ...securityHeaders, ...hsts(), Location: `${o.authorize}?${p}`, 'Cache-Control': 'no-store' });
+      res.end();
+    } catch (e) { send(e?.status ?? 502, { error: { code: e?.status ? 'conflict' : 'upstream_unavailable', message: e?.status ? e.message : 'the identity provider is not reachable' } }); }
+    return true;
+  }
   if (req.method !== 'POST') { send(405, { error: { code: 'method_not_allowed' } }, { Allow: 'POST' }); return true; }
   if (req.headers['x-tropos-csrf'] !== '1') { send(403, { error: { code: 'forbidden', message: 'missing CSRF header' } }); return true; }
   const origin = req.headers.origin;
@@ -112,6 +161,39 @@ export async function handleBff(req, res, pathname, opts) {
       const j = await r.json();
       if (!r.ok) { send(r.status, j); return true; }
       send(200, { accessToken: j.accessToken, expiresIn: j.expiresIn, sessionId: j.sessionId }, { 'Set-Cookie': setCookie(j.refreshToken, maxAge(j)) });
+      return true;
+    }
+    if (pathname === '/bff/oidc/callback') {
+      let b = {};
+      try { b = JSON.parse(body.toString() || '{}'); } catch { /* invalid */ }
+      const redirectUri = ownRedirect(req, b.redirectUri);
+      const inv = b.invitation;
+      if (!redirectUri || !B64URL(10, 512).test(b.code ?? '') || !B64URL(43, 128).test(b.codeVerifier ?? '')
+        || (inv != null && (!INVITE_ROUTES[inv.kind] || typeof inv.token !== 'string' || inv.token.length < 20 || inv.token.length > 100 || typeof inv.displayName !== 'string'))) {
+        send(400, { error: { code: 'bad_request', message: 'invalid sign-in response' } }); return true;
+      }
+      let o;
+      try { o = await oidcSettings(opts.apiBase); } catch (e) { send(e?.status ?? 502, { error: { code: 'upstream_unavailable', message: e?.status ? e.message : 'the identity provider is not reachable' } }); return true; }
+      const form = new URLSearchParams({ grant_type: 'authorization_code', code: b.code, redirect_uri: redirectUri, client_id: o.clientId, code_verifier: b.codeVerifier });
+      // Confidential clients: the secret lives only in this server's environment.
+      if (process.env.OIDC_CLIENT_SECRET) form.set('client_secret', process.env.OIDC_CLIENT_SECRET);
+      const tr = await fetch(o.token, { method: 'POST', redirect: 'error', headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' }, body: form.toString() }).catch(() => null);
+      const tj = tr ? await tr.json().catch(() => ({})) : {};
+      // When an API audience is configured the access token carries it; otherwise the ID token (aud = client id).
+      const idToken = o.audience ? tj.access_token : tj.id_token ?? tj.access_token;
+      if (!tr?.ok || typeof idToken !== 'string') { send(401, { error: { code: 'unauthenticated', message: 'the identity provider did not complete the sign-in; please sign in again' } }); return true; }
+      let accepted = null;
+      if (inv) {
+        const ar = await core(INVITE_ROUTES[inv.kind], { method: 'POST', body: JSON.stringify({ token: inv.token, displayName: inv.displayName }), headers: { authorization: `Bearer ${idToken}` } });
+        const aj = await ar.json().catch(() => ({}));
+        if (!ar.ok) { send(ar.status, aj); return true; }
+        accepted = { kind: inv.kind, jurisdiction: aj.jurisdiction ?? null, role: aj.role ?? null, tenantId: aj.tenantId ?? null };
+      }
+      const r = await core('/v1/auth/session', { method: 'POST', body: JSON.stringify({ idToken }) });
+      const j = await r.json();
+      if (!r.ok) { send(r.status, { ...j, invitation: accepted }); return true; }
+      // A new session always gets a new refresh cookie (never one supplied by the browser): no session fixation.
+      send(200, { accessToken: j.accessToken, expiresIn: j.expiresIn, sessionId: j.sessionId, invitation: accepted }, { 'Set-Cookie': setCookie(j.refreshToken, maxAge(j)) });
       return true;
     }
     if (pathname === '/bff/refresh') {

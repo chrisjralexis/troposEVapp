@@ -2,7 +2,7 @@
 // Every figure comes from /v1/transition and is computed from PUBLISHED data with its numerator, denominator,
 // method and input status. Unavailable values show "—" with the reason. Synthetic data is labelled on every page.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { beginSignIn, completeSignIn, createBffSessionHolder, createTroposClient, failureText, TroposApiError, type KeyValueStore, type OidcSettings } from '@tropos/api-client';
+import { beginBffSignIn, completeBffSignIn, createBffSessionHolder, createTroposClient, failureText, TroposApiError, type KeyValueStore } from '@tropos/api-client';
 import { experienceCentreUrl } from '@tropos/shared';
 import { MixChart, TrendChart } from './charts';
 import { AcceptInvitation, Onboarding } from './onboarding';
@@ -16,6 +16,14 @@ const kv: KeyValueStore = {
   set: (k, v) => { try { if (v == null) sessionStorage.removeItem(k); else sessionStorage.setItem(k, v); } catch { /* ignore */ } },
 };
 const holder = createBffSessionHolder('');
+/** C.7.2: an invitation link (/?invite=<token>) is moved out of the address bar AT ONCE, before anything else loads, so
+ *  the token is not kept in history, sent to the identity provider as a referrer, or left on screen. It lives in this
+ *  tab's session storage until the invitation is accepted or abandoned. */
+const INVITE_KEY = 'tropos.transition.invite';
+(() => {
+  const t = new URLSearchParams(location.search).get('invite');
+  if (t) { kv.set(INVITE_KEY, t); history.replaceState(null, '', '/?invitation=1' + location.hash); }
+})();
 const store = {
   get: () => { try { return sessionStorage.getItem('tropos.transition.token'); } catch { return null; } },
   set: (v: string | null) => { try { if (v) sessionStorage.setItem('tropos.transition.token', v); else sessionStorage.removeItem('tropos.transition.token'); } catch { /* unavailable */ } },
@@ -87,6 +95,7 @@ export function TransitionApp() {
   const [authTry, setAuthTry] = useState(0);
   const [route, setRoute] = useState(parse());
   const [toast, setToast] = useState<{ msg: string; tone: 'ok' | 'warn' } | null>(null);
+  const [welcome, setWelcome] = useState<string | null>(null);
   useEffect(() => { const f = () => setRoute(parse()); addEventListener('hashchange', f); return () => removeEventListener('hashchange', f); }, []);
   useEffect(() => {
     (async () => {
@@ -95,9 +104,14 @@ export function TransitionApp() {
       try { a = resolveAuth(await createTroposClient({ baseUrl: API, timeoutMs: 10_000 }).meta(), location.origin); } catch { a = authUnreachable(); }
       if (a.mode !== 'dev') { store.set(null); setToken(null); } // a stored development token is never used outside development mode
       if (a.mode === 'oidc' && a.oidc) {
-        const oidc: OidcSettings = a.oidc;
-        if (new URLSearchParams(location.search).has('code')) {
-          try { await holder.start(await completeSignIn(oidc, location.href, kv)); setToken(await holder.accessToken()); } catch (e) { a = { ...a, error: e instanceof Error ? e.message : 'Sign-in failed' }; }
+        const q = new URLSearchParams(location.search);
+        if (q.has('code') || q.has('error')) {
+          // C.7.2: the web server (BFF) exchanges the code, accepts a pending invitation and starts the session.
+          try {
+            const r = await completeBffSignIn(location.href, kv);
+            holder.adopt(r.accessToken); setToken(r.accessToken);
+            if (r.invitation) { kv.set(INVITE_KEY, null); setWelcome(`Invitation accepted: you are now a ${r.invitation.role} for ${r.invitation.jurisdiction}.`); }
+          } catch (e) { a = { ...a, error: e instanceof Error ? e.message : 'Sign-in failed' }; }
           history.replaceState(null, '', '/');
         } else setToken(await holder.accessToken());
       }
@@ -108,7 +122,7 @@ export function TransitionApp() {
     ? createTroposClient({ baseUrl: API, getToken: () => holder.accessToken(), onUnauthorized: async () => { const ok = await holder.refresh(); if (!ok) setToken(null); return ok; }, timeoutMs: 20_000 })
     : createTroposClient({ baseUrl: API, getToken: () => token, timeoutMs: 20_000 }), [token, auth.mode]);
   const signIn = async (email: string) => {
-    if (auth.mode === 'oidc') { if (auth.oidc) location.assign(await beginSignIn(auth.oidc, kv)); return; }
+    if (auth.mode === 'oidc') { if (auth.oidc) location.assign(await beginBffSignIn(kv, { redirectUri: `${location.origin}/` })); return; }
     try { const r = await createTroposClient({ baseUrl: API }).devLogin(email); store.set(r.token); setToken(r.token); } catch (e) { setToast({ msg: errText(e), tone: 'warn' }); }
   };
   useEffect(() => { // Experience Centre deep link (development sign-in only): /?as=<synthetic account>
@@ -126,10 +140,17 @@ export function TransitionApp() {
   const notify = (msg: string, tone: 'ok' | 'warn' = 'ok') => { setToast({ msg, tone }); setTimeout(() => setToast((t) => (t?.msg === msg ? null : t)), 6000); };
 
   if (auth.checking) return <main className="tt-main"><p className="sub" role="status">Checking sign-in…</p></main>;
-  // C.6.2: invitation links (/?invite=<token>) are handled before sign-in in development; with OIDC, after it.
-  const inviteToken = new URLSearchParams(location.search).get('invite');
-  if (inviteToken) return <AcceptInvitation api={API} token={inviteToken} bearer={auth.mode === 'oidc' ? token : null} signInRequired={auth.mode === 'oidc' && !token}
-    onSignedIn={(t) => { if (t && auth.mode === 'dev') { store.set(t); setToken(t); } else if (!t) location.assign('/'); }} />;
+  // C.6.2 / C.7.2: invitation links. Development: accepted directly (the API signs the person in). Identity provider:
+  // the person gives their name, signs in (fresh), and the web server accepts the invitation for exactly that identity
+  // before starting the session. No account needs to exist beforehand.
+  const inviteToken = new URLSearchParams(location.search).has('invitation') ? kv.get(INVITE_KEY) as string | null : null;
+  if (inviteToken) return <AcceptInvitation api={API} token={inviteToken} mode={auth.mode === 'oidc' ? 'oidc' : 'dev'}
+    onStartSignIn={async (displayName) => {
+      if (await holder.accessToken()) await holder.clear(); // never carry another person's session into an acceptance
+      location.assign(await beginBffSignIn(kv, { redirectUri: `${location.origin}/`, invitation: { kind: 'transition', token: inviteToken, displayName }, fresh: true }));
+    }}
+    onCancel={() => { kv.set(INVITE_KEY, null); location.assign('/'); }}
+    onSignedIn={(t) => { kv.set(INVITE_KEY, null); if (t && auth.mode === 'dev') { store.set(t); setToken(t); history.replaceState(null, '', '/'); } else location.assign('/'); }} />;
   if (!token || !auth.mode) return <SignIn auth={auth} onSignIn={signIn} onRetry={() => { setAuth((x) => ({ ...x, checking: true })); setAuthTry((n) => n + 1); }} />;
   if (me.error) return <main className="tt-main"><div className="card"><h2>No Tropos Transition access</h2><p className="sub">{me.error}</p><button onClick={signOut}>Sign out</button></div></main>;
   if (!me.data) return <main className="tt-main"><p className="sub" role="status">Loading…</p></main>;
@@ -169,6 +190,7 @@ export function TransitionApp() {
         {me.data.synthetic ? (section === 'public'
           ? <div className="banner" role="note"><b>Real public statistics on this page.</b> The rest of Tropos Transition uses synthetic demonstration datasets (Grenada submissions invented; Islands A and B fictional). Nothing on this page was submitted through Tropos.</div>
           : <div className="banner" role="note"><b>Synthetic demonstration data.</b> The submitted datasets here were not supplied by a government, utility or regulator. Grenada figures are invented; Islands A and B are fictional. Real published statistics are under Public data.</div>) : null}
+        {welcome ? <div role="status" className="banner" style={{ background: 'var(--ok-bg)', color: 'var(--ok-fg)' }}>{welcome} <button type="button" onClick={() => setWelcome(null)}>Dismiss</button></div> : null}
         {toast ? <div role="status" className={`banner`} style={toast.tone === 'ok' ? { background: 'var(--ok-bg)', color: 'var(--ok-fg)' } : undefined}>{toast.msg}</div> : null}
         {section === 'dashboard' && code ? <Dashboard client={client} code={code} /> : null}
         {section === 'public' && code ? <PublicData client={client} code={code} bearer={bearer} /> : null}

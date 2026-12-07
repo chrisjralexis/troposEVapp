@@ -290,6 +290,13 @@ export function registerTransitionAdmin(app: Hono<Env>, deps: Deps) {
       }
       const id = newId('tin');
       const expires = new Date(deps.now().getTime() + 7 * 86_400_000).toISOString();
+      // C.7.2 (C7-04): an expired, unused invitation for the same person, jurisdiction and role is superseded (kept as
+      // history) instead of blocking the new one. A still-valid one is a duplicate (409 from the unique index).
+      const sup = (await q.query<Row>(`UPDATE transition_invitations SET superseded_at=$5, superseded_by=$4 WHERE lower(email)=$1 AND jurisdiction=$2 AND role=$3
+        AND accepted_at IS NULL AND revoked_at IS NULL AND superseded_at IS NULL AND expires_at <= $5 RETURNING id`, [email, code, req.role, id, deps.now().toISOString()])).rows;
+      if ((await q.query<Row>(`SELECT 1 FROM transition_invitations WHERE lower(email)=$1 AND jurisdiction=$2 AND role=$3 AND accepted_at IS NULL AND revoked_at IS NULL AND superseded_at IS NULL`, [email, code, req.role])).rows[0])
+        throw new ApiError('conflict', 'a pending invitation already exists for this person and role; renew it to send a new link');
+      for (const x of sup) await audit(q, c, { tenantId: null, action: 'transition.admin.invitation.superseded', category: 'auth', targetType: 'transition_invitation', targetId: x.id as string, detail: { jurisdiction: code, replacedBy: id, reason: 'expired' } });
       await q.query(`INSERT INTO transition_invitations (id,jurisdiction,agency_id,email,role,token_hash,invited_by,expires_at,created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
         [id, code, req.agencyId, email, req.role, sha(token), p.userId, expires, deps.now().toISOString()]);
       await audit(q, c, { tenantId: null, action: 'transition.admin.invitation.created', category: 'auth', targetType: 'transition_invitation', targetId: id, detail: { jurisdiction: code, agencyId: req.agencyId, role: req.role } });
@@ -302,27 +309,51 @@ export function registerTransitionAdmin(app: Hono<Env>, deps: Deps) {
   app.get('/v1/transition/admin/jurisdictions/:code/invitations', async (c) => {
     requirePlatformAdmin(c);
     const code = CODE.parse(c.req.param('code'));
-    const rows = (await deps.db.sys((q) => q.query<Row>(`SELECT i.id, i.email, i.role, i.agency_id, i.expires_at, i.accepted_at, i.revoked_at, i.created_at, a.name agency_name
+    const rows = (await deps.db.sys((q) => q.query<Row>(`SELECT i.id, i.email, i.role, i.agency_id, i.expires_at, i.accepted_at, i.revoked_at, i.superseded_at, i.superseded_by, i.created_at, a.name agency_name
       FROM transition_invitations i JOIN transition_agencies a ON a.id=i.agency_id WHERE i.jurisdiction=$1 ORDER BY i.created_at DESC LIMIT 200`, [code]))).rows;
     const now = deps.now().getTime();
     return c.json({ data: rows.map((r) => ({ id: r.id, email: r.email, role: r.role, agencyId: r.agency_id, agencyName: r.agency_name, expiresAt: iso(r.expires_at), createdAt: iso(r.created_at),
-      state: r.revoked_at ? 'revoked' : r.accepted_at ? 'accepted' : Date.parse(iso(r.expires_at)!) < now ? 'expired' : 'pending' })) });
+      supersededBy: r.superseded_by ?? null,
+      state: r.revoked_at ? 'revoked' : r.accepted_at ? 'accepted' : r.superseded_at ? 'superseded' : Date.parse(iso(r.expires_at)!) <= now ? 'expired' : 'pending' })) });
   });
 
   app.post('/v1/transition/admin/invitations/:id/revoke', async (c) => {
     const p = requirePlatformAdmin(c);
     const out = await deps.db.sys(async (q) => {
       // Guarded: an acceptance that committed first wins and is reported (remove the role instead).
-      const upd = (await q.query<Row>(`UPDATE transition_invitations SET revoked_at=$2, revoked_by=$3 WHERE id=$1 AND accepted_at IS NULL AND revoked_at IS NULL RETURNING id, jurisdiction`, [c.req.param('id'), deps.now().toISOString(), p.userId])).rows[0];
+      const upd = (await q.query<Row>(`UPDATE transition_invitations SET revoked_at=$2, revoked_by=$3 WHERE id=$1 AND accepted_at IS NULL AND revoked_at IS NULL AND superseded_at IS NULL RETURNING id, jurisdiction`, [c.req.param('id'), deps.now().toISOString(), p.userId])).rows[0];
       if (!upd) {
-        const cur = (await q.query<Row>('SELECT accepted_at, revoked_at FROM transition_invitations WHERE id=$1', [c.req.param('id')])).rows[0];
+        const cur = (await q.query<Row>('SELECT accepted_at, revoked_at, superseded_at FROM transition_invitations WHERE id=$1', [c.req.param('id')])).rows[0];
         if (!cur) throw notFound('invitation');
-        throw new ApiError('conflict', cur.accepted_at ? 'this invitation has already been accepted; revoke the role instead' : 'this invitation is already revoked');
+        throw new ApiError('conflict', cur.accepted_at ? 'this invitation has already been accepted; revoke the role instead' : cur.superseded_at ? 'this invitation was replaced by a newer one; revoke that one' : 'this invitation is already revoked');
       }
       await audit(q, c, { tenantId: null, action: 'transition.admin.invitation.revoked', category: 'auth', targetType: 'transition_invitation', targetId: upd.id as string, detail: { jurisdiction: upd.jurisdiction } });
       return { id: upd.id, state: 'revoked' };
     });
     return c.json(out);
+  });
+
+  // C.7.2 (C7-04): renew = a new single-use link with a new 7-day expiry replaces a pending or expired invitation. The
+  // old row is kept (superseded, pointing at its replacement) and its token stops working at once. The old row is locked
+  // first, so a renewal racing an acceptance of the old link lets exactly one of them win.
+  app.post('/v1/transition/admin/invitations/:id/renew', async (c) => {
+    const p = requirePlatformAdmin(c);
+    const token = randomBytes(24).toString('base64url');
+    const out = await deps.db.sys(async (q) => {
+      const old = (await q.query<Row>('SELECT * FROM transition_invitations WHERE id=$1 FOR UPDATE', [c.req.param('id')])).rows[0];
+      if (!old) throw notFound('invitation');
+      if (old.accepted_at || old.revoked_at || old.superseded_at) throw new ApiError('conflict', `this invitation is ${old.accepted_at ? 'accepted' : old.revoked_at ? 'revoked' : 'already replaced'} and cannot be renewed`);
+      const u = (await q.query<Row>('SELECT id, disabled_at FROM users WHERE lower(email)=$1', [old.email])).rows[0];
+      if (u?.disabled_at) throw new ApiError('unprocessable', 'this account is deactivated');
+      if (u && (await q.query<Row>(`SELECT 1 FROM memberships WHERE user_id=$1 AND role='platform_admin'`, [u.id])).rows[0]) throw new ApiError('forbidden', 'platform administrators cannot hold institutional Transition roles');
+      const id = newId('tin'), now = deps.now().toISOString(), expires = new Date(deps.now().getTime() + 7 * 86_400_000).toISOString();
+      await q.query('UPDATE transition_invitations SET superseded_at=$2, superseded_by=$3 WHERE id=$1', [old.id, now, id]);
+      await q.query(`INSERT INTO transition_invitations (id,jurisdiction,agency_id,email,role,token_hash,invited_by,expires_at,created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+        [id, old.jurisdiction, old.agency_id, old.email, old.role, sha(token), p.userId, expires, now]);
+      await audit(q, c, { tenantId: null, action: 'transition.admin.invitation.renewed', category: 'auth', targetType: 'transition_invitation', targetId: id, detail: { jurisdiction: old.jurisdiction, replaces: old.id, role: old.role } });
+      return { action: 'renewed' as const, id, replaces: old.id as string, expiresAt: expires };
+    });
+    return c.json({ ...out, ...(deps.cfg.TROPOS_ENV === 'production' ? {} : { token }) }, 201);
   });
 
   const AcceptIn = z.object({ token: z.string().min(20).max(100), displayName: z.string().min(2).max(80) });
@@ -333,14 +364,16 @@ export function registerTransitionAdmin(app: Hono<Env>, deps: Deps) {
     if (deps.cfg.AUTH_MODE === 'oidc') {
       const hdr = c.req.header('authorization');
       if (!hdr?.startsWith('Bearer ')) throw new ApiError('unauthenticated', 'sign in with the identity provider to accept');
-      const v = await deps.auth.verify(hdr.slice(7));
+      // C.7.2 (C7-03): the C.6 browser sent its Tropos session token here, which failed with a server error.
+      const v = await deps.auth.verify(hdr.slice(7)).catch(() => { throw new ApiError('unauthenticated', 'an identity-provider token is required to accept an invitation (a Tropos session token is not accepted here); sign in with the identity provider again'); });
       const verified = v.emailVerified === true || (v.emailVerified === undefined && deps.cfg.OIDC_EMAIL_VERIFIED === 'implied');
       if (!v.email || !verified) throw new ApiError('forbidden', 'sign in with a verified e-mail address to accept this invitation');
       authSubject = v.sub; idpEmail = v.email.trim().toLowerCase();
     }
     const r = await deps.db.sys(async (q) => {
       const inv = (await q.query<Row>('SELECT * FROM transition_invitations WHERE token_hash=$1 FOR UPDATE', [sha(req.token)])).rows[0];
-      if (!inv || inv.revoked_at || inv.accepted_at || Date.parse(iso(inv.expires_at)!) < deps.now().getTime()) throw new ApiError('unprocessable', 'invitation is invalid, used, revoked or expired');
+      // Expired AT expires_at (C.7.2 exact boundary); a superseded (renewed) link never works again.
+      if (!inv || inv.revoked_at || inv.accepted_at || inv.superseded_at || Date.parse(iso(inv.expires_at)!) <= deps.now().getTime()) throw new ApiError('unprocessable', 'invitation is invalid, used, revoked, replaced or expired');
       if (idpEmail !== null && idpEmail !== String(inv.email)) throw new ApiError('forbidden', 'this invitation was sent to a different e-mail address; sign in as the invited person');
       const existing = (await q.query<Row>('SELECT id, session_epoch, auth_subject, disabled_at FROM users WHERE lower(email)=$1', [inv.email])).rows[0];
       if (existing?.disabled_at) throw new ApiError('forbidden', 'this account is deactivated');

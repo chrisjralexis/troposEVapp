@@ -76,7 +76,8 @@ export function registerIdentity(app: Hono<Env>, deps: Deps) {
     if (deps.cfg.AUTH_MODE === 'oidc') {
       const h = c.req.header('authorization');
       if (!h?.startsWith('Bearer ')) throw new ApiError('unauthenticated', 'sign in with the identity provider to accept');
-      const v = await deps.auth.verify(h.slice(7));
+      // C.7.2 (C7-03): a Tropos session token, or an invalid IdP token, is a clear 401, not a server error.
+      const v = await deps.auth.verify(h.slice(7)).catch(() => { throw new ApiError('unauthenticated', 'an identity-provider token is required to accept an invitation (a Tropos session token is not accepted here); sign in with the identity provider again'); });
       authSubject = v.sub;
       // C.4.6: fail closed. A missing email_verified claim counts as verified only where the deployment declares its
       // approved IdP issues verified addresses alone (OIDC_EMAIL_VERIFIED=implied).

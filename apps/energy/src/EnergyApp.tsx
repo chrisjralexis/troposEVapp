@@ -6,7 +6,7 @@
 // use the same card, pill and type styles as the design. See docs/14-energy.md.
 import { useEffect, useMemo, useState } from 'react';
 import { useLoad } from './load';
-import { beginSignIn, completeSignIn, createBffSessionHolder, createTroposClient, TroposApiError, type EnergySiteDetail, type KeyValueStore, type OidcSettings, type Recommendations } from '@tropos/api-client';
+import { beginBffSignIn, completeBffSignIn, createBffSessionHolder, createTroposClient, TroposApiError, type EnergySiteDetail, type KeyValueStore, type OidcSettings, type Recommendations } from '@tropos/api-client';
 import { AlarmActions, DocumentsCard, EnergyDataCard, ReportAcknowledgementCard, HistoryCard, MaintenanceCard, PeriodChips, ScheduleReport, SiteForm, Stack } from './EnergyExtras';
 import { InspectionsCard, WarrantyCard } from './Inspections';
 import { OnboardingCard } from './Onboarding';
@@ -108,8 +108,9 @@ export function EnergyApp() {
         const meta: any = await createTroposClient({ baseUrl: API, timeoutMs: 15_000 }).meta();
         const oidc = meta.authMode === 'oidc' && meta.auth?.clientId ? { issuer: meta.auth.issuer, clientId: meta.auth.clientId, audience: meta.auth.audience, redirectUri: `${location.origin}/` } : null;
         let error = meta.authMode === 'oidc' && !oidc ? 'Sign-in is not configured (OIDC_CLIENT_ID missing on the API).' : '';
-        if (oidc && new URLSearchParams(location.search).has('code')) {
-          try { await holder.start(await completeSignIn(oidc, location.href, kv)); setToken(await holder.accessToken()); }
+        if (oidc && (new URLSearchParams(location.search).has('code') || new URLSearchParams(location.search).has('error'))) {
+          // C.7.2: completed by the web server (BFF); the IdP token never reaches the page.
+          try { const r = await completeBffSignIn(location.href, kv); holder.adopt(r.accessToken); setToken(r.accessToken); }
           catch (e) { error = e instanceof Error ? e.message : 'Sign-in failed'; }
           history.replaceState(null, '', '/');
         } else if (oidc) setToken(await holder.accessToken());
@@ -152,7 +153,7 @@ export function EnergyApp() {
   };
 
   const signIn = async (email: string, keepSection = false) => {
-    if (auth.mode === 'oidc') { if (auth.oidc) location.assign(await beginSignIn(auth.oidc, kv)); return; }
+    if (auth.mode === 'oidc') { if (auth.oidc) location.assign(await beginBffSignIn(kv, { redirectUri: auth.oidc.redirectUri })); return; }
     try { const r = await createTroposClient({ baseUrl: API }).devLogin(email); store.set(r.token); setToken(r.token); if (!keepSection) location.hash = ''; }
     catch (e) { toast(errText(e), 'warn'); }
   };

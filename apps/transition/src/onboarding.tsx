@@ -51,6 +51,16 @@ export function Onboarding({ client, load }: { client: Client; load: <T>(path: s
     if (!window.confirm('Revoke this invitation? The link stops working immediately.')) return;
     try { await client.request('POST', `/v1/transition/admin/invitations/${id}/revoke`, {}); refresh(); } catch (e) { window.alert((e as Error).message); }
   };
+  // C.7.2 (C7-04): a new link replaces a pending or expired invitation; the old one is kept as history and stops working.
+  const [renewed, setRenewed] = useState<string | null>(null);
+  const renew = async (id: string) => {
+    if (!window.confirm('Send a new link? The current link stops working immediately; the new one is valid for 7 days.')) return;
+    try {
+      const r = await client.request<{ token?: string; expiresAt: string }>('POST', `/v1/transition/admin/invitations/${id}/renew`, {});
+      setRenewed(`New link issued, valid until ${r.expiresAt.slice(0, 10)}.${r.token ? ` Sandbox acceptance link (single use): ${location.origin}/?invite=${r.token}` : ' It is sent to the person by e-mail.'}`);
+      refresh();
+    } catch (e) { window.alert((e as Error).message); }
+  };
   const [jf, setJf] = useState({ code: '', name: '', demonstration: '' as '' | 'yes' | 'no' });
   const [af, setAf] = useState({ id: '', name: '', kind: 'ministry' });
   const [sf, setSf] = useState({ id: '', name: '', boundaryNote: '' });
@@ -126,12 +136,14 @@ export function Onboarding({ client, load }: { client: Client; load: <T>(path: s
                 <label>Role<select value={vf.role} onChange={(e) => setVf({ ...vf, role: e.target.value })}>{['viewer', 'contributor', 'reviewer', 'publisher'].map((r) => <option key={r}>{r}</option>)}</select></label>
               </div>
               <Buttons busy={inv.busy} onRun={(d) => inv.run(`/v1/transition/admin/jurisdictions/${sel}/invitations`, vf, d)} /><Feedback r={inv.result} />
+              {renewed ? <p className="banner" role="status" style={{ background: 'var(--ok-bg)', color: 'var(--ok-fg)' }}>{renewed}</p> : null}
               {invs.data?.data.length ? (
                 <div className="table-scroll" tabIndex={0} role="region" aria-label="Invitations"><table>
                   <thead><tr><th>E-mail</th><th>Role</th><th>Agency</th><th>State</th><th>Expires</th><th /></tr></thead>
                   <tbody>{invs.data.data.map((x: any) => (
                     <tr key={x.id}><td>{x.email}</td><td>{x.role}</td><td>{x.agencyName}</td><td>{x.state}</td><td>{x.expiresAt?.slice(0, 10)}</td>
-                      <td>{x.state === 'pending' ? <button type="button" onClick={() => void revoke(x.id)}>Revoke</button> : null}</td></tr>))}</tbody>
+                      <td>{x.state === 'pending' || x.state === 'expired' ? <button type="button" onClick={() => void renew(x.id)}>Renew</button> : null}
+                        {x.state === 'pending' ? <> <button type="button" onClick={() => void revoke(x.id)}>Revoke</button></> : null}</td></tr>))}</tbody>
                 </table></div>
               ) : <p className="sub">{invs.error ? `Invitations could not be loaded: ${invs.error}` : 'No invitations yet.'}</p>}
             </>
@@ -142,33 +154,36 @@ export function Onboarding({ client, load }: { client: Client; load: <T>(path: s
   );
 }
 
-/** C.6.2: accept an institutional invitation from its link (/?invite=<token>). In development the API signs the person
- *  in; with an identity provider they must be signed in as the invited person first (the API checks the e-mail). */
-export function AcceptInvitation({ api, token, bearer, onSignedIn, signInRequired }: { api: string; token: string; bearer: string | null; onSignedIn: (t: string | null) => void; signInRequired: boolean }) {
+/** C.6.2 / C.7.2: accept an institutional invitation from its link. Development: the API accepts and signs the person
+ *  in. Identity provider: the person gives their name, then signs in; the web server accepts the invitation for the
+ *  identity that signed in (the API checks the verified e-mail) and only then starts a Tropos session. */
+export function AcceptInvitation({ api, token, mode, onSignedIn, onStartSignIn, onCancel }: { api: string; token: string; mode: 'dev' | 'oidc'; onSignedIn: (t: string | null) => void; onStartSignIn: (displayName: string) => Promise<void>; onCancel: () => void }) {
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<Result>(null);
   const accept = async () => {
     setBusy(true); setResult(null);
     try {
-      const r = await fetch(`${api}/v1/transition/invitations/accept`, { method: 'POST', headers: { 'content-type': 'application/json', ...(bearer ? { authorization: `Bearer ${bearer}` } : {}) }, body: JSON.stringify({ token, displayName: name.trim() }) });
+      if (mode === 'oidc') { await onStartSignIn(name.trim()); return; }
+      const r = await fetch(`${api}/v1/transition/invitations/accept`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token, displayName: name.trim() }) });
       const b = await r.json().catch(() => ({}));
       if (!r.ok) { setResult({ tone: 'warn', text: b?.error?.message ?? 'The invitation could not be accepted.' }); return; }
-      history.replaceState(null, '', '/');
       setResult({ tone: 'ok', text: `Accepted: you are now a ${b.role} for ${b.jurisdiction}.` });
       onSignedIn(b.token ?? null);
+    } catch {
+      setResult({ tone: 'warn', text: 'Tropos could not be reached. Check your connection and try again; the invitation is still valid.' });
     } finally { setBusy(false); }
   };
   return (
     <main className="tt-main"><section className="card" aria-labelledby="inv-h">
       <h2 id="inv-h">Accept your Tropos Transition invitation</h2>
       <p className="sub">This link works once. It gives you the role your institution's administrator chose, in one jurisdiction only.</p>
-      {signInRequired ? <p className="banner" role="alert">Sign in with your organisation's account first, as the person this invitation was sent to, then open the link again.</p> : (
-        <>
-          <label>Your name, as colleagues should see it<input value={name} onChange={(e) => setName(e.target.value)} maxLength={80} /></label>
-          <div className="row" style={{ marginTop: 8 }}><button type="button" disabled={busy || name.trim().length < 2} onClick={() => void accept()}>Accept invitation</button></div>
-        </>
-      )}
+      {mode === 'oidc' ? <p className="sub">You will be asked to sign in with your organisation's account. Use the account for the e-mail address this invitation was sent to; any other account is refused.</p> : null}
+      <label>Your name, as colleagues should see it<input value={name} onChange={(e) => setName(e.target.value)} maxLength={80} /></label>
+      <div className="row" style={{ marginTop: 8 }}>
+        <button type="button" className="primary" disabled={busy || name.trim().length < 2} onClick={() => void accept()}>{mode === 'oidc' ? 'Sign in and accept' : 'Accept invitation'}</button>
+        <button type="button" disabled={busy} onClick={onCancel}>Not now</button>
+      </div>
       <Feedback r={result} />
     </section></main>
   );

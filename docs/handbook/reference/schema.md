@@ -7,7 +7,7 @@
 
 **Row-level security (RLS):** every request transaction switches to the non-owner role `tropos_app` (`SET LOCAL ROLE`) with the caller's tenant list and user id set (services/core-api/src/db/db.ts); the owner role is used for migrations and the reviewed `db.sys()` paths. "RLS" below lists each table's policies; tables without RLS hold no customer data or are reachable only through reviewed privileged paths (docs/security/privileged-paths.json).
 
-**Tables:** 100. **Migrations:** 48.
+**Tables:** 100. **Migrations:** 49.
 
 ## Contents
 
@@ -73,7 +73,7 @@ Created in `0027_transition` · RLS: transition_datasets_insert (INSERT), transi
 
 _No description yet: add a COMMENT ON TABLE in a new migration._
 
-Created in `0048_transition_invitations` · RLS: off
+Created in `0048_transition_invitations` · RLS: off · Triggers: transition_invitation_final → transition_invitation_final()
 
 | Column | Type | Null | Default | Description |
 |---|---|:-:|---|---|
@@ -90,10 +90,12 @@ Created in `0048_transition_invitations` · RLS: off
 | `revoked_at` | timestamp with time zone | yes |  |  |
 | `revoked_by` | text | yes |  |  |
 | `created_at` | timestamp with time zone |  |  |  |
+| `superseded_at` | timestamp with time zone | yes |  |  |
+| `superseded_by` | text | yes |  |  |
 
-**Keys:** FK FOREIGN KEY (accepted_user_id) REFERENCES users(id); FK FOREIGN KEY (agency_id) REFERENCES transition_agencies(id); FK FOREIGN KEY (invited_by) REFERENCES users(id); FK FOREIGN KEY (jurisdiction) REFERENCES transition_jurisdictions(code); FK FOREIGN KEY (revoked_by) REFERENCES users(id); PK PRIMARY KEY (id); unique UNIQUE (token_hash); unique index transition_invitations_pending (partial: ((accepted_at IS NULL) AND (revoked_at IS NULL))); unique index transition_invitations_token_hash_key
+**Keys:** FK FOREIGN KEY (accepted_user_id) REFERENCES users(id); FK FOREIGN KEY (agency_id) REFERENCES transition_agencies(id); FK FOREIGN KEY (invited_by) REFERENCES users(id); FK FOREIGN KEY (jurisdiction) REFERENCES transition_jurisdictions(code); FK FOREIGN KEY (revoked_by) REFERENCES users(id); FK FOREIGN KEY (superseded_by) REFERENCES transition_invitations(id) DEFERRABLE INITIALLY DEFERRED; PK PRIMARY KEY (id); unique UNIQUE (token_hash); unique index transition_invitations_pending (partial: ((accepted_at IS NULL) AND (revoked_at IS NULL) AND (superseded_at IS NULL))); unique index transition_invitations_token_hash_key
 
-**Checks:** (((accepted_at IS NULL) OR (revoked_at IS NULL))); ((role = ANY (ARRAY['viewer'::text, 'contributor'::text, 'reviewer'::text, 'publisher'::text])))
+**Checks:** (((accepted_at IS NULL) OR (revoked_at IS NULL))); ((num_nonnulls(accepted_at, revoked_at, superseded_at) <= 1)); ((role = ANY (ARRAY['viewer'::text, 'contributor'::text, 'reviewer'::text, 'publisher'::text])))
 
 ### transition_jurisdictions
 

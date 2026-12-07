@@ -65,6 +65,46 @@ export async function completeSignIn(o: OidcSettings, callbackUrl: string, store
   return tok;
 }
 
+/** C.7.2: an invitation carried through the identity provider round trip (kept in session storage, never in the URL). */
+export interface PendingInvitation { kind: 'transition' | 'organisation'; token: string; displayName: string }
+export interface BffSignInResult { accessToken: string; invitation: { kind: string; jurisdiction: string | null; role: string | null; tenantId: string | null } | null }
+
+/**
+ * C.7.2: start a sign-in that the web server (BFF) completes. The page keeps the PKCE verifier and state (and an
+ * invitation, if any) in `store`; the returned URL is the BFF's /bff/oidc/login, which redirects to the identity
+ * provider. `redirectUri` is the app's own root. `fresh` asks the provider for a new sign-in (used for invitations).
+ */
+export async function beginBffSignIn(store: KeyValueStore, o: { redirectUri: string; invitation?: PendingInvitation; fresh?: boolean; base?: string }): Promise<string> {
+  const verifier = randomString(48);
+  const state = randomString(16);
+  await store.set('tropos.oidc.pkce', JSON.stringify({ verifier, state, redirectUri: o.redirectUri, invitation: o.invitation ?? null }));
+  const p = new URLSearchParams({ redirect_uri: o.redirectUri, state, code_challenge: await pkceChallenge(verifier) });
+  if (o.fresh) p.set('fresh', '1');
+  return `${o.base ?? ''}/bff/oidc/login?${p.toString()}`;
+}
+
+/** The pending invitation stored by beginBffSignIn, if the page needs to show it after the redirect. */
+export async function pendingInvitation(store: KeyValueStore): Promise<PendingInvitation | null> {
+  return (JSON.parse((await store.get('tropos.oidc.pkce')) ?? 'null') as { invitation?: PendingInvitation } | null)?.invitation ?? null;
+}
+
+/** C.7.2: handle the identity provider's redirect: check state, then let the BFF exchange the code, accept any pending
+ *  invitation and start the session (refresh token in an HttpOnly cookie). Returns the in-memory access token. */
+export async function completeBffSignIn(callbackUrl: string, store: KeyValueStore, f: typeof fetch = (i, init) => fetch(i, init), base = ''): Promise<BffSignInResult> {
+  const u = new URL(callbackUrl);
+  const saved = JSON.parse((await store.get('tropos.oidc.pkce')) ?? 'null') as { verifier: string; state: string; redirectUri: string; invitation: PendingInvitation | null } | null;
+  await store.set('tropos.oidc.pkce', null); // single use, whatever happens next
+  if (u.searchParams.get('error')) throw new Error(u.searchParams.get('error') === 'access_denied' ? 'Sign-in was cancelled.' : `Sign-in was not completed: ${u.searchParams.get('error_description') ?? u.searchParams.get('error')}`);
+  if (!saved || u.searchParams.get('state') !== saved.state) throw new Error('Sign-in response did not match this browser session (state mismatch). Start again from the link or the Sign in button.');
+  const code = u.searchParams.get('code');
+  if (!code) throw new Error('No authorization code returned.');
+  const r = await f(`${base}/bff/oidc/callback`, { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json', 'x-tropos-csrf': '1' },
+    body: JSON.stringify({ code, codeVerifier: saved.verifier, redirectUri: saved.redirectUri, invitation: saved.invitation }) });
+  const j = (await r.json().catch(() => ({}))) as { accessToken?: string; invitation?: BffSignInResult['invitation']; error?: { message?: string } };
+  if (!r.ok || !j.accessToken) throw Object.assign(new Error(j.error?.message ?? `sign-in failed (${r.status})`), { status: r.status, invitation: j.invitation ?? null });
+  return { accessToken: j.accessToken, invitation: j.invitation ?? null };
+}
+
 /** Holds a Tropos session and refreshes it. One refresh in flight at a time. */
 export function createSessionHolder(store: KeyValueStore, refresh: (refreshToken: string) => Promise<SessionTokens>, key = 'tropos.session') {
   let cache: SessionTokens | null = null;
@@ -121,6 +161,8 @@ export function createBffSessionHolder(base = '', f: typeof fetch = (input, init
       return access;
     },
     async set(_: unknown) { /* tokens are never handed to the page in cookie mode */ },
+    /** C.7.2: adopt the access token returned by /bff/oidc/callback (the refresh token is already in the cookie). */
+    adopt(accessToken: string) { access = accessToken; restored = true; },
     async clear() { const a = access; access = null; restored = true; try { await post('logout', {}, a); } catch { /* offline */ } },
     refresh(): Promise<boolean> {
       inflight ??= (async () => {

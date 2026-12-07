@@ -15,7 +15,7 @@ import { ageLabel, caseRef, caseSla, disputeCounts, evidenceText, refundAmountMi
 import { consolePeriods, lastLocalDays, localDayOf } from './model/periods';
 import { ROLE_CAPABILITY, rolesFor, tenantForRole } from './model/roles';
 export { ROLE_OF, ROLE_CAPABILITY, rolesFor } from './model/roles';
-import { beginSignIn, completeSignIn, createBffSessionHolder, createTroposClient, TroposApiError, type KeyValueStore, type OidcSettings } from '@tropos/api-client';
+import { beginBffSignIn, completeBffSignIn, createBffSessionHolder, createTroposClient, TroposApiError, type KeyValueStore, type OidcSettings } from '@tropos/api-client';
 
 export type Role = 'fleet' | 'operator' | 'orgrole' | 'ministry' | 'host' | 'admin' | 'driver' | 'energy';
 
@@ -66,14 +66,14 @@ export async function initAuth(): Promise<{ signInRequired: boolean; error?: str
   if (!oidc) return { signInRequired: true, error: 'Sign-in is not configured (OIDC_CLIENT_ID missing on the API).' };
   if (location.pathname === '/auth/callback') {
     try {
-      const idToken = await completeSignIn(oidc, location.href, webStore);
-      await holder.start(idToken);
+      // C.7.2: the web server exchanges the code and starts the session (the page's CSP never reaches the IdP).
+      holder.adopt((await completeBffSignIn(location.href, webStore)).accessToken);
     } catch (e) { history.replaceState(null, '', '/'); return { signInRequired: true, error: e instanceof Error ? e.message : 'Sign-in failed' }; }
     history.replaceState(null, '', '/');
   }
   return { signInRequired: !(await holder.accessToken()) };
 }
-export async function signIn() { if (AUTH.oidc) location.assign(await beginSignIn(AUTH.oidc, webStore)); }
+export async function signIn() { if (AUTH.oidc) location.assign(await beginBffSignIn(webStore, { redirectUri: AUTH.oidc.redirectUri })); }
 export async function signOut() {
   if (AUTH.mode === 'oidc') await holder.clear(); // revokes at Core and clears the cookie
   tokens.clear(); saveTokens();

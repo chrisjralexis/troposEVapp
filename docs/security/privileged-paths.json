@@ -35,7 +35,7 @@
     },
     "src/modules/assets.ts": {
       "count": 15,
-      "pattern": "load owner row \u2192 ownerTenant() \u2192 canRead/canWriteOwner() before use; audit writes; scan state updates; report and work-order acknowledgement load the site or work order then check siteAllowed() (Phase 5)"
+      "pattern": "load owner row → ownerTenant() → canRead/canWriteOwner() before use; audit writes; scan state updates; report and work-order acknowledgement load the site or work order then check siteAllowed() (Phase 5)"
     },
     "src/modules/auth.ts": {
       "count": 8,
@@ -63,9 +63,8 @@
     },
     "src/modules/ecosystem-reporting.ts": {
       "count": 11,
-      "pattern": "Phase C.5.5 cross-product reporting, revised C.6.0; off unless CROSS_PRODUCT_REPORTING=on (production refuses on). The tables (0046, 0047) have no grant to the application role. Consents: read and written only after checking the caller is org_admin of that organisation (never platform admins); concurrent grants are idempotent. Institutional routes: Transition membership is read through RLS first (non-members 404; contributor to prepare; contributor/reviewer/publisher to read and decide). A release (preview or submission) runs in ONE transaction: advisory lock on the (jurisdiction, indicator, year) grid, active consents locked FOR SHARE (a revocation waits, then withdraws what was stored), aggregation of PUBLIC-site sessions or energy intervals by month, organisation and record key, disclosure control against the grid's append-only release ledger (services/disclosure.ts), and the ledger append. Only counts and sums leave; organisation ids stay in the ledger. Separation of duties is also enforced by CHECK constraints and immutability triggers. C.6.3 own-preview: the organisation administrator sees only their own organisation's monthly figures (rows filtered to that tenant after the org_admin check); nothing is written to the ledger."
+      "pattern": "Phase C.5.5 cross-product reporting, revised C.6.0; off unless CROSS_PRODUCT_REPORTING=on (production refuses on). The tables (0046, 0047) have no grant to the application role. Consents: read and written only after checking the caller is org_admin of that organisation (never platform admins); concurrent grants are idempotent. Institutional routes: Transition membership is read through RLS first (non-members 404; contributor to prepare; contributor/reviewer/publisher to read and decide). A release (preview or submission) runs in ONE transaction: advisory lock on the (jurisdiction, indicator, year) grid, active consents locked FOR SHARE (a revocation waits, then withdraws what was stored), aggregation of PUBLIC-site sessions or energy intervals by month, organisation and record key, disclosure control against the grid's append-only release ledger (services/disclosure.ts), and the ledger append. Only counts and sums leave; organisation ids stay in the ledger. Separation of duties is also enforced by CHECK constraints and immutability triggers. C.6.3 own-preview: the organisation administrator sees only their own organisation's monthly figures (rows filtered to that tenant after the org_admin check); nothing is written to the ledger. C.7.1: the release ledger also stores a per-organisation snapshot (never returned) for revision assessment; list, detail and decision re-check relied-on consents FOR SHARE and withdraw contributions whose consent expired or was revoked (C7-05)."
     },
-
     "src/modules/energy.ts": {
       "count": 4,
       "pattern": "alarm ownership check before linking it to a work order (no data returned); EV sessions aggregated (no identifiers) after visibleSite(); audit"
@@ -84,11 +83,11 @@
     },
     "src/modules/integrations.ts": {
       "count": 8,
-      "pattern": "connection lookup \u2192 siteAllowed(energy.read/write) before use; backfill reads the site's time zone and moves the cursor only after siteAllowed(energy.write) (Phase 6)"
+      "pattern": "connection lookup → siteAllowed(energy.read/write) before use; backfill reads the site's time zone and moves the cursor only after siteAllowed(energy.write) (Phase 6)"
     },
     "src/modules/maintenance.ts": {
       "count": 12,
-      "pattern": "eligible assignees and plan/WO/alarm lookups \u2192 siteAllowed() before use; scheduled jobs (system actor)"
+      "pattern": "eligible assignees and plan/WO/alarm lookups → siteAllowed() before use; scheduled jobs (system actor)"
     },
     "src/modules/network.ts": {
       "count": 5,
@@ -116,7 +115,7 @@
     },
     "src/modules/recon-cases.ts": {
       "count": 9,
-      "pattern": "Phase 6.2 reconciliation cases: payment and case lookups by id are checked against payments.reconcile for the payment's organisation before anything is returned (404 otherwise); unconfirmed list filtered to that organisation; case, event and payment writes after the same check, in one transaction, under the append-only and state-machine triggers of migration 0033; a capture is applied only on matching provider evidence by a second person (as for every other payment mutation, payments are written on the reviewed system path); Phase 6.5: the exception list (late captures after failure) reads payments and webhooks for the one organisation the caller holds payments.reconcile for, after that check; exception cases follow the same evidence, four-eyes and single-application rules, and a correction failed \u2192 captured is applied once under the row lock and audited"
+      "pattern": "Phase 6.2 reconciliation cases: payment and case lookups by id are checked against payments.reconcile for the payment's organisation before anything is returned (404 otherwise); unconfirmed list filtered to that organisation; case, event and payment writes after the same check, in one transaction, under the append-only and state-machine triggers of migration 0033; a capture is applied only on matching provider evidence by a second person (as for every other payment mutation, payments are written on the reviewed system path); Phase 6.5: the exception list (late captures after failure) reads payments and webhooks for the one organisation the caller holds payments.reconcile for, after that check; exception cases follow the same evidence, four-eyes and single-application rules, and a correction failed → captured is applied once under the row lock and audited"
     },
     "src/modules/regional.ts": {
       "count": 3,
@@ -139,12 +138,12 @@
       "pattern": "reporter's own cases; operator queues after support.manage on the case tenant; reporter display names; case assignment (C.5.4): the case's tenant is read to check support.manage before anything else, then the assignee's roles in that same tenant (active accounts only); the write runs in a tenant-scoped transaction, conditional on the assignee read (stale updates get 409); C.6.1 assignee list: support staff (names and ids) of the case's organisation, only after support.manage on that case"
     },
     "src/modules/transition-admin.ts": {
-      "count": 6,
-      "pattern": "Phase C.5.2 (ONB-01): Transition onboarding by platform administrators only (requirePlatformAdmin before any query). Reads the jurisdiction configuration (list and one jurisdiction with agencies, systems and role holders); writes jurisdictions, agencies, systems and Transition roles in one transaction per request (the app role has no write grant on these tables). Every write is audited; dry runs roll back. Triggers in 0044 refuse changes to the demonstration status or a used boundary and enforce one workflow role per person in real jurisdictions on this path too. C.6.2 institutional invitations (0048; no app-role grant): create, list and revoke by platform administrators only; acceptance is public by single-use token (hash lookup FOR UPDATE, expiry and revocation re-checked, OIDC e-mail binding, platform administrators refused) and creates a Transition-only account with exactly the invited role; the 0044 trigger re-checks separation of duties."
+      "count": 7,
+      "pattern": "Phase C.5.2 (ONB-01): Transition onboarding by platform administrators only (requirePlatformAdmin before any query). Reads the jurisdiction configuration (list and one jurisdiction with agencies, systems and role holders); writes jurisdictions, agencies, systems and Transition roles in one transaction per request (the app role has no write grant on these tables). Every write is audited; dry runs roll back. Triggers in 0044 refuse changes to the demonstration status or a used boundary and enforce one workflow role per person in real jurisdictions on this path too. C.6.2 institutional invitations (0048; no app-role grant): create, list and revoke by platform administrators only; acceptance is public by single-use token (hash lookup FOR UPDATE, expiry and revocation re-checked, OIDC e-mail binding, platform administrators refused) and creates a Transition-only account with exactly the invited role; the 0044 trigger re-checks separation of duties. C.7.2 (C7-04, 0049): renewal by platform administrators only locks the old invitation FOR UPDATE, marks it superseded (kept as history, final by trigger) and inserts the replacement in the same transaction; creating over an expired invitation supersedes it the same way. Acceptance refuses superseded links and expires at expires_at exactly."
     },
     "src/modules/transition.ts": {
       "count": 11,
-      "pattern": "audit writes after the jurisdiction role check; regional comparison reads ONLY published datasets of jurisdictions that opted in (no row-level data returned); sharing decision written after the publisher check (the app role has no write grant on transition_jurisdictions) (Phase 6); Phase 6.2: two audit writes (methodology decision proposed / confirmed) after the role check and the append-only insert through RLS. Regional reads now aggregate monthly datasets through the same published-and-opted-in filter. Phase 6.2 \u00a710: one audit write for every CSV export (download helper), after the jurisdiction role check."
+      "pattern": "audit writes after the jurisdiction role check; regional comparison reads ONLY published datasets of jurisdictions that opted in (no row-level data returned); sharing decision written after the publisher check (the app role has no write grant on transition_jurisdictions) (Phase 6); Phase 6.2: two audit writes (methodology decision proposed / confirmed) after the role check and the append-only insert through RLS. Regional reads now aggregate monthly datasets through the same published-and-opted-in filter. Phase 6.2 §10: one audit write for every CSV export (download helper), after the jurisdiction role check."
     },
     "src/modules/vehicles.ts": {
       "count": 4,

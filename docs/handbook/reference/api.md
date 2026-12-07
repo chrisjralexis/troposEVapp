@@ -23,7 +23,7 @@ TOKEN=$(curl -s -X POST localhost:4000/v1/auth/dev-login -H "content-type: appli
 curl -s localhost:4000/v1/sites -H "authorization: Bearer $TOKEN" | jq '.[0] | {id, name}'
 ```
 
-**Operations:** 261.
+**Operations:** 262.
 
 ## System and identity (20)
 
@@ -50,10 +50,11 @@ curl -s localhost:4000/v1/sites -H "authorization: Bearer $TOKEN" | jq '.[0] | {
 | POST | `/v1/me/privacy` | Acknowledge the current privacy notice and/or update preferences (product updates, research contact, notification categories). Audited without personal content |  | 200 400 | [privacy.ts](../../../services/core-api/src/modules/privacy.ts) |
 | GET | `/v1/meta` *(public)* | Environment, simulation flags and notices |  | 200 | [system.ts](../../../services/core-api/src/modules/system.ts) |
 
-## Tropos Transition (41)
+## Tropos Transition (42)
 
 | Method | Path | Purpose | Query | Responses | Implemented in |
 |---|---|---|---|---|---|
+| POST | `/v1/transition/admin/invitations/{id}/renew` | C.7.2: renew a pending or expired institutional invitation (platform admin). A new single-use link with a new 7-day expiry replaces it; the old row is kept as superseded and its token stops working. Accepted, revoked or already replaced invitations are refused (409). Outside production the response includes the new token |  | 201 401 403 404 409 | [transition-admin.ts](../../../services/core-api/src/modules/transition-admin.ts) |
 | POST | `/v1/transition/admin/invitations/{id}/revoke` | Revoke a pending institutional invitation (platform admin; accepted invitations are not revoked: revoke the role instead) |  | 200 404 409 | [transition-admin.ts](../../../services/core-api/src/modules/transition-admin.ts) |
 | GET | `/v1/transition/admin/jurisdictions` | C.5.2 onboarding (platform administrators only): every jurisdiction with counts and what is locked by existing data |  | 200 403 | [transition-admin.ts](../../../services/core-api/src/modules/transition-admin.ts) |
 | POST | `/v1/transition/admin/jurisdictions` | Onboard a jurisdiction; demonstration status must be stated; real codes must be in the territory registry; idempotent; dryRun; audited |  | 200 201 400 403 409 422 | [transition-admin.ts](../../../services/core-api/src/modules/transition-admin.ts) |
