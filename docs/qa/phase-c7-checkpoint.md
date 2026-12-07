@@ -31,8 +31,8 @@
 | C.7.5 identity and journey review | Done | (C.7.3–C.7.7 commit) | C7-08 Operations invitation screen (`tests/e2e/c7-org-invitation.spec.ts`, `tests/e2e-oidc` test 4); C7-09 deep link kept through sign-in; review table in the report §3 |
 | C.7.6 staging preparation | Done | (C.7.3–C.7.7 commit) | `docs/78-staging-setup-guide.md`, `deploy/Caddyfile.example`, compose and env templates; local Docker rehearsal in C.7.8 |
 | C.7.7 integration and pilot packages | Done | (C.7.3–C.7.7 commit) | `qa/c7-pilot-readiness-matrix.md` |
-| C.7.8 regression verification | In progress | | Upgrade rehearsal (C.6 → C.7 on PostgreSQL with data) passed; secret history scan clean; licence inventory 0 flagged; audit: 0 high/critical, 3 moderate (unchanged Expo chain) |
-| Handover docs, PR, CI | Pending | | |
+| C.7.8 regression verification | Done | `0ae6706` (+ docs) | Core PGlite 723/8 skipped; PostgreSQL 730/1 skipped; Chromium e2e 194/4 skipped; OIDC 4; local Docker rehearsal (both smokes) passed; staging smoke, profile smoke, backup drill passed; upgrade rehearsal passed; secret history clean; licences 0 flagged; audit 0 high/critical. Report §4 |
+| Handover docs, PR, CI | Done | final commit | `phase-c7-report.md`; PR #24 updated; CI on the final commit verified |
 
 ## How to resume
 

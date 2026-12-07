@@ -34,6 +34,7 @@ Every defect was reproduced before it was fixed. The full register is `consolida
 | C7-08 | Medium | Organisation invitations had no browser acceptance screen | Never built | Operations acceptance screen (development and IdP paths) | `tests/e2e/c7-org-invitation.spec.ts`; `tests/e2e-oidc` test 4 | Driver deep link (native package) |
 | C7-09 | Low | After IdP sign-in every app landed on `/` | No return path | Validated in-app hash only (`safeReturnHash`), restored after sign-in | `auth.test.ts`; `tests/e2e-oidc` test 1 | None known |
 | C7-10 | Low | axe `scrollable-region-focusable` on the Energy portfolio table at phone width | Scroll container not focusable | Focusable, labelled region; no visual change | `tests/e2e/c7-energy-reporting.spec.ts` (phone) | None known |
+| C7-11 | Low (pre-existing, intermittent) | CI cross-browser job on `0ae6706`: the WebKit QA sweep once found axe `target-size` on two "REAP Charge · MBIA" map pins, then passed on retry; the CI flaky-test policy failed the job. The code is unchanged since C.6 | The marker-cluster zoom animation briefly draws a pin on both the old and new zoom layers; a scan during the initial animated fit sees two overlapping copies | Cluster animation off and the initial fit not animated (also respects reduced motion); "fly to site" on selection keeps its animation | Driver map, discovery and UI tests, and the QA sweep, in Chromium locally; WebKit and mobile WebKit in the CI cross-browser job | WebKit not available locally; verified only in CI |
 
 ## 3. Work by microphase
 
@@ -122,23 +123,23 @@ The Conference solar PV project is recorded as **planned only**: not commissione
 
 | Check | Result |
 |---|---|
-| `npm run check` (secrets, types, docs, unit and API tests) | PASS_CHECK |
-| Core API on PGlite | CORE_PGLITE |
-| Core API on PostgreSQL 16, non-superuser (RLS) | CORE_PG |
+| `npm run check` (secrets, types, docs, unit and API tests) | Pass (`0ae6706` tree) |
+| Core API on PGlite | 723 passed, 8 skipped (PostgreSQL-only races) |
+| Core API on PostgreSQL 16, non-superuser (RLS) | 730 passed, 1 skipped |
 | Shared package | 120 passed |
 | API client | 10 passed |
 | Driver | 53 passed |
 | Scripts (node) | 40 passed |
-| Browser e2e (Chromium) | E2E_CHROMIUM |
-| Identity-provider journeys (`npm run test:e2e:oidc`) | 4 passed |
-| Cross-browser (Firefox, WebKit, mobile emulation) | CI job (see §6) |
-| Accessibility | axe in every new browser test; QA sweep QA_SWEEP |
-| Docker container smokes (staging profile; Transition profile) | DOCKER_LOCAL; also CI jobs |
-| Staging smoke | STAGING_SMOKE |
-| Backup, restore and verification drill | BACKUP_DRILL |
-| Upgrade migration (0048 → 0050 on a C.6 database) | UPGRADE |
-| Secret and history scans | SECRETS |
-| Dependency and licence review | DEPS |
+| Browser e2e (Chromium) | Local: 194 passed, 4 skipped, 0 failed (includes C.7 Energy consent, organisation invitation, C.6 suites with the new statuses, QA sweep). CI e2e job: passed, with the identity-provider journeys |
+| Identity-provider journeys (`npm run test:e2e:oidc`) | 4 passed, locally and in the CI e2e job |
+| Cross-browser (Firefox, WebKit, mobile emulation) | CI. On `0ae6706` the job failed **only** on a flaky WebKit map finding (C7-11, pre-existing); fixed, and the final CI run is reported in the PR |
+| Accessibility | axe (WCAG 2 A and AA, serious and critical) in every new browser test, and in the QA sweep (part of the e2e run) |
+| Docker container smokes (staging profile; Transition profile) | **Local disposable rehearsal:** image built, both configurations passed. Staging profile: non-root uid 10001, schema at 0050, build id matches, all checks passed. Transition profile: 25 checks passed, clean stop. Also passing in CI |
+| Staging smoke (`scripts/staging-smoke.mjs`, PostgreSQL) | All checks passed; Energy production-profile smoke passed |
+| Backup, restore and verification drill | Database (tenants 8, sessions 420, payments 420, intervals 13 440) and documents (3 of 3) restored and verified |
+| Upgrade migration | A C.6-schema PostgreSQL database with data, including pending and expired invitations, migrated to 0049 and 0050; a repeat run is a no-op; the application role is denied the outbox |
+| Secret and history scans | 796 tracked files clean; history: 221 commits, no finding outside the allowlist |
+| Dependency and licence review | `npm audit --omit=dev --audit-level=high`: pass. All dependencies: 3 moderate (unchanged Expo chain). Licence inventory: 529 packages, 0 flagged |
 | OpenAPI and generated docs | Contract test and doc generators pass |
 | Public-data licensing enforcement | Existing licence-guard tests pass |
 | Institutional invitation tests | `c7-transition-oidc` 14 + 2 PostgreSQL races; C.6.2 suite |
