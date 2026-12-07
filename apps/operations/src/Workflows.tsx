@@ -199,3 +199,35 @@ export function ReportingConsent({ client, toast, tenantId }: ConsoleProps) {
     </section>
   );
 }
+
+// ── Getting started (C.6.4): a pilot administrator's checklist, from live usage; nothing here sets terms or prices ───
+type Sub = { plan: { name: string; products: string[] } | null; subscription: { status: string; trialDaysLeft: number | null; billingPeriod: string } | null;
+  usage: { unit: string; used: number; licensed: number | 'unlimited' | null }[]; note: string };
+export function GettingStarted({ client }: ConsoleProps) {
+  const [subs, , err] = useLoad<Sub>(client, '/v1/subscription');
+  const [reg] = useLoad<{ data: { name?: string; key?: string; level?: string; blocker?: string | null }[] }>(client, '/v1/integrations/register');
+  if (!subs) return <section style={card} aria-labelledby="gs-h"><div id="gs-h" style={h}>Getting started</div><Loading err={err} /></section>;
+  const u = (unit: string) => subs.usage.find((x) => x.unit === unit);
+  const assets = ['vehicle', 'site', 'charger'].map(u).filter((x) => x && (x.used > 0 || x.licensed)) as { unit: string; used: number; licensed: number | 'unlimited' | null }[];
+  const steps: [string, boolean, string][] = [
+    ['Product entitlement agreed with REAP', !!subs.subscription, subs.subscription ? `${subs.plan?.name ?? 'Plan'} · ${subs.subscription.status}${subs.subscription.trialDaysLeft != null ? ` · ${subs.subscription.trialDaysLeft} trial days left` : ''}` : 'No active subscription yet: REAP sets it up after the agreement. Until then nothing licensed can be added.'],
+    ['People invited', (u('user')?.used ?? 0) > 1, `${u('user')?.used ?? 0} people${u('user')?.licensed != null ? ` of ${u('user')!.licensed}` : ''} · invite colleagues below with the least role they need`],
+    ['First assets registered', assets.some((x) => x.used > 0), assets.length ? assets.map((x) => `${x.used} ${x.unit}${x.used === 1 ? '' : 's'}${x.licensed != null ? ` of ${x.licensed}` : ''}`).join(' · ') : 'Register sites, chargers or vehicles (CSV import is checked line by line before anything is written)'],
+    ['Integrations reviewed', false, 'Live charger, vehicle, inverter and payment connections are not switched on until an authorised integration test plan exists; see the list below'],
+  ];
+  return (
+    <section style={card} aria-labelledby="gs-h">
+      <div id="gs-h" style={h}>Getting started</div>
+      <div style={sub}>Your pilot checklist, from what Tropos Core holds now. Prices and contract terms are held in your agreement with REAP, never in Tropos.</div>
+      <ol style={{ margin: '12px 0 0', paddingLeft: '20px', display: 'grid', gap: '8px' }} aria-label="Pilot checklist">
+        {steps.map(([t, done, detail]) => <li key={t}><Pill k={done ? 'done' : 'pending'}>{done ? 'DONE' : 'TO DO'}</Pill> <b>{t}</b><div style={{ ...sub, marginTop: '2px' }}>{detail}</div></li>)}
+      </ol>
+      {reg?.data?.length ? (
+        <details style={{ marginTop: '12px' }}><summary style={{ font: '600 12.5px Archivo,sans-serif', cursor: 'pointer' }}>Which integrations are available</summary>
+          <Table label="Integration availability" cols={['Integration', 'Status', 'What is missing']} empty="—"
+            rows={reg.data.map((x) => [x.name ?? x.key ?? '—', x.level ?? '—', x.blocker ?? '—'])} />
+        </details>
+      ) : null}
+    </section>
+  );
+}

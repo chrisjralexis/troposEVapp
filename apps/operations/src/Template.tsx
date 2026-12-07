@@ -27,7 +27,7 @@ import { Readiness } from './views/Readiness';
 import { FleetAccess } from './views/FleetAccess';
 import { Notice } from './views/Notice';
 import { Audit } from './views/Audit';
-import { ChargerMaintenance, JobFailures, ReportingConsent, SupportCasePanel } from './Workflows';
+import { ChargerMaintenance, GettingStarted, JobFailures, ReportingConsent, SupportCasePanel } from './Workflows';
 import { CsmsReview, FleetVehicleOnboarding, PaymentReconciliation, PublicChargingContext, PlatformApprovals, PlatformIncidents, PlatformIntegrations, PlatformSubscriptions, PlatformTerritories } from './PlatformConsole';
 import { Disputes } from './views/Disputes';
 import { Support } from './views/Support';
@@ -233,6 +233,7 @@ export function Template({ v }: { v: V }) {
             {v.vPortfolio ? <Portfolio v={v} /> : null}
             {v.vDepartments ? <Departments v={v} /> : null}
             {v.vAccess ? <Access v={v} /> : null}
+            {v.vAccess && v.console && v.isOrgAdmin ? <div style={{ marginTop: '14px' }}><GettingStarted {...v.console} /></div> : null}
             {v.vAccess && v.console && v.isOrgAdmin ? <div style={{ marginTop: '14px' }}><ReportingConsent {...v.console} /></div> : null}
             {v.vAdmin ? <Admin v={v} /> : null}
             {v.vDriver ? <Driver v={v} /> : null}

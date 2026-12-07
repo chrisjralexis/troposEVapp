@@ -107,3 +107,16 @@ test('C.6.1 failed jobs: shown to platform administrators only; the retry endpoi
   await expect(page.getByRole('button', { name: /^System health/ })).toHaveCount(0);
   await expect(page.getByText('Failed background jobs')).toHaveCount(0);
 });
+
+test('C.6.4 getting started: an organisation administrator sees a pilot checklist from live usage and integration availability', async ({ page }) => {
+  await page.goto(`${OPS}/?role=orgrole`);
+  await signedIn(page);
+  await page.getByRole('button', { name: /^Users & access/ }).first().click();
+  const list = page.getByRole('list', { name: 'Pilot checklist' });
+  await expect(list).toContainText('Product entitlement agreed with REAP');
+  await expect(list).toContainText('People invited');
+  await expect(list).toContainText('First assets registered');
+  await expect(page.getByText(/Prices and contract terms are held in your agreement with REAP/)).toBeVisible();
+  await page.getByText('Which integrations are available').click();
+  await expect(page.getByRole('table', { name: 'Integration availability' })).toContainText(/Huawei/);
+});

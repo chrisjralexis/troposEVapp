@@ -9,7 +9,7 @@
 | C.6.1 | Operations workflows in the browser | **done** | Below |
 | C.6.2 | Transition institutional onboarding and invitations | **done** | Below |
 | C.6.3 | Cross-product reporting interfaces | **done** (Operations and Transition; Energy-only customers: see limits) | Below |
-| C.6.4 | Commercial pilot readiness | pending | |
+| C.6.4 | Commercial pilot readiness | **done** | Below |
 | C.6.5 | UI/UX polish and comprehensive QA | pending | |
 | Docs | Handover, current status, demo guide, report, PR | pending | |
 
@@ -136,3 +136,19 @@ A further bug in my own fix was found and corrected before commit: charging ener
 - API: own-preview (scoping, 403 for others, 400 for months, no ledger rows).
 - e2e `c6-reporting.spec.ts` (2 tests): sharing in Operations; preview, submit, review and accept in Transition by three people; "used in" shown to the organisation; axe finds no serious or critical issues on either screen; unauthorised people get no screens and API refusals.
 - QA sweep: 186 visits, 0 findings. Transition e2e: 20 passed.
+
+## C.6.4 evidence
+
+- **`c6-pilot-pathways.test.ts`** (3 tests, enforce mode). Each pathway runs:
+
+  organisation → entitlement → administrator accepted → worker invited → privilege limits → first assets → dashboard → first workflow → integration availability.
+
+  | Pathway | First workflow tested |
+  |---|---|
+  | EV fleet operator | CSV import, readiness, assignment visible to the driver |
+  | Charging network operator | Site created as *planned*; a site beyond the licence is refused with a licence message; other organisations refused |
+  | Renewable installer or asset manager | Energy site registered, overview opened, commissioning work order raised; connectors off and read-only |
+
+  Government and regional pathways are covered by the C.5.2 and C.6.2 suites.
+- **Operations → Users & access → "Getting started"** (organisation administrators): a checklist built from `/v1/subscription` usage and entitlement, plus an integration availability list from `/v1/integrations/register`. It states that prices and terms are held in the REAP agreement. Covered by an e2e test.
+- **`docs/76-pilot-pathways.md`:** the five pathways, common steps with evidence, decision points (none decided) and the pilot administrator checklist.
