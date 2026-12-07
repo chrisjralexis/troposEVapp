@@ -36,7 +36,9 @@ const idToken = (sub, amr) => new SignJWT({ amr, email: 'smoke.admin@example.inv
 const env = { ...process.env, TROPOS_ENV: 'staging', AUTH_MODE: 'oidc', OIDC_ISSUER: IDP, OIDC_JWKS_URL: `${IDP}/jwks`, OIDC_AUDIENCE: AUD, OIDC_CLIENT_ID: 'tropos-ops',
   DATABASE_URL: DB, SESSION_SECRET: randomBytes(32).toString('hex'), RATE_LIMIT_STORE: 'postgres', AUTO_SEED: 'off', PORT: '4200', OBJECT_STORAGE_DIR: path.join(root, '.data/smoke-objects') };
 const procs = [];
-const stop = () => { procs.forEach((p) => p.kill()); idp.close(); };
+// Each child runs in its own process group: killing only `npx` left the tsx server running, holding the port and the
+// database for the next run (found in C.4.6).
+const stop = () => { procs.forEach((p) => { try { process.kill(-p.pid, 'SIGTERM'); } catch { p.kill(); } }); idp.close(); };
 try {
   // Config guards: dev auth must be refused before anything starts.
   let refused = false;
@@ -48,8 +50,15 @@ try {
   const invite = /Single-use token[^:]*: (\S+)/.exec(boot)?.[1];
   check(!!invite, 'bootstrap-admin issued a single-use platform_admin invitation');
 
-  procs.push(spawn('npx', ['tsx', 'src/server.ts'], { cwd: path.join(root, 'services/core-api'), env, stdio: 'ignore' }));
-  procs.push(spawn('node', ['server.mjs'], { cwd: path.join(root, 'apps/operations'), env: { ...process.env, TROPOS_ENV: 'staging', PORT: '4300', TROPOS_API_URL: API }, stdio: 'ignore' }));
+  procs.push(spawn('npx', ['tsx', 'src/server.ts'], { cwd: path.join(root, 'services/core-api'), env, stdio: 'ignore', detached: true }));
+  procs.push(spawn('node', ['server.mjs'], { cwd: path.join(root, 'apps/operations'), env: { ...process.env, TROPOS_ENV: 'staging', PORT: '4300', TROPOS_API_URL: API }, stdio: 'ignore', detached: true }));
+  // C.4.6: a second API instance with Transition explicitly enabled, and the Transition web server. Started now, before
+  // the administrator exists: every non-demo instance disables @example.invalid (synthetic) accounts when it boots.
+  const API_T = 'http://127.0.0.1:4201', TR = 'http://127.0.0.1:4400';
+  procs.push(spawn('npx', ['tsx', 'src/server.ts'], { cwd: path.join(root, 'services/core-api'), env: { ...env, PORT: '4201', ENGINE: 'off', CAP_TRANSITION_MRV: 'live', REPORTS_INCLUDE_SYNTHETIC: 'off' }, stdio: 'ignore', detached: true }));
+  procs.push(spawn('node', ['server.mjs'], { cwd: path.join(root, 'apps/transition'), env: { ...process.env, TROPOS_ENV: 'staging', PORT: '4400', TROPOS_API_URL: API_T }, stdio: 'ignore', detached: true }));
+  for (let i = 0; i < 60; i++) { try { if ((await fetch(`${API_T}/readyz`)).ok) break; } catch { /* starting */ } await new Promise((r) => setTimeout(r, 1000)); }
+  for (let i = 0; i < 30; i++) { try { if ((await fetch(`${TR}/healthz`)).ok) break; } catch { /* starting */ } await new Promise((r) => setTimeout(r, 500)); }
   for (let i = 0; i < 60; i++) { try { if ((await fetch(`${API}/readyz`)).ok) break; } catch { /* starting */ } await new Promise((r) => setTimeout(r, 1000)); }
   for (let i = 0; i < 30; i++) { try { if ((await fetch(`${OPS}/healthz`)).ok) break; } catch { /* starting */ } await new Promise((r) => setTimeout(r, 500)); }
 
@@ -90,6 +99,22 @@ try {
   check((await fetch(`${OPS}/bff/refresh`, { method: 'POST', headers: { 'content-type': 'application/json', cookie: sc.split(';')[0] }, body: '{}' })).status === 403, 'cookie refresh without the CSRF header is refused');
   for (const p of ['/prototype/', '/live', '/start.html']) check((await fetch(`${OPS}${p}`)).status === 404, `Operations hides ${p} in staging`);
   check((await (await fetch(`${OPS}/healthz`)).json()).profile === 'staging', 'Operations reports the staging profile');
+
+  // C.4.6 Transition staging profile. Default staging: the capability is OFF and every Transition route is absent.
+  const ts = await fetch(`${API}/v1/auth/session`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ idToken: await idToken('idp|smoke-admin', ['pwd', 'mfa']) }) });
+  const tsj = await ts.json();
+  check(ts.ok && !!tsj.accessToken, `fresh MFA session for the Transition checks (${ts.status} ${ts.ok ? '' : JSON.stringify(tsj).slice(0, 120)})`);
+  const tok = tsj.accessToken;
+  const tr = (base, t) => fetch(`${base}/v1/transition/me`, { headers: t ? { authorization: `Bearer ${t}` } : {} });
+  const off = await tr(API, tok);
+  check(off.status === 503 && /capability_disabled/.test(await off.text()), `Transition is off in default staging (503 capability_disabled; got ${off.status})`);
+  const me = await fetch(`${API_T}/v1/me`, { headers: { authorization: `Bearer ${tok}` } });
+  check(me.ok, `the same session works on the second instance (/v1/me ${me.status} ${me.ok ? '' : (await me.text()).slice(0, 100)})`);
+  check((await tr(API_T)).status === 401, 'Transition enabled: routes exist and require sign-in (401)');
+  const noRole = await tr(API_T, tok);
+  check(noRole.status === 403, `Transition enabled: a platform admin without a Transition role is refused (${noRole.status} ${(await noRole.text()).slice(0, 100)})`);
+  check((await (await fetch(`${TR}/healthz`)).json()).profile === 'staging', 'Transition web app reports the staging profile');
+  check((await fetch(`${TR}/api/v1/transition/me`)).status === 401, 'Transition web app proxies the API (sign-in required through /api)');
 } catch (e) { console.error(e); failures++; } finally { stop(); }
 console.log(failures ? `\n${failures} check(s) failed` : '\nstaging smoke: all checks passed');
 process.exit(failures ? 1 : 0);

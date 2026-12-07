@@ -82,6 +82,7 @@ From the configuration schema (`services/core-api/src/config.ts`). Production re
 | `OIDC_AUDIENCE` | `z.string().optional()` |
 | `OIDC_JWKS_URL` | `z.string().optional()` |
 | `OIDC_CLIENT_ID` | `z.string().optional()` |
+| `OIDC_EMAIL_VERIFIED` | `z.enum(['required', 'implied']).default('required')` |
 | `SESSION_SECRET` | `z.string().default(<development only>)` |
 | `SESSION_SECRET_PREVIOUS` | `z.string().optional()` |
 | `ACCESS_TOKEN_TTL_S` | `z.coerce.number().int().min(60).max(3600).default(900)` |

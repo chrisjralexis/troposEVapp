@@ -223,13 +223,92 @@ function coverageOf(systems: SystemCoverage[], used: Observation[], issues: stri
 }
 const describeMissing = (systems: SystemCoverage[]) => systems.filter((s) => s.level === 'missing').map((s) => `${s.systemId}: ${s.missing.join(', ') || 'duplicate rows'}`).join('; ');
 
+/** One technology's generation over the selected systems (dashboard, series, CSV). */
+export interface MixEntry {
+  technology: string; renewable: boolean;
+  /** Sum of the values reported by the covered systems; null when none reported a value. */
+  mwh: number | null;
+  /** complete: every selected system declared it (value, confirmed zero or not applicable). partial: some systems
+   *  reported a value and others did not, or a row is itself partial. unavailable: no value at all. */
+  coverage: 'complete' | 'partial' | 'unavailable';
+  /** total: a complete figure for the selection. reported_subtotal: a LOWER BOUND from the systems that reported. */
+  basis: 'total' | 'reported_subtotal' | 'unavailable';
+  reportingSystems: string[]; missingSystems: string[]; partialSystems: string[];
+  inputStatus: DataStatus | null;
+  reported: boolean;
+}
+
+/**
+ * Generation by technology with the same coverage rules as the national indicators (C.4 MRV-02). Before, a
+ * technology total summed whatever rows existed: in a year where one system reported nothing, the solar figure was
+ * presented like a national total. Missing systems are now named, the figure is a reported subtotal (lower bound),
+ * and a missing value is never treated as zero.
+ */
+export function generationMix(obs: Observation[], systemsIn: readonly string[], all?: readonly string[]): MixEntry[] {
+  const systems = canonicalSystems(systemsIn, all);
+  const gen = obs.filter((o) => o.metric === 'generation_mwh' && o.systemId != null && systems.includes(o.systemId));
+  return (GENERATION_TECH as readonly string[]).map((t) => {
+    const reporting: string[] = [], missing: string[] = [], partial: string[] = [];
+    let total = 0, any = false, applicable = false;
+    const used: Observation[] = [];
+    for (const sid of systems) {
+      const rows = gen.filter((o) => o.systemId === sid && o.technology === t);
+      if (!gen.some((o) => o.systemId === sid)) { missing.push(sid); continue; } // the system reported no generation
+      if (rows.length !== 1) { missing.push(sid); if (rows.length) applicable = true; continue; } // undeclared or duplicated
+      const r = rows[0]!;
+      if (declOf(r) === 'not_applicable') continue; // confirmed none for this system
+      applicable = true;
+      if (r.value == null) { missing.push(sid); continue; }
+      total += r.value; any = true; reporting.push(sid); used.push(r);
+      if (declOf(r) === 'partial') partial.push(sid);
+    }
+    const coverage = !any ? 'unavailable' : missing.length || partial.length ? 'partial' : 'complete';
+    return {
+      technology: t, renewable: (RENEWABLE_TECH as readonly string[]).includes(t),
+      mwh: any ? Math.round(total) : null, coverage,
+      basis: coverage === 'complete' ? 'total' : any ? 'reported_subtotal' : 'unavailable',
+      reportingSystems: reporting, missingSystems: missing, partialSystems: partial,
+      inputStatus: used.length ? weakest(used.map((o) => o.dataStatus).filter((x) => x !== 'unavailable')) : null,
+      reported: applicable,
+    } satisfies MixEntry;
+  }).filter((m) => m.reported);
+}
+
 /**
  * Compute the indicators for ONE period over the given systems, using explicit coverage rules: a technology must be
  * declared for every selected system (a value, a confirmed zero, or "not applicable"); unavailable or undeclared
  * inputs make an indicator unavailable; partial inputs give a lower-bound total and no share. Rows for one period
  * only (callers derive annual figures from months with deriveAnnual()).
  */
-export function computeIndicators(obs: Observation[], systems: string[], opts: { allSystems?: string[] } = {}): IndicatorValue[] {
+/**
+ * Electricity-system selection at the API boundary (C.4 MRV-01). A selection is a set: a repeated system would be
+ * counted twice by every sum below (it was: GD-MAIN,GD-MAIN doubled both numerator and denominator). So repeats,
+ * unknown or other-country systems and blank entries are refused, and the result is in the jurisdiction's own order,
+ * so the same set always gives byte-identical output. An absent or empty parameter means every system.
+ */
+export function parseSystemSelection(raw: string | null | undefined, all: readonly string[]): { ok: true; systems: string[] } | { ok: false; error: string } {
+  if (raw == null || raw === '') return { ok: true, systems: [...all] };
+  const parts = raw.split(',').map((x) => x.trim());
+  if (parts.some((x) => x === '')) return { ok: false, error: 'empty electricity system in the selection' };
+  const seen = new Set<string>();
+  for (const x of parts) {
+    if (seen.has(x)) return { ok: false, error: `repeated electricity system: ${x}` };
+    seen.add(x);
+  }
+  const unknown = parts.filter((x) => !all.includes(x));
+  if (unknown.length) return { ok: false, error: `unknown electricity system for this jurisdiction: ${unknown.join(', ')}` };
+  return { ok: true, systems: all.filter((x) => seen.has(x)) };
+}
+
+/** Defensive canonical form for the calculators: unique, in the jurisdiction's order when known, else sorted. */
+export function canonicalSystems(systems: readonly string[], all?: readonly string[]): string[] {
+  const set = new Set(systems);
+  return all ? [...all.filter((x) => set.has(x)), ...[...set].filter((x) => !all.includes(x)).sort()] : [...set].sort();
+}
+
+export function computeIndicators(obs: Observation[], systemsIn: string[], opts: { allSystems?: string[] } = {}): IndicatorValue[] {
+  // Every sum below iterates over `systems`; a repeated entry would double count (MRV-01), so it is a set here too.
+  const systems = canonicalSystems(systemsIn, opts.allSystems);
   const out: IndicatorValue[] = [];
   const base = (indicator: string) => { const m = methodFor(indicator)!; return { indicator, name: m.name, unit: m.unit, method: `${m.indicator}@${m.version}` }; };
   const unavailable = (indicator: string, reason: string, coverage: Coverage, notes: string[] = []): IndicatorValue =>
@@ -635,11 +714,70 @@ export function validateSubmission(kind: DatasetKind, csv: string, ctx: { system
 /** Progress of an NDC target against a comparable indicator. Never declares a target achieved. */
 export function ndcProgress(t: { baselineYear: number | null; baselineValue: number | null; targetValue: number | null; targetDirection: string | null },
   latest: { value: number | null; period: string } | null, baselineObserved: { value: number | null; period: string } | null) {
-  const baseline = baselineObserved?.value != null ? { value: baselineObserved.value, source: 'observed' as const, period: baselineObserved.period }
-    : t.baselineValue != null ? { value: t.baselineValue, source: 'declared_in_ndc' as const, period: t.baselineYear == null ? null : String(t.baselineYear) } : null;
+  // C.4.2 (matrix M20): an observed baseline is computed with the same method and boundary as the latest value. A
+  // baseline taken from the NDC text may use another definition (for example a share including imports, or capacity
+  // instead of generation); Tropos cannot check that, so it says so rather than implying like-for-like progress.
+  const baseline = baselineObserved?.value != null ? { value: baselineObserved.value, source: 'observed' as const, period: baselineObserved.period, compatibility: 'same_method_and_boundary' as const, note: null }
+    : t.baselineValue != null ? { value: t.baselineValue, source: 'declared_in_ndc' as const, period: t.baselineYear == null ? null : String(t.baselineYear), compatibility: 'definition_unconfirmed' as const,
+        note: 'Baseline as declared in the NDC. Its definition and boundary have not been confirmed to match this indicator; progress against it is indicative.' } : null;
   if (!latest || latest.value == null || t.targetValue == null) return { baseline, latest, gap: null, progressPct: null };
   const gap = Math.round((t.targetValue - latest.value) * 10) / 10;
   const span = baseline ? t.targetValue - baseline.value : 0;
   const progressPct = baseline && span !== 0 && t.targetDirection !== 'maintain' ? Math.round(((latest.value - baseline.value) / span) * 1000) / 10 : null;
   return { baseline, latest, gap, progressPct };
+}
+
+// ── Regional comparability (C.4 MRV-03) ──
+export type ComparabilityAssessment = 'comparable' | 'comparable_with_caveats' | 'incomparable' | 'insufficient_information';
+export interface RegionalEntry {
+  jurisdiction: string;
+  synthetic: boolean;
+  /** How the period was built: 'annual dataset', 'monthly dataset', or 'N monthly datasets' (derived). */
+  periodBasis: string;
+  registerVersions: string[];
+  indicators: Record<string, { value: number | null; unit: string; coverage: string; method: string; inputStatus: string | null } | undefined>;
+}
+export interface IndicatorComparability { comparable: boolean; assessment: ComparabilityAssessment; usable: number; jurisdictions: string[]; reasons: string[]; caveats: string[] }
+
+/**
+ * Per-indicator comparability across jurisdictions. Before C.4 the regional view was "comparable" whenever no two
+ * methodology versions differed, even with ONE country whose value was unavailable. Now:
+ *  - only countries with a value on complete coverage are usable; fewer than two is insufficient information, which
+ *    is not the same as incomparable;
+ *  - among usable countries, a different indicator method version, methodology register, unit or period
+ *    construction (annual dataset vs months), or synthetic mixed with submitted data, makes it incomparable;
+ *  - differing input provenance (measured vs estimated, etc.) is a caveat, not a refusal.
+ * Boundaries are each country's own declared systems and are never adjusted; that is stated, not assessed.
+ */
+export function assessComparability(entries: RegionalEntry[], indicators: readonly string[]): { comparable: boolean; assessment: ComparabilityAssessment; indicators: Record<string, IndicatorComparability>; issues: string[] } {
+  const per: Record<string, IndicatorComparability> = {};
+  const issues: string[] = [];
+  for (const k of indicators) {
+    const usable = entries.filter((e) => { const i = e.indicators[k]; return i && i.value != null && i.coverage === 'complete'; });
+    const without = entries.filter((e) => !usable.includes(e)).map((e) => e.jurisdiction);
+    const reasons: string[] = [], caveats: string[] = [];
+    const distinct = (f: (e: RegionalEntry) => string) => new Set(usable.map(f)).size > 1;
+    let assessment: ComparabilityAssessment;
+    if (usable.length < 2) {
+      assessment = 'insufficient_information';
+      reasons.push(`${usable.length} of ${entries.length} included countr${entries.length === 1 ? 'y has' : 'ies have'} a usable value; at least two are needed${without.length ? ` (no usable value: ${without.join(', ')})` : ''}.`);
+    } else {
+      if (distinct((e) => e.indicators[k]!.method)) reasons.push('Indicator method versions differ.');
+      if (distinct((e) => e.indicators[k]!.unit)) reasons.push('Units differ.');
+      if (distinct((e) => [...e.registerVersions].sort().join('|'))) reasons.push('Methodology registers differ.');
+      if (distinct((e) => e.periodBasis.replace(/^\d+ /, ''))) reasons.push('Periods are built differently (an annual dataset in one country, monthly datasets in another).');
+      if (distinct((e) => String(e.synthetic))) reasons.push('Synthetic and submitted data are mixed.');
+      if (distinct((e) => e.indicators[k]!.inputStatus ?? 'unknown')) caveats.push('Input provenance differs (for example measured in one country, estimated in another).');
+      if (without.length) caveats.push(`Not available for ${without.join(', ')}.`);
+      assessment = reasons.length ? 'incomparable' : caveats.length ? 'comparable_with_caveats' : 'comparable';
+    }
+    per[k] = { comparable: assessment === 'comparable' || assessment === 'comparable_with_caveats', assessment, usable: usable.length, jurisdictions: usable.map((e) => e.jurisdiction), reasons, caveats };
+    for (const r of reasons) issues.push(`${k}: ${r}`);
+  }
+  const all = Object.values(per);
+  const assessment: ComparabilityAssessment = !all.length || all.every((x) => x.assessment === 'insufficient_information') ? 'insufficient_information'
+    : all.some((x) => x.assessment === 'incomparable') ? 'incomparable'
+    : all.some((x) => x.assessment === 'insufficient_information') ? 'insufficient_information'
+    : all.some((x) => x.assessment === 'comparable_with_caveats') ? 'comparable_with_caveats' : 'comparable';
+  return { comparable: assessment === 'comparable' || assessment === 'comparable_with_caveats', assessment, indicators: per, issues };
 }

@@ -78,7 +78,10 @@ export function registerIdentity(app: Hono<Env>, deps: Deps) {
       if (!h?.startsWith('Bearer ')) throw new ApiError('unauthenticated', 'sign in with the identity provider to accept');
       const v = await deps.auth.verify(h.slice(7));
       authSubject = v.sub;
-      if (!v.email || v.emailVerified === false) throw new ApiError('forbidden', 'sign in with a verified e-mail address to accept this invitation');
+      // C.4.6: fail closed. A missing email_verified claim counts as verified only where the deployment declares its
+      // approved IdP issues verified addresses alone (OIDC_EMAIL_VERIFIED=implied).
+      const verified = v.emailVerified === true || (v.emailVerified === undefined && deps.cfg.OIDC_EMAIL_VERIFIED === 'implied');
+      if (!v.email || !verified) throw new ApiError('forbidden', 'sign in with a verified e-mail address to accept this invitation');
       idpEmail = v.email;
     }
     const sha0 = sha(req.token);

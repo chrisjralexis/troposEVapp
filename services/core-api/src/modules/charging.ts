@@ -15,7 +15,7 @@ import type { Hono, Context } from 'hono';
 import { z } from 'zod';
 import { localMonthOf, localPeriod, ChargerCommandRequest, isCompatible, idempotencyKey, RefundRequest, StartSessionRequest, freshness, STALE_AFTER_S, type SessionState, type CommandDto, formatMoney, money, type CurrencyCode, DEFAULT_TIMEZONE } from '@tropos/shared';
 import type { Deps, Env } from './common';
-import { actorOf, audit, body, idempotent, iso, newId, num, requireAuth } from './common';
+import { actorOf, audit, body, idempotent, iso, lockVehicle, newId, num, requireAuth } from './common';
 import { ctxFor, hasPerm, siteAllowed, tenantsWith } from '../auth/principal';
 import { ApiError, notFound } from '../http/errors';
 import { ACTIVE_STATES, DRIVER_BUSY_STATES, chargerRef, sessionDto, tariffOf, type ChargingService } from '../services/charging';
@@ -126,9 +126,18 @@ export function registerCharging(app: Hono<Env>, deps: Deps, svc: ChargingServic
       // 1. Reserve: the session row exists BEFORE anything is sent to a charger. The unique indexes (one active
       //    session per driver, one per connector) make this the single point of truth across API instances.
       try {
-        await deps.db.tx(ctxFor(p), (q) => q.query(
-          `INSERT INTO charging_sessions (id,tenant_id,driver_tenant_id,user_id,vehicle_id,site_id,charger_id,connector_no,state,tariff_version_id,payment_method,requested_at,simulated)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'requested',$9,$10,$11,$12)`, row));
+        await deps.db.tx(ctxFor(p), async (q) => {
+          if (req.vehicleId) {
+            // SAFE-01: under the vehicle lock, the vehicle must still be in the garage (an archive may have committed
+            // since the check above); the archive path takes the same lock before looking for active sessions.
+            await lockVehicle(q, req.vehicleId);
+            const still = (await q.query<Row>('SELECT archived_at FROM vehicles WHERE id=$1', [req.vehicleId])).rows[0];
+            if (!still || still.archived_at) throw new ApiError('unprocessable', 'this vehicle was removed from your garage');
+          }
+          await q.query(
+            `INSERT INTO charging_sessions (id,tenant_id,driver_tenant_id,user_id,vehicle_id,site_id,charger_id,connector_no,state,tariff_version_id,payment_method,requested_at,simulated)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'requested',$9,$10,$11,$12)`, row);
+        });
       } catch (e) {
         const msg = (e as Error).message;
         if (/sessions_active_user_uq/.test(msg)) {

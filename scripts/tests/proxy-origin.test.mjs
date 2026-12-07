@@ -90,3 +90,21 @@ test(`${mode}: API and session proxies never send credentials outside the config
   assert.ok(received.includes('/v1/me?q=a%2Fb'));
 });
 }
+
+test('C.4.3 GOV-01: the proxy passes a Transition CSV of ~100 KB, and refuses one over its 4 MB transport limit with a clear message', async (t) => {
+  let got = 0;
+  const core = http.createServer(async (req, res) => { for await (const c of req) got += c.length; res.setHeader('content-type', 'application/json'); res.end('{"ok":true}'); });
+  const coreBase = await listen(core);
+  const proxy = http.createServer((req, res) => proxyApi(req, res, new URL(req.url, 'http://local').pathname, coreBase));
+  const base = await listen(proxy);
+  t.after(() => { core.close(); proxy.close(); });
+  const post = (path, n) => fetch(`${base}${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ csv: 'x'.repeat(n) }) });
+  const ok = await post('/api/v1/transition/submissions/preview', 100_000);
+  assert.equal(ok.status, 200);
+  assert.ok(got > 100_000);
+  const other = await post('/api/v1/sites', 100_000); // the general limit still applies elsewhere
+  assert.equal(other.status, 413);
+  const big = await post('/api/v1/transition/submissions', 4_300_000);
+  assert.equal(big.status, 413);
+  assert.match((await big.json()).error.message, /larger than 2 MB/);
+});

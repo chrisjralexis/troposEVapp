@@ -19,6 +19,9 @@ const MAX_UPLOAD = 15 * 1024 * 1024;
 /** Energy CSV import: a year of 15-minute data with all channels is ~3 MB; 8 MB covers MAX_IMPORT_ROWS. Same limit as the Core API. */
 const MAX_IMPORT = 8 * 1024 * 1024;
 const IMPORT_PATH = /^\/api\/v1\/energy\/sites\/[^/]+\/import$/;
+/** Transition CSV submissions and previews: 2 MB of CSV in JSON; same 4 MB transport limit as the Core API (C.4.3 GOV-01). */
+const MAX_TRANSITION = 4 * 1024 * 1024;
+const TRANSITION_PATH = /^\/api\/v1\/transition\/submissions(\/preview)?$/;
 
 export const securityHeaders = { 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'Permissions-Policy': 'camera=(), microphone=(), geolocation=()', 'X-Frame-Options': 'DENY', 'Cross-Origin-Opener-Policy': 'same-origin' };
 
@@ -50,11 +53,11 @@ export async function proxyApi(req, res, pathname, apiBase) {
     res.writeHead(400, { ...securityHeaders, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
     return res.end(JSON.stringify({ error: { code: 'bad_request', message: 'Invalid API path', correlationId: 'proxy' } }));
   }
-  const body = await readBody(req, pathname === '/api/v1/documents/upload' ? MAX_UPLOAD : IMPORT_PATH.test(pathname) ? MAX_IMPORT : MAX_BODY);
+  const body = await readBody(req, pathname === '/api/v1/documents/upload' ? MAX_UPLOAD : IMPORT_PATH.test(pathname) ? MAX_IMPORT : TRANSITION_PATH.test(pathname) ? MAX_TRANSITION : MAX_BODY);
   if (body === null) {
     // Close the connection: the client may still be sending, so this socket cannot be reused for keep-alive.
     res.writeHead(413, { ...securityHeaders, 'Content-Type': 'application/json', Connection: 'close' });
-    return res.end(JSON.stringify({ error: { code: 'payload_too_large', message: IMPORT_PATH.test(pathname) ? 'CSV file larger than 8 MB; split it by period' : 'request body too large', correlationId: 'proxy' } }));
+    return res.end(JSON.stringify({ error: { code: 'payload_too_large', message: IMPORT_PATH.test(pathname) ? 'CSV file larger than 8 MB; split it by period' : TRANSITION_PATH.test(pathname) ? 'CSV file larger than 2 MB; split it by period or agency' : 'request body too large', correlationId: 'proxy' } }));
   }
   const fwd = { 'content-type': req.headers['content-type'] || 'application/json', 'x-forwarded-for': forwardedFor(req) };
   for (const h of ['authorization', 'x-tropos-tenant', 'x-correlation-id', 'accept', 'x-filename']) if (req.headers[h]) fwd[h] = req.headers[h];

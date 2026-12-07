@@ -7,7 +7,8 @@
 
 **Branches:**
 - C.2.2: `feature/tropos-c2.2-core-remediation`, from handover `4144e5e`;
-- C.3: `feature/tropos-c3-driver`, from `137d762`.
+- C.3: `feature/tropos-c3-driver`, from `137d762`;
+- C.4: `feature/tropos-c4-transition-assurance`, from `f49beb5`.
 
 **Status values:**
 - **Fixed:** corrected, with a regression test.
@@ -50,9 +51,35 @@
 | UX-01 | Low | "Help & contact" has no help content | **Open** (owner to supply support channel) | — |
 | A11Y-768-01 | Medium | Energy calendar day cells below target size at 768 px (axe `target-size`, 4 screens) | **Open** (C.4/C.5) | QA sweep with `QA_SWEEP_WIDTHS` including 768 |
 | A11Y-768-02 | Medium | Energy equipment screen: scrollable region not keyboard-focusable at 768 px | **Open** (C.5) | same |
-| A11Y-768-03 | Medium | Transition analytics share chart: scrollable region not keyboard-focusable at 768 px | **Open** (C.4) | same |
+| A11Y-768-03 | Medium | Transition analytics share chart: scrollable region not keyboard-focusable at 768 px | **Fixed in C.4** (`c1d1295`) | Transition QA sweep |
+
+## C.4 defects (detail in `phase-c4-defects.md`)
+
+| ID | Severity | Summary | Status |
+|---|---|---|---|
+| CI-292 | Medium | Fragile regex assertion on serialised JSON | **Fixed** |
+| C4-PD-01 | High | Restricted public-data values in admin ingestion diagnostics | **Fixed** |
+| MRV-01 | High | Repeated system double counted | **Fixed** |
+| MRV-02 | High | Technology totals without coverage in incomplete periods | **Fixed** |
+| MRV-03 | High | Regional comparability declared without usable data | **Fixed** |
+| MRV-04 | Low | Declared NDC baseline compatibility not stated | **Fixed** |
+| GOV-01 | Medium | Transition CSV over ~64 KB refused despite the 2 MB limit | **Fixed** |
+| A11Y-768-03 | Medium | Transition chart scroll region not focusable | **Fixed** |
+| UX-C4-01 | Medium | Transition submission form overflowed on phones | **Fixed** |
+| SAFE-01 | High | Archive racing a charge start | **Fixed** |
+| SAFE-02 | Medium | Archive racing an assignment | **Fixed** |
+| AUTH-C4-01 | Medium | Missing `email_verified` treated as verified | **Fixed** |
+| DRV-C4-01 | Medium | Driver account load had no retry; one failed request left Home waiting (CI flake) | **Fixed** |
+| ONB-01 | Gap | Jurisdiction onboarding needs developer SQL | **Open** (remaining work) |
 
 ## Decisions required from the owner
+
+C.4 additions (detail in `phase-c4-transition-report.md` §11):
+- **DEC-C4-01:** which identity provider is approved, and whether it implies `email_verified`.
+- **DEC-C4-02:** whether a three-person rule is wanted for publication.
+- **DEC-C4-03:** pilot jurisdiction, institutions and reporting boundaries.
+- **DEC-C4-04:** methodology approval route; a national diesel factor.
+
 
 | ID | Question | Current behaviour (unchanged) |
 |---|---|---|

@@ -9,7 +9,7 @@ import { bootstrapAdmin, lockSyntheticAccounts } from '../src/db/bootstrap';
 
 // Local mock identity provider (JWKS endpoint) — stands in for Supabase Auth / Auth0 / Entra.
 let server: http.Server; let jwksUrl = ''; let sign: (claims: Record<string, unknown>, sub: string) => Promise<string>;
-let app: ReturnType<typeof createApp>; let close: () => Promise<void>; let db: any;
+let app: ReturnType<typeof createApp>; let close: () => Promise<void>; let db: any; let cfg: any;
 beforeAll(async () => {
   const { publicKey, privateKey } = await generateKeyPair('RS256');
   const jwk = { ...(await exportJWK(publicKey)), kid: 'k1', alg: 'RS256', use: 'sig' };
@@ -21,7 +21,7 @@ beforeAll(async () => {
   await migrate(deps.db); await seed(deps.db, { energyDays: 2 });
   await deps.db.sys((q) => q.query(`UPDATE users SET auth_subject = 'idp|' || id`));
   app = createApp(deps);
-  db = deps.db;
+  db = deps.db; cfg = deps.cfg;
   close = async () => { await deps.db.close(); server.close(); };
 });
 afterAll(async () => { await close(); });
@@ -140,6 +140,17 @@ describe('C.3 INV-02: invitation identity binding (mock IdP)', () => {
     expect((await post('/v1/invitations/accept', { token, displayName: 'Unverified' }, await sign({ email: 'c3.invitee@example.invalid', email_verified: false }, 'idp|unverified'))).status).toBe(403);
     // The invitation is still usable by the right person (refusals did not consume it).
     expect((await post('/v1/invitations/accept', { token, displayName: 'Invitee' }, await sign({ email: 'C3.Invitee@example.invalid', email_verified: true }, 'idp|invitee'))).status).toBe(201);
+  });
+  it('C.4.6: a token without email_verified is refused by default; accepted only when the approved IdP is declared to imply it', async () => {
+    const token = await invite('c4.noclaim@example.invalid');
+    expect(cfg.OIDC_EMAIL_VERIFIED).toBe('required');
+    expect((await post('/v1/invitations/accept', { token, displayName: 'No claim' }, await sign({ email: 'c4.noclaim@example.invalid' }, 'idp|c4-noclaim'))).status).toBe(403);
+    cfg.OIDC_EMAIL_VERIFIED = 'implied';
+    try {
+      // An explicit false is refused even in "implied" mode.
+      expect((await post('/v1/invitations/accept', { token, displayName: 'Unverified' }, await sign({ email: 'c4.noclaim@example.invalid', email_verified: false }, 'idp|c4-noclaim'))).status).toBe(403);
+      expect((await post('/v1/invitations/accept', { token, displayName: 'No claim' }, await sign({ email: 'c4.noclaim@example.invalid' }, 'idp|c4-noclaim'))).status).toBe(201);
+    } finally { cfg.OIDC_EMAIL_VERIFIED = 'required'; }
   });
   it('REPRODUCED and fixed: an existing account bound to another IdP subject is not taken over or silently left inconsistent', async () => {
     const token = await invite('c3.invitee@example.invalid'); // same person, new invitation

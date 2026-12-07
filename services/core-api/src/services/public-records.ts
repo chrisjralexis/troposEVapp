@@ -14,6 +14,9 @@ export interface RecordContext {
   methodVersion: string;
   licenceRef: string;
   runId: number;
+  /** True only when the licence permits displaying this indicator. Otherwise diagnostics never quote values: an
+   *  ingestion report or error message is a disclosure like any other (C.4.0; admins see run reports). */
+  valuesInDiagnostics?: boolean;
 }
 
 export interface RecordCounts { seen: number; inserted: number; unchanged: number; revised: number; rejected: number; older: number; conflicts: number }
@@ -35,7 +38,9 @@ export async function recordObservation(q: Queryable, rec: ParsedRecord, ctx: Re
   switch (d.kind) {
     case 'conflict':
       counts.conflicts++; counts.rejected++;
-      errors.push(`${label}: version ${ctx.version} already recorded with value ${d.recorded ?? 'none'}; this bundle says ${rec.value ?? 'none'} (conflict, not applied)`);
+      errors.push(ctx.valuesInDiagnostics
+        ? `${label}: version ${ctx.version} already recorded with value ${d.recorded ?? 'none'}; this bundle says ${rec.value ?? 'none'} (conflict, not applied)`
+        : `${label}: version ${ctx.version} differs from the recorded value (values withheld: not cleared for display; conflict, not applied)`);
       return d;
     case 'older':
       counts.older++;

@@ -27,15 +27,15 @@ button:focus-visible,a:focus-visible,select:focus-visible,input:focus-visible,te
 .banner{background:var(--warn-bg);color:var(--warn-fg);border-radius:10px;padding:10px 14px;font-size:13px}
 /* Phase 6.6: wide tables scroll inside their own region on small screens instead of widening the page. */
 .table-scroll{max-width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch}
-.table-scroll:focus-visible{outline:2px solid #2B54D8;outline-offset:2px}
+.table-scroll:focus-visible,.chart-scroll:focus-visible{outline:2px solid #2B54D8;outline-offset:2px}
 table{width:100%;border-collapse:collapse;font-size:13px}
 th,td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line);vertical-align:top}
 th{font-weight:600;color:var(--muted);font-size:12px}
 td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
 .mono{font-family:'JetBrains Mono',ui-monospace,monospace;font-size:12px}
 .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
-label{font-size:13px;display:grid;gap:4px}
-select,input,textarea{border:1px solid #D8D5CF;border-radius:8px;padding:8px;background:#fff;color:var(--ink)}
+label{font-size:13px;display:grid;grid-template-columns:minmax(0,1fr);gap:4px;min-width:0}
+select,input,textarea{border:1px solid #D8D5CF;border-radius:8px;padding:8px;background:#fff;color:var(--ink);max-width:100%}
 .chart-bar{transition:opacity .12s}
 .chart-bar:hover{opacity:.8}
 @media (max-width:600px){.tt-main{padding:16px 12px 40px}.tt-bar,.tt-nav{padding-left:12px;padding-right:12px}}

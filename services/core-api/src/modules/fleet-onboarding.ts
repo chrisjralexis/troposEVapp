@@ -17,7 +17,7 @@ import type { Hono } from 'hono';
 import { z } from 'zod';
 import { VehicleCreateRequest } from '@tropos/shared';
 import type { Deps, Env } from './common';
-import { audit, body, newId, requireAuth } from './common';
+import { audit, body, lockVehicle, newId, requireAuth } from './common';
 import { hasPerm, type Principal } from '../auth/principal';
 import { ApiError, notFound } from '../http/errors';
 import type { Queryable } from '../db/db';
@@ -111,7 +111,8 @@ export function registerFleetOnboarding(app: Hono<Env>, deps: Deps) {
     const now = deps.now().toISOString();
     await deps.db.tx({ tenantIds: [cur.tenant_id as string], userId: p.userId }, async (q) => {
       // FLT-02: never archive a vehicle in the middle of charging (its session, receipt and billing must complete on
-      // an active record). The same rule as a driver removing a personal vehicle.
+      // an active record). The same rule as a driver removing a personal vehicle. SAFE-01: checked under the lock.
+      await lockVehicle(q, cur.id as string);
       if ((await q.query<Row>(`SELECT 1 FROM charging_sessions WHERE vehicle_id=$1 AND state IN ('requested','authorising','handshake','charging','suspended','finishing','interrupted') LIMIT 1`, [cur.id])).rows[0])
         throw new ApiError('conflict', 'this vehicle has a charging session in progress; archive it after the session ends', { reason: 'active_session' });
       await q.query(`UPDATE vehicle_assignments SET valid_to=$2 WHERE vehicle_id=$1 AND valid_to IS NULL`, [cur.id, now]);

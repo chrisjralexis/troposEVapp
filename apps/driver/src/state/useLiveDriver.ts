@@ -94,19 +94,22 @@ export function useLiveDriver() {
     pollTimer.current = null; pollId.current = null; failures.current = 0;
   }, []);
 
+  // C.4 (CI flake on d3d2109, "switching accounts"): one failed request (wallet, history or vehicles) used to reject
+  // the whole refresh, so vehiclesLoaded stayed false and Home waited forever with no retry. Each part now applies on
+  // its own; a refresh with a failed required part throws (callers report it) and is retried in the background.
   const refresh = useCallback(async () => {
     const e0 = epoch.current;
-    const [w, h, c, v, sp] = await Promise.all([api.wallet(), api.sessionsPage({ limit: 50 }), api.myCases().catch(() => ({ data: [] })), api.vehicles('mine'),
+    const [w, h, c, v, sp] = await Promise.allSettled([api.wallet(), api.sessionsPage({ limit: 50 }), api.myCases().catch(() => ({ data: [] })), api.vehicles('mine'),
       api.spending().then((x) => ({ ok: true as const, x })).catch(() => ({ ok: false as const, x: null }))]);
     if (e0 !== epoch.current) return;
-    vehiclesRef.current = v.data;
-    setVehicles(v.data); setVehiclesLoaded(true);
-    setBalanceMinor(w.balance.amountMinor); setWalletCurrency(w.balance.currency);
-    setLedger(w.ledger);
-    setHistory(h.data.filter((s) => s.state === 'completed' || s.state === 'failed').map((s) => historyItem(s, v.data, (id) => findSite(id)?.timeZone)));
-    setHistoryNext(h.nextBefore);
-    setSpending(sp.x); setSpendingError(!sp.ok);
-    setCases(c.data);
+    if (v.status === 'fulfilled') { vehiclesRef.current = v.value.data; setVehicles(v.value.data); setVehiclesLoaded(true); }
+    if (w.status === 'fulfilled') { setBalanceMinor(w.value.balance.amountMinor); setWalletCurrency(w.value.balance.currency); setLedger(w.value.ledger); }
+    if (h.status === 'fulfilled') {
+      setHistory(h.value.data.filter((s) => s.state === 'completed' || s.state === 'failed').map((s) => historyItem(s, vehiclesRef.current, (id) => findSite(id)?.timeZone)));
+      setHistoryNext(h.value.nextBefore);
+    }
+    if (sp.status === 'fulfilled') { setSpending(sp.value.x); setSpendingError(!sp.value.ok); }
+    if (c.status === 'fulfilled') setCases(c.value.data);
     const [n, pv, m, fav] = await Promise.all([api.request('GET', '/v1/notifications').catch(() => ({ data: [] })), api.request('GET', '/v1/me/privacy').catch(() => null), api.me().catch(() => null),
       api.request<{ siteIds: string[] }>('GET', '/v1/me/favourites').catch(() => null)]);
     if (e0 !== epoch.current) return;
@@ -114,7 +117,22 @@ export function useLiveDriver() {
     if (m) setMe({ displayName: m.user.displayName, email: m.user.email });
     setNotifications(n.data);
     setPrivacy(pv);
+    const failed = [w, h, v].find((x) => x.status === 'rejected') as PromiseRejectedResult | undefined;
+    if (failed) throw failed.reason;
   }, []);
+
+  /** Refresh, and on failure try again in the background (twice, backing off) while the same account is signed in. */
+  const refreshWithRetry = useCallback(async () => {
+    const e0 = epoch.current;
+    try { await refresh(); } catch (e) {
+      for (const ms of [1500, 4000]) {
+        await new Promise((r) => setTimeout(r, ms));
+        if (e0 !== epoch.current) return;
+        try { await refresh(); return; } catch { /* next attempt */ }
+      }
+      if (e0 === epoch.current) setError(`Some account data could not be loaded. ${describeError(e)}`);
+    }
+  }, [refresh]);
 
   /** Watch a session until it ends. Errors never end the watch: they back off and show "reconnecting". */
   const pollSession = useCallback((id: string, immediate = false) => {
@@ -168,12 +186,13 @@ export function useLiveDriver() {
   }, []);
 
   const load = useCallback(async () => {
-    await loadSites();
-    await refresh();
+    // A site-list failure leaves the offline copy (or the reference list) on screen; it must not stop the account load.
+    await loadSites().catch(() => { /* shown as cached or unavailable by loadSites */ });
+    await refreshWithRetry();
     await recover();
     setReady(true);
     registerForPush().catch(() => { /* push is optional; notifications remain in-app */ });
-  }, [refresh, recover, loadSites]);
+  }, [refreshWithRetry, recover, loadSites]);
 
   useEffect(() => {
     if (!IS_LIVE) return;
