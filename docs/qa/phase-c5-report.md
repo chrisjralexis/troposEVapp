@@ -149,6 +149,8 @@ The full register is in `consolidated-defect-register.md`.
 | Docker container smoke, with and without Transition; cross-browser (Firefox, WebKit, mobile) | **CI only.** `docker-transition` passed on `cee4d1a` (run 47732942273). The final commit's run is recorded in the PR |
 | Secret scan of history; `npm audit` | Clean; 3 moderate advisories (unchanged) |
 
+**CI note:** the first CI run of the report commit (`e491e38`) failed the browser job on the new C.5.1 test. That test measured the day strip while the overview re-rendered through "Loading", so it found no days: 0 Tab stops, and the width check passed vacuously. It was reproduced locally (1 failure in 5 runs). The test now waits for the strip to settle and requires the day list to be non-empty, a stricter check. It then passed 10 runs out of 10. The application behaviour was correct throughout.
+
 **Not executed here:** Docker (unavailable in this session), real identity providers, real CSMS or payment providers, and native devices.
 
 ## 8. Developer experience

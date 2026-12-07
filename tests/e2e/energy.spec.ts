@@ -413,10 +413,12 @@ test('C.5.1 A11Y-768-01/02: day targets stay 24 px with one Tab stop and arrow k
     await page.goto('http://127.0.0.1:5174/?as=energy.manager%40example.invalid#/site/esite_coral_resort/overview');
     const days = page.getByRole('group', { name: /Days of the month/ }).getByRole('button');
     await expect(days.first()).toBeVisible({ timeout: 20_000 });
+    // The overview can re-render through "Loading" once after the first paint (session refresh): wait until the strip is
+    // present with exactly one Tab stop, then measure. An empty list never passes (it was 0 in a CI race).
+    await expect.poll(() => days.evaluateAll((els) => els.filter((e) => (e as HTMLElement).tabIndex === 0).length), { timeout: 20_000 }).toBe(1);
     const widths = await days.evaluateAll((els) => els.map((e) => e.getBoundingClientRect().width));
+    expect(widths.length, `${width}px`).toBeGreaterThan(0);
     expect(Math.min(...widths), `${width}px`).toBeGreaterThanOrEqual(24);
-    // One Tab stop: exactly one day is in the tab order; arrows move focus between days.
-    expect(await days.evaluateAll((els) => els.filter((e) => (e as HTMLElement).tabIndex === 0).length)).toBe(1);
     const first = days.first();
     await first.evaluate((e: HTMLElement) => { e.tabIndex = 0; e.focus(); });
     await page.keyboard.press('ArrowRight');
