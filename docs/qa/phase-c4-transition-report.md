@@ -25,7 +25,7 @@
 | C.4.3 | Institutional journey and negative tests. **GOV-01** (64 KB transport limit vs the documented 2 MB) fixed in Core and the web proxy. Onboarding checklist | `5f4081f` |
 | C.4.4 | Restricted public data checked for every product's users and routes; licensing review | `1a04074` |
 | C.4.5 | **A11Y-768-03** fixed; **UX-C4-01** (submission form overflowed on phones) fixed; sweep extended to contributor and publisher views | `c1d1295` |
-| C.4.6b | **DRV-C4-01**: CI's flaky-test gate caught a Driver account load with no retry; reproduced and fixed | next commit |
+| C.4.6b | **DRV-C4-01**: CI's flaky-test gate caught a Driver account load with no retry; reproduced and fixed | `06a35f8` |
 | C.4.6 | **SAFE-01/02** (vehicle archive racing a charge start or an assignment, reproduced on PostgreSQL) fixed. `email_verified` fails closed. Transition staging profile, tested by the staging smoke | `c35a28b` |
 
 ## 3. Defects reproduced and corrected
