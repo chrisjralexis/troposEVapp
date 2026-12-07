@@ -2,7 +2,7 @@
 
 **Branch:** `feature/tropos-c5-ecosystem`
 **Starting commit:** `472ee2b` (the C.4 tip, PR #21, CI run #303 green)
-**Ending commit:** see section 13. The final documentation commit follows `1371883`.
+**Ending commit:** the C.5.7 report commit on top of `1371883` (see the PR).
 **Dates:** 7 December 2026
 **Living checkpoint:** `phase-c5-checkpoint.md`
 
@@ -138,12 +138,12 @@ The full register is in `consolidated-defect-register.md`.
 | Check | Result |
 |---|---|
 | `git add -A && npm run check` (secrets, scripts, generated docs, typecheck, unit tests) | Pass. Core **633 passed, 2 skipped** (PGlite); shared 120; api-client 9; Driver 53; scripts 40; Energy and Operations app tests pass |
-| Core on PostgreSQL 16 (RLS, non-superuser) | Running at the time of this commit; result recorded in the final commit |
+| Core on PostgreSQL 16 (RLS, non-superuser) | **634 passed, 1 skipped** (the PGlite-only restore test) |
 | C.5 suites on PostgreSQL: journeys, CSMS, fleet import, cross-platform, acknowledgement, ops-infra, onboarding, cross-product | Pass (53 + 14 tests) |
 | C.1 / C.2 evidence runners | 55 pass + 1 review / 137 pass + 1 review. Same as C.4; the reviews are the owner decisions POLICY-01/02 |
 | Staging smoke on a fresh PostgreSQL database (with the Transition phase) | All checks pass |
 | Backup → restore → verify drill (database and files) | Verified. Row counts and money totals match; 71 tables with RLS; application-role privileges intact; 3 documents checked |
-| Browser suite (Chromium) `CI=1 npx playwright test` | Pending; result recorded in the final commit |
+| Browser suite (Chromium) `CI=1 npx playwright test` | **183 passed, 4 skipped, 0 failed** (skips by their own conditions) |
 | Energy QA sweep at 8 widths (C.5.1) | 0 findings |
 | Transition e2e, including C.5.2 onboarding | 19 passed |
 | Docker container smoke, with and without Transition; cross-browser (Firefox, WebKit, mobile) | **CI only.** `docker-transition` passed on `cee4d1a` (run 47732942273). The final commit's run is recorded in the PR |

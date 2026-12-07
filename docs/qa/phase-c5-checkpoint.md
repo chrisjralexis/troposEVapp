@@ -14,7 +14,7 @@
 | C.5.4 | Workflow journeys | Charging interruption and reconnection, maintenance lifecycle, case assignment, failed-job retry: valid and invalid transitions, authorisation, persisted state; evidence matrix | **done** |
 | C.5.5 | Cross-product reporting | Per-indicator tenant consent, institutional authority, aggregation with small-count and secondary suppression, contribution preview into the Transition workflow, disabled by default; affirmative and negative tests | **done** (API; UI is remaining work) |
 | C.5.6 | Polish | Small, tested improvements in touched modules; generated docs current | **done** |
-| C.5.7 | Final QA and report | Full suites; CI green on the final commit; `phase-c5-report.md`; readiness assessment; draft PR stacked on #21 | pending |
+| C.5.7 | Final QA and report | Full suites; CI green on the final commit; `phase-c5-report.md`; readiness assessment; draft PR stacked on #21 | **done** locally; final CI recorded in the PR |
 
 ## Continuation notes
 
@@ -24,3 +24,4 @@
 - **C.5.4:** journeys A–D and the bulk-import review (`c5-workflow-evidence-matrix.md`). Four defects found and fixed: JRN-A-01 (no session was ever interrupted on a CSMS disconnect), JRN-B-01 (unchecked work-order transitions), JRN-C-01 (no explicit case assignment; new `POST /v1/support/cases/{id}/assign`, migration 0045), JRN-D-01 (no job failure list; new `GET /v1/system/jobs`; retry id validation). Core 618 + 2 skipped on PGlite; the journey suites (53 tests) also pass on PostgreSQL with RLS. Remaining: Operations UI for case assignment and job failures; interrupting sessions on silent stations (`csms.stale`).
 - **C.5.5:** cross-product reporting slice (`docs/75-cross-product-reporting.md`): migration 0046 (consents, contributions, events; no grant to the application role; separation-of-duties CHECKs; immutability trigger), `src/modules/ecosystem-reporting.ts` (7 routes, off unless `CROSS_PRODUCT_REPORTING=on`, refused in production), shared contract `CONTRIBUTION_INDICATORS` (3 indicators), `suppressGroups` gains an organisation-threshold predicate. 14 tests on PGlite and PostgreSQL. Core 632 + 2 skipped. Not built: UI, dominance rule, more indicators; institutional agreement required before any real use.
 - **C.5.6:** `csms.stale` now also interrupts the session of a transaction silent for 6 h (closes the journey A limit; test in `csms.test.ts`, placed last because it advances the clock). Operator support queue shows the assignee. Generated docs regenerated.
+- **C.5.7:** PostgreSQL 634 passed + 1 skipped; Chromium e2e 183 passed + 4 skipped; C.1/C.2 runners 55+1 / 137+1; staging smoke pass; backup drill verified; secret history clean.
