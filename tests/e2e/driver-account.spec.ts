@@ -90,3 +90,13 @@ test('devices and sign-ins lists the account\'s real sessions', async ({ page })
   await expect(page.getByText('THIS DEVICE')).toBeVisible();
   await expect(page.getByText('NOT AVAILABLE IN THE BETA')).toHaveCount(0);
 });
+
+test('C.4: one failed account request (vehicles, or the charger list) does not leave Home waiting; the account loads after a retry', async ({ page }) => {
+  let failed = 0;
+  // The first vehicle list request fails (as a transient 503 or a request racing a sign-out would); later ones pass.
+  await page.route(/\/v1\/vehicles\?scope=mine/, (r) => (failed++ === 0 ? r.fulfill({ status: 503, contentType: 'application/json', body: '{"error":{"code":"unavailable","message":"test"}}' }) : r.continue()));
+  await page.route('**/v1/sites**', (r) => r.abort('failed'), { times: 1 });
+  await signIn(page, NEW_DRIVER);
+  await expect(page.getByText('+ Add your vehicle')).toBeVisible({ timeout: 10_000 });
+  expect(failed).toBeGreaterThanOrEqual(2);
+});

@@ -69,6 +69,7 @@
 | SAFE-01 | High | Archive racing a charge start | **Fixed** |
 | SAFE-02 | Medium | Archive racing an assignment | **Fixed** |
 | AUTH-C4-01 | Medium | Missing `email_verified` treated as verified | **Fixed** |
+| DRV-C4-01 | Medium | Driver account load had no retry; one failed request left Home waiting (CI flake) | **Fixed** |
 | ONB-01 | Gap | Jurisdiction onboarding needs developer SQL | **Open** (remaining work) |
 
 ## Decisions required from the owner
