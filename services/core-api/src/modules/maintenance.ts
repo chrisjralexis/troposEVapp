@@ -139,6 +139,7 @@ export function registerMaintenance(app: Hono<Env>, deps: Deps) {
     const w = (await deps.db.sys((q) => q.query<Row>('SELECT * FROM work_orders WHERE id=$1', [c.req.param('id')]))).rows[0];
     const site = (w?.energy_site_id ?? w?.site_id) as string;
     if (!w || !siteAllowed(p, 'workorders.write', w.tenant_id as string, site)) throw notFound('work order');
+    if (w.state === 'done' || w.state === 'cancelled') throw new ApiError('conflict', `a ${w.state} work order is not reassigned`); // C.5.4 JRN-B-01
     await assigneeOk(w.tenant_id as string, site, req.assigneeUserId);
     await deps.db.tx({ tenantIds: [w.tenant_id as string], userId: p.userId }, async (q) => {
       await q.query(`UPDATE work_orders SET assignee_user_id=$2, state=CASE WHEN state='open' AND $2::text IS NOT NULL THEN 'scheduled' ELSE state END, updated_at=$3 WHERE id=$1`, [w.id, req.assigneeUserId, deps.now().toISOString()]);

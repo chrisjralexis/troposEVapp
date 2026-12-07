@@ -23,7 +23,7 @@ TOKEN=$(curl -s -X POST localhost:4000/v1/auth/dev-login -H "content-type: appli
 curl -s localhost:4000/v1/sites -H "authorization: Bearer $TOKEN" | jq '.[0] | {id, name}'
 ```
 
-**Operations:** 244.
+**Operations:** 246.
 
 ## System and identity (20)
 
@@ -212,7 +212,7 @@ curl -s localhost:4000/v1/sites -H "authorization: Bearer $TOKEN" | jq '.[0] | {
 | POST | `/v1/work-orders/{id}/customer-acknowledgement` | Customer accepts or disputes completed maintenance (once). A dispute needs a note, alerts REAP and does not alter the technician record |  | 200 409 | [assets.ts](../../../services/core-api/src/modules/assets.ts) |
 | POST | `/v1/work-orders/{id}/state` | Work order lifecycle; closing requires findings; closing clears the linked alarm and returns the device to service |  | 200 422 | [assets.ts](../../../services/core-api/src/modules/assets.ts) |
 
-## Platform, organisations and reporting (82)
+## Platform, organisations and reporting (84)
 
 | Method | Path | Purpose | Query | Responses | Implemented in |
 |---|---|---|---|---|---|
@@ -284,11 +284,13 @@ curl -s localhost:4000/v1/sites -H "authorization: Bearer $TOKEN" | jq '.[0] | {
 | GET | `/v1/subscription` | Own organisation: plan, bundle, features, subscription status/trial/period, licensed quantities vs measured usage |  | 200 404 | [saas.ts](../../../services/core-api/src/modules/saas.ts) |
 | GET | `/v1/support/cases` | Support inbox (support.manage) |  | 200 | [support.ts](../../../services/core-api/src/modules/support.ts) |
 | POST | `/v1/support/cases` | Report an issue — routed to the site operator |  | 201 | [support.ts](../../../services/core-api/src/modules/support.ts) |
+| POST | `/v1/support/cases/{id}/assign` | Assign, reassign or unassign (userId null) a support case to a person who handles support in the case organisation (support.manage); audited; the reporter does not see assignment events |  | 200 404 409 422 | [support.ts](../../../services/core-api/src/modules/support.ts) |
 | POST | `/v1/support/cases/{id}/decision` | Decide a dispute — refund (via payment outbox) or decline with a reason (payments.refund) |  | 200 409 422 | [support.ts](../../../services/core-api/src/modules/support.ts) |
 | GET | `/v1/support/cases/{id}/events` | Case thread (reporter or operator) |  | 200 | [support.ts](../../../services/core-api/src/modules/support.ts) |
 | POST | `/v1/support/cases/{id}/reply` | Operator reply (support.manage); optional state change |  | 200 | [support.ts](../../../services/core-api/src/modules/support.ts) |
 | GET | `/v1/support/cases/mine` | The caller's own support cases and decisions |  | 200 | [support.ts](../../../services/core-api/src/modules/support.ts) |
 | GET | `/v1/system/health` | Platform health (platform admin) |  | 200 | [admin.ts](../../../services/core-api/src/modules/admin.ts) |
+| GET | `/v1/system/jobs` | Background jobs by state (default dead) with attempts, limit and redacted last error; no payloads (platform admin) | state? | 200 403 | [admin.ts](../../../services/core-api/src/modules/admin.ts) |
 | POST | `/v1/system/jobs/{id}/retry` | Re-queue a dead background job after its cause is fixed (platform admin; audited) |  | 200 404 | [admin.ts](../../../services/core-api/src/modules/admin.ts) |
 | GET | `/v1/tariffs` | Tariff versions (history) for visible sites | siteId? | 200 | [network.ts](../../../services/core-api/src/modules/network.ts) |
 | GET | `/v1/tenants` | Tenants (tenants.manage) |  | 200 | [admin.ts](../../../services/core-api/src/modules/admin.ts) |

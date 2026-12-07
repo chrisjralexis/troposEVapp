@@ -120,3 +120,15 @@ export function balanceError(t: EnergyTotals): number {
 
 /** Control modes — anything beyond `recommend` stays disabled (see rbac.ENERGY_CONTROL_ENABLED). */
 export type EnergyManagementMode = 'monitor' | 'recommend' | 'supervised_control' | 'autonomous';
+
+/** Work-order lifecycle (C.5.4, JRN-B-01). "done" and "cancelled" are terminal: a closed order keeps its findings
+ *  and completion time, and the alarm it cleared stays cleared; further work on the asset is a new work order. */
+export type WorkOrderState = 'open' | 'scheduled' | 'in_progress' | 'done' | 'cancelled';
+export const WORK_ORDER_TRANSITIONS: Record<WorkOrderState, readonly WorkOrderState[]> = {
+  open: ['scheduled', 'in_progress', 'done', 'cancelled'],
+  scheduled: ['open', 'in_progress', 'done', 'cancelled'],
+  in_progress: ['scheduled', 'done', 'cancelled'],
+  done: [],
+  cancelled: [],
+};
+export const canMoveWorkOrder = (from: WorkOrderState, to: WorkOrderState) => WORK_ORDER_TRANSITIONS[from]?.includes(to) ?? false;

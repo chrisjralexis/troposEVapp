@@ -30,8 +30,8 @@
       "pattern": "audit write for a journal export after hasPerm(payments.refund, tenant); data read through RLS (db.tx)"
     },
     "src/modules/admin.ts": {
-      "count": 3,
-      "pattern": "platform health/jobs/onboarding behind platform-admin or users.manage checks"
+      "count": 4,
+      "pattern": "platform health/jobs/onboarding behind platform-admin or users.manage checks; job failure list (C.5.4) for platform administrators only, without payloads and with redacted errors"
     },
     "src/modules/assets.ts": {
       "count": 15,
@@ -130,8 +130,8 @@
       "pattern": "public site registry and simulator heartbeat"
     },
     "src/modules/support.ts": {
-      "count": 10,
-      "pattern": "reporter's own cases; operator queues after support.manage on the case tenant; reporter display names"
+      "count": 12,
+      "pattern": "reporter's own cases; operator queues after support.manage on the case tenant; reporter display names; case assignment (C.5.4): the case's tenant is read to check support.manage before anything else, then the assignee's roles in that same tenant (active accounts only); the write runs in a tenant-scoped transaction"
     },
     "src/modules/transition-admin.ts": {
       "count": 3,

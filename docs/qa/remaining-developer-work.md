@@ -36,13 +36,13 @@ Work a professional team still needs to do before controlled production, with in
 | B5 | OEM telematics | Simulated provider only | 10+ per OEM programme |
 | B7 | Driver per-person analytics, home charging, referrals | Not built: labelled "not in the beta"; samples tagged SAMPLE (C.3) | 6–10 |
 | B8 | Driver help and contact content (UX-01) | Not built; owner to supply channel and hours | 0.5 after content |
-| B9 | Accessibility at 768 px in Energy (A11Y-768-01/02); Transition's A11Y-768-03 fixed in C.4 | Open | 1 |
-| B10 | Transition onboarding admin API and UI for jurisdictions, agencies, systems and members (ONB-01) | Not built: developer SQL today | 4–7 |
+| B9 | Accessibility at 768 px in Energy (A11Y-768-01/02); Transition's A11Y-768-03 fixed in C.4 | **Done in C.5.1** | — |
+| B10 | Transition onboarding admin API and UI for jurisdictions, agencies, systems and members (ONB-01) | **Done in C.5.2**; Transition invitations, fiscal year and system retirement remain | 4–8 |
 | B11 | Transition role invitations | Not built | 2–3 |
 | B12 | Fiscal-year reporting convention per jurisdiction | Not built: calendar periods only | 2–4 |
 | B13 | Network losses and demand indicators | Not built: needs metering inputs | 3–5 after data availability |
 | B14 | Docker container smoke with the Transition profile enabled | Partial: staging smoke covers it on PostgreSQL | 0.5 |
-| B6 | Charging interruption/reconnect, maintenance lifecycle, case assignment and failed-job-retry journeys end to end (C2-QA-01) | Partial (unit and API tests) | 4–6 |
+| B6 | Charging interruption/reconnect, maintenance lifecycle, case assignment and failed-job-retry journeys end to end (C2-QA-01) | **Done at API level in C.5.4**; browser coverage for case assignment (no Operations control yet) and job failures (no console view) remains | 2–3 (UI) |
 
 ## C · Programme phases not yet executed (this brief)
 

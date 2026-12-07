@@ -7,7 +7,7 @@
 
 **Row-level security (RLS):** every request transaction switches to the non-owner role `tropos_app` (`SET LOCAL ROLE`) with the caller's tenant list and user id set (services/core-api/src/db/db.ts); the owner role is used for migrations and the reviewed `db.sys()` paths. "RLS" below lists each table's policies; tables without RLS hold no customer data or are reachable only through reviewed privileged paths (docs/security/privileged-paths.json).
 
-**Tables:** 95. **Migrations:** 44.
+**Tables:** 95. **Migrations:** 45.
 
 ## Contents
 
@@ -1849,7 +1849,7 @@ Created in `0006_beta_readiness` · RLS: tenant_isolation (ALL) · Triggers: cas
 
 **Keys:** FK FOREIGN KEY (actor_user_id) REFERENCES users(id); FK FOREIGN KEY (case_id) REFERENCES support_cases(id) ON DELETE CASCADE; FK FOREIGN KEY (tenant_id) REFERENCES tenants(id); PK PRIMARY KEY (id)
 
-**Checks:** ((kind = ANY (ARRAY['created'::text, 'reply'::text, 'note'::text, 'state'::text, 'decision'::text])))
+**Checks:** ((kind = ANY (ARRAY['created'::text, 'reply'::text, 'note'::text, 'state'::text, 'decision'::text, 'assigned'::text])))
 
 ### idempotency_keys
 

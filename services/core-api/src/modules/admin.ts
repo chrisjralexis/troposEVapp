@@ -8,6 +8,7 @@ import type { Deps, Env } from './common';
 import { audit, body, iso, newId, num, requireAuth } from './common';
 import { ctxFor, hasPerm } from '../auth/principal';
 import { ApiError } from '../http/errors';
+import { redactString } from '../obs/log';
 
 type Row = Record<string, unknown>;
 
@@ -66,10 +67,22 @@ export function registerAdmin(app: Hono<Env>, deps: Deps) {
 }
 
 export function registerJobsAdmin(app: Hono<Env>, deps: Deps) {
+  // C.5.4 (journey D): the failure status of background jobs, so a platform administrator can see what failed and why
+  // before re-queuing it. Payloads are never returned (they can hold identifiers); errors are redacted.
+  app.get('/v1/system/jobs', async (c) => {
+    const p = requireAuth(c);
+    if (!p.memberships.some((m) => m.role === 'platform_admin')) throw new ApiError('forbidden', 'platform admin only');
+    const state = c.req.query('state') ?? 'dead';
+    if (!['queued', 'running', 'done', 'dead'].includes(state)) throw new ApiError('bad_request', 'state must be queued, running, done or dead');
+    const rows = (await deps.db.sys((q) => q.query<Row>(`SELECT id, kind, state, attempts, max_attempts, last_error, run_at, updated_at FROM jobs WHERE state=$1 ORDER BY updated_at DESC, id DESC LIMIT 100`, [state]))).rows;
+    return c.json({ data: rows.map((j) => ({ id: num(j.id), kind: j.kind, state: j.state, attempts: num(j.attempts), maxAttempts: num(j.max_attempts),
+      lastError: j.last_error == null ? null : redactString(String(j.last_error)), runAt: iso(j.run_at), updatedAt: iso(j.updated_at) })) });
+  });
+
   app.post('/v1/system/jobs/:id/retry', async (c) => {
     const p = requireAuth(c);
     if (!p.memberships.some((m) => m.role === 'platform_admin')) throw new ApiError('forbidden', 'platform admin only');
-    if (!(await deps.jobs.retry(Number(c.req.param('id'))))) throw new ApiError('not_found', 'dead job not found');
+    if (!/^\d{1,15}$/.test(c.req.param('id')) || !(await deps.jobs.retry(Number(c.req.param('id'))))) throw new ApiError('not_found', 'dead job not found');
     await deps.db.sys((q) => audit(q, c, { tenantId: null, action: 'system.job.retried', category: 'config', targetType: 'job', targetId: c.req.param('id') }));
     return c.json({ requeued: true });
   });

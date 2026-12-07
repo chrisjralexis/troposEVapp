@@ -53,6 +53,15 @@
 | A11Y-768-02 | Medium | Energy equipment screen: scrollable region not keyboard-focusable at 768 px | **Fixed in C.5.1**: the element that scrolls is the focusable, labelled region | same |
 | A11Y-768-03 | Medium | Transition analytics share chart: scrollable region not keyboard-focusable at 768 px | **Fixed in C.4** (`c1d1295`) | Transition QA sweep |
 
+## C.5 defects found by the workflow journeys (C.5.4)
+
+| ID | Severity | Summary | Status | Evidence |
+|---|---|---|---|---|
+| JRN-A-01 | High (data integrity) | Nothing in Core moved a session to `interrupted` when the station's CSMS connection closed; the offline-recovery path existed but its entry state was only ever set by a test's SQL. A driver's session stayed "charging" with no data | **Fixed**: a `closed` connection event interrupts charging/suspended sessions on that charger (audited once); the later stop completes it at CSMS meter values | `csms.test.ts` (journey A; the 2.0.1 offline test now uses the real event) |
+| JRN-B-01 | High (data integrity) | Work-order state changes were unchecked: a done order could be reopened (clearing `completed_at`), a cancelled order closed (clearing its alarm), and a closed order reassigned | **Fixed**: lifecycle in `@tropos/shared` (`WORK_ORDER_TRANSITIONS`), 409 on invalid moves, terminal states fixed, repeat submits are no-ops | `c5-journeys.test.ts` (journey B) |
+| JRN-C-01 | Medium | Support cases had no explicit assignment: the first replier became the assignee implicitly; no reassignment, no assignee checks, no audit of who was assigned | **Fixed**: `POST /v1/support/cases/{id}/assign` (support staff of the case organisation only; assignee must handle support there; resolved cases fixed; audited; hidden from the reporter) | `c5-journeys.test.ts` (journey C) |
+| JRN-D-01 | Medium | Failed jobs were only visible as counts; a platform administrator could not see which job failed or why before retrying. A non-numeric job id on retry reached the database | **Fixed**: `GET /v1/system/jobs` (platform admin; redacted errors; no payloads); retry validates the id (404) | `c5-journeys.test.ts` (journey D) |
+
 ## C.4 defects (detail in `phase-c4-defects.md`)
 
 | ID | Severity | Summary | Status |
@@ -93,7 +102,7 @@ C.4 additions (detail in `phase-c4-transition-report.md` §11):
 
 | ID | Summary | Status |
 |---|---|---|
-| C2-QA-01 | No completed journeys for bulk import (now possible for vehicles), charging interruption/reconnect, maintenance lifecycle, case assignment, failed-job retry | Open: C.5 scope |
+| C2-QA-01 | No completed journeys for bulk import (now possible for vehicles), charging interruption/reconnect, maintenance lifecycle, case assignment, failed-job retry | **Closed in C.5.4** at API level (`c5-workflow-evidence-matrix.md`); four defects found and fixed (JRN-A-01, JRN-B-01, JRN-C-01, JRN-D-01). Browser journeys for these flows remain partial (see matrix) |
 | EXT-* | Real SSO/MFA, invitation e-mail delivery, payment-provider settlement, OEM telematics, OCPP hardware, native devices, live NASA POWER / Open Charge Map / CARICOM pages | Blocked (external) |
 
 ## Preserved Replit corrections (do not regress)

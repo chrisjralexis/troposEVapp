@@ -108,6 +108,17 @@ describe('C.2.2D C2-WF-01: customer fleet onboarding', () => {
     const dry2 = await h.req('POST', '/v1/fleet/vehicles/import', { as: MANAGER, body: { tenantId: FLEET, csv: good2, dryRun: true } });
     expect(dry2.json).toMatchObject({ rows: 3, valid: 3, created: 0, dryRun: true, errors: [] });
     expect((await h.req('POST', '/v1/fleet/vehicles/import', { as: MANAGER, body: { tenantId: FLEET, csv: good2, dryRun: false } })).json.created).toBe(3);
+    // C.5.4 bulk-import review: the import is one audit record with its count; the same file again is refused whole
+    // (already registered) and writes nothing; another organisation does not see the vehicles.
+    const imp = await sys(`SELECT detail FROM audit_events WHERE tenant_id=$1 AND action='fleet.vehicle.imported'`, [FLEET]);
+    expect(imp).toHaveLength(1);
+    expect(imp[0].detail).toMatchObject({ count: 3 });
+    const again = await h.req('POST', '/v1/fleet/vehicles/import', { as: MANAGER, body: { tenantId: FLEET, csv: good2, dryRun: false } });
+    expect(again.status).toBe(422);
+    expect(again.json.error.details.errors.filter((e: any) => /already registered/.test(e.message)).map((e: any) => e.line)).toEqual([2, 3, 4]);
+    expect(again.json.error.details.created).toBe(0);
+    expect((await sys(`SELECT count(*)::int n FROM vehicles WHERE tenant_id=$1 AND plate LIKE 'GD 300%'`, [FLEET]))[0].n).toBe(3);
+    expect(((await h.req('GET', '/v1/vehicles?scope=tenant', { as: U.fleetMgr })).json.data as any[]).some((v) => String(v.plate).startsWith('GD 300'))).toBe(false);
     // Licence 25, 23 in use: a two-row file would make 25 (fine), a three-row file is refused whole.
     const three = 'plate,make,model,battery_kwh,inlet\nGD 4001,S,V,60,CCS2\nGD 4002,S,V,60,CCS2\nGD 4003,S,V,60,CCS2\n';
     const over = await h.req('POST', '/v1/fleet/vehicles/import', { as: MANAGER, body: { tenantId: FLEET, csv: three, dryRun: false } });

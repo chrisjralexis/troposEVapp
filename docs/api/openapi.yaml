@@ -421,6 +421,8 @@ paths:
     get: { summary: 'Case thread (reporter or operator)', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: ok } } }
   /v1/support/cases/{id}/reply:
     post: { summary: 'Operator reply (support.manage); optional state change', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: ok } } }
+  /v1/support/cases/{id}/assign:
+    post: { summary: 'Assign, reassign or unassign (userId null) a support case to a person who handles support in the case organisation (support.manage); audited; the reporter does not see assignment events', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: assigned (changed false when already so) }, '404': { description: not found or not permitted }, '409': { description: resolved case }, '422': { description: assignee cannot handle support here } } }
   /v1/support/cases/{id}/decision:
     post: { summary: 'Decide a dispute — refund (via payment outbox) or decline with a reason (payments.refund)', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: decided }, '409': { description: already decided }, '422': { description: exceeds refundable } } }
   /v1/fleet/readiness:
@@ -489,6 +491,8 @@ paths:
     post: { summary: 'Revoke one of the caller''s own sessions', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: revoked }, '404': { description: not the caller's session } } }
   /v1/users/{id}/recover:
     post: { summary: 'Account recovery - unlink a lost IdP identity, revoke sessions and issue a single-use re-link invitation (administrator of every organisation the user belongs to)', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '201': { description: re-link invitation issued }, '403': { description: not an administrator of all the user's organisations } } }
+  /v1/system/jobs:
+    get: { summary: 'Background jobs by state (default dead) with attempts, limit and redacted last error; no payloads (platform admin)', parameters: [{ name: state, in: query, schema: { type: string, enum: [queued, running, done, dead] } }], responses: { '200': { description: ok }, '403': { description: platform admin only } } }
   /v1/system/jobs/{id}/retry:
     post: { summary: 'Re-queue a dead background job after its cause is fixed (platform admin; audited)', parameters: [{ name: id, in: path, required: true, schema: { type: integer } }], responses: { '200': { description: requeued }, '404': { description: no dead job with that id } } }
   /v1/me/privacy:

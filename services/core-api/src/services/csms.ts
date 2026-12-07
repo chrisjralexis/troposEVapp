@@ -74,6 +74,15 @@ export function createCsmsIngest(deps: Deps, svc: ChargingService) {
     if (body.event !== 'message') {
       const id = await run(async (q) => {
         if (body.event === 'connected') await q.query('UPDATE chargers SET last_seen_at=$2 WHERE id=$1', [charger.id, now]);
+        // C.5.4 (journey A, JRN-A-01): the station's connection to the CSMS closed while energy was flowing. Tropos
+        // can no longer observe or stop the session, so it is marked interrupted (never completed or priced from an
+        // estimate). It completes later at the CSMS meter values when the station reconnects and reports the
+        // transaction's end (see tx_ended below). "finishing" sessions already have their final meter value and are
+        // left to finalise.
+        if (body.event === 'closed') {
+          const hit = (await q.query<Row>(`UPDATE charging_sessions SET state='interrupted' WHERE charger_id=$1 AND state IN ('charging','suspended') RETURNING id, tenant_id`, [charger.id])).rows;
+          for (const s of hit) await audit(q, actor(source), { tenantId: s.tenant_id as string, action: 'charging.session.interrupted', category: 'charger', targetType: 'session', targetId: s.id as string, detail: { reason: 'station connection closed' } });
+        }
         return record(q, { ...base, outcome: 'applied' });
       });
       return done({ outcome: 'applied', events: [], messageId: id });
