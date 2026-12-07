@@ -58,7 +58,12 @@ if (args.has('--rebuild') || driverStale) run('Exporting Tropos Driver for the w
 else console.log('• Driver web build is current');
 
 // 3 · Start, each in its own process group so shutdown reaches its children and nothing else.
-const env = { ...process.env, TROPOS_ENV: 'development', AUTH_MODE: 'dev', SIMULATION: 'on' };
+// C.6: the code revision the demonstration runs is reported at /v1/meta ("build") and printed below, so the owner can
+// check that the screens reflect the latest commit. Not a secret; never required (falls back to "dev").
+let revision = process.env.TROPOS_BUILD_SHA;
+if (!revision) { const g = spawnSync('git', ['rev-parse', '--short', 'HEAD'], { encoding: 'utf8' }); revision = g.status === 0 ? g.stdout.trim() : undefined; }
+const env = { ...process.env, TROPOS_ENV: 'development', AUTH_MODE: 'dev', SIMULATION: 'on', ...(revision ? { TROPOS_BUILD_SHA: revision } : {}) };
+if (revision) console.log(`Tropos demonstration: code revision ${revision} (also shown at http://localhost:4000/v1/meta as "build")`);
 const cmds = {
   api: ['npm', ['run', 'start', '-w', '@tropos/core-api'], { PORT: '4000' }],
   ops: ['npm', ['run', 'start', '-w', 'tropos-operations'], { PORT: '3000' }],

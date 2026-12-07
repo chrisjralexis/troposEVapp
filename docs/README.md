@@ -1,5 +1,7 @@
 # Tropos documentation
 
+> **Where things stand now: [00-current-status.md](00-current-status.md)** (authoritative; supersedes older readiness pages).
+>
 > **Start with the [developer handbook](handbook/README.md).** It is the authoritative, current reference: overview, architecture and diagrams, setup, development, security, database, integrations, deployment, troubleshooting, technical debt, onboarding, launch prerequisites, product guides and generated references.
 
 Documents in this folder fall into three groups. **Current** documents are kept up to date and are linked from the handbook. **Historical** documents carry a banner and record decisions and evidence at the time; they are not instructions. **Generated** documents are rebuilt by `npm run docs:generate` and checked by `npm run check`.
@@ -9,7 +11,8 @@ Documents in this folder fall into three groups. **Current** documents are kept 
 | Topic | Document |
 |---|---|
 | Developer handbook (start here) | [handbook/README.md](handbook/README.md) |
-| Feature readiness, with evidence | [63-feature-readiness.md](63-feature-readiness.md) |
+| **Current status, readiness gates and external dependencies** | [00-current-status.md](00-current-status.md) |
+| Feature readiness, with evidence (Phase 6, historical) | [63-feature-readiness.md](63-feature-readiness.md) |
 | Risk register | [64-risk-register.md](64-risk-register.md) |
 | Roadmap and estimates | [65-phase6-roadmap.md](65-phase6-roadmap.md) |
 | Release candidate, stacked pull requests, consolidation plan, dependency review | [66-release-candidate.md](66-release-candidate.md) |

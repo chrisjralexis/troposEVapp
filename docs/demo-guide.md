@@ -5,10 +5,17 @@ Use this to show Tropos to clients, government stakeholders, investors and devel
 ## Launch
 
 ```
-git checkout feature/tropos-phase5.5-ecosystem-acceptance   # or the latest consolidated branch
-npm install
-npm run demo
+git fetch origin feature/tropos-c6-correctness
+git checkout feature/tropos-c6-correctness   # the latest branch (stacked PRs #20 → #21 → #22 → C.6)
+npm ci
+npm run demo                                  # prints "code revision <hash>"
 ```
+
+**Check that you are looking at the latest code:** the revision printed by `npm run demo`, and `"build"` at http://localhost:4000/v1/meta, must equal `git log -1 --format=%h`. If a screen described below is missing, the browser is probably showing an older build: stop the demo, run `npm run e2e:prepare` (rebuilds Operations, Energy, Transition and the Driver web export) and start again.
+
+**Cross-product reporting is disabled by default.** To demonstrate it, start the demo with `CROSS_PRODUCT_REPORTING=on npm run demo` (development and test profiles only; production refuses it).
+
+**Replit or another authorised development environment:** follow [handbook §4.8](handbook/04-local-setup.md); the Experience Centre detects the preview address and links to the external ports.
 
 Open **http://localhost:3000/start.html**, the Experience Centre (development only; it returns 404 outside the demo profile).
 
@@ -59,6 +66,20 @@ Open **http://localhost:3000/start.html**, the Experience Centre (development on
 - All data is synthetic. Islands A and B are fictional.
 - Nothing is official or supplied by any government.
 - The product does not satisfy UNFCCC reporting obligations by itself.
+
+## C.6 demonstrations
+
+| # | Journey | Where (persona) | What to show |
+|---|---|---|---|
+| 1 | Support case | Operations → Support inbox (REAP Charge operator) | Pick a case. Assign it from the staff list, then reassign. A stale view gets "Someone else changed this meanwhile". Resolve with a note; the history shows names, never ids |
+| 2 | Charger maintenance | Operations → Chargers → Charger maintenance (operator) | Alarm → Create work order → Manage → technician (notified) → Start work → Close with findings (required) → the alarm is cleared |
+| 3 | Failed jobs | Operations → System health (Platform admin) | Failed jobs with attempts and redacted errors; Retry asks for confirmation. Operators have no such screen |
+| 4 | Pilot checklist | Operations → Users & access (Organisation admin) | Getting started: entitlement, people, assets, integration availability. No prices are held in Tropos |
+| 5 | Institutional invitation | Transition → Onboarding (Platform admin) → open a jurisdiction → Invite a person | Check, then Apply; the sandbox link; open it in a private window, accept, and see one jurisdiction only; the link cannot be reused |
+| 6 | Reporting consent | Operations → Users & access → Reporting to institutions (Organisation admin; feature on) | Purpose and scope; Share; Your figures (own data only); where the data was used |
+| 7 | Commercial contributions | Transition → Commercial contributions (contributor, then reviewer, then publisher; feature on) | Preview a year: withheld months and reasons, disclosure policy, provenance. Submit, review, accept: "Nothing was published". Viewers have no such section |
+
+Each journey has a browser test: `tests/e2e/c6-operations.spec.ts`, `c6-reporting.spec.ts`, and the C.6.2 test in `transition.spec.ts`.
 
 ## Resilience demonstrations (Driver)
 

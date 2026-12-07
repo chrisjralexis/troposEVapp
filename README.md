@@ -14,7 +14,7 @@ Monorepo for the Tropos ecosystem. Five products share a backend, an identity mo
 > 1. **Public reference statistics (real).** World Bank indicators for 14 Caribbean countries (dataset version 2026-11-11), each with its source, licence and year. Shown in Transition → Public data when an approved snapshot is loaded ([docs/public-data](docs/public-data/README.md)).
 > 2. **Synthetic operational scenarios.** Every organisation, charger, payment, vehicle, energy site and Transition submission is fictional. Chargers, payments, vehicle telematics and inverter feeds are **simulated**.
 > 3. **Authorised live operational data.** Future, and disabled: nothing is connected to real equipment or money, and no environment is deployed.
-> Current readiness, with evidence: [docs/63](docs/63-feature-readiness.md).
+> **Current status, readiness gates and outstanding external dependencies: [docs/00-current-status.md](docs/00-current-status.md)** (authoritative).
 
 **New here? Start with the [developer handbook](docs/handbook/README.md)** and its [first-day checklist](docs/handbook/12-onboarding.md).
 

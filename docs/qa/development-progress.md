@@ -6,10 +6,33 @@
 
 | | |
 |---|---|
-| Branch | `feature/tropos-c4-transition-assurance` (draft PR stacked on #20) |
-| Based on | `f49beb5` (C.3 tip) |
-| Last completed | **C.4** (C.4.0–C.4.6): see `phase-c4-transition-report.md` |
-| Next action | Confirm the final CI run is green on the draft PR, then **C.5** (scope in the C.4 report §14) |
+| Branch | `feature/tropos-c6-correctness` (draft PR stacked on #22) |
+| Based on | `7678b33` (C.5 tip) |
+| Last completed | **C.6** (C.6.0–C.6.5): see `phase-c6-report.md` and `phase-c6-checkpoint.md` |
+| Authoritative current status | [`docs/00-current-status.md`](../00-current-status.md) |
+| Next action | Owner review of the stacked pull requests (#20 → #21 → #22 → C.6); decisions listed in the C.6 report §9 |
+
+## Checkpoint C.6 (7 December 2026)
+
+| Microphase | Outcome | Commit |
+|---|---|---|
+| C.6.0 | Cross-product reporting defects A (distinct contributors), B (restricted sites) and C (differencing) reproduced and fixed; release ledger; consent expiry; locking for submission against revocation; PostgreSQL race tests | `b2a3b7b` |
+| C.6.1 | Operations: support case panel (assign, stale-update 409, history, resolve), failed-jobs panel, charger maintenance (alarm → work order → close), interruption wording | `181c888` |
+| C.6.2 | Transition institutional invitations (single use, expiry, revocation, separation of duties, Transition-only accounts) | `7fe4ad4` |
+| C.6.3 | Reporting interfaces: Operations "Reporting to institutions"; Transition "Commercial contributions" | `834790d` |
+| C.6.4 | Three commercial pilot pathways tested end to end; "Getting started" checklist; pilot pathways document | `6caec10` |
+| C.6.5 | QA, dependency review, documentation consolidation, report | final commits |
+
+## Checkpoint C.5 (7 December 2026)
+
+| Microphase | Outcome | Commit |
+|---|---|---|
+| C.5.0–C.5.1 | Baseline; Energy accessibility A11Y-768-01/02 fixed | `e32585f` |
+| C.5.2 | Transition onboarding API and UI (ONB-01) | `99f8b57` |
+| C.5.3 | Docker container smoke with Transition enabled (CI) | `cee4d1a` |
+| C.5.4 | Workflow journeys A–D; JRN-A-01, JRN-B-01, JRN-C-01, JRN-D-01 fixed | `decb0f2` |
+| C.5.5 | Cross-product reporting slice (later corrected in C.6.0) | `a9a2ac0` |
+| C.5.6–C.5.7 | Polish, QA, report (`phase-c5-report.md`), PR #22 | `1371883` … `7678b33` |
 
 ## Checkpoint C.4 (6–7 December 2026)
 
@@ -53,7 +76,7 @@ Details are in the report, section 8.
 
 ## How to resume
 
-1. `git fetch origin feature/tropos-c3-driver && git checkout feature/tropos-c3-driver && npm ci`.
+1. `git fetch origin feature/tropos-c6-correctness && git checkout feature/tropos-c6-correctness && npm ci`.
 2. Start PostgreSQL for RLS runs, if available. In the cloud sessions:
    ```
    # only if it is NOT running (removing the pid file of a running server shuts it down):
@@ -62,4 +85,4 @@ Details are in the report, section 8.
    ```
    Test URL: `postgres://tropos_owner:devpass@127.0.0.1:55432/tropos_test`.
 3. Baseline: `npm run check`; both runners (exit 0 expected now); `CI=1 npx playwright test` after `npm run e2e:prepare`.
-4. Continue with C.4 per `development-programme.md`, and update this file at each checkpoint.
+4. Continue from `phase-c6-report.md` §11 (recommended next phase), and update this file at each checkpoint.
