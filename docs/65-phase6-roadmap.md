@@ -1,5 +1,7 @@
 # 65 · Phase 6 roadmap: from internal acceptance to pilots and a closed beta (3 Dec 2026)
 
+> **Historical (Phase 6).** For the current state and remaining work see [00-current-status.md](00-current-status.md) and [qa/remaining-developer-work.md](qa/remaining-developer-work.md).
+
 **Status: a plan with indicative ranges, not quotes or commitments.** Nothing in it has been provisioned, purchased or authorised.
 
 ## Shape of Phase 6

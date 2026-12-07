@@ -5,7 +5,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { beginSignIn, completeSignIn, createBffSessionHolder, createTroposClient, failureText, TroposApiError, type KeyValueStore, type OidcSettings } from '@tropos/api-client';
 import { experienceCentreUrl } from '@tropos/shared';
 import { MixChart, TrendChart } from './charts';
-import { Onboarding } from './onboarding';
+import { AcceptInvitation, Onboarding } from './onboarding';
+import { Contributions } from './contributions';
 import { fmt, SeriesChart } from './analytics';
 import { authUnreachable, COVERAGE_TEXT, createLatest, PERIOD_RE, periodChoices, resolveAuth, type AuthState, type CoverageLevel } from './state';
 
@@ -32,8 +33,8 @@ export const ACCOUNTS = [
   { email: 'transition.regional@example.invalid', label: 'Regional analyst (synthetic)', note: 'CARICOM comparison only' },
 ];
 
-type Section = 'dashboard' | 'public' | 'analytics' | 'quality' | 'register' | 'ndc' | 'submissions' | 'review' | 'methodology' | 'reports' | 'regional' | 'onboarding';
-const SECTIONS: [Section, string][] = [['dashboard', 'Country dashboard'], ['public', 'Public data'], ['analytics', 'Monthly analytics'], ['quality', 'Data quality'], ['register', 'Project register'], ['ndc', 'NDC tracker'], ['submissions', 'Data submissions'], ['review', 'Review queue'],
+type Section = 'dashboard' | 'public' | 'analytics' | 'quality' | 'register' | 'ndc' | 'submissions' | 'review' | 'contributions' | 'methodology' | 'reports' | 'regional' | 'onboarding';
+const SECTIONS: [Section, string][] = [['dashboard', 'Country dashboard'], ['public', 'Public data'], ['analytics', 'Monthly analytics'], ['quality', 'Data quality'], ['register', 'Project register'], ['ndc', 'NDC tracker'], ['submissions', 'Data submissions'], ['review', 'Review queue'], ['contributions', 'Commercial contributions'],
   ['methodology', 'Methodology'], ['reports', 'Reports'], ['regional', 'Regional comparison'], ['onboarding', 'Onboarding']];
 const parse = (): { section: Section; code: string | null } => {
   const m = /^#\/(\w+)(?:\/([A-Z]{2}))?/.exec(location.hash);
@@ -43,7 +44,7 @@ const parse = (): { section: Section; code: string | null } => {
 const errText = (e: unknown) => (e instanceof TroposApiError ? `${e.status === 404 ? 'Not found or not shared with your account.' : e.message}${e.correlationId ? ` (ref ${e.correlationId.slice(0, 8)})` : ''}` : 'Tropos Core could not be reached.');
 const n = (v: number | null | undefined, unit = '') => (v == null ? '—' : `${v.toLocaleString('en-GB')}${unit ? ` ${unit}` : ''}`);
 
-type Me = { jurisdictions: { code: string; name: string; agency: string; agencyId: string; roles: string[]; regionalOptIn: boolean }[]; regional: boolean; platformAdmin?: boolean; methods: any[]; synthetic: boolean; disclaimer: string };
+type Me = { jurisdictions: { code: string; name: string; agency: string; agencyId: string; roles: string[]; regionalOptIn: boolean }[]; regional: boolean; platformAdmin?: boolean; contributionsEnabled?: boolean; methods: any[]; synthetic: boolean; disclaimer: string };
 
 /** Load data for the current selection. When the selection changes, the previous data is cleared at once (never
  *  shown under the new country, period or account), and a late answer for an earlier selection is discarded. */
@@ -125,6 +126,10 @@ export function TransitionApp() {
   const notify = (msg: string, tone: 'ok' | 'warn' = 'ok') => { setToast({ msg, tone }); setTimeout(() => setToast((t) => (t?.msg === msg ? null : t)), 6000); };
 
   if (auth.checking) return <main className="tt-main"><p className="sub" role="status">Checking sign-in…</p></main>;
+  // C.6.2: invitation links (/?invite=<token>) are handled before sign-in in development; with OIDC, after it.
+  const inviteToken = new URLSearchParams(location.search).get('invite');
+  if (inviteToken) return <AcceptInvitation api={API} token={inviteToken} bearer={auth.mode === 'oidc' ? token : null} signInRequired={auth.mode === 'oidc' && !token}
+    onSignedIn={(t) => { if (t && auth.mode === 'dev') { store.set(t); setToken(t); } else if (!t) location.assign('/'); }} />;
   if (!token || !auth.mode) return <SignIn auth={auth} onSignIn={signIn} onRetry={() => { setAuth((x) => ({ ...x, checking: true })); setAuthTry((n) => n + 1); }} />;
   if (me.error) return <main className="tt-main"><div className="card"><h2>No Tropos Transition access</h2><p className="sub">{me.error}</p><button onClick={signOut}>Sign out</button></div></main>;
   if (!me.data) return <main className="tt-main"><p className="sub" role="status">Loading…</p></main>;
@@ -135,7 +140,9 @@ export function TransitionApp() {
   // C.5.2: onboarding only for platform administrators; the regional view for people with Transition access (a
   // platform administrator has none: Core refuses them every data route).
   const visible = SECTIONS.filter(([k]) => (k === 'onboarding' ? !!me.data!.platformAdmin : k === 'regional' ? (me.data!.regional || !!j) : !!j)
-    && (k !== 'review' || roles.has('reviewer') || roles.has('publisher')) && (k !== 'submissions' || roles.size > 0));
+    && (k !== 'review' || roles.has('reviewer') || roles.has('publisher')) && (k !== 'submissions' || roles.size > 0)
+    // C.6.3: contributions for contributors, reviewers and publishers (never viewers); shown only where the feature is on.
+    && (k !== 'contributions' || (!!me.data!.contributionsEnabled && ['contributor', 'reviewer', 'publisher'].some((r) => roles.has(r)))));
   const section = visible.some(([k]) => k === route.section) ? route.section : visible[0]![0];
   const go = (s: Section, c = code) => { location.hash = `#/${s}${c ? `/${c}` : ''}`; };
 
@@ -171,6 +178,7 @@ export function TransitionApp() {
         {section === 'ndc' && code ? <Ndc client={client} code={code} /> : null}
         {section === 'submissions' && j ? <Submissions client={client} j={j} canSubmit={roles.has('contributor')} notify={notify} /> : null}
         {section === 'review' && code ? <Review client={client} code={code} roles={roles} notify={notify} /> : null}
+        {section === 'contributions' && j ? <Contributions client={client} j={j} notify={notify} /> : null}
         {section === 'methodology' ? <>{code ? <Approvals client={client} code={code} notify={notify} /> : null}<Methodology methods={me.data.methods} factors={(me.data as any).factors} /></> : null}
         {section === 'reports' && code ? <Reports client={client} code={code} bearer={bearer} /> : null}
         {section === 'regional' ? <Regional client={client} /> : null}

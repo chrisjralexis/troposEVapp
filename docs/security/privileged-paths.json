@@ -63,8 +63,9 @@
     },
     "src/modules/ecosystem-reporting.ts": {
       "count": 11,
-      "pattern": "Phase C.5.5 cross-product reporting, off unless CROSS_PRODUCT_REPORTING=on (production refuses on). The tables have no grant to the application role. Consents: read and written only after checking the caller is org_admin of that organisation (never platform admins). Institutional routes: Transition membership is read through RLS first (non-members 404; contributor to prepare; contributor/reviewer/publisher to read and decide); the privileged reads aggregate charging sessions and energy intervals of consenting organisations by month and organisation and return only counts and sums with record and organisation thresholds and secondary suppression. Writes are contributions, their events and audit records; separation of duties is also enforced by CHECK constraints and an immutability trigger (0046)."
+      "pattern": "Phase C.5.5 cross-product reporting, revised C.6.0; off unless CROSS_PRODUCT_REPORTING=on (production refuses on). The tables (0046, 0047) have no grant to the application role. Consents: read and written only after checking the caller is org_admin of that organisation (never platform admins); concurrent grants are idempotent. Institutional routes: Transition membership is read through RLS first (non-members 404; contributor to prepare; contributor/reviewer/publisher to read and decide). A release (preview or submission) runs in ONE transaction: advisory lock on the (jurisdiction, indicator, year) grid, active consents locked FOR SHARE (a revocation waits, then withdraws what was stored), aggregation of PUBLIC-site sessions or energy intervals by month, organisation and record key, disclosure control against the grid's append-only release ledger (services/disclosure.ts), and the ledger append. Only counts and sums leave; organisation ids stay in the ledger. Separation of duties is also enforced by CHECK constraints and immutability triggers. C.6.3 own-preview: the organisation administrator sees only their own organisation's monthly figures (rows filtered to that tenant after the org_admin check); nothing is written to the ledger."
     },
+
     "src/modules/energy.ts": {
       "count": 4,
       "pattern": "alarm ownership check before linking it to a work order (no data returned); EV sessions aggregated (no identifiers) after visibleSite(); audit"
@@ -134,12 +135,12 @@
       "pattern": "public site registry and simulator heartbeat"
     },
     "src/modules/support.ts": {
-      "count": 12,
-      "pattern": "reporter's own cases; operator queues after support.manage on the case tenant; reporter display names; case assignment (C.5.4): the case's tenant is read to check support.manage before anything else, then the assignee's roles in that same tenant (active accounts only); the write runs in a tenant-scoped transaction"
+      "count": 13,
+      "pattern": "reporter's own cases; operator queues after support.manage on the case tenant; reporter display names; case assignment (C.5.4): the case's tenant is read to check support.manage before anything else, then the assignee's roles in that same tenant (active accounts only); the write runs in a tenant-scoped transaction, conditional on the assignee read (stale updates get 409); C.6.1 assignee list: support staff (names and ids) of the case's organisation, only after support.manage on that case"
     },
     "src/modules/transition-admin.ts": {
-      "count": 3,
-      "pattern": "Phase C.5.2 (ONB-01): Transition onboarding by platform administrators only (requirePlatformAdmin before any query). Reads the jurisdiction configuration (list and one jurisdiction with agencies, systems and role holders); writes jurisdictions, agencies, systems and Transition roles in one transaction per request (the app role has no write grant on these tables). Every write is audited; dry runs roll back. Triggers in 0044 refuse changes to the demonstration status or a used boundary and enforce one workflow role per person in real jurisdictions on this path too."
+      "count": 6,
+      "pattern": "Phase C.5.2 (ONB-01): Transition onboarding by platform administrators only (requirePlatformAdmin before any query). Reads the jurisdiction configuration (list and one jurisdiction with agencies, systems and role holders); writes jurisdictions, agencies, systems and Transition roles in one transaction per request (the app role has no write grant on these tables). Every write is audited; dry runs roll back. Triggers in 0044 refuse changes to the demonstration status or a used boundary and enforce one workflow role per person in real jurisdictions on this path too. C.6.2 institutional invitations (0048; no app-role grant): create, list and revoke by platform administrators only; acceptance is public by single-use token (hash lookup FOR UPDATE, expiry and revocation re-checked, OIDC e-mail binding, platform administrators refused) and creates a Transition-only account with exactly the invited role; the 0044 trigger re-checks separation of duties."
     },
     "src/modules/transition.ts": {
       "count": 11,

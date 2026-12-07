@@ -82,7 +82,7 @@ export function registerSupport(app: Hono<Env>, deps: Deps) {
        FROM support_cases sc LEFT JOIN sites st ON st.id=sc.site_id LEFT JOIN charging_sessions cs ON cs.id=sc.session_id
        LEFT JOIN payments pay ON pay.id = coalesce(sc.payment_id, (SELECT id FROM payments WHERE session_id=sc.session_id ORDER BY created_at DESC LIMIT 1))
        WHERE ($1::text IS NULL OR (sc.category='billing' AND pay.id IS NOT NULL)) ORDER BY sc.created_at DESC LIMIT 200`, [kind === 'disputes' ? 'x' : null]))).rows;
-    const reporters = await deps.db.sys((q) => q.query<Row>('SELECT id, display_name FROM users WHERE id = ANY($1)', [[...new Set(rows.map((r) => r.reporter_user_id).filter(Boolean))]]));
+    const reporters = await deps.db.sys((q) => q.query<Row>('SELECT id, display_name FROM users WHERE id = ANY($1)', [[...new Set(rows.flatMap((r) => [r.reporter_user_id, r.assignee_user_id]).filter(Boolean))]]));
     const name = new Map(reporters.rows.map((u) => [u.id, u.display_name]));
     const now = deps.now().getTime();
     return c.json({ data: rows.map((r) => ({
@@ -91,7 +91,7 @@ export function registerSupport(app: Hono<Env>, deps: Deps) {
       requestedAmountMinor: r.requested_amount_minor == null ? null : num(r.requested_amount_minor),
       paidMinor: r.paid_minor == null ? null : num(r.paid_minor), refundedMinor: num(r.refunded_minor), paymentStatus: r.payment_status ?? null, receiptNumber: r.receipt_number ?? null,
       evidence: r.session_id ? { energyKwh: r.meter_stop_wh != null ? (num(r.meter_stop_wh) - num(r.meter_start_wh)) / 1000 : null, sessionState: r.session_state, failureReason: r.failure_reason ?? null, source: 'measured' } : null,
-      assigneeUserId: r.assignee_user_id ?? null, decision: r.decision, decisionReason: r.decision_reason, ageHours: Math.round((now - Date.parse(iso(r.created_at)!)) / 360_000) / 10,
+      assigneeUserId: r.assignee_user_id ?? null, assigneeName: r.assignee_user_id ? name.get(r.assignee_user_id) ?? null : null, decision: r.decision, decisionReason: r.decision_reason, ageHours: Math.round((now - Date.parse(iso(r.created_at)!)) / 360_000) / 10,
       createdAt: iso(r.created_at), updatedAt: iso(r.updated_at) })) });
   });
 
@@ -105,12 +105,15 @@ export function registerSupport(app: Hono<Env>, deps: Deps) {
     return c.json({ data: rows.map((r) => ({ kind: r.kind, body: r.body, byOperator: r.actor_user_id !== sc.reporter_user_id, createdAt: iso(r.created_at) })) });
   });
 
-  const Reply = z.object({ body: z.string().min(2).max(2000), state: z.enum(['open', 'in_progress', 'waiting', 'resolved']).optional() });
+  const Reply = z.object({ body: z.string().min(2).max(2000), state: z.enum(['open', 'in_progress', 'waiting', 'resolved']).optional(),
+    /** C.6.1: the state the client last saw; if it changed since (another operator replied or resolved), 409. */ expectedState: z.enum(['open', 'in_progress', 'waiting', 'resolved']).optional() });
   app.post('/v1/support/cases/:id/reply', async (c) => {
     const p = requireAuth(c);
     const req = await body(c, Reply);
     const sc = (await deps.db.sys((q) => q.query<Row>('SELECT * FROM support_cases WHERE id=$1', [c.req.param('id')]))).rows[0];
     if (!sc || !hasPerm(p, 'support.manage', sc.tenant_id as string)) throw notFound('case');
+    if (req.expectedState && req.expectedState !== sc.state) throw new ApiError('conflict', `the case is now ${sc.state}; reload it`);
+    if (sc.state === 'resolved' && req.state !== 'open') throw new ApiError('conflict', 'the case is resolved; reopen it to reply');
     const next = req.state ?? (sc.state === 'open' ? 'waiting' : sc.state);
     await deps.db.tx({ tenantIds: [sc.tenant_id as string], userId: p.userId }, async (q) => {
       await q.query(`INSERT INTO case_events (case_id,tenant_id,actor_user_id,kind,body) VALUES ($1,$2,$3,'reply',$4)`, [sc.id, sc.tenant_id, p.userId, req.body]);
@@ -123,20 +126,35 @@ export function registerSupport(app: Hono<Env>, deps: Deps) {
   // C.5.4 (C2-QA-01): explicit assignment and reassignment. The assigner needs support.manage in the case's
   // organisation; the assignee must be able to handle support there too (never someone from another organisation or a
   // driver). A resolved case keeps its last assignee. Every change is a case event and an audit record.
-  const Assign = z.object({ userId: z.string().max(80).nullable(), note: z.string().max(500).optional() });
+  const Assign = z.object({ userId: z.string().max(80).nullable(), note: z.string().max(500).optional(),
+    /** C.6.1: the assignee the client last saw (null = unassigned). If the case changed since, 409 instead of overwriting. */
+    expectedAssigneeUserId: z.string().max(80).nullable().optional() });
+  /** People who may be assigned a case: active accounts with support.manage in the case's organisation. Names and ids
+   *  only; narrowly scoped to someone who may manage that case (C.6.1). */
+  async function supportStaff(tenantId: string) {
+    const rows = (await deps.db.sys((q) => q.query<Row>(`SELECT u.id, u.display_name, array_agg(m.role) roles FROM memberships m JOIN users u ON u.id=m.user_id
+      WHERE m.tenant_id=$1 AND u.disabled_at IS NULL GROUP BY 1, 2 ORDER BY 2`, [tenantId]))).rows;
+    return rows.filter((r) => permissionsFor(r.roles as Role[]).has('support.manage')).map((r) => ({ userId: r.id as string, displayName: r.display_name as string }));
+  }
+  app.get('/v1/support/cases/:id/assignees', async (c) => {
+    const p = requireAuth(c);
+    const sc = (await deps.db.sys((q) => q.query<Row>('SELECT tenant_id FROM support_cases WHERE id=$1', [c.req.param('id')]))).rows[0];
+    if (!sc || !hasPerm(p, 'support.manage', sc.tenant_id as string)) throw notFound('case');
+    return c.json({ data: await supportStaff(sc.tenant_id as string) });
+  });
   app.post('/v1/support/cases/:id/assign', async (c) => {
     const p = requireAuth(c);
     const req = await body(c, Assign);
     const sc = (await deps.db.sys((q) => q.query<Row>('SELECT id, tenant_id, state, assignee_user_id FROM support_cases WHERE id=$1', [c.req.param('id')]))).rows[0];
     if (!sc || !hasPerm(p, 'support.manage', sc.tenant_id as string)) throw notFound('case');
     if (sc.state === 'resolved') throw new ApiError('conflict', 'a resolved case is not reassigned');
-    if (req.userId) {
-      const roles = (await deps.db.sys((q) => q.query<Row>('SELECT m.role FROM memberships m JOIN users u ON u.id=m.user_id WHERE m.user_id=$1 AND m.tenant_id=$2 AND u.disabled_at IS NULL', [req.userId, sc.tenant_id]))).rows.map((r) => r.role as Role);
-      if (!permissionsFor(roles).has('support.manage')) throw new ApiError('unprocessable', 'the assignee must handle support in this organisation');
-    }
+    if (req.expectedAssigneeUserId !== undefined && (sc.assignee_user_id ?? null) !== req.expectedAssigneeUserId) throw new ApiError('conflict', 'the case was assigned by someone else meanwhile; reload it');
+    if (req.userId && !(await supportStaff(sc.tenant_id as string)).some((x) => x.userId === req.userId)) throw new ApiError('unprocessable', 'the assignee must handle support in this organisation');
     if ((sc.assignee_user_id ?? null) === req.userId) return c.json({ id: sc.id, assigneeUserId: req.userId, changed: false });
     await deps.db.tx({ tenantIds: [sc.tenant_id as string], userId: p.userId }, async (q) => {
-      await q.query('UPDATE support_cases SET assignee_user_id=$2, updated_at=now() WHERE id=$1', [sc.id, req.userId]);
+      // Conditional on what was read: a concurrent assignment or resolution wins, and this request gets 409.
+      const upd = await q.query<Row>(`UPDATE support_cases SET assignee_user_id=$2, updated_at=now() WHERE id=$1 AND assignee_user_id IS NOT DISTINCT FROM $3 AND state <> 'resolved' RETURNING id`, [sc.id, req.userId, sc.assignee_user_id ?? null]);
+      if (!upd.rows.length) throw new ApiError('conflict', 'the case changed meanwhile; reload it');
       await q.query(`INSERT INTO case_events (case_id,tenant_id,actor_user_id,kind,body) VALUES ($1,$2,$3,'assigned',$4)`, [sc.id, sc.tenant_id, p.userId,
         `${req.userId ? `assigned to ${req.userId}` : 'unassigned'}${sc.assignee_user_id ? ` (was ${sc.assignee_user_id})` : ''}${req.note ? `: ${req.note}` : ''}`]);
       await audit(q, c, { tenantId: sc.tenant_id as string, action: !req.userId ? 'support.case.unassigned' : sc.assignee_user_id ? 'support.case.reassigned' : 'support.case.assigned', category: 'support', targetType: 'support_case', targetId: sc.id as string,

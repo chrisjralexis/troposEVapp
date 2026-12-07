@@ -53,6 +53,17 @@
 | A11Y-768-02 | Medium | Energy equipment screen: scrollable region not keyboard-focusable at 768 px | **Fixed in C.5.1**: the element that scrolls is the focusable, labelled region | same |
 | A11Y-768-03 | Medium | Transition analytics share chart: scrollable region not keyboard-focusable at 768 px | **Fixed in C.4** (`c1d1295`) | Transition QA sweep |
 
+## C.6 defects (independent review of the C.5 cross-product reporting slice)
+
+| ID | Severity | Summary | Status | Evidence |
+|---|---|---|---|---|
+| RPT-A | High (disclosure) | Annual generation counted site-months as contributors: 4 sites over 2 months passed a 5-site threshold (71.166 MWh released) | **Fixed in C.6.0**: distinct contributors per cell over the whole period | `c6-reporting-defects.test.ts` A; `disclosure.test.ts` |
+| RPT-B | High (data scope) | Public charging indicators included sessions at restricted sites | **Fixed in C.6.0**: public sites only; definitions and scope say so | `c6-reporting-defects.test.ts` B (sessions and MWh) |
+| RPT-C | High (disclosure) | A suppressed month could be reconstructed from the annual total and a separately requested month (420 − 354 − 62 = 4) | **Fixed in C.6.0**: fixed annual grid, release ledger, sticky, revision and complementary suppression; 3 organisations; dominance 75 % (demonstration defaults) | `c6-reporting-defects.test.ts` C; `disclosure.test.ts`; `c5-cross-product.test.ts` revision |
+| RPT-D | Medium (concurrency) | Submission and revocation ran in separate transactions; a revocation in between could leave an open contribution relying on revoked consent | **Fixed in C.6.0**: one transaction with consent rows locked | `c6-consent-concurrency.test.ts` (PostgreSQL) |
+| RPT-E | Low (disclosure) | Coverage metadata disclosed how many non-consenting organisations hold data | **Fixed in C.6.0**: consenting organisations only, for released totals | `c5-cross-product.test.ts` |
+| RPT-F | Medium (found in C.6.0 work) | First version of the fix counted charging energy (MWh) as one record per year | **Fixed before commit** | `c6-reporting-defects.test.ts` B (MWh) |
+
 ## C.5 defects found by the workflow journeys (C.5.4)
 
 | ID | Severity | Summary | Status | Evidence |

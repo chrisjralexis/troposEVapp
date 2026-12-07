@@ -17,12 +17,17 @@
 //  - A system's boundary is fixed once data refers to it (a new boundary is a new system); unused systems may be removed.
 //  - In real jurisdictions one person holds at most one of contributor, reviewer and publisher.
 //  - Nothing here writes datasets, approvals or publications; no institutional agreement or approval is implied.
+//  - C.6.2 invitations: a platform administrator invites a person (by e-mail) to one role, for one agency, in one
+//    jurisdiction. The single-use token is stored only as a hash; acceptance locks the row, re-checks expiry, revocation
+//    and separation of duties, and (OIDC) requires the invited e-mail, verified. Acceptance creates a Transition-only
+//    account if needed (no commercial organisation membership) and never applies to platform administrators.
 import type { Hono } from 'hono';
+import { createHash, randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import { territoryByIso2 } from '@tropos/shared';
 import { ApiError, notFound } from '../http/errors';
 import type { Queryable } from '../db/db';
-import { audit, body, requireAuth, type Deps, type Env } from './common';
+import { audit, body, iso, newId, num, requireAuth, type Deps, type Env } from './common';
 
 type Row = Record<string, unknown>;
 const CODE = z.string().regex(/^[A-Z]{2}$/);
@@ -233,8 +238,8 @@ export function registerTransitionAdmin(app: Hono<Env>, deps: Deps) {
     const out = await write(req.dryRun, async (q) => {
       const j = await jurisdictionOf(q, code);
       if (!j) throw notFound('jurisdiction');
-      // An existing Tropos account is required: there is no institutional invitation flow yet (remaining work), and
-      // this route never creates accounts.
+      // An existing Tropos account is required; this route never creates accounts. People without an account are
+      // invited instead (C.6.2, /invitations).
       const u = (await q.query<Row>('SELECT id, disabled_at FROM users WHERE lower(email)=lower($1)', [req.email])).rows[0];
       if (!u) throw new ApiError('unprocessable', 'no Tropos account with this e-mail; the person needs an account before a Transition role can be granted');
       if (u.disabled_at) throw new ApiError('unprocessable', 'this account is deactivated');
@@ -255,6 +260,107 @@ export function registerTransitionAdmin(app: Hono<Env>, deps: Deps) {
       return { action: 'granted' as const, userId: u.id, role: req.role, dryRun: req.dryRun };
     });
     return c.json(out, out.action === 'granted' && !out.dryRun ? 201 : 200);
+  });
+
+  // ── C.6.2: institutional invitations ──
+  const sha = (t: string) => createHash('sha256').update(t).digest('hex');
+  const InviteIn = z.object({ email: z.email().max(254), agencyId: z.string().max(64), role: ROLE, dryRun: z.boolean().default(false) });
+  app.post('/v1/transition/admin/jurisdictions/:code/invitations', async (c) => {
+    const p = requirePlatformAdmin(c);
+    const code = CODE.parse(c.req.param('code'));
+    const req = await body(c, InviteIn);
+    const email = req.email.trim().toLowerCase();
+    if (email === p.email.toLowerCase()) throw new ApiError('forbidden', 'you cannot invite yourself');
+    if (deps.cfg.AUTH_MODE === 'dev' && !email.endsWith('@example.invalid')) throw new ApiError('unprocessable', 'sandbox invitations are limited to @example.invalid addresses');
+    const token = randomBytes(24).toString('base64url');
+    const out = await write(req.dryRun, async (q) => {
+      const j = await jurisdictionOf(q, code);
+      if (!j) throw notFound('jurisdiction');
+      const a = (await q.query<Row>('SELECT jurisdiction, kind FROM transition_agencies WHERE id=$1', [req.agencyId])).rows[0];
+      if (!a || a.jurisdiction !== code) throw new ApiError('unprocessable', `agency ${req.agencyId} is not a participating agency of ${code}`);
+      const u = (await q.query<Row>('SELECT id, disabled_at FROM users WHERE lower(email)=$1', [email])).rows[0];
+      if (u?.disabled_at) throw new ApiError('unprocessable', 'this account is deactivated');
+      if (u && (await q.query<Row>(`SELECT 1 FROM memberships WHERE user_id=$1 AND role='platform_admin'`, [u.id])).rows[0])
+        throw new ApiError('forbidden', 'platform administrators cannot hold institutional Transition roles');
+      if (u && (await q.query<Row>('SELECT 1 FROM transition_members WHERE user_id=$1 AND jurisdiction=$2 AND role=$3', [u.id, code, req.role])).rows[0])
+        throw new ApiError('conflict', `this person is already a ${req.role} in ${code}`);
+      if (u && !j.demonstration && WORKFLOW_ROLES.has(req.role)) {
+        const other = (await q.query<Row>(`SELECT role FROM transition_members WHERE user_id=$1 AND jurisdiction=$2 AND role <> 'viewer' AND role <> $3`, [u.id, code, req.role])).rows[0];
+        if (other) throw new ApiError('conflict', `separation of duties: this person is already a ${other.role} in ${code}`);
+      }
+      const id = newId('tin');
+      const expires = new Date(deps.now().getTime() + 7 * 86_400_000).toISOString();
+      await q.query(`INSERT INTO transition_invitations (id,jurisdiction,agency_id,email,role,token_hash,invited_by,expires_at,created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+        [id, code, req.agencyId, email, req.role, sha(token), p.userId, expires, deps.now().toISOString()]);
+      await audit(q, c, { tenantId: null, action: 'transition.admin.invitation.created', category: 'auth', targetType: 'transition_invitation', targetId: id, detail: { jurisdiction: code, agencyId: req.agencyId, role: req.role } });
+      return { action: 'created' as const, id, expiresAt: expires, dryRun: req.dryRun };
+    });
+    // As for organisation invitations: production e-mails the token and never returns it; the sandbox returns it.
+    return c.json({ ...out, ...(out.dryRun || deps.cfg.TROPOS_ENV === 'production' ? {} : { token }) }, out.dryRun ? 200 : 201);
+  });
+
+  app.get('/v1/transition/admin/jurisdictions/:code/invitations', async (c) => {
+    requirePlatformAdmin(c);
+    const code = CODE.parse(c.req.param('code'));
+    const rows = (await deps.db.sys((q) => q.query<Row>(`SELECT i.id, i.email, i.role, i.agency_id, i.expires_at, i.accepted_at, i.revoked_at, i.created_at, a.name agency_name
+      FROM transition_invitations i JOIN transition_agencies a ON a.id=i.agency_id WHERE i.jurisdiction=$1 ORDER BY i.created_at DESC LIMIT 200`, [code]))).rows;
+    const now = deps.now().getTime();
+    return c.json({ data: rows.map((r) => ({ id: r.id, email: r.email, role: r.role, agencyId: r.agency_id, agencyName: r.agency_name, expiresAt: iso(r.expires_at), createdAt: iso(r.created_at),
+      state: r.revoked_at ? 'revoked' : r.accepted_at ? 'accepted' : Date.parse(iso(r.expires_at)!) < now ? 'expired' : 'pending' })) });
+  });
+
+  app.post('/v1/transition/admin/invitations/:id/revoke', async (c) => {
+    const p = requirePlatformAdmin(c);
+    const out = await deps.db.sys(async (q) => {
+      // Guarded: an acceptance that committed first wins and is reported (remove the role instead).
+      const upd = (await q.query<Row>(`UPDATE transition_invitations SET revoked_at=$2, revoked_by=$3 WHERE id=$1 AND accepted_at IS NULL AND revoked_at IS NULL RETURNING id, jurisdiction`, [c.req.param('id'), deps.now().toISOString(), p.userId])).rows[0];
+      if (!upd) {
+        const cur = (await q.query<Row>('SELECT accepted_at, revoked_at FROM transition_invitations WHERE id=$1', [c.req.param('id')])).rows[0];
+        if (!cur) throw notFound('invitation');
+        throw new ApiError('conflict', cur.accepted_at ? 'this invitation has already been accepted; revoke the role instead' : 'this invitation is already revoked');
+      }
+      await audit(q, c, { tenantId: null, action: 'transition.admin.invitation.revoked', category: 'auth', targetType: 'transition_invitation', targetId: upd.id as string, detail: { jurisdiction: upd.jurisdiction } });
+      return { id: upd.id, state: 'revoked' };
+    });
+    return c.json(out);
+  });
+
+  const AcceptIn = z.object({ token: z.string().min(20).max(100), displayName: z.string().min(2).max(80) });
+  app.post('/v1/transition/invitations/accept', async (c) => {
+    const req = await body(c, AcceptIn);
+    // OIDC: accepted only by the invited person, signed in with a verified e-mail (same rule as C.3 INV-02).
+    let authSubject: string | null = null, idpEmail: string | null = null;
+    if (deps.cfg.AUTH_MODE === 'oidc') {
+      const hdr = c.req.header('authorization');
+      if (!hdr?.startsWith('Bearer ')) throw new ApiError('unauthenticated', 'sign in with the identity provider to accept');
+      const v = await deps.auth.verify(hdr.slice(7));
+      const verified = v.emailVerified === true || (v.emailVerified === undefined && deps.cfg.OIDC_EMAIL_VERIFIED === 'implied');
+      if (!v.email || !verified) throw new ApiError('forbidden', 'sign in with a verified e-mail address to accept this invitation');
+      authSubject = v.sub; idpEmail = v.email.trim().toLowerCase();
+    }
+    const r = await deps.db.sys(async (q) => {
+      const inv = (await q.query<Row>('SELECT * FROM transition_invitations WHERE token_hash=$1 FOR UPDATE', [sha(req.token)])).rows[0];
+      if (!inv || inv.revoked_at || inv.accepted_at || Date.parse(iso(inv.expires_at)!) < deps.now().getTime()) throw new ApiError('unprocessable', 'invitation is invalid, used, revoked or expired');
+      if (idpEmail !== null && idpEmail !== String(inv.email)) throw new ApiError('forbidden', 'this invitation was sent to a different e-mail address; sign in as the invited person');
+      const existing = (await q.query<Row>('SELECT id, session_epoch, auth_subject, disabled_at FROM users WHERE lower(email)=$1', [inv.email])).rows[0];
+      if (existing?.disabled_at) throw new ApiError('forbidden', 'this account is deactivated');
+      if (existing && (await q.query<Row>(`SELECT 1 FROM memberships WHERE user_id=$1 AND role='platform_admin'`, [existing.id])).rows[0])
+        throw new ApiError('forbidden', 'platform administrators cannot hold institutional Transition roles');
+      if (authSubject) {
+        if (existing?.auth_subject && existing.auth_subject !== authSubject) throw new ApiError('conflict', 'this account is linked to a different sign-in');
+        if ((await q.query<Row>(`SELECT 1 FROM users WHERE auth_subject=$1 AND id <> coalesce($2, '')`, [authSubject, existing?.id ?? null])).rows[0]) throw new ApiError('conflict', 'this sign-in is already linked to another Tropos account');
+      }
+      const userId = (existing?.id as string) ?? newId('usr').toLowerCase();
+      if (!existing) await q.query('INSERT INTO users (id, auth_subject, email, display_name) VALUES ($1,$2,$3,$4)', [userId, authSubject, inv.email, req.displayName]);
+      else if (authSubject) await q.query('UPDATE users SET auth_subject=coalesce(auth_subject,$2) WHERE id=$1', [userId, authSubject]);
+      if (!(await q.query<Row>('SELECT 1 FROM transition_members WHERE user_id=$1 AND jurisdiction=$2 AND role=$3', [userId, inv.jurisdiction, inv.role])).rows[0])
+        await q.query('INSERT INTO transition_members (user_id,jurisdiction,agency_id,role,granted_by) VALUES ($1,$2,$3,$4,$5)', [userId, inv.jurisdiction, inv.agency_id, inv.role, inv.invited_by]);
+      await q.query('UPDATE transition_invitations SET accepted_at=$2, accepted_user_id=$3 WHERE id=$1', [inv.id, deps.now().toISOString(), userId]);
+      await audit(q, { userId, role: `transition_${inv.role}`, cid: c.get('cid') }, { tenantId: null, action: 'transition.invitation.accepted', category: 'auth', targetType: 'transition_invitation', targetId: inv.id as string, detail: { jurisdiction: inv.jurisdiction, role: inv.role } });
+      return { userId, epoch: num(existing?.session_epoch), jurisdiction: inv.jurisdiction as string, role: inv.role as string };
+    }).catch((e) => dbRefusal(e));
+    const token = deps.cfg.AUTH_MODE === 'dev' && deps.auth.issueDevToken ? await deps.auth.issueDevToken(r.userId, r.epoch) : undefined;
+    return c.json({ userId: r.userId, jurisdiction: r.jurisdiction, role: r.role, ...(token ? { token } : {}) }, 201);
   });
 
   const RevokeIn = z.object({ userId: z.string().max(80), role: ROLE, dryRun: z.boolean().default(false) });

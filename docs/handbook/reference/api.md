@@ -23,7 +23,7 @@ TOKEN=$(curl -s -X POST localhost:4000/v1/auth/dev-login -H "content-type: appli
 curl -s localhost:4000/v1/sites -H "authorization: Bearer $TOKEN" | jq '.[0] | {id, name}'
 ```
 
-**Operations:** 254.
+**Operations:** 261.
 
 ## System and identity (20)
 
@@ -50,14 +50,17 @@ curl -s localhost:4000/v1/sites -H "authorization: Bearer $TOKEN" | jq '.[0] | {
 | POST | `/v1/me/privacy` | Acknowledge the current privacy notice and/or update preferences (product updates, research contact, notification categories). Audited without personal content |  | 200 400 | [privacy.ts](../../../services/core-api/src/modules/privacy.ts) |
 | GET | `/v1/meta` *(public)* | Environment, simulation flags and notices |  | 200 | [system.ts](../../../services/core-api/src/modules/system.ts) |
 
-## Tropos Transition (37)
+## Tropos Transition (41)
 
 | Method | Path | Purpose | Query | Responses | Implemented in |
 |---|---|---|---|---|---|
+| POST | `/v1/transition/admin/invitations/{id}/revoke` | Revoke a pending institutional invitation (platform admin; accepted invitations are not revoked: revoke the role instead) |  | 200 404 409 | [transition-admin.ts](../../../services/core-api/src/modules/transition-admin.ts) |
 | GET | `/v1/transition/admin/jurisdictions` | C.5.2 onboarding (platform administrators only): every jurisdiction with counts and what is locked by existing data |  | 200 403 | [transition-admin.ts](../../../services/core-api/src/modules/transition-admin.ts) |
 | POST | `/v1/transition/admin/jurisdictions` | Onboard a jurisdiction; demonstration status must be stated; real codes must be in the territory registry; idempotent; dryRun; audited |  | 200 201 400 403 409 422 | [transition-admin.ts](../../../services/core-api/src/modules/transition-admin.ts) |
 | GET | `/v1/transition/admin/jurisdictions/{code}` | One jurisdiction: agencies, systems (with in-use flag), role holders and software readiness checks (institutional requirements are outside Tropos) |  | 200 403 404 | [transition-admin.ts](../../../services/core-api/src/modules/transition-admin.ts) |
 | POST | `/v1/transition/admin/jurisdictions/{code}/agencies` | Register a participating agency of the jurisdiction; idempotent; dryRun; audited |  | 200 201 400 403 404 409 422 | [transition-admin.ts](../../../services/core-api/src/modules/transition-admin.ts) |
+| GET | `/v1/transition/admin/jurisdictions/{code}/invitations` | Institutional invitations of a jurisdiction with state (pending, accepted, revoked, expired); tokens are never listed (platform admin; C.6.2) |  | 200 403 | [transition-admin.ts](../../../services/core-api/src/modules/transition-admin.ts) |
+| POST | `/v1/transition/admin/jurisdictions/{code}/invitations` | Invite a person by e-mail to one Transition role for one agency (platform admin; sandbox addresses only in dev; dryRun; separation of duties in real jurisdictions; single-use token returned outside production only) |  | 200 201 403 409 422 | [transition-admin.ts](../../../services/core-api/src/modules/transition-admin.ts) |
 | POST | `/v1/transition/admin/jurisdictions/{code}/members` | Grant a Transition role to an existing account (never oneself, never a platform administrator); one workflow role per person in a real jurisdiction; idempotent; dryRun; audited |  | 200 201 403 404 409 422 | [transition-admin.ts](../../../services/core-api/src/modules/transition-admin.ts) |
 | POST | `/v1/transition/admin/jurisdictions/{code}/members/revoke` | Revoke a Transition role (not one's own); recorded decisions keep their actor |  | 200 403 404 | [transition-admin.ts](../../../services/core-api/src/modules/transition-admin.ts) |
 | POST | `/v1/transition/admin/jurisdictions/{code}/systems` | Register an electricity system (reporting boundary); id prefixed by the jurisdiction code; idempotent; dryRun; audited |  | 200 201 400 403 404 409 422 | [transition-admin.ts](../../../services/core-api/src/modules/transition-admin.ts) |
@@ -68,9 +71,10 @@ curl -s localhost:4000/v1/sites -H "authorization: Bearer $TOKEN" | jq '.[0] | {
 | POST | `/v1/transition/admin/systems/{id}/update` | Correct a system name; the boundary note only while no data refers to the system |  | 200 403 404 409 | [transition-admin.ts](../../../services/core-api/src/modules/transition-admin.ts) |
 | GET | `/v1/transition/contributions/{id}` | One contribution with its aggregate payload and review history (contributor, reviewer, publisher) |  | 200 404 503 | [ecosystem-reporting.ts](../../../services/core-api/src/modules/ecosystem-reporting.ts) |
 | POST | `/v1/transition/contributions/{id}/decision` | Review, return (reason required) or accept a contribution; separation of duties; accepted is an institutional input, not a publication |  | 200 403 409 503 | [ecosystem-reporting.ts](../../../services/core-api/src/modules/ecosystem-reporting.ts) |
+| POST | `/v1/transition/invitations/accept` | Accept an institutional invitation by single-use token (OIDC: the invited, verified e-mail); creates a Transition-only account if needed with exactly the invited role |  | 201 403 409 422 | [transition-admin.ts](../../../services/core-api/src/modules/transition-admin.ts) |
 | GET | `/v1/transition/jurisdictions/{code}/contributions` | Contributions of a jurisdiction (contributor, reviewer, publisher) |  | 200 403 404 503 | [ecosystem-reporting.ts](../../../services/core-api/src/modules/ecosystem-reporting.ts) |
 | POST | `/v1/transition/jurisdictions/{code}/contributions` | Hand a contribution to the jurisdiction review (contributor, own agency); never published by Tropos |  | 201 403 409 422 503 | [ecosystem-reporting.ts](../../../services/core-api/src/modules/ecosystem-reporting.ts) |
-| POST | `/v1/transition/jurisdictions/{code}/contributions/preview` | Cross-product contribution preview (C.5.5; contributor; off unless CROSS_PRODUCT_REPORTING=on): aggregate of consenting organisations for one indicator and period with record and organisation thresholds, secondary suppression, coverage, quality and provenance; nothing stored |  | 200 403 404 409 503 | [ecosystem-reporting.ts](../../../services/core-api/src/modules/ecosystem-reporting.ts) |
+| POST | `/v1/transition/jurisdictions/{code}/contributions/preview` | Cross-product contribution preview (contributor; off unless CROSS_PRODUCT_REPORTING=on). Body: indicator, period YYYY (annual grid only; months are cells). Public sites only; distinct contributors; minimum 5 records, 3 organisations, 75% dominance (demonstration defaults); complementary and sticky suppression; checked against the grid release ledger (withheld_revision). Figures shown are recorded in the ledger; no contribution stored |  | 200 403 404 409 503 | [ecosystem-reporting.ts](../../../services/core-api/src/modules/ecosystem-reporting.ts) |
 | GET | `/v1/transition/jurisdictions/{code}/dashboard` | Country dashboard from PUBLISHED data: indicators with numerator, denominator, method and a coverage structure (complete, partial, unavailable); annual or monthly period (annual derived from twelve months only when complete; stocks never summed); trend; data basis | period?, systems? | 200 400 404 | [transition.ts](../../../services/core-api/src/modules/transition.ts) |
 | POST | `/v1/transition/jurisdictions/{code}/method-decisions` | Record an institution's approval or withdrawal of a definition or factor (reviewer or publisher); takes effect only when confirmed by a different publisher |  | 201 400 403 404 409 | [transition.ts](../../../services/core-api/src/modules/transition.ts) |
 | GET | `/v1/transition/jurisdictions/{code}/methods` | Global definitions and factors with THIS jurisdiction's confirmed approval status for a period, and its append-only decision record (approval never carries over between countries) | period? | 200 404 | [transition.ts](../../../services/core-api/src/modules/transition.ts) |
@@ -115,7 +119,7 @@ curl -s localhost:4000/v1/sites -H "authorization: Bearer $TOKEN" | jq '.[0] | {
 | POST | `/v1/wallet/topups` | Top up via payment sandbox (idempotent) |  | 201 402 | [charging.ts](../../../services/core-api/src/modules/charging.ts) |
 | POST | `/v1/wallet/topups/checkout` | Start a hosted-checkout wallet top-up. Auth: bearer. Idempotent (idempotencyKey). Card details are entered on the provider's page; the wallet is credited ONLY by a signed capture webhook, never by the redirect back to the app. Poll /v1/payments/{id}/status. |  | 201 400 401 409 | [payments.ts](../../../services/core-api/src/modules/payments.ts) |
 
-## Charging, sites and vehicles (43)
+## Charging, sites and vehicles (44)
 
 | Method | Path | Purpose | Query | Responses | Implemented in |
 |---|---|---|---|---|---|
@@ -123,6 +127,7 @@ curl -s localhost:4000/v1/sites -H "authorization: Bearer $TOKEN" | jq '.[0] | {
 | POST | `/v1/chargers/{id}/commands` | Queue a charger command (chargers.command). Success is never inferred — completed only on confirmation. |  | 202 404 | [charging.ts](../../../services/core-api/src/modules/charging.ts) |
 | POST | `/v1/chargers/{id}/commission` | Commission a charger (simulated BootNotification + heartbeat; requires a published tariff) |  | 200 422 | [network.ts](../../../services/core-api/src/modules/network.ts) |
 | GET | `/v1/chargers/{id}/messages` | OCPP message log for a charger (received frames, normalised events, outcome) |  | 200 | [csms.ts](../../../services/core-api/src/modules/csms.ts) |
+| GET | `/v1/chargers/alarms` | Open and recently cleared charger alarms (14 days) with any linked work order, for the Operations maintenance journey (workorders.read; RLS and site scope) |  | 200 403 | [maintenance.ts](../../../services/core-api/src/modules/maintenance.ts) |
 | GET | `/v1/chargers/resolve` | Resolve a scanned charger code (tropos:OCPPID:n, https://…/c/OCPPID/n or EVSE id) to site, charger and connector, with that site's tariff in force (tariff null = not priced, not startable) | code? | 200 400 404 | [driver.ts](../../../services/core-api/src/modules/driver.ts) |
 | GET | `/v1/commands/{id}` | Command status |  | 200 | [charging.ts](../../../services/core-api/src/modules/charging.ts) |
 | POST | `/v1/csms/{source}/callback/{token}` *(public)* | CSMS → Tropos: station response to a command Tropos dispatched (CitrineOS callbackUrl); settles the charger command once | command? | 200 | [csms.ts](../../../services/core-api/src/modules/csms.ts) |
@@ -217,7 +222,7 @@ curl -s localhost:4000/v1/sites -H "authorization: Bearer $TOKEN" | jq '.[0] | {
 | POST | `/v1/work-orders/{id}/customer-acknowledgement` | Customer accepts or disputes completed maintenance (once). A dispute needs a note, alerts REAP and does not alter the technician record |  | 200 409 | [assets.ts](../../../services/core-api/src/modules/assets.ts) |
 | POST | `/v1/work-orders/{id}/state` | Work order lifecycle; closing requires findings; closing clears the linked alarm and returns the device to service |  | 200 422 | [assets.ts](../../../services/core-api/src/modules/assets.ts) |
 
-## Platform, organisations and reporting (87)
+## Platform, organisations and reporting (89)
 
 | Method | Path | Purpose | Query | Responses | Implemented in |
 |---|---|---|---|---|---|
@@ -232,8 +237,9 @@ curl -s localhost:4000/v1/sites -H "authorization: Bearer $TOKEN" | jq '.[0] | {
 | POST | `/v1/departments` | Create a department (organisation administrators of that organisation) |  | 201 | [admin.ts](../../../services/core-api/src/modules/admin.ts) |
 | POST | `/v1/departments/{id}/budget` | Set a department budget (users.manage; audited as money) |  | 200 | [fleet.ts](../../../services/core-api/src/modules/fleet.ts) |
 | GET | `/v1/ecosystem/consents` | Reporting consents of an organisation and the contributions that used its data (org_admin of that organisation; C.5.5) | tenantId? | 200 403 503 | [ecosystem-reporting.ts](../../../services/core-api/src/modules/ecosystem-reporting.ts) |
-| POST | `/v1/ecosystem/consents` | Grant per-indicator consent for one jurisdiction (org_admin; own jurisdiction only; idempotent; audited) |  | 200 201 403 404 422 503 | [ecosystem-reporting.ts](../../../services/core-api/src/modules/ecosystem-reporting.ts) |
+| POST | `/v1/ecosystem/consents` | Grant per-indicator consent for one jurisdiction (org_admin; own jurisdiction only; optional expiresOn date; idempotent, also under concurrency; audited) |  | 200 201 403 404 422 503 | [ecosystem-reporting.ts](../../../services/core-api/src/modules/ecosystem-reporting.ts) |
 | POST | `/v1/ecosystem/consents/revoke` | Revoke a consent; contributions under review that used it are withdrawn (org_admin; audited) |  | 200 403 404 503 | [ecosystem-reporting.ts](../../../services/core-api/src/modules/ecosystem-reporting.ts) |
+| GET | `/v1/ecosystem/own-preview` | What an organisation would contribute: its OWN monthly figures for one indicator and year (org_admin of that organisation; never shown to institutions; not recorded in the release ledger) | tenantId?, indicator?, period? | 200 403 503 | [ecosystem-reporting.ts](../../../services/core-api/src/modules/ecosystem-reporting.ts) |
 | GET | `/v1/emission-factors` *(public)* | Versioned emission factors |  | 200 | [system.ts](../../../services/core-api/src/modules/system.ts) |
 | POST | `/v1/findings/{id}/accept-risk` | Asset manager accepts the residual risk (not allowed for critical findings) |  | 200 | [energy-services.ts](../../../services/core-api/src/modules/energy-services.ts) |
 | POST | `/v1/findings/{id}/resolve` | Resolve a finding with closure evidence attached to it; follow-up work order must be done |  | 200 | [energy-services.ts](../../../services/core-api/src/modules/energy-services.ts) |
@@ -292,7 +298,8 @@ curl -s localhost:4000/v1/sites -H "authorization: Bearer $TOKEN" | jq '.[0] | {
 | GET | `/v1/subscription` | Own organisation: plan, bundle, features, subscription status/trial/period, licensed quantities vs measured usage |  | 200 404 | [saas.ts](../../../services/core-api/src/modules/saas.ts) |
 | GET | `/v1/support/cases` | Support inbox (support.manage) |  | 200 | [support.ts](../../../services/core-api/src/modules/support.ts) |
 | POST | `/v1/support/cases` | Report an issue — routed to the site operator |  | 201 | [support.ts](../../../services/core-api/src/modules/support.ts) |
-| POST | `/v1/support/cases/{id}/assign` | Assign, reassign or unassign (userId null) a support case to a person who handles support in the case organisation (support.manage); audited; the reporter does not see assignment events |  | 200 404 409 422 | [support.ts](../../../services/core-api/src/modules/support.ts) |
+| POST | `/v1/support/cases/{id}/assign` | Assign, reassign or unassign (userId null) a support case to a person who handles support in the case organisation (support.manage); optional expectedAssigneeUserId for stale-update protection (409); audited; the reporter does not see assignment events |  | 200 404 409 422 | [support.ts](../../../services/core-api/src/modules/support.ts) |
+| GET | `/v1/support/cases/{id}/assignees` | People who may be assigned this case: active accounts with support.manage in the case organisation (names and ids only; support.manage on the case) |  | 200 404 | [support.ts](../../../services/core-api/src/modules/support.ts) |
 | POST | `/v1/support/cases/{id}/decision` | Decide a dispute — refund (via payment outbox) or decline with a reason (payments.refund) |  | 200 409 422 | [support.ts](../../../services/core-api/src/modules/support.ts) |
 | GET | `/v1/support/cases/{id}/events` | Case thread (reporter or operator) |  | 200 | [support.ts](../../../services/core-api/src/modules/support.ts) |
 | POST | `/v1/support/cases/{id}/reply` | Operator reply (support.manage); optional state change |  | 200 | [support.ts](../../../services/core-api/src/modules/support.ts) |

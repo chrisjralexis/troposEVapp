@@ -1,5 +1,7 @@
 # 63 · Feature-readiness matrix (Phase 5.5, 3 Dec 2026)
 
+> **Historical (Phase 6).** For the current state see [00-current-status.md](00-current-status.md).
+
 This page is current. It supersedes [10-readiness-matrix.md](10-readiness-matrix.md) and [26-feature-status.md](26-feature-status.md) for status. Every claim names its evidence. A row without evidence would be a claim, so there are none.
 
 ## Categories

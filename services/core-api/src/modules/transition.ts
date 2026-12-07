@@ -103,7 +103,7 @@ export function registerTransition(app: Hono<Env>, deps: Deps) {
     if (!r.members.length && !r.regional && !platformAdmin) throw new ApiError('forbidden', 'no Tropos Transition access for this account');
     const byJ = new Map<string, { code: string; name: string; agency: string; agencyId: string; roles: string[]; regionalOptIn: boolean }>();
     for (const m of r.members) { const k = m.jurisdiction as string; const e = byJ.get(k) ?? { code: k, name: m.jname as string, agency: m.agency as string, agencyId: m.agency_id as string, roles: [], regionalOptIn: !!m.regional_opt_in }; e.roles.push(m.role as string); byJ.set(k, e); }
-    return c.json({ jurisdictions: [...byJ.values()], regional: !!r.regional, platformAdmin, methods: TRANSITION_METHODS, factors: TRANSITION_FACTORS, methodRegister: METHOD_REGISTER_VERSION, synthetic: includeSynthetic(), disclaimer: DISCLAIMER });
+    return c.json({ jurisdictions: [...byJ.values()], regional: !!r.regional, platformAdmin, contributionsEnabled: deps.cfg.CROSS_PRODUCT_REPORTING === 'on', methods: TRANSITION_METHODS, factors: TRANSITION_FACTORS, methodRegister: METHOD_REGISTER_VERSION, synthetic: includeSynthetic(), disclaimer: DISCLAIMER });
   });
 
   // ── country dashboard (published data only, for every role) ──

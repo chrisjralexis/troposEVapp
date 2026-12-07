@@ -142,6 +142,49 @@ describe('Journey C: support case assignment', () => {
   });
 });
 
+describe('C.6.1: charger alarms and work-order notifications', () => {
+  it('operators see their charger alarms with the linked work order; other operators do not; the technician is notified', async () => {
+    const ch = (await sys(`SELECT id FROM chargers WHERE site_id='reap-grand-anse' ORDER BY id LIMIT 1`))[0].id;
+    await sys(`INSERT INTO alarms (id,tenant_id,charger_id,severity,message,source,raised_at) VALUES ('alm_c61','ten_reap',$1,'major','Connector 2 overcurrent trip (test)','reported',$2)`, [ch, h.deps.now().toISOString()]);
+    const mine = (await h.req('GET', '/v1/chargers/alarms', { as: U.operator })).json.data as any[];
+    expect(mine.find((a) => a.id === 'alm_c61')).toMatchObject({ chargerId: ch, severity: 'major', workOrderId: null });
+    expect(((await h.req('GET', '/v1/chargers/alarms', { as: U.greenOp })).json.data as any[]).some((a) => a.id === 'alm_c61')).toBe(false);
+    expect((await h.req('GET', '/v1/chargers/alarms', { as: U.driver })).status).toBe(403);
+    const wo = (await h.req('POST', '/v1/work-orders', { as: U.operator, body: { chargerId: ch, alarmId: 'alm_c61', kind: 'corrective', title: 'Overcurrent trip on connector 2' } })).json.id;
+    expect(((await h.req('GET', '/v1/chargers/alarms', { as: U.operator })).json.data as any[]).find((a) => a.id === 'alm_c61').workOrderId).toBe(wo);
+    const fin = await uid('finance.controller@example.invalid');
+    expect(((await h.req('GET', `/v1/work-orders/${wo}/assignees`, { as: U.operator })).json.data as any[]).map((a) => a.userId)).toContain(fin);
+    expect((await h.req('POST', `/v1/work-orders/${wo}/assign`, { as: U.operator, body: { assigneeUserId: fin } })).status).toBe(200);
+    const n = await sys(`SELECT title FROM notifications WHERE user_id=$1 AND ref_id=$2`, [fin, wo]);
+    expect(n.map((x) => x.title)).toEqual(['Work order assigned to you']);
+  });
+});
+
+describe('C.6.1: support case panel API (assignee list, stale updates, resolved cases)', () => {
+  it('lists only support staff of the case organisation; stale assignments and replies are refused', async () => {
+    const id = (await h.req('POST', '/v1/support/cases', { as: U.driver, body: { category: 'other', description: 'C.6.1 panel test: screen flickers at the kiosk.' } })).json.id as string;
+    const staff = (await h.req('GET', `/v1/support/cases/${id}/assignees`, { as: U.operator })).json.data as any[];
+    const ids = staff.map((x) => x.userId);
+    expect(ids).toEqual(expect.arrayContaining([await uid(U.operator), await uid('finance.controller@example.invalid')]));
+    expect(ids).not.toContain(await uid(U.driver));
+    expect(ids).not.toContain(await uid(U.greenOp));
+    expect(Object.keys(staff[0]).sort()).toEqual(['displayName', 'userId']); // names and ids only
+    expect((await h.req('GET', `/v1/support/cases/${id}/assignees`, { as: U.greenOp })).status).toBe(404);
+    expect((await h.req('GET', `/v1/support/cases/${id}/assignees`, { as: U.driver })).status).toBe(404);
+    const op = await uid(U.operator), fin = await uid('finance.controller@example.invalid');
+    // Two operators look at the unassigned case; the first assigns; the second's view is stale.
+    expect((await h.req('POST', `/v1/support/cases/${id}/assign`, { as: U.operator, body: { userId: op, expectedAssigneeUserId: null } })).status).toBe(200);
+    const stale = await h.req('POST', `/v1/support/cases/${id}/assign`, { as: 'finance.controller@example.invalid', body: { userId: fin, expectedAssigneeUserId: null } });
+    expect(stale.status).toBe(409);
+    expect((await h.req('GET', '/v1/support/cases', { as: U.operator })).json.data.find((x: any) => x.id === id)).toMatchObject({ assigneeUserId: op, assigneeName: expect.any(String) });
+    // A reply based on an outdated state is refused; then resolve; a resolved case takes no reply unless reopened.
+    expect((await h.req('POST', `/v1/support/cases/${id}/reply`, { as: U.operator, body: { body: 'Looking into it.', expectedState: 'waiting' } })).status).toBe(409);
+    expect((await h.req('POST', `/v1/support/cases/${id}/reply`, { as: U.operator, body: { body: 'Firmware updated; resolved.', state: 'resolved', expectedState: 'open' } })).status).toBe(200);
+    expect((await h.req('POST', `/v1/support/cases/${id}/reply`, { as: U.operator, body: { body: 'One more thing.' } })).status).toBe(409);
+    expect((await h.req('POST', `/v1/support/cases/${id}/reply`, { as: U.operator, body: { body: 'Reopened: the driver reports it again.', state: 'open' } })).status).toBe(200);
+  });
+});
+
 describe('Journey D: failed background job → visible failure → authorised retry, once', () => {
   it('fails with backoff, dead-letters at its limit, is listed (redacted), retried by a platform admin once, and runs exactly once', async () => {
     const id = (await h.deps.jobs.enqueue('c54.export', { tenantId: 'ten_reap' }, { dedupeKey: 'c54-export-1', maxAttempts: 2 }))!;

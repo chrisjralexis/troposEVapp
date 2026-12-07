@@ -8,9 +8,12 @@
 
 /** At least this many records (sessions, or sites for generation) in a published cell. */
 export const CONTRIBUTION_MIN_RECORDS = 5;
-/** At least this many organisations in a published cell, so no single organisation's figure is disclosed. */
-export const CONTRIBUTION_MIN_ORGANISATIONS = 2;
-export const CONTRIBUTION_METHOD_VERSION = 'tropos.contrib.v1';
+/** At least this many organisations in a published cell. C.6.0 raised it from 2: with two, each organisation can subtract
+ *  its own figure and learn the other's. DEMONSTRATION DEFAULT, not an approved statistical policy (DEC-C5-01). */
+export const CONTRIBUTION_MIN_ORGANISATIONS = 3;
+/** Dominance: no organisation may account for more than this share of a published cell. Demonstration default. */
+export const CONTRIBUTION_MAX_SHARE = 0.75;
+export const CONTRIBUTION_METHOD_VERSION = 'tropos.contrib.v2';
 
 export interface ContributionIndicator {
   id: string;
@@ -27,16 +30,16 @@ export interface ContributionIndicator {
 export const CONTRIBUTION_INDICATORS: readonly ContributionIndicator[] = [
   {
     id: 'ops.charging_energy_mwh', product: 'operations', name: 'Energy delivered by Tropos-connected public chargers',
-    definition: 'Sum of metered energy (stop minus start register) of completed charging sessions that ended in the period, at sites in the jurisdiction operated by consenting organisations.',
+    definition: 'Sum of metered energy (stop minus start register) of completed charging sessions that ended in the period, at PUBLIC sites in the jurisdiction operated by consenting organisations. Restricted (private fleet, workplace) sites are excluded.',
     unit: 'MWh', record: 'session',
-    scope: 'Tropos-connected chargers of consenting operators only. Not a census of chargers, not national charging demand, not grid data.',
+    scope: 'Public Tropos-connected chargers of consenting operators only. Not a census of chargers, not national charging demand, not grid data; private and restricted charging is not included.',
     notFor: 'Estimating national EV numbers, EV penetration or national transport electricity use.',
   },
   {
     id: 'ops.charging_sessions', product: 'operations', name: 'Completed charging sessions at Tropos-connected public chargers',
-    definition: 'Count of completed charging sessions that ended in the period, at sites in the jurisdiction operated by consenting organisations.',
+    definition: 'Count of completed charging sessions that ended in the period, at PUBLIC sites in the jurisdiction operated by consenting organisations. Restricted (private fleet, workplace) sites are excluded.',
     unit: 'sessions', record: 'session',
-    scope: 'Tropos-connected chargers of consenting operators only.',
+    scope: 'Public Tropos-connected chargers of consenting operators only; private and restricted charging is not included.',
     notFor: 'Estimating the number of electric vehicles or drivers.',
   },
   {

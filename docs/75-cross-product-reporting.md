@@ -1,132 +1,158 @@
-# Cross-product reporting: architecture and data contract (Phase C.5.5)
+# Cross-product reporting: architecture, data contract and disclosure methodology
 
-**Status:** a tested vertical slice, **disabled by default** (`CROSS_PRODUCT_REPORTING=off`). Production refuses `on` at startup. Turning it on anywhere other than demo or test needs REAP's explicit approval and an authorised integration plan (docs/06-integrations.md). Nothing in this slice publishes anything, and no commercial-to-government reporting is enabled.
+**Status:** a tested slice, built in C.5.5 and corrected in C.6.0. It is **disabled by default** (`CROSS_PRODUCT_REPORTING=off`), and production refuses `on` at startup.
 
-**What it does.** Commercial organisations on Tropos (charge-point operators in Operations, clients in Energy) can opt in, one indicator at a time, to let a jurisdiction's institutions receive **aggregates** of their data. A contributor at one of the jurisdiction's agencies prepares an aggregate for a period and hands it to the jurisdiction's own review. A reviewer and a different approver then accept it as an input to the institution's own work, or return it.
+Turning it on outside demo or test needs REAP's explicit approval and an authorised integration plan (docs/06-integrations.md). Nothing is ever published. No commercial-to-government reporting is enabled.
+
+**This is not formal statistical disclosure certification.** The rules below are conservative engineering safeguards with demonstration-default thresholds. They are not an approved statistical disclosure policy (decision DEC-C5-01).
+
+**What it does.**
+- A commercial organisation on Tropos can opt in, one indicator at a time, to let a jurisdiction's institutions receive **aggregates** of its data.
+- A contributor at one of the jurisdiction's agencies prepares an aggregate for a calendar year and hands it to the jurisdiction's own review.
+- A reviewer and a different approver accept it as an input to the institution's own work, or return it.
 
 **What it does not do.**
-- It never publishes, and never creates Transition datasets or observations.
-- It never feeds Transition indicators such as EV stock, generation shares or NDC progress.
-- It never estimates national totals or EV penetration.
-- It never shows the receiving institution an organisation, site, session, driver, vehicle, customer, payment or raw row.
+- It never publishes anything.
+- It never creates Transition datasets or observations, and never feeds national indicators.
+- It never scales figures up or presents them as national.
+- It never shows the institution an organisation, site, session, driver, vehicle, customer, payment or raw row.
 
 ## 1. Flow
 
-```
-Organisation administrator (org_admin)            Institution (Transition roles in the jurisdiction)
-───────────────────────────────────────            ─────────────────────────────────────────────────
-POST /v1/ecosystem/consents   ──► consent ───┐
-   (per indicator, own jurisdiction only)     │     contributor: POST …/contributions/preview   (nothing stored)
-POST /v1/ecosystem/consents/revoke            ├──►  contributor: POST …/contributions           → submitted
-   (withdraws contributions under review)     │     reviewer:    POST /contributions/{id}/decision review → reviewed
-GET  /v1/ecosystem/consents (transparency:    │     publisher:   … accept → accepted  (not the reviewer, not the preparer)
-   which contributions used our data)  ◄──────┘     reviewer/publisher: … return (reason required) → returned
-```
+| Who | Action | API call | Effect |
+|---|---|---|---|
+| Organisation administrator (`org_admin`) | Grant consent, per indicator, own jurisdiction only, optional expiry | `POST /v1/ecosystem/consents` | Creates a consent |
+| Organisation administrator | Revoke consent | `POST /v1/ecosystem/consents/revoke` | Withdraws contributions under review |
+| Organisation administrator | Check where its data was used | `GET /v1/ecosystem/consents` | Lists the contributions that used it |
+| Contributor | Preview a year | `POST …/contributions/preview` (`period` YYYY) | The figures shown are recorded in the ledger |
+| Contributor | Submit | `POST …/contributions` | State becomes submitted |
+| Reviewer | Review | `POST /contributions/{id}/decision` with `review` | State becomes reviewed |
+| Publisher (not the reviewer, not the preparer) | Accept | `… accept` | State becomes accepted |
+| Reviewer or publisher | Return, with a reason | `… return` | State becomes returned |
 
-The route-level checks, in order, are:
+Requests are checked in this order:
 
-1. **Disabled:** 503 `capability_disabled`.
-2. **Unauthenticated:** 401.
-3. **Not the organisation's administrator:** 403. Platform administrators and charge operators cannot consent for an organisation.
-4. **Not a member of the jurisdiction:** 404.
-5. **Wrong role:** 403. Only contributors prepare. Viewers cannot see contributions.
+1. The feature is disabled: 503 `capability_disabled`.
+2. Not signed in: 401.
+3. Not the organisation's administrator: 403. Platform administrators and charge operators can never give consent for an organisation.
+4. Not a member of the jurisdiction: 404.
+5. The wrong role: 403. Only contributors prepare. Viewers cannot see contributions.
 
-## 2. Authority and separation of duties
+## 2. Authority, consistency and separation of duties
 
 | Action | Who | Enforced by |
 |---|---|---|
-| Grant or revoke consent | `org_admin` of that organisation, for the jurisdiction the organisation operates in (`tenants.territory`) | API (403 or 422) |
-| Prepare (preview) | Transition contributor of the jurisdiction | API (RLS read of own membership) |
-| Submit | Contributor, on behalf of their own agency | API (403) |
-| Review | Reviewer, not the preparer | API and `CHECK (reviewed_by <> submitted_by)` |
-| Accept | Publisher, neither the preparer nor the reviewer | API and `CHECK` constraints |
-| Return | Reviewer or publisher, with a reason | API |
-| Change content after submission | Nobody; a new version is prepared instead | Trigger `ecosystem_contribution_guard` |
-| Change an accepted, returned or withdrawn contribution | Nobody | Trigger |
+| Grant or revoke consent | `org_admin` of that organisation, for its own jurisdiction (`tenants.territory`) | API (403 or 422). Roles are read on every request, so a removed administrator is refused straight away |
+| Concurrent grants | One consent and one audit record | Unique partial index; the losing request retries and returns the existing consent |
+| Expiry | An expired consent counts exactly like a revoked one; a new grant replaces it | API (`expires_at`) |
+| Prepare or submit | Contributor of the jurisdiction, for their own agency | API, after an RLS read of the caller's own membership |
+| Submission racing a revocation | Never leaves an open contribution relying on a revoked consent | The submission locks active consents `FOR SHARE` and revocation takes `FOR UPDATE`, so one of two outcomes follows: the revocation withdraws what was stored, or the submission no longer sees the consent. Tested on PostgreSQL |
+| Concurrent releases of one year | Serialised | Advisory transaction lock on (jurisdiction, indicator, year) |
+| Concurrent decisions | Exactly one succeeds | Conditional `UPDATE … WHERE state = …`. Tested on PostgreSQL |
+| Concurrent submissions for one year | One contribution; the others get 409 | Check under the grid lock, plus a unique partial index |
+| Review, then accept | Different people, neither the preparer | API, plus CHECK constraints in the database |
+| Content after submission; accepted, returned or withdrawn contributions; the release ledger | Never change | Triggers |
 
-## 3. Data contract (`payload` of a contribution; also the preview response)
+## 3. Data contract (preview response and stored `payload`)
 
 | Field | Meaning |
 |---|---|
-| `indicator.id`, `name`, `definition`, `unit`, `scope`, `notFor`, `record` | From the shared registry `CONTRIBUTION_INDICATORS` (`packages/shared/src/domain/contributions.ts`). `notFor` states the uses that are not valid (for example, EV penetration) |
-| `jurisdiction`, `period` (`YYYY` or `YYYY-MM`), `timezone` | The period is computed in the jurisdiction's local time zone |
-| `status` | `published`, `partly_suppressed`, `suppressed`, `no_data` or `no_consent`. Only the first two can be submitted |
-| `total` | `{ value, records, status }`. The value is `null` when suppressed or when there is no data; it is **never 0 for missing data** |
-| `cells[]` | One per month (12 for a year): `{ period, value, records, status }` |
-| `coverage` | `level` is `all_tropos_organisations`, `partial` or `none`. It reports `consentingOrganisationsWithData` and `troposOrganisationsWithData`, and a note that coverage is relative to Tropos only and that nothing is scaled up |
-| `quality.excludedRecords` | Sessions without both meter readings, or missing and suspect intervals. They are excluded and counted, never estimated |
-| `suppression` | `minRecords` 5, `minOrganisations` 2, `secondary: true`, and the number of suppressed cells |
-| `synthetic` | `true` only for demonstration jurisdictions |
-| `provenance` | Source product, method version `tropos.contrib.v1`, generation time, and the data basis statement |
-| Audit | Each consent grant or revocation, preview, submission and decision is an `audit_events` row (`ecosystem.*`). The contribution has its own event history (`ecosystem_contribution_events`) |
+| `indicator` | From `CONTRIBUTION_INDICATORS` (`packages/shared/src/domain/contributions.ts`): definition, unit, scope, and `notFor` (uses that are not valid) |
+| `period` | Always a calendar year (`YYYY`) in the jurisdiction's time zone. A monthly request is refused with 400 |
+| `status` | `published`, `partly_suppressed`, `suppressed`, `no_data`, `no_consent` or `withheld_revision`. Only the first two can be submitted |
+| `total` | `{ value, records, status, organisations }`. The value is null when not released. It is never 0 for missing data |
+| `cells[]` | 12 months `{ period, value, records, status }` |
+| `reasons[]` | Why figures are withheld, in plain language |
+| `coverage.consentingOrganisationsWithData` | Given only for a released total. **How many other organisations hold data, or whether any exist, is not disclosed** |
+| `quality` | `excludedRecords` is given only for a released total, and only when it is 0 or at least 5. `excludedRecordsBand` gives `0`, `1–4` or `5+` |
+| `suppression` | The thresholds in force, `secondary` and `sticky`, the number of suppressed cells, and `policyStatus` ("demonstration defaults") |
+| `synthetic`, `provenance` | Demonstration flag; source product, method version `tropos.contrib.v2`, generation time, data basis |
 
-**Indicators in this slice**
+**Indicators**
 
-| Id | Product | Unit | Record | Notes |
-|---|---|---|---|---|
-| `ops.charging_sessions` | Operations | sessions | charging session | Completed sessions that ended in the period, at sites in the jurisdiction whose **site operator** consented. The driver's organisation is not used: fleet sessions belong to the site operator |
-| `ops.charging_energy_mwh` | Operations | MWh | charging session | Metered energy (stop register minus start register) of the same sessions |
-| `energy.monitored_generation_mwh` | Energy | MWh | monitored site | Generation intervals of consenting clients' sites. A site is synthetic for the period if any of its intervals is simulated, and a mixed site is never counted as real |
+| Id | Unit | Record (for thresholds) | Population |
+|---|---|---|---|
+| `ops.charging_sessions` | sessions | session | Completed sessions that ended in the year at **public** sites (`sites.access = 'public'`) whose **site operator** consented. Restricted sites (fleet depots, workplaces) are excluded |
+| `ops.charging_energy_mwh` | MWh | session | Metered energy of the same sessions |
+| `energy.monitored_generation_mwh` | MWh | **site, counted once per year** | Generation intervals of consenting clients' sites. A site is synthetic for the year if any of its intervals is simulated |
 
-## 4. Disclosure control
+There is no private-charging indicator. One would need an explicit, separately labelled indicator and approval.
 
-- **Primary suppression.** A cell is withheld when it has fewer than **5 records** (sessions, or sites for generation) or fewer than **2 organisations**. With one organisation, the figure would disclose that organisation's own commercial data.
-- **Secondary suppression.** If exactly one month is withheld while the period total is published, the next smallest month is withheld too, so the hidden value cannot be recovered by subtraction. This reuses `suppressGroups` in `services/aggregate.ts`, the same rule as `/v1/reports/national`, now with a predicate for the organisation threshold.
-- **Total suppression.** If the total itself is small, every cell is withheld and the contribution cannot be submitted.
-- **No identifiers.** The SQL groups by month and organisation inside the module. Only counts and sums leave it. The tests check the stored payload for organisation ids and names, user ids, site ids, and session, vehicle and payment prefixes.
-- **Who can read the tables.** The tables have **no grant** to the application role. Neither a commercial user's nor an institutional user's row-level-security session can read them (tested on PostgreSQL). The single module that uses them is listed in `docs/security/privileged-paths.json`.
+## 4. Disclosure-control methodology (C.6.0)
 
-**Known limits of the disclosure control.**
-- There is no dominance rule, for example "no organisation above 80% of a cell". With two organisations, each can subtract its own figure from a published cell and learn the other's. Before any real use, decide whether to raise `minOrganisations` to 3 or add a dominance rule.
-- Differencing across successive versions, or across overlapping periods with different consent sets, is not controlled.
-- The thresholds are constants in the shared package, not per-jurisdiction settings.
+The rules are implemented as a pure function, `services/core-api/src/services/disclosure.ts`, unit-tested in `test/disclosure.test.ts`.
+
+**Unit of release: a fixed grid.** One indicator, one jurisdiction, one calendar year, broken down by month. Months are released only as cells of their year. Overlapping or ad-hoc periods are not offered.
+
+**Release ledger.** Every figure shown for a grid is appended to `ecosystem_release_ledger`, whether in a preview or a submission. Each new release is checked against all earlier releases of the same grid. A preview counts because its reader has seen the figures. The ledger is append-only, and the organisation sets it holds never leave the module.
+
+**Rules, in order.** When safety cannot be established, the release fails closed.
+
+1. **Distinct contributors** (defect A). Records are counted over the whole cell. A site that reports in eight months is one contributor to the year; each session counts once.
+2. **Primary suppression.** A month, or the year, is small if it has:
+   - fewer than **5 records**;
+   - fewer than **3 organisations**; or
+   - one organisation above **75 %** of the value (dominance).
+
+   These are demonstration defaults. With two organisations, each could subtract its own figure and learn the other's, which is why the minimum is three.
+3. **A small year** releases nothing.
+4. **Sticky suppression.** A month hidden in any earlier release of the grid stays hidden. A later release therefore cannot reveal it next to an earlier total.
+5. **Revisions** (late data, consent changes). Comparing two releases must not isolate a small group, so:
+   - If the set of organisations differs from an earlier release by 1 or 2 organisations, in either direction, **everything is withheld** (`withheld_revision`).
+   - If the year's total changed by fewer than 5 records, everything is withheld.
+   - A month whose value changed by fewer than 5 records is hidden.
+6. **Complementary suppression**, repeated until stable (defect C). The hidden months together are recoverable as the total minus the visible months, so together they must not be small. If they are, the smallest visible month is hidden too.
+
+**What this addresses:**
+- Recovering a hidden month from the annual total and the visible months (rule 6).
+- Recovering it from a separately requested month (fixed granularity).
+- Recovering it from an earlier release's total (rules 4–5).
+- Recovering one organisation's figure from consent changes (rule 5).
+- Dominance (rule 2).
+- Single-contributor disclosure (rule 2).
+
+**Known limits** (decisions needed before any real use):
+- **Thresholds.** 5 records, 3 organisations and 75 % dominance are demonstration defaults, not approved by any statistics office.
+- **Strict revision rule.** Once a year has been released, a single organisation joining or leaving withholds that year until at least three organisations change together. In practice, revisions need an institutional policy, for example releasing only closed years once, or scheduled revisions.
+- **Linked tables.** Different indicators over the same records (sessions and MWh) are controlled separately. Comparing them can reveal average energy per session, which is not considered sensitive here.
+- **Prior knowledge.** Contributors know their own figures. An organisation with a large share learns more about the others than an outsider does. The dominance rule limits but does not remove this.
+- **Value changes with unchanged records** (energy corrections) are caught only through rule 5's record difference, together with sticky suppression.
+- **No noise or rounding** is applied. Values are exact when released.
+- **Thresholds are global constants**, not per-jurisdiction settings.
 
 ## 5. Synthetic and real data
 
-- **Demonstration jurisdictions** count only synthetic records. They are refused (409) where synthetic data is not reported (`REPORTS_INCLUDE_SYNTHETIC=off`).
+- **Demonstration jurisdictions** count only synthetic records. They are refused (409) where synthetic data is not reported.
 - **Real jurisdictions** never count synthetic records.
-- The payload carries the `synthetic` flag, and the provenance states the basis.
 
 ## 6. Consent lifecycle
 
-- A consent is per organisation, indicator and jurisdiction. Repeating a grant is idempotent.
-- Revoking a consent keeps the row (`revoked_at`, `revoked_by`).
-- Revocation **withdraws** every contribution under review (submitted or reviewed) that relied on it. Accepted contributions keep their history.
-- A later grant is a new row.
-- The organisation administrator can list the contributions that used its data, with no access to the institution's review.
+- **Grants.** One active consent per organisation, indicator and jurisdiction. An optional expiry date must be in the future. Concurrent grants are idempotent.
+- **Revocation and expiry.** Both end the consent. Revocation keeps the row and withdraws the contributions under review that used it; accepted contributions keep their history.
+- **Re-grant.** A new grant is a new row.
+- **Transparency.** An organisation administrator sees which contributions used its data.
 
-**Open questions for REAP and the institutions** (no answers are assumed):
-- the legal basis and agreement for sharing;
-- whether consent should expire;
-- what happens to an accepted contribution after revocation (today it is kept as history);
-- who in a customer organisation may consent (today: its administrator).
+**Open decisions** (none assumed):
+- legal basis and agreement;
+- who may consent;
+- default consent duration;
+- the fate of accepted contributions after revocation;
+- the revision policy.
 
 ## 7. Tests
 
-`services/core-api/test/c5-cross-product.test.ts` has 14 tests, which pass on PGlite and on PostgreSQL with RLS. They cover:
-- disabled by default, and refused in production;
-- no consent;
-- consent authority (operator, platform administrator, another organisation, wrong or unknown jurisdiction, unknown indicator, idempotent repeat, audit);
-- the one-organisation threshold;
-- the affirmative aggregate, checked against an independent count;
-- partial and full coverage;
-- annual "no data" months;
-- isolation (viewers, commercial users, platform administrators, other jurisdictions, wrong agency);
-- submission, review and acceptance by three people, duplicates, return with a reason, history, audit, and no Transition dataset created;
-- transparency for the organisation;
-- separation of duties in the API and the database, for a person holding both roles;
-- revocation (withdrawal, exclusion, re-consent);
-- secondary suppression, with the pure rule and through the API;
-- the site threshold for generation (4 sites in Grenada), with quality exclusions counted;
-- the application role being denied access to the tables;
-- synthetic exclusion in both directions.
-
-## 8. Not built (remaining work)
-
-| Item | Estimate |
+| File | Coverage |
 |---|---|
-| Transition UI for preview, submission and review, and an Operations/Energy settings page for consent. Today: API only | 3–5 days |
-| A dominance rule and per-jurisdiction thresholds, decided with the statistics office | 1–2 days after the decision |
-| More indicators (connector availability, installed charging capacity) with definitions agreed by the institution | 1–2 days each |
-| A legal agreement, data-protection review and institutional mandate | Institutional; not software |
-| Any route from an accepted contribution into published national statistics: a method decision by the institution, a dataset kind and indicator rules | Not designed; needs explicit approval |
+| `test/c6-reporting-defects.test.ts` | Defects A, B and C, checked against independent database counts. Includes 8 sessions at a restricted site, and checks charging energy (MWh) as well as session counts |
+| `test/disclosure.test.ts` | Each rule on its own, including the reviewer's 420 / 354 / 62 / 4 numbers |
+| `test/c5-cross-product.test.ts` (revised) | The end-to-end flow, authority, isolation, separation of duties, revocation, the application role denied, synthetic data, and revision through the API |
+| `test/c6-consent-concurrency.test.ts` | Concurrent grants, expiry, membership changes. On PostgreSQL only: submission racing revocation (6 iterations), concurrent decisions, and concurrent submissions |
+
+## 8. Not built
+
+| Item | Notes |
+|---|---|
+| A statistics-office-approved disclosure policy and per-jurisdiction thresholds | Institutional decision |
+| A revision and release-calendar policy | Institutional decision |
+| Additional indicators | Definitions to be agreed per indicator |
+| Any route from an accepted contribution to published national statistics | Not designed; needs explicit approval |

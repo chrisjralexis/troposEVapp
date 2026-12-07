@@ -14,6 +14,7 @@ import { ctxFor, hasPerm, siteAllowed, type Principal } from '../auth/principal'
 import { ApiError, notFound } from '../http/errors';
 import { reportHtml, type ReportKind } from '../services/energy-report';
 import { buildReportInput } from './assets';
+import { notify } from './driver';
 
 type Row = Record<string, unknown>;
 const GENERATE_AHEAD_DAYS = 7;
@@ -145,10 +146,25 @@ export function registerMaintenance(app: Hono<Env>, deps: Deps) {
       await q.query(`UPDATE work_orders SET assignee_user_id=$2, state=CASE WHEN state='open' AND $2::text IS NOT NULL THEN 'scheduled' ELSE state END, updated_at=$3 WHERE id=$1`, [w.id, req.assigneeUserId, deps.now().toISOString()]);
       await audit(q, c, { tenantId: w.tenant_id as string, action: 'workorder.assigned', category: 'energy', targetType: 'work_order', targetId: w.id as string, detail: { assignee: req.assigneeUserId } });
     });
+    // C.6.1: the technician is told (after commit; a failed notification never undoes the assignment).
+    if (req.assigneeUserId && req.assigneeUserId !== p.userId) await notify(deps, { userId: req.assigneeUserId, tenantId: w.tenant_id as string, kind: 'system', title: 'Work order assigned to you', body: String(w.title).slice(0, 200), refType: 'work_order', refId: w.id as string });
     return c.json({ id: w.id, assigneeUserId: req.assigneeUserId });
   });
 
   // ── Alarms ──
+  // C.6.1: open (or recent) alarms on chargers, for the Operations maintenance journey (alarm → work order). RLS limits
+  // rows to the caller's organisations; site-scoped roles see their sites only.
+  app.get('/v1/chargers/alarms', async (c) => {
+    const p = requireAuth(c);
+    if (!hasPerm(p, 'workorders.read')) throw new ApiError('forbidden', 'workorders.read required');
+    const rows = (await deps.db.tx(ctxFor(p, 'workorders.read'), (q) => q.query<Row>(`SELECT a.id, a.tenant_id, a.charger_id, a.severity, a.message, a.raised_at, a.cleared_at, a.acknowledged_at, c.ocpp_id, c.site_id,
+        (SELECT w.id FROM work_orders w WHERE w.alarm_id=a.id ORDER BY w.created_at DESC LIMIT 1) work_order_id
+      FROM alarms a JOIN chargers c ON c.id=a.charger_id WHERE a.charger_id IS NOT NULL AND (a.cleared_at IS NULL OR a.cleared_at > $1) ORDER BY a.raised_at DESC LIMIT 200`,
+      [new Date(deps.now().getTime() - 14 * 86_400_000).toISOString()]))).rows.filter((a) => siteAllowed(p, 'workorders.read', a.tenant_id as string, a.site_id as string));
+    return c.json({ data: rows.map((a) => ({ id: a.id, chargerId: a.charger_id, chargerOcppId: a.ocpp_id, siteId: a.site_id, severity: a.severity, message: a.message,
+      raisedAt: iso(a.raised_at), clearedAt: iso(a.cleared_at), acknowledged: a.acknowledged_at != null, workOrderId: a.work_order_id ?? null })) });
+  });
+
   app.post('/v1/alarms/:id/acknowledge', async (c) => {
     const p = requireAuth(c);
     const a = (await deps.db.sys((q) => q.query<Row>('SELECT * FROM alarms WHERE id=$1', [c.req.param('id')]))).rows[0];

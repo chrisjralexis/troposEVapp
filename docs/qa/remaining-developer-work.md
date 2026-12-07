@@ -18,7 +18,7 @@ Work a professional team still needs to do before controlled production, with in
 | A1 | Identity provider (OIDC) with MFA for privileged roles | Partial: OIDC code path and BFF tested with a mock IdP; no real IdP | Choose and configure the IdP; register redirect URIs per app and environment; MFA policy; test login, refresh and revocation end to end | 5–8 |
 | A2 | Payment provider | Simulated: sandbox capture, refunds, reconciliation | Provider agreement; real checkout and webhooks with signature verification; settlement import; PCI scope review; production key handling | 10–15 |
 | A3 | Charger connectivity (OCPP via CitrineOS) | Simulated: OCPP simulator and CSMS frame ingestion tested | Real hardware bench tests, firmware matrix, failure recovery on site; commissioning procedure | 10–20, plus hardware |
-| A4 | Invitation and notification e-mail/SMS delivery | Not built (tokens returned in development only) | Transactional e-mail/SMS provider, templates, bounce handling | 3–5 |
+| A4 | Invitation and notification e-mail/SMS delivery (organisation and, since C.6.2, Transition invitations) | Not built (tokens returned outside production only) | Transactional e-mail/SMS provider, templates, bounce handling | 3–5 |
 | A5 | Trial-expiry and pre-subscription seat policy (POLICY-01/02) | Decision pending | Owner decision; then about 1 day to apply in `decideEntitlement`, plus tests | 1–2 after the decision |
 | A6 | Hosting, staging and production | Partial: Docker image and container smoke test in CI; runbooks exist | Provision staging and production (database, object storage, secrets, monitoring); first deployment rehearsal; backup restore in the target environment | 8–12 |
 | A7 | Security review and penetration test | Partial: internal reviews, RLS tests, secret scanning | Independent penetration test; fix findings | 5–10, plus vendor |
@@ -37,19 +37,19 @@ Work a professional team still needs to do before controlled production, with in
 | B7 | Driver per-person analytics, home charging, referrals | Not built: labelled "not in the beta"; samples tagged SAMPLE (C.3) | 6–10 |
 | B8 | Driver help and contact content (UX-01) | Not built; owner to supply channel and hours | 0.5 after content |
 | B9 | Accessibility at 768 px in Energy (A11Y-768-01/02); Transition's A11Y-768-03 fixed in C.4 | **Done in C.5.1** | — |
-| B10 | Transition onboarding admin API and UI for jurisdictions, agencies, systems and members (ONB-01) | **Done in C.5.2**; Transition invitations, fiscal year and system retirement remain | 4–8 |
-| B11 | Transition role invitations | Not built | 2–3 |
+| B10 | Transition onboarding admin API and UI for jurisdictions, agencies, systems and members (ONB-01) | **Done in C.5.2** (invitations C.6.2); fiscal year and system retirement remain | see B12, B15 |
+| B11 | Transition role invitations | **Done in C.6.2** (delivery by e-mail: A4) | — |
 | B12 | Fiscal-year reporting convention per jurisdiction | Not built: calendar periods only | 2–4 |
 | B13 | Network losses and demand indicators | Not built: needs metering inputs | 3–5 after data availability |
-| B14 | Docker container smoke with the Transition profile enabled | Partial: staging smoke covers it on PostgreSQL | 0.5 |
-| B6 | Charging interruption/reconnect, maintenance lifecycle, case assignment and failed-job-retry journeys end to end (C2-QA-01) | **Done at API level in C.5.4**; browser coverage for case assignment (no Operations control yet) and job failures (no console view) remains | 2–3 (UI) |
+| B14 | Docker container smoke with the Transition profile enabled | **Done in C.5.3** (CI job `docker-transition`) | — |
+| B6 | Charging interruption/reconnect, maintenance lifecycle, case assignment and failed-job-retry journeys end to end (C2-QA-01) | **Done**: API (C.5.4) and browser (C.6.1) | — |
+| B15 | Retiring a used electricity system (Transition) | Not built: only unused systems can be removed | 1–2 |
+| B16 | Cross-product reporting: approved disclosure policy, revision policy, more indicators, Energy-app consent screen | Tested slice, disabled (C.6.0, C.6.3); see docs/75 | 2–4 software after the decisions |
+| B17 | Resumed OCPP transaction after a communications gap (DEC-C5-02) | Interrupted until the transaction ends | 1–2 after the decision |
 
-## C · Programme phases not yet executed (this brief)
+## C · Programme phases
 
-- C.5 ecosystem integration and UX.
-- D commercial readiness and handover.
-
-See `development-progress.md` for status.
+C.5 and C.6 are complete (see `development-progress.md`). The recommended next phase is in `phase-c6-report.md` §11.
 
 ## D · Technical debt (known)
 
@@ -57,5 +57,5 @@ See `development-progress.md` for status.
 |---|---|
 | Operations views are design ports with inline styles | Kept on purpose (design fidelity). A shared token layer exists for Energy and Transition; Operations adoption would be incremental |
 | `services/core-api/src/modules/*` route modules are large | Split by sub-domain when next touched; routes are covered by the OpenAPI contract test |
-| Three moderate dependency advisories (reported in Replit Phase A) | Not re-audited in C.2.2; run `npm audit` and assess before release |
+| Three moderate dependency advisories | **Reviewed in C.6.5**: a single `minimatch` 10.2.6 chain under `@expo/fingerprint` (Expo build tooling, not shipped in any server or app bundle; patterns come from project config). npm's only fix is a semver-major Expo change. Re-check on the next Expo upgrade |
 | Entitlement enforcement defaults to report mode outside production | Intended; staging should run `ENTITLEMENT_MODE=enforce` for acceptance |

@@ -347,3 +347,43 @@ test('C.5.2 onboarding: a platform administrator sees only Onboarding; Check val
   const r = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
   expect(r.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical').map((v) => v.id)).toEqual([]);
 });
+
+test('C.6.2 institutional invitation: an administrator invites, the person accepts once and sees only that jurisdiction', async ({ page, browser }) => {
+  const email = `xa.e2e.${Date.now()}@example.invalid`;
+  await page.goto(`${BASE}/?as=${encodeURIComponent('admin@example.invalid')}#/onboarding`);
+  await expect(page.getByRole('heading', { name: 'Jurisdiction onboarding' })).toBeVisible({ timeout: 20_000 });
+  const table = page.getByRole('region', { name: 'Jurisdictions' });
+  await table.getByRole('row').filter({ has: page.getByRole('cell', { name: 'XA', exact: true }) }).getByRole('button', { name: 'Open' }).click();
+  await expect(page.getByRole('heading', { name: 'XA: configuration' })).toBeVisible();
+  const inv = page.locator('section', { has: page.getByRole('heading', { name: 'XA: configuration' }) });
+  await inv.getByLabel('E-mail', { exact: true }).fill(email);
+  await inv.getByLabel('Agency').last().selectOption({ index: 1 });
+  await inv.getByLabel('Role').last().selectOption('viewer');
+  await page.getByRole('heading', { name: /Invite a person/ }).scrollIntoViewIfNeeded();
+  const buttons = inv.getByRole('button', { name: 'Apply' });
+  await buttons.last().click();
+  const status = inv.getByRole('status').filter({ hasText: 'Sandbox acceptance link' });
+  await expect(status).toBeVisible();
+  const link = (await status.textContent())!.match(/https?:\/\/\S+\?invite=[\w-]+/)![0];
+  await expect(page.getByRole('region', { name: 'Invitations' })).toContainText(email);
+
+  const ctx = await browser.newContext();
+  const p2 = await ctx.newPage();
+  await p2.goto(link);
+  await expect(p2.getByRole('heading', { name: 'Accept your Tropos Transition invitation' })).toBeVisible({ timeout: 20_000 });
+  await p2.getByLabel(/Your name/).fill('SYNTHETIC Island A statistician');
+  await p2.getByRole('button', { name: 'Accept invitation' }).click();
+  await expect(p2.getByText(/Island A energy office \(fictional\) · viewer/)).toBeVisible({ timeout: 20_000 });
+  await expect(p2.getByRole('combobox', { name: 'Country' }).locator('option')).toHaveCount(1); // one jurisdiction only
+  await expect(p2.getByRole('button', { name: 'Accept invitation' })).toHaveCount(0);
+  // The same link again: refused.
+  const p3 = await (await browser.newContext()).newPage();
+  await p3.goto(link);
+  await p3.getByLabel(/Your name/).fill('Someone else');
+  await p3.getByRole('button', { name: 'Accept invitation' }).click();
+  await expect(p3.getByRole('alert')).toContainText(/invalid, used, revoked or expired/);
+  await page.reload();
+  await page.goto(`${BASE}/#/onboarding`);
+  await table.getByRole('row').filter({ has: page.getByRole('cell', { name: 'XA', exact: true }) }).getByRole('button', { name: 'Open' }).click();
+  await expect(page.getByRole('region', { name: 'Invitations' }).getByRole('row').filter({ hasText: email })).toContainText('accepted');
+});

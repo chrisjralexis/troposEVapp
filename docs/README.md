@@ -1,5 +1,7 @@
 # Tropos documentation
 
+> **Where things stand now: [00-current-status.md](00-current-status.md)** (authoritative; supersedes older readiness pages).
+>
 > **Start with the [developer handbook](handbook/README.md).** It is the authoritative, current reference: overview, architecture and diagrams, setup, development, security, database, integrations, deployment, troubleshooting, technical debt, onboarding, launch prerequisites, product guides and generated references.
 
 Documents in this folder fall into three groups. **Current** documents are kept up to date and are linked from the handbook. **Historical** documents carry a banner and record decisions and evidence at the time; they are not instructions. **Generated** documents are rebuilt by `npm run docs:generate` and checked by `npm run check`.
@@ -9,7 +11,8 @@ Documents in this folder fall into three groups. **Current** documents are kept 
 | Topic | Document |
 |---|---|
 | Developer handbook (start here) | [handbook/README.md](handbook/README.md) |
-| Feature readiness, with evidence | [63-feature-readiness.md](63-feature-readiness.md) |
+| **Current status, readiness gates and external dependencies** | [00-current-status.md](00-current-status.md) |
+| Feature readiness, with evidence (Phase 6, historical) | [63-feature-readiness.md](63-feature-readiness.md) |
 | Risk register | [64-risk-register.md](64-risk-register.md) |
 | Roadmap and estimates | [65-phase6-roadmap.md](65-phase6-roadmap.md) |
 | Release candidate, stacked pull requests, consolidation plan, dependency review | [66-release-candidate.md](66-release-candidate.md) |
@@ -20,9 +23,9 @@ Documents in this folder fall into three groups. **Current** documents are kept 
 | Energy data and the pilot | [53-energy-data.md](53-energy-data.md), [68-energy-pilot-programme.md](68-energy-pilot-programme.md), [73-energy-pilot-onboarding.md](73-energy-pilot-onboarding.md), [74-energy-pilot-acceptance.md](74-energy-pilot-acceptance.md), [samples/energy](samples/energy/README.md) |
 | Public data (Phase 6.7): sources, licensing, ingestion | [public-data/README.md](public-data/README.md), [source register](public-data/source-register.md), [licensing matrix](public-data/licensing-matrix.md), [data dictionary](public-data/data-dictionary.md), [permission requests](public-data/permission-requests.md), [NASA POWER](public-data/nasa-power.md), [Open Charge Map](public-data/open-charge-map.md), [phase6.7-progress.md](phase6.7-progress.md) |
 | Driver maps and native testing | [55-driver-maps-offline.md](55-driver-maps-offline.md), [70-driver-native-testing.md](70-driver-native-testing.md) |
-| Tropos Transition | [69-tropos-transition.md](69-tropos-transition.md), [71-transition-submission-workshop.md](71-transition-submission-workshop.md), [72-transition-reporting.md](72-transition-reporting.md), [75-cross-product-reporting.md](75-cross-product-reporting.md) (C.5.5, disabled by default) |
+| Tropos Transition | [69-tropos-transition.md](69-tropos-transition.md), [71-transition-submission-workshop.md](71-transition-submission-workshop.md), [72-transition-reporting.md](72-transition-reporting.md), [75-cross-product-reporting.md](75-cross-product-reporting.md) (disabled by default) |
 | Privacy pack (for counsel) | [19-privacy.md](19-privacy.md) |
-| Regional configuration, SaaS structure, performance, infrastructure costs, pilot and beta programme | [47-caribbean-expansion.md](47-caribbean-expansion.md), [49-saas-commercial.md](49-saas-commercial.md), [50-performance.md](50-performance.md), [43-infrastructure-costs.md](43-infrastructure-costs.md), [60-beta-programme.md](60-beta-programme.md) |
+| Regional configuration, SaaS structure, performance, infrastructure costs, pilot and beta programme | [47-caribbean-expansion.md](47-caribbean-expansion.md), [49-saas-commercial.md](49-saas-commercial.md), [50-performance.md](50-performance.md), [43-infrastructure-costs.md](43-infrastructure-costs.md), [60-beta-programme.md](60-beta-programme.md), [76-pilot-pathways.md](76-pilot-pathways.md) (C.6.4: five pilot pathways, decision points, administrator checklist) |
 | Dependencies and licences | [07-dependencies-licensing.md](07-dependencies-licensing.md), [sbom/](sbom/) |
 | Architecture decision records | [adr/](adr/) |
 | API contract | [api/openapi.yaml](api/openapi.yaml) |
