@@ -30,8 +30,8 @@
       "pattern": "audit write for a journal export after hasPerm(payments.refund, tenant); data read through RLS (db.tx)"
     },
     "src/modules/admin.ts": {
-      "count": 3,
-      "pattern": "platform health/jobs/onboarding behind platform-admin or users.manage checks"
+      "count": 4,
+      "pattern": "platform health/jobs/onboarding behind platform-admin or users.manage checks; job failure list (C.5.4) for platform administrators only, without payloads and with redacted errors"
     },
     "src/modules/assets.ts": {
       "count": 15,
@@ -60,6 +60,10 @@
     "src/modules/energy-onboarding.ts": {
       "count": 1,
       "pattern": "count of owner memberships of the organisation that owns a site the caller was just allowed to read (siteAllowed energy.read); returns a number only (Phase 6)"
+    },
+    "src/modules/ecosystem-reporting.ts": {
+      "count": 11,
+      "pattern": "Phase C.5.5 cross-product reporting, off unless CROSS_PRODUCT_REPORTING=on (production refuses on). The tables have no grant to the application role. Consents: read and written only after checking the caller is org_admin of that organisation (never platform admins). Institutional routes: Transition membership is read through RLS first (non-members 404; contributor to prepare; contributor/reviewer/publisher to read and decide); the privileged reads aggregate charging sessions and energy intervals of consenting organisations by month and organisation and return only counts and sums with record and organisation thresholds and secondary suppression. Writes are contributions, their events and audit records; separation of duties is also enforced by CHECK constraints and an immutability trigger (0046)."
     },
     "src/modules/energy.ts": {
       "count": 4,
@@ -130,8 +134,12 @@
       "pattern": "public site registry and simulator heartbeat"
     },
     "src/modules/support.ts": {
-      "count": 10,
-      "pattern": "reporter's own cases; operator queues after support.manage on the case tenant; reporter display names"
+      "count": 12,
+      "pattern": "reporter's own cases; operator queues after support.manage on the case tenant; reporter display names; case assignment (C.5.4): the case's tenant is read to check support.manage before anything else, then the assignee's roles in that same tenant (active accounts only); the write runs in a tenant-scoped transaction"
+    },
+    "src/modules/transition-admin.ts": {
+      "count": 3,
+      "pattern": "Phase C.5.2 (ONB-01): Transition onboarding by platform administrators only (requirePlatformAdmin before any query). Reads the jurisdiction configuration (list and one jurisdiction with agencies, systems and role holders); writes jurisdictions, agencies, systems and Transition roles in one transaction per request (the app role has no write grant on these tables). Every write is audited; dry runs roll back. Triggers in 0044 refuse changes to the demonstration status or a used boundary and enforce one workflow role per person in real jurisdictions on this path too."
     },
     "src/modules/transition.ts": {
       "count": 11,

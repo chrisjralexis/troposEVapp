@@ -406,3 +406,33 @@ test('Phase 6.7.3: solar resource — cleared modelled data is labelled MODELLED
   await expect(card.getByRole('img', { name: /Feb no data/ })).toBeVisible();
   await expect(card.getByText(/not cleared for derived figures, so enter your own peak sun hours/)).toBeVisible();
 });
+
+test('C.5.1 A11Y-768-01/02: day targets stay 24 px with one Tab stop and arrow keys; the equipment table scroller is focusable', async ({ page }) => {
+  for (const width of [320, 768]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('http://127.0.0.1:5174/?as=energy.manager%40example.invalid#/site/esite_coral_resort/overview');
+    const days = page.getByRole('group', { name: /Days of the month/ }).getByRole('button');
+    await expect(days.first()).toBeVisible({ timeout: 20_000 });
+    // The overview can re-render through "Loading" once after the first paint (session refresh): wait until the strip is
+    // present with exactly one Tab stop, then measure. An empty list never passes (it was 0 in a CI race).
+    await expect.poll(() => days.evaluateAll((els) => els.filter((e) => (e as HTMLElement).tabIndex === 0).length), { timeout: 20_000 }).toBe(1);
+    const widths = await days.evaluateAll((els) => els.map((e) => e.getBoundingClientRect().width));
+    expect(widths.length, `${width}px`).toBeGreaterThan(0);
+    expect(Math.min(...widths), `${width}px`).toBeGreaterThanOrEqual(24);
+    const first = days.first();
+    await first.evaluate((e: HTMLElement) => { e.tabIndex = 0; e.focus(); });
+    await page.keyboard.press('ArrowRight');
+    await expect(days.nth(1)).toBeFocused();
+    await page.keyboard.press('End');
+    await expect(days.last()).toBeFocused();
+    const r = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag22aa']).withRules(['target-size', 'scrollable-region-focusable']).analyze();
+    expect(r.violations.map((v) => v.id), `${width}px overview`).toEqual([]);
+  }
+  await page.goto('http://127.0.0.1:5174/?as=energy.manager%40example.invalid#/site/esite_reap_200kwac/equipment');
+  const scroller = page.getByRole('region', { name: /Equipment and integrations table/ });
+  await expect(scroller).toBeVisible({ timeout: 20_000 });
+  await scroller.focus();
+  await expect(scroller).toBeFocused();
+  const r = await new AxeBuilder({ page }).withRules(['scrollable-region-focusable']).analyze();
+  expect(r.violations.map((v) => v.id)).toEqual([]);
+});

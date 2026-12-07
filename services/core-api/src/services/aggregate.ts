@@ -24,8 +24,10 @@ export async function territoryScope(deps: Deps, p: Principal, requested?: strin
 }
 
 /** Primary and secondary suppression over the groups of one dimension. `n` = sessions in the group. */
-export function suppressGroups<T extends { n: number }>(groups: T[], min = MIN_AGGREGATE_GROUP): (T & { suppressed: boolean })[] {
-  const out = groups.map((g) => ({ ...g, suppressed: g.n > 0 && g.n < min }));
+/** `small` decides primary suppression (default: fewer than `min` sessions); cross-product contributions also require a
+ *  minimum number of organisations per group (C.5.5). */
+export function suppressGroups<T extends { n: number }>(groups: T[], min = MIN_AGGREGATE_GROUP, small: (g: T) => boolean = (g) => g.n > 0 && g.n < min): (T & { suppressed: boolean })[] {
+  const out = groups.map((g) => ({ ...g, suppressed: small(g) }));
   const hidden = out.filter((g) => g.suppressed);
   if (hidden.length === 1) {
     const next = out.filter((g) => !g.suppressed && g.n > 0).sort((a, b) => a.n - b.n)[0];

@@ -22,3 +22,7 @@ button:focus-visible,a:focus-visible{outline:2px solid #2A6467;outline-offset:2p
 /* A long unbroken token (file name, column list, identifier) wraps instead of widening the page; it breaks only when it
    would otherwise overflow, so layouts that fit are unchanged. */
 .en-main { overflow-wrap: break-word; }
+
+/* C.5.1: visible focus for the day strip and the equipment table scroller */
+.en-day:focus-visible{outline:2px solid #0E4A4A;outline-offset:-2px}
+.en-scroll:focus-visible{outline:2px solid #0E4A4A;outline-offset:2px;border-radius:6px}

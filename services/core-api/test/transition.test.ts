@@ -54,8 +54,11 @@ describe('isolation (negative tests)', () => {
     expect((await h.req('GET', '/v1/transition/jurisdictions/XA/dashboard', { as: T.viewer })).status).toBe(404);
     for (const who of [U.energyMgr, U.ministry, U.driver, U.operator, U.admin]) {
       expect((await h.req('GET', '/v1/transition/jurisdictions/GD/dashboard', { as: who })).status, who).toBe(404);
-      expect((await h.req('GET', '/v1/transition/me', { as: who })).status, who).toBe(403);
+      // C.5.2: a platform administrator may open Transition for onboarding only: no jurisdiction, no regional access.
+      if (who === U.admin) expect((await h.req('GET', '/v1/transition/me', { as: who })).json).toMatchObject({ jurisdictions: [], regional: false, platformAdmin: true });
+      else expect((await h.req('GET', '/v1/transition/me', { as: who })).status, who).toBe(403);
     }
+    expect((await h.req('GET', '/v1/transition/regional?period=2025', { as: U.admin })).status).toBe(403);
     expect((await h.req('GET', '/v1/transition/me')).status).toBe(401);
   });
 

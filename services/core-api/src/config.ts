@@ -71,6 +71,9 @@ const Env = z.object({
   /** Institutional (aggregate) reports: include synthetic (simulated) records, labelled and never official?
    *  Default: on in demo/test only, off elsewhere. Production refuses on (Phase 6 WS3). */
   REPORTS_INCLUDE_SYNTHETIC: z.enum(['on', 'off']).optional(),
+  /** Cross-product reporting (C.5.5): consenting organisations' Operations/Energy aggregates offered to a jurisdiction's
+   *  institutions for review. Off by default everywhere; production refuses on until an approved integration plan exists. */
+  CROSS_PRODUCT_REPORTING: z.enum(['off', 'on']).default('off'),
   CLAMAV_HOST: z.string().default('127.0.0.1'),
   CLAMAV_PORT: z.coerce.number().int().default(3310),
   /** Read-only energy vendor polling. Off by default everywhere; turn on per environment once a
@@ -169,6 +172,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     if (c.ALLOW_UNVERIFIED_CONNECTORS === 'on') throw new Error('ALLOW_UNVERIFIED_CONNECTORS is not allowed in production');
     if (c.ALLOW_UNVERIFIED_CSMS === 'on') throw new Error('ALLOW_UNVERIFIED_CSMS is not allowed in production');
     if (c.REPORTS_INCLUDE_SYNTHETIC === 'on') throw new Error('REPORTS_INCLUDE_SYNTHETIC=on is not allowed in production (synthetic data must never enter an official report)');
+    if (c.CROSS_PRODUCT_REPORTING === 'on') throw new Error('CROSS_PRODUCT_REPORTING=on is not allowed in production without an approved commercial-to-government reporting plan');
     if (c.UPLOAD_SCANNER === 'none') throw new Error('UPLOAD_SCANNER=clamav is required in production (uploads must be malware-scanned)');
     if (c.AUTO_SEED === 'on') throw new Error('AUTO_SEED=on is not allowed in production');
     if (c.CAPS.payments !== 'off' && weak(c.PAYMENT_WEBHOOK_SECRET)) throw new Error('Set PAYMENT_WEBHOOK_SECRET in production');

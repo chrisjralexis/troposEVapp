@@ -2,7 +2,7 @@
 import type { Context, Hono } from 'hono';
 import { z } from 'zod';
 import { createHash } from 'node:crypto';
-import { GRENADA_PARISHES, VENDORS, zoneOffsetHours, DEFAULT_TIMEZONE } from '@tropos/shared';
+import { GRENADA_PARISHES, VENDORS, zoneOffsetHours, DEFAULT_TIMEZONE, canMoveWorkOrder, type WorkOrderState } from '@tropos/shared';
 import { ENERGY_SITES } from '@tropos/shared/fixtures';
 import type { Deps, Env } from './common';
 import { audit, body, encodeCursor, iso, newId, num, pageParams, queryParams, requireAuth, systemActor, localStart, localStartOfToday } from './common';
@@ -183,6 +183,11 @@ export function registerAssets(app: Hono<Env>, deps: Deps) {
     const req = await body(c, WoState);
     const w = (await deps.db.sys((q) => q.query<Row>('SELECT * FROM work_orders WHERE id=$1', [c.req.param('id')]))).rows[0];
     if (!w || !siteAllowed(p, 'workorders.write', w.tenant_id as string, (w.energy_site_id ?? w.site_id) as string)) throw notFound('work order');
+    // C.5.4 (JRN-B-01): the lifecycle is enforced. Repeating the current state is a no-op (a double submit), except
+    // that findings may still be added while work is open; a done or cancelled order never changes again.
+    const from = w.state as WorkOrderState;
+    if (from === req.state && (from === 'done' || from === 'cancelled' || (!req.findings && !req.assigneeUserId))) return c.json({ id: w.id, state: from, changed: false });
+    if (from !== req.state && !canMoveWorkOrder(from, req.state)) throw new ApiError('conflict', `a work order cannot move from ${from.replace('_', ' ')} to ${req.state.replace('_', ' ')}`);
     if (req.state === 'done' && !req.findings && !w.findings) throw new ApiError('unprocessable', 'record findings before closing a work order');
     if (req.assigneeUserId && !(await eligibleAssignees(deps, w.tenant_id as string, (w.energy_site_id ?? w.site_id) as string)).some((a) => a.userId === req.assigneeUserId)) throw new ApiError('unprocessable', 'assignee is not allowed to work on this site');
     await deps.db.tx({ tenantIds: [w.tenant_id as string], userId: p.userId }, async (q) => {
@@ -192,7 +197,7 @@ export function registerAssets(app: Hono<Env>, deps: Deps) {
       if (req.state === 'done' && w.alarm_id) await q.query(`UPDATE alarms SET cleared_at=coalesce(cleared_at,$2) WHERE id=$1`, [w.alarm_id, deps.now().toISOString()]);
       await audit(q, c, { tenantId: w.tenant_id as string, action: `workorder.${req.state}`, category: w.charger_id ? 'charger' : 'energy', targetType: 'work_order', targetId: w.id as string });
     });
-    return c.json({ id: w.id, state: req.state });
+    return c.json({ id: w.id, state: req.state, changed: true });
   });
 
   // Documents: metadata + checksum. Binary upload goes to object storage (not provisioned in the sandbox).

@@ -111,8 +111,14 @@ try {
   const me = await fetch(`${API_T}/v1/me`, { headers: { authorization: `Bearer ${tok}` } });
   check(me.ok, `the same session works on the second instance (/v1/me ${me.status} ${me.ok ? '' : (await me.text()).slice(0, 100)})`);
   check((await tr(API_T)).status === 401, 'Transition enabled: routes exist and require sign-in (401)');
+  // C.5.2: a platform administrator opens Transition for onboarding only; every data route refuses them.
   const noRole = await tr(API_T, tok);
-  check(noRole.status === 403, `Transition enabled: a platform admin without a Transition role is refused (${noRole.status} ${(await noRole.text()).slice(0, 100)})`);
+  const nr = noRole.ok ? await noRole.json() : {};
+  check(noRole.ok && nr.platformAdmin === true && nr.jurisdictions?.length === 0 && nr.regional === false, `Transition enabled: a platform admin has onboarding only, no jurisdiction (${noRole.status})`);
+  const dash = await fetch(`${API_T}/v1/transition/jurisdictions/GD/dashboard`, { headers: { authorization: `Bearer ${tok}` } });
+  check(dash.status === 404 || dash.status === 403, `Transition enabled: a platform admin cannot read a jurisdiction's data (${dash.status})`);
+  const adm = await fetch(`${API_T}/v1/transition/admin/jurisdictions`, { headers: { authorization: `Bearer ${tok}` } });
+  check(adm.ok, `Transition enabled: the onboarding API answers a platform admin (${adm.status})`);
   check((await (await fetch(`${TR}/healthz`)).json()).profile === 'staging', 'Transition web app reports the staging profile');
   check((await fetch(`${TR}/api/v1/transition/me`)).status === 401, 'Transition web app proxies the API (sign-in required through /api)');
 } catch (e) { console.error(e); failures++; } finally { stop(); }

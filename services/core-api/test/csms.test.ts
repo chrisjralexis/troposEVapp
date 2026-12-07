@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { harness, T0, U } from './helpers';
 import { createCitrineOsAdapter, remoteStartId } from '../src/integrations/charging/citrineos';
 import { normalise, parseFrame, readSamples, sessionIdTag } from '../src/integrations/charging/ocpp';
+import { flagStaleCsmsTransactions } from '../src/services/csms';
 import { loadConfig } from '../src/config';
 
 const TOKEN = 'csms-test-token-0123456789abcdefghijklmnop';
@@ -92,6 +93,58 @@ describe('CSMS ingestion (raw OCPP-J frames as CitrineOS subscriptions deliver t
     expect(rows).toMatchObject({ n: 1, last: 1500 });
   });
 
+  it('C.5.4 journey A: connection lost → interrupted (visible, not stoppable, not priced); reconnection → the late stop completes it at CSMS meter values, once', async () => {
+    const s = await startSession('c54-a-0001');
+    expect((await call('StartTransaction', { connectorId: 1, idTag: s.ocpp_id_tag, meterStart: 20000, timestamp: at(200) }, 'c54a-st')).json.outcome).toBe('applied');
+    await frame(charger.ocpp_id, [3, 'c54a-st', { transactionId: 5401, idTagInfo: { status: 'Accepted' } }], 'csms');
+    await call('MeterValues', { connectorId: 1, transactionId: 5401, meterValue: [{ timestamp: at(210), sampledValue: [{ value: '23000', unit: 'Wh' }] }] });
+    expect((await session(s.id)).state).toBe('charging');
+    const conn = (event: 'closed' | 'connected') => h.req('POST', `/v1/csms/citrineos/frames/${TOKEN}`, { body: { ocppConnectionName: charger.ocpp_id, event } });
+    const interruptedAudits = async () => (await h.deps.db.sys((q) => q.query<any>(`SELECT count(*)::int n FROM audit_events WHERE target_id=$1 AND action='charging.session.interrupted'`, [s.id]))).rows[0].n;
+
+    // 1. The station's connection closes while charging: the session is interrupted (audited once, even if repeated).
+    expect((await conn('closed')).json.outcome).toBe('applied');
+    expect((await conn('closed')).json.outcome).toBe('applied');
+    expect((await session(s.id)).state).toBe('interrupted');
+    expect(await interruptedAudits()).toBe(1);
+    // 2. The driver sees it, with no price and no invented energy end; a stop cannot reach the charger and is refused.
+    const seen = await h.req('GET', `/v1/sessions/${s.id}`, { as: U.driver });
+    expect(seen.status).toBe(200);
+    expect(seen.json).toMatchObject({ state: 'interrupted', price: null, endedAt: null });
+    const stop = await h.req('POST', `/v1/sessions/${s.id}/stop`, { as: U.driver });
+    expect(stop.status).toBe(409);
+    expect((await session(s.id)).stop_requested_at).toBeNull();
+    // 3. Authorisation and isolation: another driver and another operator's staff cannot see or stop it.
+    expect((await h.req('GET', `/v1/sessions/${s.id}`, { as: U.fleetDriver })).status).toBe(404);
+    expect((await h.req('POST', `/v1/sessions/${s.id}/stop`, { as: U.greenOp })).status).toBe(404);
+    // 4. A stale meter value delivered while interrupted does not move the session.
+    await call('MeterValues', { connectorId: 1, transactionId: 5401, meterValue: [{ timestamp: at(215), sampledValue: [{ value: '24000', unit: 'Wh' }] }] });
+    expect(Number((await session(s.id)).last_meter_wh)).toBe(23000);
+    // 5. Reconnection alone does not complete it (nothing is guessed) ...
+    expect((await conn('connected')).json.outcome).toBe('applied');
+    expect((await session(s.id)).state).toBe('interrupted');
+    // ... the station's stored StopTransaction does, at the CSMS meter value, and is applied once.
+    const stopFrame = [2, 'c54a-stop', 'StopTransaction', { transactionId: 5401, meterStop: 31000, timestamp: at(260), reason: 'EVDisconnected' }];
+    expect((await frame(charger.ocpp_id, stopFrame)).json.outcome).toBe('applied');
+    expect((await frame(charger.ocpp_id, stopFrame)).json.outcome).toBe('duplicate');
+    const done = await session(s.id);
+    expect(done.state).toBe('completed');
+    expect(Number(done.meter_stop_wh) - Number(done.meter_start_wh)).toBe(11000);
+    expect(await tx(s.id)).toMatchObject({ reconciliation: 'recovered', stop_reason: 'EVDisconnected' });
+    const pays = (await h.deps.db.sys((q) => q.query<any>('SELECT count(*)::int n FROM payments WHERE session_id=$1', [s.id]))).rows[0].n;
+    expect(pays).toBe(1);
+    const after = await h.req('GET', `/v1/sessions/${s.id}`, { as: U.driver });
+    expect(after.json.state).toBe('completed');
+    expect(after.json.price).not.toBeNull();
+    const actions = (await h.deps.db.sys((q) => q.query<any>(`SELECT action FROM audit_events WHERE target_id=$1 ORDER BY id`, [s.id]))).rows.map((r: any) => r.action);
+    expect(actions).toEqual(expect.arrayContaining(['charging.session.interrupted', 'charging.session.recovered_offline']));
+    // 6. An invalid transition: a completed session is not interrupted again by a later disconnection.
+    await conn('closed');
+    expect((await session(s.id)).state).toBe('completed');
+    await conn('connected');
+    await call('StatusNotification', { connectorId: 1, errorCode: 'NoError', status: 'Available', timestamp: at(261) });
+  });
+
   it('OCPP 2.0.1 offline: session interrupted, replayed seqNo ignored, offline Ended recovers it at CSMS meter values', async () => {
     await h.deps.db.sys((q) => q.query(`UPDATE chargers SET protocol='ocpp2.0.1' WHERE id=$1`, [charger.id]));
     const s = await startSession('csms-201-0001');
@@ -103,7 +156,8 @@ describe('CSMS ingestion (raw OCPP-J frames as CitrineOS subscriptions deliver t
     expect((await session(s.id)).state).toBe('charging');
     await ev('Updated', 1, 5000);
     // Tropos lost contact (charger offline) and marked the session interrupted.
-    await h.deps.db.sys((q) => q.query(`UPDATE charging_sessions SET state='interrupted' WHERE id=$1`, [s.id]));
+    expect((await h.req('POST', `/v1/csms/citrineos/frames/${TOKEN}`, { body: { ocppConnectionName: charger.ocpp_id, event: 'closed' } })).status).toBe(200);
+    expect((await session(s.id)).state).toBe('interrupted');
     expect((await ev('Updated', 1, 4000)).json.outcome).toBe('stale'); // replay with an old seqNo
     const end = await ev('Ended', 3, 12000, { offline: true, transactionInfo: { transactionId: 'TX-201-A', stoppedReason: 'EVDisconnected' } });
     expect(end.json.outcome).toBe('applied');
@@ -149,6 +203,22 @@ describe('CSMS ingestion (raw OCPP-J frames as CitrineOS subscriptions deliver t
     expect(r.json.applied).toBe(true);
     expect((await h.deps.db.sys((q) => q.query<any>('SELECT state FROM charger_commands WHERE id=$1', [id]))).rows[0].state).toBe('rejected');
     expect((await h.req('POST', `/v1/csms/citrineos/callback/${TOKEN}?command=${id}`, { body: { status: 'Accepted' } })).json.applied).toBe(false); // settled once
+  });
+  // Last in this block: it advances the clock by 12 h.
+  it('C.5.6: a transaction silent for 6 h is flagged stale and its session interrupted (not left charging, not priced)', async () => {
+    const s = await startSession('c56-stale-0001');
+    expect((await call('StartTransaction', { connectorId: 1, idTag: s.ocpp_id_tag, meterStart: 50000, timestamp: at(300) }, 'c56-st')).json.outcome).toBe('applied');
+    await frame(charger.ocpp_id, [3, 'c56-st', { transactionId: 5601, idTagInfo: { status: 'Accepted' } }], 'csms');
+    expect((await session(s.id)).state).toBe('charging');
+    h.advance(12 * 3_600_000); // the last frame is stamped T0 + 5 h; the cut-off is now − 6 h
+    expect(await flagStaleCsmsTransactions(h.deps)).toBeGreaterThanOrEqual(1);
+    expect((await session(s.id)).state).toBe('interrupted');
+    expect(await tx(s.id)).toMatchObject({ reconciliation: 'stale' });
+    expect((await h.deps.db.sys((q) => q.query<any>(`SELECT count(*)::int n FROM audit_events WHERE target_id=$1 AND action='charging.session.interrupted'`, [s.id]))).rows[0].n).toBe(1);
+    expect(await flagStaleCsmsTransactions(h.deps)).toBe(0); // already flagged: nothing repeated
+    await call('StopTransaction', { transactionId: 5601, meterStop: 58000, timestamp: at(320), reason: 'Local' });
+    expect((await session(s.id)).state).toBe('completed');
+    expect(Number((await session(s.id)).meter_stop_wh)).toBe(58000);
   });
 });
 

@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { beginSignIn, completeSignIn, createBffSessionHolder, createTroposClient, failureText, TroposApiError, type KeyValueStore, type OidcSettings } from '@tropos/api-client';
 import { experienceCentreUrl } from '@tropos/shared';
 import { MixChart, TrendChart } from './charts';
+import { Onboarding } from './onboarding';
 import { fmt, SeriesChart } from './analytics';
 import { authUnreachable, COVERAGE_TEXT, createLatest, PERIOD_RE, periodChoices, resolveAuth, type AuthState, type CoverageLevel } from './state';
 
@@ -20,6 +21,8 @@ const store = {
 };
 
 // Synthetic development accounts only (example.invalid); real sign-in is the managed identity provider.
+/** Development deep link only (not listed on the sign-in page): the synthetic platform administrator, for onboarding (C.5.2). */
+const ADMIN_ACCOUNTS = ['admin@example.invalid'];
 export const ACCOUNTS = [
   { email: 'transition.publisher@example.invalid', label: 'Ministry energy director (synthetic)', note: 'Grenada · publisher' },
   { email: 'transition.reviewer@example.invalid', label: 'Regulator analyst (synthetic)', note: 'Grenada · reviewer' },
@@ -29,9 +32,9 @@ export const ACCOUNTS = [
   { email: 'transition.regional@example.invalid', label: 'Regional analyst (synthetic)', note: 'CARICOM comparison only' },
 ];
 
-type Section = 'dashboard' | 'public' | 'analytics' | 'quality' | 'register' | 'ndc' | 'submissions' | 'review' | 'methodology' | 'reports' | 'regional';
+type Section = 'dashboard' | 'public' | 'analytics' | 'quality' | 'register' | 'ndc' | 'submissions' | 'review' | 'methodology' | 'reports' | 'regional' | 'onboarding';
 const SECTIONS: [Section, string][] = [['dashboard', 'Country dashboard'], ['public', 'Public data'], ['analytics', 'Monthly analytics'], ['quality', 'Data quality'], ['register', 'Project register'], ['ndc', 'NDC tracker'], ['submissions', 'Data submissions'], ['review', 'Review queue'],
-  ['methodology', 'Methodology'], ['reports', 'Reports'], ['regional', 'Regional comparison']];
+  ['methodology', 'Methodology'], ['reports', 'Reports'], ['regional', 'Regional comparison'], ['onboarding', 'Onboarding']];
 const parse = (): { section: Section; code: string | null } => {
   const m = /^#\/(\w+)(?:\/([A-Z]{2}))?/.exec(location.hash);
   const s = (m?.[1] ?? 'dashboard') as Section;
@@ -40,7 +43,7 @@ const parse = (): { section: Section; code: string | null } => {
 const errText = (e: unknown) => (e instanceof TroposApiError ? `${e.status === 404 ? 'Not found or not shared with your account.' : e.message}${e.correlationId ? ` (ref ${e.correlationId.slice(0, 8)})` : ''}` : 'Tropos Core could not be reached.');
 const n = (v: number | null | undefined, unit = '') => (v == null ? '—' : `${v.toLocaleString('en-GB')}${unit ? ` ${unit}` : ''}`);
 
-type Me = { jurisdictions: { code: string; name: string; agency: string; agencyId: string; roles: string[]; regionalOptIn: boolean }[]; regional: boolean; methods: any[]; synthetic: boolean; disclaimer: string };
+type Me = { jurisdictions: { code: string; name: string; agency: string; agencyId: string; roles: string[]; regionalOptIn: boolean }[]; regional: boolean; platformAdmin?: boolean; methods: any[]; synthetic: boolean; disclaimer: string };
 
 /** Load data for the current selection. When the selection changes, the previous data is cleared at once (never
  *  shown under the new country, period or account), and a late answer for an earlier selection is discarded. */
@@ -111,12 +114,14 @@ export function TransitionApp() {
     if (auth.mode !== 'dev') return;
     const as = new URLSearchParams(location.search).get('as');
     // Drop the previous account first: nothing of it may be shown while the new sign-in completes.
-    if (as && ACCOUNTS.some((a) => a.email === as)) { history.replaceState(null, '', '/' + location.hash); store.set(null); setToken(null); void signIn(as); }
+    if (as && (ACCOUNTS.some((a) => a.email === as) || ADMIN_ACCOUNTS.includes(as))) { history.replaceState(null, '', '/' + location.hash); store.set(null); setToken(null); void signIn(as); }
   }, [auth.mode]); // eslint-disable-line react-hooks/exhaustive-deps
   const bearer = async () => (auth.mode === 'oidc' ? await holder.accessToken() : token);
   const signOut = async () => { if (auth.mode === 'oidc') await holder.clear(); store.set(null); setToken(null); location.hash = ''; };
 
   const me = useLoad<Me>(token && auth.mode ? () => client.request('GET', '/v1/transition/me') : null, [token, client, auth.mode]);
+  // Called a fixed number of times per render by Onboarding (always the same paths order), so hook order is stable.
+  const loadFor = <T,>(path: string) => useLoad<T>(path ? () => client.request<T>('GET', path) : null, [path, client]); // eslint-disable-line react-hooks/rules-of-hooks
   const notify = (msg: string, tone: 'ok' | 'warn' = 'ok') => { setToast({ msg, tone }); setTimeout(() => setToast((t) => (t?.msg === msg ? null : t)), 6000); };
 
   if (auth.checking) return <main className="tt-main"><p className="sub" role="status">Checking sign-in…</p></main>;
@@ -127,7 +132,10 @@ export function TransitionApp() {
   const code = route.code && js.some((j) => j.code === route.code) ? route.code : js[0]?.code ?? null;
   const j = js.find((x) => x.code === code) ?? null;
   const roles = new Set(j?.roles ?? []);
-  const visible = SECTIONS.filter(([k]) => (k === 'regional' ? true : !!j) && (k !== 'review' || roles.has('reviewer') || roles.has('publisher')) && (k !== 'submissions' || roles.size > 0));
+  // C.5.2: onboarding only for platform administrators; the regional view for people with Transition access (a
+  // platform administrator has none: Core refuses them every data route).
+  const visible = SECTIONS.filter(([k]) => (k === 'onboarding' ? !!me.data!.platformAdmin : k === 'regional' ? (me.data!.regional || !!j) : !!j)
+    && (k !== 'review' || roles.has('reviewer') || roles.has('publisher')) && (k !== 'submissions' || roles.size > 0));
   const section = visible.some(([k]) => k === route.section) ? route.section : visible[0]![0];
   const go = (s: Section, c = code) => { location.hash = `#/${s}${c ? `/${c}` : ''}`; };
 
@@ -141,7 +149,7 @@ export function TransitionApp() {
               <select value={code ?? ''} onChange={(e) => go(section, e.target.value)}>{js.map((x) => <option key={x.code} value={x.code}>{x.name}</option>)}</select>
             </label>
           ) : null}
-          <span className="sub">{j ? `${j.agency} · ${j.roles.join(', ')}` : 'Regional analyst'}</span>
+          <span className="sub">{j ? `${j.agency} · ${j.roles.join(', ')}` : me.data.regional ? 'Regional analyst' : me.data.platformAdmin ? 'Platform administrator · onboarding only' : ''}</span>
           <button onClick={signOut}>Sign out</button>
         </div>
       </header>
@@ -166,6 +174,7 @@ export function TransitionApp() {
         {section === 'methodology' ? <>{code ? <Approvals client={client} code={code} notify={notify} /> : null}<Methodology methods={me.data.methods} factors={(me.data as any).factors} /></> : null}
         {section === 'reports' && code ? <Reports client={client} code={code} bearer={bearer} /> : null}
         {section === 'regional' ? <Regional client={client} /> : null}
+        {section === 'onboarding' ? <Onboarding client={client} load={loadFor} /> : null}
         <p className="sub" style={{ margin: 0 }}>{me.data.disclaimer}</p>
       </main>
     </>

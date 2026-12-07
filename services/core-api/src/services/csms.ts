@@ -74,6 +74,15 @@ export function createCsmsIngest(deps: Deps, svc: ChargingService) {
     if (body.event !== 'message') {
       const id = await run(async (q) => {
         if (body.event === 'connected') await q.query('UPDATE chargers SET last_seen_at=$2 WHERE id=$1', [charger.id, now]);
+        // C.5.4 (journey A, JRN-A-01): the station's connection to the CSMS closed while energy was flowing. Tropos
+        // can no longer observe or stop the session, so it is marked interrupted (never completed or priced from an
+        // estimate). It completes later at the CSMS meter values when the station reconnects and reports the
+        // transaction's end (see tx_ended below). "finishing" sessions already have their final meter value and are
+        // left to finalise.
+        if (body.event === 'closed') {
+          const hit = (await q.query<Row>(`UPDATE charging_sessions SET state='interrupted' WHERE charger_id=$1 AND state IN ('charging','suspended') RETURNING id, tenant_id`, [charger.id])).rows;
+          for (const s of hit) await audit(q, actor(source), { tenantId: s.tenant_id as string, action: 'charging.session.interrupted', category: 'charger', targetType: 'session', targetId: s.id as string, detail: { reason: 'station connection closed' } });
+        }
         return record(q, { ...base, outcome: 'applied' });
       });
       return done({ outcome: 'applied', events: [], messageId: id });
@@ -228,8 +237,19 @@ export type CsmsIngest = ReturnType<typeof createCsmsIngest>;
 /** Scheduled: open CSMS transactions silent for too long are flagged for review (charger offline / lost frames). */
 export async function flagStaleCsmsTransactions(deps: Deps, maxSilentHours = 6): Promise<number> {
   const cut = new Date(deps.now().getTime() - maxSilentHours * 3_600_000).toISOString();
-  return deps.db.sys(async (q) => (await q.query(`UPDATE csms_transactions SET reconciliation='stale', reconciliation_note='no frames for ${maxSilentHours} h while open'
-    WHERE state='open' AND reconciliation IN ('pending','matched','unmatched') AND last_event_at < $1 RETURNING id`, [cut])).rows.length);
+  return deps.db.sys(async (q) => {
+    const rows = (await q.query<Row>(`UPDATE csms_transactions SET reconciliation='stale', reconciliation_note='no frames for ${maxSilentHours} h while open'
+      WHERE state='open' AND reconciliation IN ('pending','matched','unmatched') AND last_event_at < $1 RETURNING id, session_id`, [cut])).rows;
+    // C.5.6: a station that went silent without the CSMS reporting a closed connection leaves its session "charging"
+    // with no data. The linked session is interrupted (as for a closed connection) and completes from CSMS meter
+    // values if the transaction's end arrives later.
+    const ids = rows.map((r) => r.session_id).filter(Boolean);
+    if (ids.length) {
+      const hit = (await q.query<Row>(`UPDATE charging_sessions SET state='interrupted' WHERE id = ANY($1) AND state IN ('charging','suspended') RETURNING id, tenant_id`, [ids])).rows;
+      for (const s of hit) await audit(q, systemActor('csms-stale'), { tenantId: s.tenant_id as string, action: 'charging.session.interrupted', category: 'charger', targetType: 'session', targetId: s.id as string, detail: { reason: `no frames for ${maxSilentHours} h` } });
+    }
+    return rows.length;
+  });
 }
 
 

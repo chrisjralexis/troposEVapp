@@ -97,10 +97,13 @@ export function registerTransition(app: Hono<Env>, deps: Deps) {
         JOIN transition_jurisdictions j ON j.code=m.jurisdiction WHERE m.user_id=$1 ORDER BY 1, 2`, [p.userId])).rows,
       regional: (await q.query<Row>('SELECT agency_id FROM transition_regional_members WHERE user_id=$1', [p.userId])).rows[0] ?? null,
     }));
-    if (!r.members.length && !r.regional) throw new ApiError('forbidden', 'no Tropos Transition access for this account');
+    // C.5.2: a platform administrator holds no institutional role (and cannot be given one), but may open the app
+    // for onboarding only. Every data route still refuses them; `platformAdmin` only unlocks /v1/transition/admin.
+    const platformAdmin = p.memberships.some((m) => m.role === 'platform_admin');
+    if (!r.members.length && !r.regional && !platformAdmin) throw new ApiError('forbidden', 'no Tropos Transition access for this account');
     const byJ = new Map<string, { code: string; name: string; agency: string; agencyId: string; roles: string[]; regionalOptIn: boolean }>();
     for (const m of r.members) { const k = m.jurisdiction as string; const e = byJ.get(k) ?? { code: k, name: m.jname as string, agency: m.agency as string, agencyId: m.agency_id as string, roles: [], regionalOptIn: !!m.regional_opt_in }; e.roles.push(m.role as string); byJ.set(k, e); }
-    return c.json({ jurisdictions: [...byJ.values()], regional: !!r.regional, methods: TRANSITION_METHODS, factors: TRANSITION_FACTORS, methodRegister: METHOD_REGISTER_VERSION, synthetic: includeSynthetic(), disclaimer: DISCLAIMER });
+    return c.json({ jurisdictions: [...byJ.values()], regional: !!r.regional, platformAdmin, methods: TRANSITION_METHODS, factors: TRANSITION_FACTORS, methodRegister: METHOD_REGISTER_VERSION, synthetic: includeSynthetic(), disclaimer: DISCLAIMER });
   });
 
   // ── country dashboard (published data only, for every role) ──

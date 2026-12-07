@@ -7,7 +7,7 @@
 
 **Row-level security (RLS):** every request transaction switches to the non-owner role `tropos_app` (`SET LOCAL ROLE`) with the caller's tenant list and user id set (services/core-api/src/db/db.ts); the owner role is used for migrations and the reviewed `db.sys()` paths. "RLS" below lists each table's policies; tables without RLS hold no customer data or are reachable only through reviewed privileged paths (docs/security/privileged-paths.json).
 
-**Tables:** 95. **Migrations:** 43.
+**Tables:** 98. **Migrations:** 46.
 
 ## Contents
 
@@ -16,7 +16,7 @@
 - **Charging and vehicles:** [`charger_commands`](#charger_commands), [`chargers`](#chargers), [`charging_plans`](#charging_plans), [`charging_sessions`](#charging_sessions), [`connectors`](#connectors), [`consents`](#consents), [`csms_messages`](#csms_messages), [`csms_transactions`](#csms_transactions), [`depots`](#depots), [`driver_favourites`](#driver_favourites), [`session_meter_values`](#session_meter_values), [`sites`](#sites), [`vehicle_assignments`](#vehicle_assignments), [`vehicle_telemetry`](#vehicle_telemetry), [`vehicles`](#vehicles)
 - **Energy and maintenance:** [`alarms`](#alarms), [`device_readings`](#device_readings), [`documents`](#documents), [`energy_devices`](#energy_devices), [`energy_intervals`](#energy_intervals), [`energy_sites`](#energy_sites), [`inspection_findings`](#inspection_findings), [`inspections`](#inspections), [`integration_connections`](#integration_connections), [`maintenance_plans`](#maintenance_plans), [`portfolios`](#portfolios), [`report_acknowledgements`](#report_acknowledgements), [`report_schedules`](#report_schedules), [`telemetry_raw`](#telemetry_raw), [`warranty_claims`](#warranty_claims), [`work_orders`](#work_orders)
 - **Identity, organisations and access:** [`approval_requests`](#approval_requests), [`auth_refresh_history`](#auth_refresh_history), [`auth_sessions`](#auth_sessions), [`data_requests`](#data_requests), [`departments`](#departments), [`invitations`](#invitations), [`memberships`](#memberships), [`privacy_preferences`](#privacy_preferences), [`retention_policies`](#retention_policies), [`support_access_grants`](#support_access_grants), [`tenants`](#tenants), [`users`](#users)
-- **Platform, audit and operations:** [`audit_events`](#audit_events), [`audit_seals`](#audit_seals), [`case_events`](#case_events), [`idempotency_keys`](#idempotency_keys), [`incident_events`](#incident_events), [`incidents`](#incidents), [`jobs`](#jobs), [`notifications`](#notifications), [`public_charging_site_confirmations`](#public_charging_site_confirmations), [`public_charging_sites`](#public_charging_sites), [`public_data_sources`](#public_data_sources), [`public_indicators`](#public_indicators), [`public_ingestion_runs`](#public_ingestion_runs), [`public_observation_confirmations`](#public_observation_confirmations), [`public_observations`](#public_observations), [`push_tokens`](#push_tokens), [`rate_limit_buckets`](#rate_limit_buckets), [`schema_migrations`](#schema_migrations), [`security_events`](#security_events), [`support_cases`](#support_cases), [`territories`](#territories), [`territory_versions`](#territory_versions)
+- **Platform, audit and operations:** [`audit_events`](#audit_events), [`audit_seals`](#audit_seals), [`case_events`](#case_events), [`ecosystem_consents`](#ecosystem_consents), [`ecosystem_contribution_events`](#ecosystem_contribution_events), [`ecosystem_contributions`](#ecosystem_contributions), [`idempotency_keys`](#idempotency_keys), [`incident_events`](#incident_events), [`incidents`](#incidents), [`jobs`](#jobs), [`notifications`](#notifications), [`public_charging_site_confirmations`](#public_charging_site_confirmations), [`public_charging_sites`](#public_charging_sites), [`public_data_sources`](#public_data_sources), [`public_indicators`](#public_indicators), [`public_ingestion_runs`](#public_ingestion_runs), [`public_observation_confirmations`](#public_observation_confirmations), [`public_observations`](#public_observations), [`push_tokens`](#push_tokens), [`rate_limit_buckets`](#rate_limit_buckets), [`schema_migrations`](#schema_migrations), [`security_events`](#security_events), [`support_cases`](#support_cases), [`territories`](#territories), [`territory_versions`](#territory_versions)
 
 ## Tropos Transition
 
@@ -32,8 +32,10 @@ Created in `0027_transition` · RLS: off
 | `jurisdiction` | text | yes |  |  |
 | `name` | text |  |  |  |
 | `kind` | text |  |  |  |
+| `created_at` | timestamp with time zone | yes |  |  |
+| `created_by` | text | yes |  |  |
 
-**Keys:** FK FOREIGN KEY (jurisdiction) REFERENCES transition_jurisdictions(code); PK PRIMARY KEY (id); unique UNIQUE (id, jurisdiction); unique index transition_agencies_id_jurisdiction
+**Keys:** FK FOREIGN KEY (created_by) REFERENCES users(id); FK FOREIGN KEY (jurisdiction) REFERENCES transition_jurisdictions(code); PK PRIMARY KEY (id); unique UNIQUE (id, jurisdiction); unique index transition_agencies_id_jurisdiction
 
 **Checks:** ((kind = ANY (ARRAY['ministry'::text, 'utility'::text, 'regulator'::text, 'statistics'::text, 'developer'::text, 'regional'::text])))
 
@@ -71,7 +73,7 @@ Created in `0027_transition` · RLS: transition_datasets_insert (INSERT), transi
 
 Tropos Transition countries; regional_opt_in is the country's own sharing decision. Separate from commercial tenants.
 
-Created in `0027_transition` · RLS: off
+Created in `0027_transition` · RLS: off · Triggers: transition_jurisdiction_guard → transition_jurisdiction_guard()
 
 | Column | Type | Null | Default | Description |
 |---|---|:-:|---|---|
@@ -84,8 +86,10 @@ Created in `0027_transition` · RLS: off
 | `opt_in_decided_by` | text | yes |  |  |
 | `opt_in_decided_at` | timestamp with time zone | yes |  |  |
 | `demonstration` | boolean |  | `false` |  |
+| `created_at` | timestamp with time zone | yes |  |  |
+| `created_by` | text | yes |  | Platform administrator who onboarded the jurisdiction (null for seeded demonstration data) |
 
-**Keys:** FK FOREIGN KEY (opt_in_decided_by) REFERENCES users(id); PK PRIMARY KEY (code)
+**Keys:** FK FOREIGN KEY (created_by) REFERENCES users(id); FK FOREIGN KEY (opt_in_decided_by) REFERENCES users(id); PK PRIMARY KEY (code)
 
 **Checks:** ((code ~ '^[A-Z]{2}$'::text)); (((retention_years >= 1) AND (retention_years <= 100)))
 
@@ -107,7 +111,7 @@ Created in `0030_transition_release_integrity` · RLS: transition_legacy_read (S
 
 Per-jurisdiction roles: viewer, contributor (per agency), reviewer, publisher. Separation of duties is enforced in the database.
 
-Created in `0027_transition` · RLS: transition_members_own (SELECT)
+Created in `0027_transition` · RLS: transition_members_own (SELECT) · Triggers: transition_member_guard → transition_member_guard()
 
 | Column | Type | Null | Default | Description |
 |---|---|:-:|---|---|
@@ -116,8 +120,9 @@ Created in `0027_transition` · RLS: transition_members_own (SELECT)
 | `agency_id` | text |  |  |  |
 | `role` | text |  |  |  |
 | `created_at` | timestamp with time zone |  | `now()` |  |
+| `granted_by` | text | yes |  | Platform administrator who granted the role through the onboarding API (null for seeded data) |
 
-**Keys:** FK FOREIGN KEY (agency_id) REFERENCES transition_agencies(id); FK FOREIGN KEY (agency_id, jurisdiction) REFERENCES transition_agencies(id, jurisdiction); FK FOREIGN KEY (jurisdiction) REFERENCES transition_jurisdictions(code); FK FOREIGN KEY (user_id) REFERENCES users(id); PK PRIMARY KEY (user_id, jurisdiction, role)
+**Keys:** FK FOREIGN KEY (agency_id) REFERENCES transition_agencies(id); FK FOREIGN KEY (agency_id, jurisdiction) REFERENCES transition_agencies(id, jurisdiction); FK FOREIGN KEY (granted_by) REFERENCES users(id); FK FOREIGN KEY (jurisdiction) REFERENCES transition_jurisdictions(code); FK FOREIGN KEY (user_id) REFERENCES users(id); PK PRIMARY KEY (user_id, jurisdiction, role)
 
 **Checks:** ((role = ANY (ARRAY['viewer'::text, 'contributor'::text, 'reviewer'::text, 'publisher'::text])))
 
@@ -350,7 +355,7 @@ Created in `0027_transition` · RLS: transition_reviews_insert (INSERT), transit
 
 Electricity-system boundaries inside a jurisdiction (e.g. Grenada main grid, Carriacou, Petite Martinique).
 
-Created in `0027_transition` · RLS: off
+Created in `0027_transition` · RLS: off · Triggers: transition_system_guard → transition_system_guard()
 
 | Column | Type | Null | Default | Description |
 |---|---|:-:|---|---|
@@ -358,8 +363,10 @@ Created in `0027_transition` · RLS: off
 | `jurisdiction` | text |  |  |  |
 | `name` | text |  |  |  |
 | `boundary_note` | text |  |  |  |
+| `created_at` | timestamp with time zone | yes |  |  |
+| `created_by` | text | yes |  |  |
 
-**Keys:** FK FOREIGN KEY (jurisdiction) REFERENCES transition_jurisdictions(code); PK PRIMARY KEY (id); unique UNIQUE (id, jurisdiction); unique index transition_systems_id_jurisdiction
+**Keys:** FK FOREIGN KEY (created_by) REFERENCES users(id); FK FOREIGN KEY (jurisdiction) REFERENCES transition_jurisdictions(code); PK PRIMARY KEY (id); unique UNIQUE (id, jurisdiction); unique index transition_systems_id_jurisdiction
 
 **Checks:** ((id ~ '^[A-Z]{2}-[A-Z0-9_]+$'::text))
 
@@ -1842,7 +1849,75 @@ Created in `0006_beta_readiness` · RLS: tenant_isolation (ALL) · Triggers: cas
 
 **Keys:** FK FOREIGN KEY (actor_user_id) REFERENCES users(id); FK FOREIGN KEY (case_id) REFERENCES support_cases(id) ON DELETE CASCADE; FK FOREIGN KEY (tenant_id) REFERENCES tenants(id); PK PRIMARY KEY (id)
 
-**Checks:** ((kind = ANY (ARRAY['created'::text, 'reply'::text, 'note'::text, 'state'::text, 'decision'::text])))
+**Checks:** ((kind = ANY (ARRAY['created'::text, 'reply'::text, 'note'::text, 'state'::text, 'decision'::text, 'assigned'::text])))
+
+### ecosystem_consents
+
+_No description yet: add a COMMENT ON TABLE in a new migration._
+
+Created in `0046_cross_product_contributions` · RLS: off
+
+| Column | Type | Null | Default | Description |
+|---|---|:-:|---|---|
+| `id` | bigint |  | `nextval('ecosystem_consents_id_seq'::regclass)` |  |
+| `tenant_id` | text |  |  |  |
+| `jurisdiction` | text |  |  |  |
+| `indicator` | text |  |  |  |
+| `granted_by` | text |  |  |  |
+| `granted_at` | timestamp with time zone |  |  |  |
+| `revoked_by` | text | yes |  |  |
+| `revoked_at` | timestamp with time zone | yes |  |  |
+
+**Keys:** FK FOREIGN KEY (granted_by) REFERENCES users(id); FK FOREIGN KEY (jurisdiction) REFERENCES transition_jurisdictions(code); FK FOREIGN KEY (revoked_by) REFERENCES users(id); FK FOREIGN KEY (tenant_id) REFERENCES tenants(id); PK PRIMARY KEY (id); unique index ecosystem_consents_active (partial: (revoked_at IS NULL))
+
+**Checks:** (((revoked_at IS NULL) = (revoked_by IS NULL)))
+
+### ecosystem_contribution_events
+
+_No description yet: add a COMMENT ON TABLE in a new migration._
+
+Created in `0046_cross_product_contributions` · RLS: off
+
+| Column | Type | Null | Default | Description |
+|---|---|:-:|---|---|
+| `id` | bigint |  | `nextval('ecosystem_contribution_events_id_seq'::regclass)` |  |
+| `contribution_id` | text |  |  |  |
+| `from_state` | text | yes |  |  |
+| `to_state` | text |  |  |  |
+| `actor_user_id` | text | yes |  |  |
+| `actor_role` | text |  |  |  |
+| `note` | text | yes |  |  |
+| `at` | timestamp with time zone |  |  |  |
+
+**Keys:** FK FOREIGN KEY (actor_user_id) REFERENCES users(id); FK FOREIGN KEY (contribution_id) REFERENCES ecosystem_contributions(id); PK PRIMARY KEY (id)
+
+### ecosystem_contributions
+
+_No description yet: add a COMMENT ON TABLE in a new migration._
+
+Created in `0046_cross_product_contributions` · RLS: off · Triggers: ecosystem_contribution_guard → ecosystem_contribution_guard()
+
+| Column | Type | Null | Default | Description |
+|---|---|:-:|---|---|
+| `id` | text |  |  |  |
+| `jurisdiction` | text |  |  |  |
+| `agency_id` | text |  |  |  |
+| `indicator` | text |  |  |  |
+| `period_label` | text |  |  |  |
+| `version` | integer |  |  |  |
+| `state` | text |  |  |  |
+| `synthetic` | boolean |  |  |  |
+| `payload` | jsonb |  |  |  |
+| `consent_ids` | bigint[] |  |  |  |
+| `submitted_by` | text |  |  |  |
+| `reviewed_by` | text | yes |  |  |
+| `accepted_by` | text | yes |  |  |
+| `created_at` | timestamp with time zone |  |  |  |
+| `updated_at` | timestamp with time zone |  |  |  |
+
+**Keys:** FK FOREIGN KEY (accepted_by) REFERENCES users(id); FK FOREIGN KEY (agency_id) REFERENCES transition_agencies(id); FK FOREIGN KEY (jurisdiction) REFERENCES transition_jurisdictions(code); FK FOREIGN KEY (reviewed_by) REFERENCES users(id); FK FOREIGN KEY (submitted_by) REFERENCES users(id); PK PRIMARY KEY (id); unique UNIQUE (jurisdiction, indicator, period_label, version); unique index ecosystem_contributions_jurisdiction_indicator_period_label_key; unique index ecosystem_contributions_open (partial: (state = ANY (ARRAY['submitted'::text, 'reviewed'::text])))
+
+**Checks:** (((reviewed_by IS NULL) OR (reviewed_by <> submitted_by))); (((accepted_by IS NULL) OR ((accepted_by <> submitted_by) AND (accepted_by IS DISTINCT FROM reviewed_by)))); (((state <> 'accepted'::text) OR ((reviewed_by IS NOT NULL) AND (accepted_by IS NOT NULL)))); ((state = ANY (ARRAY['submitted'::text, 'reviewed'::text, 'returned'::text, 'accepted'::text, 'withdrawn'::text])))
 
 ### idempotency_keys
 
