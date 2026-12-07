@@ -62,9 +62,10 @@
       "pattern": "count of owner memberships of the organisation that owns a site the caller was just allowed to read (siteAllowed energy.read); returns a number only (Phase 6)"
     },
     "src/modules/ecosystem-reporting.ts": {
-      "count": 11,
-      "pattern": "Phase C.5.5 cross-product reporting, off unless CROSS_PRODUCT_REPORTING=on (production refuses on). The tables have no grant to the application role. Consents: read and written only after checking the caller is org_admin of that organisation (never platform admins). Institutional routes: Transition membership is read through RLS first (non-members 404; contributor to prepare; contributor/reviewer/publisher to read and decide); the privileged reads aggregate charging sessions and energy intervals of consenting organisations by month and organisation and return only counts and sums with record and organisation thresholds and secondary suppression. Writes are contributions, their events and audit records; separation of duties is also enforced by CHECK constraints and an immutability trigger (0046)."
+      "count": 10,
+      "pattern": "Phase C.5.5 cross-product reporting, revised C.6.0; off unless CROSS_PRODUCT_REPORTING=on (production refuses on). The tables (0046, 0047) have no grant to the application role. Consents: read and written only after checking the caller is org_admin of that organisation (never platform admins); concurrent grants are idempotent. Institutional routes: Transition membership is read through RLS first (non-members 404; contributor to prepare; contributor/reviewer/publisher to read and decide). A release (preview or submission) runs in ONE transaction: advisory lock on the (jurisdiction, indicator, year) grid, active consents locked FOR SHARE (a revocation waits, then withdraws what was stored), aggregation of PUBLIC-site sessions or energy intervals by month, organisation and record key, disclosure control against the grid's append-only release ledger (services/disclosure.ts), and the ledger append. Only counts and sums leave; organisation ids stay in the ledger. Separation of duties is also enforced by CHECK constraints and immutability triggers."
     },
+
     "src/modules/energy.ts": {
       "count": 4,
       "pattern": "alarm ownership check before linking it to a work order (no data returned); EV sessions aggregated (no identifiers) after visibleSite(); audit"
