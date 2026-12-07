@@ -23,7 +23,7 @@ TOKEN=$(curl -s -X POST localhost:4000/v1/auth/dev-login -H "content-type: appli
 curl -s localhost:4000/v1/sites -H "authorization: Bearer $TOKEN" | jq '.[0] | {id, name}'
 ```
 
-**Operations:** 261.
+**Operations:** 264.
 
 ## System and identity (20)
 
@@ -50,10 +50,11 @@ curl -s localhost:4000/v1/sites -H "authorization: Bearer $TOKEN" | jq '.[0] | {
 | POST | `/v1/me/privacy` | Acknowledge the current privacy notice and/or update preferences (product updates, research contact, notification categories). Audited without personal content |  | 200 400 | [privacy.ts](../../../services/core-api/src/modules/privacy.ts) |
 | GET | `/v1/meta` *(public)* | Environment, simulation flags and notices |  | 200 | [system.ts](../../../services/core-api/src/modules/system.ts) |
 
-## Tropos Transition (41)
+## Tropos Transition (42)
 
 | Method | Path | Purpose | Query | Responses | Implemented in |
 |---|---|---|---|---|---|
+| POST | `/v1/transition/admin/invitations/{id}/renew` | C.7.2: renew a pending or expired institutional invitation (platform admin). A new single-use link with a new 7-day expiry replaces it; the old row is kept as superseded and its token stops working. Accepted, revoked or already replaced invitations are refused (409). Outside production the response includes the new token |  | 201 401 403 404 409 | [transition-admin.ts](../../../services/core-api/src/modules/transition-admin.ts) |
 | POST | `/v1/transition/admin/invitations/{id}/revoke` | Revoke a pending institutional invitation (platform admin; accepted invitations are not revoked: revoke the role instead) |  | 200 404 409 | [transition-admin.ts](../../../services/core-api/src/modules/transition-admin.ts) |
 | GET | `/v1/transition/admin/jurisdictions` | C.5.2 onboarding (platform administrators only): every jurisdiction with counts and what is locked by existing data |  | 200 403 | [transition-admin.ts](../../../services/core-api/src/modules/transition-admin.ts) |
 | POST | `/v1/transition/admin/jurisdictions` | Onboard a jurisdiction; demonstration status must be stated; real codes must be in the territory registry; idempotent; dryRun; audited |  | 200 201 400 403 409 422 | [transition-admin.ts](../../../services/core-api/src/modules/transition-admin.ts) |
@@ -69,12 +70,12 @@ curl -s localhost:4000/v1/sites -H "authorization: Bearer $TOKEN" | jq '.[0] | {
 | POST | `/v1/transition/admin/regional-analysts/revoke` | Revoke regional-analyst access (not one's own) |  | 200 403 404 | [transition-admin.ts](../../../services/core-api/src/modules/transition-admin.ts) |
 | POST | `/v1/transition/admin/systems/{id}/remove` | Remove a system that no data refers to (dryRun=1 to check) |  | 200 403 404 409 | [transition-admin.ts](../../../services/core-api/src/modules/transition-admin.ts) |
 | POST | `/v1/transition/admin/systems/{id}/update` | Correct a system name; the boundary note only while no data refers to the system |  | 200 403 404 409 | [transition-admin.ts](../../../services/core-api/src/modules/transition-admin.ts) |
-| GET | `/v1/transition/contributions/{id}` | One contribution with its aggregate payload and review history (contributor, reviewer, publisher) |  | 200 404 503 | [ecosystem-reporting.ts](../../../services/core-api/src/modules/ecosystem-reporting.ts) |
-| POST | `/v1/transition/contributions/{id}/decision` | Review, return (reason required) or accept a contribution; separation of duties; accepted is an institutional input, not a publication |  | 200 403 409 503 | [ecosystem-reporting.ts](../../../services/core-api/src/modules/ecosystem-reporting.ts) |
+| GET | `/v1/transition/contributions/{id}` | One contribution with its aggregate payload and review history (contributor, reviewer, publisher). C.7.1: consents are re-checked first; an open contribution whose consent expired or was revoked is withdrawn, and withdrawn (or returned, after consent ended) contributions show no figures; accepted ones state consentEndedSinceAcceptance |  | 200 404 503 | [ecosystem-reporting.ts](../../../services/core-api/src/modules/ecosystem-reporting.ts) |
+| POST | `/v1/transition/contributions/{id}/decision` | Review, return (reason required) or accept a contribution; separation of duties; accepted is an institutional input, not a publication. C.7.1: refused with 409 (and the contribution withdrawn) if any relied-on consent has expired or been revoked |  | 200 403 409 503 | [ecosystem-reporting.ts](../../../services/core-api/src/modules/ecosystem-reporting.ts) |
 | POST | `/v1/transition/invitations/accept` | Accept an institutional invitation by single-use token (OIDC: the invited, verified e-mail); creates a Transition-only account if needed with exactly the invited role |  | 201 403 409 422 | [transition-admin.ts](../../../services/core-api/src/modules/transition-admin.ts) |
 | GET | `/v1/transition/jurisdictions/{code}/contributions` | Contributions of a jurisdiction (contributor, reviewer, publisher) |  | 200 403 404 503 | [ecosystem-reporting.ts](../../../services/core-api/src/modules/ecosystem-reporting.ts) |
 | POST | `/v1/transition/jurisdictions/{code}/contributions` | Hand a contribution to the jurisdiction review (contributor, own agency); never published by Tropos |  | 201 403 409 422 503 | [ecosystem-reporting.ts](../../../services/core-api/src/modules/ecosystem-reporting.ts) |
-| POST | `/v1/transition/jurisdictions/{code}/contributions/preview` | Cross-product contribution preview (contributor; off unless CROSS_PRODUCT_REPORTING=on). Body: indicator, period YYYY (annual grid only; months are cells). Public sites only; distinct contributors; minimum 5 records, 3 organisations, 75% dominance (demonstration defaults); complementary and sticky suppression; checked against the grid release ledger (withheld_revision). Figures shown are recorded in the ledger; no contribution stored |  | 200 403 404 409 503 | [ecosystem-reporting.ts](../../../services/core-api/src/modules/ecosystem-reporting.ts) |
+| POST | `/v1/transition/jurisdictions/{code}/contributions/preview` | Cross-product contribution preview (contributor; off unless CROSS_PRODUCT_REPORTING=on). Body: indicator, period YYYY (annual grid only; months are cells). Public sites only; distinct contributors; minimum 5 records, 3 organisations, 75% dominance (demonstration defaults); complementary and sticky suppression; revisions frozen by default (C.7.1) or change-assessed, linked indicators checked; status published, partly_suppressed or withheld (one generic reason whatever the cause). Figures shown are recorded in the ledger; no contribution stored |  | 200 403 404 409 503 | [ecosystem-reporting.ts](../../../services/core-api/src/modules/ecosystem-reporting.ts) |
 | GET | `/v1/transition/jurisdictions/{code}/dashboard` | Country dashboard from PUBLISHED data: indicators with numerator, denominator, method and a coverage structure (complete, partial, unavailable); annual or monthly period (annual derived from twelve months only when complete; stocks never summed); trend; data basis | period?, systems? | 200 400 404 | [transition.ts](../../../services/core-api/src/modules/transition.ts) |
 | POST | `/v1/transition/jurisdictions/{code}/method-decisions` | Record an institution's approval or withdrawal of a definition or factor (reviewer or publisher); takes effect only when confirmed by a different publisher |  | 201 400 403 404 409 | [transition.ts](../../../services/core-api/src/modules/transition.ts) |
 | GET | `/v1/transition/jurisdictions/{code}/methods` | Global definitions and factors with THIS jurisdiction's confirmed approval status for a period, and its append-only decision record (approval never carries over between countries) | period? | 200 404 | [transition.ts](../../../services/core-api/src/modules/transition.ts) |
@@ -222,7 +223,7 @@ curl -s localhost:4000/v1/sites -H "authorization: Bearer $TOKEN" | jq '.[0] | {
 | POST | `/v1/work-orders/{id}/customer-acknowledgement` | Customer accepts or disputes completed maintenance (once). A dispute needs a note, alerts REAP and does not alter the technician record |  | 200 409 | [assets.ts](../../../services/core-api/src/modules/assets.ts) |
 | POST | `/v1/work-orders/{id}/state` | Work order lifecycle; closing requires findings; closing clears the linked alarm and returns the device to service |  | 200 422 | [assets.ts](../../../services/core-api/src/modules/assets.ts) |
 
-## Platform, organisations and reporting (89)
+## Platform, organisations and reporting (91)
 
 | Method | Path | Purpose | Query | Responses | Implemented in |
 |---|---|---|---|---|---|
@@ -267,6 +268,8 @@ curl -s localhost:4000/v1/sites -H "authorization: Bearer $TOKEN" | jq '.[0] | {
 | POST | `/v1/platform/incidents/{id}/update` | Platform admin: add a note, change status or severity |  | 200 | [platform.ts](../../../services/core-api/src/modules/platform.ts) |
 | GET | `/v1/platform/integrations` | Platform admin: integration connection health across organisations (states only) |  | 200 | [platform.ts](../../../services/core-api/src/modules/platform.ts) |
 | GET | `/v1/platform/jobs` | Platform admin: background jobs by state (default dead) | state? | 200 | [platform.ts](../../../services/core-api/src/modules/platform.ts) |
+| GET | `/v1/platform/messages` | C.7.3: transactional messages (platform admin): provider, counts by state, latest 200 with redacted recipient, template, subject, state, attempts and redacted last error. Never bodies, links or secrets. Query state=comma list |  | 200 401 403 | [platform.ts](../../../services/core-api/src/modules/platform.ts) |
+| POST | `/v1/platform/messages/{id}/cancel` | C.7.3: cancel a queued message (platform admin); its secret is erased. Audited |  | 200 403 404 409 | [platform.ts](../../../services/core-api/src/modules/platform.ts) |
 | GET | `/v1/platform/overview` | Platform admin: organisations with counts and states, health, jobs, open incidents, pending approvals (no customer records) |  | 200 403 | [platform.ts](../../../services/core-api/src/modules/platform.ts) |
 | GET | `/v1/platform/security-events` | Platform admin: security events (hashed client addresses) | severity? | 200 | [platform.ts](../../../services/core-api/src/modules/platform.ts) |
 | GET | `/v1/platform/subscriptions` | Platform admin: subscriptions and usage across organisations |  | 200 | [saas.ts](../../../services/core-api/src/modules/saas.ts) |

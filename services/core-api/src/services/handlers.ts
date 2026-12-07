@@ -5,6 +5,7 @@ import { runMonitor } from './monitor';
 import { retentionSweep } from '../modules/privacy';
 import { generateMaintenance, runScheduledReports } from '../modules/maintenance';
 import { deliverPush } from '../modules/driver';
+import { deliverMessage, purgeExpiredSecrets } from './messages';
 import { reconcile } from '../modules/payments';
 import { pollConnections } from './energy-connectors';
 import { sealAudit } from './security';
@@ -15,7 +16,7 @@ import { measureUsage } from '../modules/saas';
 export function jobHandlers(deps: Deps, extra: Record<string, JobHandler> = {}): Record<string, JobHandler> {
   return {
     'monitor.check': async () => { await runMonitor(deps); },
-    'retention.sweep': async () => { await retentionSweep(deps); },
+    'retention.sweep': async () => { await retentionSweep(deps); await purgeExpiredSecrets(deps.db, deps.now()); },
     'maintenance.generate': async () => { await generateMaintenance(deps); },
     'reports.scheduled': async () => { await runScheduledReports(deps); },
     // Reconcile yesterday (UTC) once the provider's settlement report is final; mismatches alert.
@@ -31,6 +32,8 @@ export function jobHandlers(deps: Deps, extra: Record<string, JobHandler> = {}):
     'csms.stale': async () => { const n = await flagStaleCsmsTransactions(deps); if (n) deps.alerts.alert('csms.stale', `${n} open charger transaction(s) silent for 6 h`, { count: n }); },
     'documents.scan': async (payload) => { const r = await scanDocument(deps, String((payload as { id: string }).id)); if (r.state === 'quarantined') throw new Error('scanner still unavailable'); },
     'notify.push': async (payload) => { await deliverPush(deps, payload); },
+    // C.7.3: transactional messages (outbox); payload is only the message id.
+    'message.send': async (payload) => { await deliverMessage(deps, String((payload as { messageId: string }).messageId)); },
     ...extra,
   };
 }

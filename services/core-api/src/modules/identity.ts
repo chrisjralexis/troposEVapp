@@ -9,6 +9,7 @@ import type { Deps, Env } from './common';
 import { audit, body, iso, newId, num, requireAuth } from './common';
 import { hasPerm, tenantsWith } from '../auth/principal';
 import { assertWithinLimit } from './saas';
+import { queueMessage } from '../services/messages';
 import { ApiError, notFound } from '../http/errors';
 
 type Row = Record<string, unknown>;
@@ -38,8 +39,19 @@ export function registerIdentity(app: Hono<Env>, deps: Deps) {
         [id, req.tenantId, req.email, req.role, req.siteIds ?? null, sha(token), p.userId, expires]);
       await audit(q, c, { tenantId: req.tenantId, action: 'user.invited', category: 'auth', targetType: 'invitation', targetId: id, detail: { role: req.role } });
     });
+    // C.7.3: queued for e-mail right after the invitation commits (the outbox is a privileged table; the invitation
+    // itself is written under RLS above). If queueing fails the invitation still exists, the failure is reported to the
+    // administrator (delivery: not_queued) and captured; revoking and inviting again sends a new link.
+    let delivery = 'not_queued';
+    try {
+      delivery = (await deps.db.sys(async (q) => {
+        const t = (await q.query<{ name: string }>('SELECT name FROM tenants WHERE id=$1', [req.tenantId])).rows[0];
+        return queueMessage(q, deps.cfg, deps.now(), { template: 'invitation.organisation', to: req.email.toLowerCase(), secret: token, secretExpiresAt: expires, idempotencyKey: `invitation:${id}`,
+          tenantId: req.tenantId, subjectType: 'invitation', subjectId: id, createdBy: p.userId, params: { organisationName: t?.name ?? null, role: req.role, expiresAt: expires, product: 'operations' } });
+      })).state;
+    } catch (e) { deps.errors.capture(e, { component: 'invitation.message' }); }
     // Production: the token is emailed, never returned. Sandbox returns it so testers can accept.
-    return c.json({ id, expiresAt: expires, ...(deps.cfg.TROPOS_ENV === 'production' ? {} : { token }) }, 201);
+    return c.json({ id, expiresAt: expires, delivery, ...(deps.cfg.TROPOS_ENV === 'production' ? {} : { token }) }, 201);
   });
 
   app.get('/v1/invitations', async (c) => {
@@ -76,7 +88,8 @@ export function registerIdentity(app: Hono<Env>, deps: Deps) {
     if (deps.cfg.AUTH_MODE === 'oidc') {
       const h = c.req.header('authorization');
       if (!h?.startsWith('Bearer ')) throw new ApiError('unauthenticated', 'sign in with the identity provider to accept');
-      const v = await deps.auth.verify(h.slice(7));
+      // C.7.2 (C7-03): a Tropos session token, or an invalid IdP token, is a clear 401, not a server error.
+      const v = await deps.auth.verify(h.slice(7)).catch(() => { throw new ApiError('unauthenticated', 'an identity-provider token is required to accept an invitation (a Tropos session token is not accepted here); sign in with the identity provider again'); });
       authSubject = v.sub;
       // C.4.6: fail closed. A missing email_verified claim counts as verified only where the deployment declares its
       // approved IdP issues verified addresses alone (OIDC_EMAIL_VERIFIED=implied).

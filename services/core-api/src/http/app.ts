@@ -105,7 +105,7 @@ export function createApp(deps: Deps, svc: ChargingService = createChargingServi
   app.use('/v1/*', async (c, next) => {
     const ip = clientIp(c, deps.cfg.TRUSTED_PROXY_HOPS);
     // Credential-presenting endpoints get a strict per-IP limit; refresh/logout use the general limit.
-    const group = ['/v1/auth/session', '/v1/auth/dev-login', '/v1/invitations/accept'].includes(c.req.path) ? 'auth' : 'api';
+    const group = ['/v1/auth/session', '/v1/auth/dev-login', '/v1/invitations/accept', '/v1/transition/invitations/accept'].includes(c.req.path) ? 'auth' : 'api';
     const r = await (group === 'auth' ? authLimiter : limiter)(`${group}:${ip}`);
     c.header('x-ratelimit-remaining', String(r.remaining));
     if (!r.ok) {
@@ -117,8 +117,9 @@ export function createApp(deps: Deps, svc: ChargingService = createChargingServi
   app.use('/v1/*', async (c, next) => {
     const h = c.req.header('authorization');
     c.set('sessionId', null);
-    // Invitation acceptance verifies the (not yet linked) identity-provider token itself.
-    const unlinkedOk = c.req.path === '/v1/invitations/accept';
+    // Invitation acceptance verifies the (not yet linked) identity-provider token itself. C.7.2 (C7-02): the Transition
+    // route was missing here, so with a managed IdP a new institutional user was refused before reaching it.
+    const unlinkedOk = c.req.path === '/v1/invitations/accept' || c.req.path === '/v1/transition/invitations/accept';
     if (h?.startsWith('Bearer ') && !unlinkedOk) {
       const raw = h.slice(7);
       let p;

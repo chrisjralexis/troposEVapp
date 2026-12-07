@@ -90,6 +90,27 @@ export function JobFailures({ client, toast }: ConsoleProps) {
   );
 }
 
+// ── C.7.3: transactional messages (invitations, opt-in operational e-mail) ────────────────────────────────────────
+type Msg = { id: string; template: string; recipient: string; state: string; attempts: number; lastError: string | null; createdAt: string; sentAt: string | null; tenantId: string | null; jurisdiction: string | null };
+const MSG_TEXT: Record<string, string> = { 'invitation.transition': 'Transition invitation', 'invitation.organisation': 'Organisation invitation', 'notification.operational': 'Operational notification' };
+export function MessageDelivery({ client, toast }: ConsoleProps) {
+  const [msgs, reload, err] = useLoad<{ provider: string; counts: Record<string, number>; data: Msg[] }>(client, '/v1/platform/messages');
+  const { busy, run } = useRun(toast, reload);
+  return (
+    <section style={card} aria-labelledby="msg-h">
+      <div id="msg-h" style={h}>Messages</div>
+      <div style={sub}>E-mails Tropos sends (invitations; operational notifications for people who opted in). Addresses are shortened; message text, links and invitation tokens are never shown here.
+        {msgs ? <> Provider: <b>{msgs.provider === 'off' ? 'none configured: nothing is sent' : msgs.provider === 'log' ? 'development log (nothing is sent)' : msgs.provider}</b>.</> : null}</div>
+      {!msgs ? <Loading err={err} /> : (
+        <Table label="Messages" cols={['Created', 'Message', 'To', 'For', 'State', 'Last error', '']} empty="No messages yet."
+          rows={msgs.data.map((m) => [<span style={mono}>{t16(m.createdAt)}</span>, MSG_TEXT[m.template] ?? m.template, <span style={mono}>{m.recipient}</span>, m.jurisdiction ?? m.tenantId ?? '—',
+            <Pill k={m.state === 'sent' || m.state === 'delivered' ? 'done' : m.state === 'queued' ? 'queued' : 'failed'}>{m.state.replace(/_/g, ' ').toUpperCase()}</Pill>, m.lastError ?? '—',
+            m.state === 'queued' ? <button type="button" style={btn} disabled={busy} onClick={() => void run(() => client.request('POST', `/v1/platform/messages/${m.id}/cancel`, {}), 'Message cancelled; its link was erased.')}>Cancel</button> : ''])} />
+      )}
+    </section>
+  );
+}
+
 // ── Charger maintenance: alarm → work order → technician → completion ──────────────────────────────────────────────
 type WO = { id: string; chargerId: string | null; chargerOcppId: string | null; title: string; kind: string; state: string; assigneeUserId: string | null; findings: string | null; completedAt: string | null; createdAt: string };
 const NEXT: Record<string, { to: string; label: string } | null> = { open: { to: 'scheduled', label: 'Schedule' }, scheduled: { to: 'in_progress', label: 'Start work' }, in_progress: { to: 'done', label: 'Close with findings' }, done: null, cancelled: null };

@@ -173,6 +173,11 @@ export function buildHtml() {
       maxClusterRadius: function (z) { return z >= CLUSTER_OFF_ZOOM ? 20 : 48; },
       spiderfyOnMaxZoom: false,
       showCoverageOnHover: false,
+      // C.7 (C7-11): no cluster animation. While it ran, a pin was briefly drawn on both the old and new zoom layers,
+      // so two copies of one station overlapped (an intermittent target-size finding in the WebKit sweep); it also
+      // respects people who prefer reduced motion. The view still changes; it just does not animate.
+      animate: false,
+      animateAddingMarkers: false,
       zoomToBoundsOnClick: true,
       iconCreateFunction: clusterIcon,
     });
@@ -200,7 +205,7 @@ export function buildHtml() {
     var use = mainland.length ? mainland : shown;
     if (!use.length) return;
     map.fitBounds(L.latLngBounds(use.map(function (s) { return [s.lat, s.lng]; })),
-      { padding: [100, 180], maxZoom: 12.4 });
+      { padding: [100, 180], maxZoom: 12.4, animate: false });
   }
 
   // Routes come only from the configured routing service. Without one, or when it

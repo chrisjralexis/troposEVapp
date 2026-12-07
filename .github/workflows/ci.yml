@@ -1,9 +1,12 @@
 name: CI
 
 on:
+  # Pull requests (every stacked feature PR) and main. C.7: feature branches no longer also run on push, which ran
+  # every job twice for each update of a branch with an open PR. Run manually from the Actions tab when needed.
   pull_request:
   push:
-    branches: [main, 'feature/**']
+    branches: [main]
+  workflow_dispatch:
 
 # Least privilege: read-only token; no secrets are used, so pull requests from forks run with nothing to steal.
 # Third-party actions are pinned to full commit SHAs (tag in the comment); update them deliberately.
@@ -168,6 +171,10 @@ jobs:
       - run: npm run e2e:prepare
         env: { CI: '1' }
       - run: npm run test:e2e
+        env: { CI: '1' }
+      # C.7.2: institutional invitation through a managed identity provider (mock OIDC, Core in OIDC mode, BFF).
+      - name: Identity-provider invitation journey (mock OIDC)
+        run: npm run test:e2e:oidc
         env: { CI: '1' }
       - name: One-command demo smoke (start, health, Experience Centre links, clean shutdown)
         run: npm run demo:smoke

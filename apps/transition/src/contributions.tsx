@@ -9,8 +9,8 @@ import type { createTroposClient } from '@tropos/api-client';
 type Client = ReturnType<typeof createTroposClient>;
 type J = { code: string; name: string; agencyId: string; roles: string[] };
 const STATUS_TEXT: Record<string, string> = {
-  published: 'Released', partly_suppressed: 'Released with some months withheld', suppressed: 'Withheld: below the disclosure thresholds',
-  no_data: 'No data for this year', no_consent: 'No organisation has consented to this indicator', withheld_revision: 'Withheld: would reveal a difference from an earlier release',
+  // C.7.1 (C7-06): a year that is not released has one status whatever the cause; the cause itself could disclose data.
+  published: 'Released', partly_suppressed: 'Released with some months withheld', withheld: 'Not released',
 };
 const fmt = (v: number | null, unit: string) => (v == null ? '—' : unit === 'sessions' ? v.toLocaleString('en-GB') : v.toLocaleString('en-GB', { maximumFractionDigits: 3 }));
 const errMsg = (e: unknown) => (e as any)?.status === 503 ? 'Commercial contributions are not enabled in this deployment.' : (e as Error)?.message ?? 'The request failed.';
@@ -31,7 +31,7 @@ function Release({ r }: { r: any }) {
         <p className="sub"><b>Definition:</b> {r.indicator.definition}</p>
         <p className="sub"><b>Scope:</b> {r.indicator.scope} <b>Not for:</b> {r.indicator.notFor}</p>
         <p className="sub"><b>Coverage:</b> {r.coverage.note}</p>
-        <p className="sub"><b>Quality:</b> excluded records {r.quality.excludedRecords ?? r.quality.excludedRecordsBand}. {r.quality.note}</p>
+        <p className="sub"><b>Quality:</b> excluded records {r.quality.excludedRecordsBand ?? '—'}. {r.quality.note}</p>
         <p className="sub"><b>Disclosure control:</b> at least {r.suppression.minRecords} records and {r.suppression.minOrganisations} organisations, no organisation above {Math.round(r.suppression.maxShare * 100)} %; complementary and sticky suppression. {r.suppression.policyStatus}</p>
         <p className="sub"><b>Provenance:</b> {r.provenance.products.join(', ')} · method {r.provenance.methodVersion} · generated {r.provenance.generatedAt.slice(0, 16).replace('T', ' ')} UTC. {r.provenance.basis}</p>
       </details>

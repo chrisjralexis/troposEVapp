@@ -2,7 +2,7 @@
 
 **Status:** nothing is provisioned. No staging or production environment exists, and no provider has been chosen.
 
-**The authoritative step-by-step runbook is [docs/67](../67-deployment-runbook.md).** This page is the developer's map of it. Related documents:
+**The authoritative step-by-step runbook is [docs/67](../67-deployment-runbook.md); REAP's practical staging walkthrough is [docs/78](../78-staging-setup-guide.md) (C.7.6).** This page is the developer's map of them. Related documents:
 - hosting options for the Grenada pilot and regional growth: [docs/59](../59-hosting-architecture.md);
 - container, compose and rollback detail: [docs/42](../42-deployment.md);
 - operations (RPO/RTO, alerts, incidents): [docs/58](../58-operations-runbook.md).

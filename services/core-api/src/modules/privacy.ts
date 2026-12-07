@@ -19,13 +19,14 @@ export const EXPORTS_PER_DAY = 5;
 export const PRIVACY_NOTICE_VERSION = 'tropos-privacy-2026-11-draft';
 
 const DEFAULT_PREFS = { noticeVersion: null as string | null, noticeAcknowledgedAt: null as string | null, productUpdates: false, researchContact: false,
-  notify: { session: true, receipts: true, support: true, fleet: true } };
+  notify: { session: true, receipts: true, support: true, fleet: true, email: false } };
 
 async function prefs(q: Queryable, userId: string) {
   const r = (await q.query<Row>('SELECT * FROM privacy_preferences WHERE user_id=$1', [userId])).rows[0];
   if (!r) return DEFAULT_PREFS;
   return { noticeVersion: (r.notice_version as string) ?? null, noticeAcknowledgedAt: iso(r.notice_acknowledged_at), productUpdates: !!r.product_updates, researchContact: !!r.research_contact,
-    notify: { session: !!r.notify_session, receipts: !!r.notify_receipts, support: !!r.notify_support, fleet: !!r.notify_fleet } };
+    // C.7.3: e-mail copies of operational notifications are opt-in (off by default).
+    notify: { session: !!r.notify_session, receipts: !!r.notify_receipts, support: !!r.notify_support, fleet: !!r.notify_fleet, email: !!r.notify_email } };
 }
 
 /** Everything Tropos holds about one person, as a portable bundle (no other people's data). */
@@ -119,7 +120,7 @@ export function registerPrivacy(app: Hono<Env>, deps: Deps) {
   const PrefsIn = z.object({
     acknowledgeNotice: z.literal(PRIVACY_NOTICE_VERSION).optional(),
     productUpdates: z.boolean().optional(), researchContact: z.boolean().optional(),
-    notify: z.object({ session: z.boolean().optional(), receipts: z.boolean().optional(), support: z.boolean().optional(), fleet: z.boolean().optional() }).optional(),
+    notify: z.object({ session: z.boolean().optional(), receipts: z.boolean().optional(), support: z.boolean().optional(), fleet: z.boolean().optional(), email: z.boolean().optional() }).optional(),
   });
   app.post('/v1/me/privacy', async (c) => {
     const p = requireAuth(c);
@@ -128,11 +129,11 @@ export function registerPrivacy(app: Hono<Env>, deps: Deps) {
       const cur = await prefs(q, p.userId);
       const n = { ...cur.notify, ...(req.notify ?? {}) };
       const now = deps.now().toISOString();
-      await q.query(`INSERT INTO privacy_preferences (user_id, notice_version, notice_acknowledged_at, product_updates, research_contact, notify_session, notify_receipts, notify_support, notify_fleet, updated_at)
-        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+      await q.query(`INSERT INTO privacy_preferences (user_id, notice_version, notice_acknowledged_at, product_updates, research_contact, notify_session, notify_receipts, notify_support, notify_fleet, notify_email, updated_at)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$11,$10)
         ON CONFLICT (user_id) DO UPDATE SET notice_version=EXCLUDED.notice_version, notice_acknowledged_at=EXCLUDED.notice_acknowledged_at, product_updates=EXCLUDED.product_updates,
-          research_contact=EXCLUDED.research_contact, notify_session=EXCLUDED.notify_session, notify_receipts=EXCLUDED.notify_receipts, notify_support=EXCLUDED.notify_support, notify_fleet=EXCLUDED.notify_fleet, updated_at=EXCLUDED.updated_at`,
-        [p.userId, req.acknowledgeNotice ?? cur.noticeVersion, req.acknowledgeNotice ? now : cur.noticeAcknowledgedAt, req.productUpdates ?? cur.productUpdates, req.researchContact ?? cur.researchContact, n.session, n.receipts, n.support, n.fleet, now]);
+          research_contact=EXCLUDED.research_contact, notify_session=EXCLUDED.notify_session, notify_receipts=EXCLUDED.notify_receipts, notify_support=EXCLUDED.notify_support, notify_fleet=EXCLUDED.notify_fleet, notify_email=EXCLUDED.notify_email, updated_at=EXCLUDED.updated_at`,
+        [p.userId, req.acknowledgeNotice ?? cur.noticeVersion, req.acknowledgeNotice ? now : cur.noticeAcknowledgedAt, req.productUpdates ?? cur.productUpdates, req.researchContact ?? cur.researchContact, n.session, n.receipts, n.support, n.fleet, now, n.email]);
       // Auditable: what changed (flags only, no personal content).
       await audit(q, c, { tenantId: null, action: req.acknowledgeNotice ? 'privacy.notice.acknowledged' : 'privacy.preferences.updated', category: 'consent', targetType: 'user', targetId: p.userId,
         detail: { notice: req.acknowledgeNotice ?? null, productUpdates: req.productUpdates, researchContact: req.researchContact, notify: req.notify ?? null } });

@@ -9,7 +9,7 @@ import { Component } from 'react';
 import { Template } from './Template';
 import { navFor, screenTitle } from './model/screens';
 import { failureText, TroposApiError } from '@tropos/api-client';
-import { applyLive, fetchCapabilities, AUTH, clientFor, initAuth, loadLive, rolesFor, signIn, signOut, ROLE_ACCOUNTS, type Live, type LiveExtras, type Role } from './live';
+import { applyLive, fetchCapabilities, AUTH, clientFor, initAuth, loadLive, rolesFor, signIn, signOut, ROLE_ACCOUNTS, welcome, type Live, type LiveExtras, type Role } from './live';
 import { SignIn } from './SignIn';
 import { CoreUnavailable } from './CoreUnavailable';
 import { LatestOnly, afterLoadFailure, liveScreen } from './model/live-state';
@@ -292,6 +292,7 @@ export class OpsApp extends Component<OpsProps, any> {
         const first = allowed.includes(role as Role) ? role : allowed[0]!;
         this.setState({ authChecked: true, authRequired: false, allowedRoles: allowed, role: first, view: this.navFor(first)[0][0] });
         this.loadRole(first);
+        if (welcome) this.toast(welcome);
         return;
       }
       this.setState({ authChecked: true });

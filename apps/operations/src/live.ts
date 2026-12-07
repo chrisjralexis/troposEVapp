@@ -15,7 +15,7 @@ import { ageLabel, caseRef, caseSla, disputeCounts, evidenceText, refundAmountMi
 import { consolePeriods, lastLocalDays, localDayOf } from './model/periods';
 import { ROLE_CAPABILITY, rolesFor, tenantForRole } from './model/roles';
 export { ROLE_OF, ROLE_CAPABILITY, rolesFor } from './model/roles';
-import { beginSignIn, completeSignIn, createBffSessionHolder, createTroposClient, TroposApiError, type KeyValueStore, type OidcSettings } from '@tropos/api-client';
+import { beginBffSignIn, completeBffSignIn, createBffSessionHolder, createTroposClient, TroposApiError, type KeyValueStore, type OidcSettings } from '@tropos/api-client';
 
 export type Role = 'fleet' | 'operator' | 'orgrole' | 'ministry' | 'host' | 'admin' | 'driver' | 'energy';
 
@@ -57,6 +57,8 @@ export let AUTH: AuthInfo = { profile: 'demo', mode: 'dev', oidc: null, notice: 
 const holder = createBffSessionHolder('');
 
 /** Read /v1/meta; finish an OIDC redirect if we are on /auth/callback. Returns whether a person must sign in. */
+/** A message to show once after an invitation was accepted during sign-in (C.7.5). */
+export let welcome = '';
 export async function initAuth(): Promise<{ signInRequired: boolean; error?: string }> {
   const meta: any = await createTroposClient({ baseUrl: API }).meta();
   const oidc = meta.authMode === 'oidc' && meta.auth?.issuer && meta.auth?.clientId
@@ -66,14 +68,17 @@ export async function initAuth(): Promise<{ signInRequired: boolean; error?: str
   if (!oidc) return { signInRequired: true, error: 'Sign-in is not configured (OIDC_CLIENT_ID missing on the API).' };
   if (location.pathname === '/auth/callback') {
     try {
-      const idToken = await completeSignIn(oidc, location.href, webStore);
-      await holder.start(idToken);
+      // C.7.2: the web server exchanges the code and starts the session (the page's CSP never reaches the IdP).
+      const r = await completeBffSignIn(location.href, webStore);
+      holder.adopt(r.accessToken);
+      // C.7.5: an organisation invitation accepted during this sign-in.
+      if (r.invitation) { try { sessionStorage.removeItem('tropos.ops.invite'); } catch { /* */ } welcome = `Invitation accepted: you are now ${r.invitation.role?.replace(/_/g, ' ')}.`; }
     } catch (e) { history.replaceState(null, '', '/'); return { signInRequired: true, error: e instanceof Error ? e.message : 'Sign-in failed' }; }
     history.replaceState(null, '', '/');
   }
   return { signInRequired: !(await holder.accessToken()) };
 }
-export async function signIn() { if (AUTH.oidc) location.assign(await beginSignIn(AUTH.oidc, webStore)); }
+export async function signIn() { if (AUTH.oidc) location.assign(await beginBffSignIn(webStore, { redirectUri: AUTH.oidc.redirectUri })); }
 export async function signOut() {
   if (AUTH.mode === 'oidc') await holder.clear(); // revokes at Core and clears the cookie
   tokens.clear(); saveTokens();

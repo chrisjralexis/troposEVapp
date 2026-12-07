@@ -141,7 +141,7 @@ export function Template({ v }: { v: V }) {
                 Sites
               </h2>
               <div style={{ "background": "#fff", "border": "1px solid #E4E2DD", "borderRadius": "14px", "overflow": "hidden" }}>
-                <div style={{ "overflowX": "auto" }}>
+                <div className="en-scroll" tabIndex={0} role="region" aria-label="Portfolio sites table (scrolls sideways on small screens)" style={{ "overflowX": "auto" }}>
                   <table style={{ "width": "100%", "borderCollapse": "collapse", "minWidth": "980px", "fontVariantNumeric": "tabular-nums" }}>
                     <thead>
                       <tr>

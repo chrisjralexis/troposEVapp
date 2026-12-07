@@ -2,6 +2,7 @@
 // QR scanning, receipt documents, and crash-report intake from the mobile/web apps.
 import { effectivePaymentStatusSql } from '../services/payments';
 import type { Hono } from 'hono';
+import { queueMessage } from '../services/messages';
 import { z } from 'zod';
 import { createHash } from 'node:crypto';
 import { formatMoney, money, type CurrencyCode } from '@tropos/shared';
@@ -17,12 +18,21 @@ export type NotificationKind = 'session' | 'receipts' | 'support' | 'fleet' | 's
 const PREF_COL: Record<NotificationKind, string | null> = { session: 'notify_session', receipts: 'notify_receipts', support: 'notify_support', fleet: 'notify_fleet', system: null };
 
 /** Record an in-app notification (respecting the person's preferences) and queue push delivery. */
-export async function notify(deps: Pick<Deps, 'jobs' | 'now' | 'db' | 'errors'>, n: { userId: string | null | undefined; tenantId?: string | null; kind: NotificationKind; title: string; body: string; refType?: string; refId?: string }) {
+export async function notify(deps: Pick<Deps, 'jobs' | 'now' | 'db' | 'errors'> & { cfg?: Deps['cfg'] }, n: { userId: string | null | undefined; tenantId?: string | null; kind: NotificationKind; title: string; body: string; refType?: string; refId?: string; email?: { product: 'operations' | 'energy' | 'transition' } }) {
   if (!n.userId) return null;
   // Called AFTER the business transaction commits (so a rolled-back action never notifies), via the
   // privileged path because the recipient is usually not the acting user. Failures never break the action.
   try {
-    const r = await deps.db.sys((q) => writeNotification(q, deps, { ...n, userId: n.userId! }));
+    const r = await deps.db.sys(async (q) => {
+      const w = await writeNotification(q, deps, { ...n, userId: n.userId! });
+      // C.7.3: operational e-mail, only for notifications a caller marks as suitable AND only if the person opted in.
+      if (w && n.email && deps.cfg) {
+        const u = (await q.query<Row>(`SELECT u.email, coalesce(pp.notify_email, false) AS email_on FROM users u LEFT JOIN privacy_preferences pp ON pp.user_id=u.id WHERE u.id=$1 AND u.disabled_at IS NULL`, [n.userId])).rows[0];
+        if (u?.email_on === true && u.email) await queueMessage(q, deps.cfg, deps.now(), { template: 'notification.operational', to: String(u.email), idempotencyKey: `notification:${w.id}`, tenantId: n.tenantId ?? null,
+          subjectType: 'notification', subjectId: w.id, params: { title: n.title.slice(0, 120), body: n.body.slice(0, 500), product: n.email.product } });
+      }
+      return w;
+    });
     if (r?.push) await deps.jobs.enqueue('notify.push', { notificationId: r.id }, { dedupeKey: `push:${r.id}` });
     return r?.id ?? null;
   }

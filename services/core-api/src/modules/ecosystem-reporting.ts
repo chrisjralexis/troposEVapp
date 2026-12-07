@@ -11,7 +11,7 @@
 //  • What leaves this module: aggregates by period with small-count (records and organisations) and secondary
 //    suppression, a coverage statement and provenance. Never organisation names or ids, sites, sessions, drivers,
 //    vehicles, customers or money. The tables have no grant to the application role (migration 0046).
-import type { Hono } from 'hono';
+import type { Context, Hono } from 'hono';
 import { z } from 'zod';
 import { CONTRIBUTION_INDICATORS, CONTRIBUTION_MAX_SHARE, CONTRIBUTION_METHOD_VERSION, CONTRIBUTION_MIN_ORGANISATIONS, CONTRIBUTION_MIN_RECORDS, CONTRIBUTION_RULES, contributionIndicator, localPeriod,
   type ContributionIndicator } from '@tropos/shared';
@@ -21,7 +21,7 @@ import { ApiError, notFound } from '../http/errors';
 import type { Principal } from '../auth/principal';
 import type { Queryable } from '../db/db';
 import { CapabilityDisabledError } from '../integrations/disabled';
-import { decideRelease, ledgerEntry, type Cell, type DisclosurePolicy, type LedgerEntry, type ReleaseStatus } from '../services/disclosure';
+import { decideRelease, ledgerEntry, type Cell, type DisclosurePolicy, type LedgerEntry, type ReleaseStatus, type Snapshot } from '../services/disclosure';
 
 type Row = Record<string, unknown>;
 type TrRole = 'viewer' | 'contributor' | 'reviewer' | 'publisher';
@@ -35,13 +35,13 @@ export const CONTRIBUTION_POLICY: DisclosurePolicy = { minRecords: CONTRIBUTION_
 export interface ContributionResult {
   indicator: Omit<ContributionIndicator, 'record'> & { record: string };
   jurisdiction: string; period: string; timezone: string;
-  status: ReleaseStatus | 'no_consent';
+  status: 'published' | 'partly_suppressed' | 'withheld';
   total: Cell & { organisations: number | null };
   cells: Cell[];
   reasons: string[];
   coverage: { consentingOrganisationsWithData: number | null; note: string };
-  quality: { excludedRecords: number | null; excludedRecordsBand: string; note: string };
-  suppression: { minRecords: number; minOrganisations: number; maxShare: number; secondary: true; sticky: true; suppressedCells: number; policyStatus: string };
+  quality: { excludedRecords: null; excludedRecordsBand: string | null; note: string };
+  suppression: { minRecords: number; minOrganisations: number; maxShare: number; revisions: string; secondary: true; sticky: true; suppressedCells: number; policyStatus: string };
   synthetic: boolean;
   provenance: { products: string[]; methodVersion: string; generatedAt: string; basis: string };
 }
@@ -76,7 +76,7 @@ async function units(q: Queryable, o: { code: string; indicator: ContributionInd
 }
 
 /** Compute the release for one year grid, checked against every earlier release of that grid (`ledger`). */
-export async function computeContribution(q: Queryable, o: { code: string; indicator: ContributionIndicator; period: string; demonstration: boolean; consenting: string[]; now: Date; ledger?: LedgerEntry[] }): Promise<ContributionResult> {
+export async function computeContribution(q: Queryable, o: { code: string; indicator: ContributionIndicator; period: string; demonstration: boolean; consenting: string[]; now: Date; ledger?: LedgerEntry[]; linked?: LedgerEntry[]; policy?: DisclosurePolicy }): Promise<ContributionResult> {
   const tz = String((await q.query<Row>('SELECT timezone FROM territories WHERE code=$1', [o.code])).rows[0]?.timezone ?? 'UTC');
   const year = YEAR.safeParse(o.period);
   const p = year.success ? localPeriod(o.period, tz) : null;
@@ -87,27 +87,39 @@ export async function computeContribution(q: Queryable, o: { code: string; indic
   const sessions = o.indicator.unit === 'sessions';
   const round = (v: number) => (sessions ? Math.round(v) : Math.round(v * 1000) / 1000);
   const rel = decideRelease(mine.filter((r) => r.n > 0).map((r) => ({ m: r.m, t: r.t, key: r.key, n: r.n, value: sessions ? r.n : r.mwh })), months,
-    { policy: CONTRIBUTION_POLICY, distinctKeys: o.indicator.record === 'site', ledger: o.ledger ?? [], round });
+    { policy: o.policy ?? CONTRIBUTION_POLICY, distinctKeys: o.indicator.record === 'site', ledger: o.ledger ?? [], linked: o.linked ?? [], round });
   const bad = mine.reduce((s, r) => s + r.bad, 0);
   const { record, ...ind } = o.indicator;
   const released = rel.total.status === 'published';
+  // C.7.1 (C7-06): everything in the response is disclosure-controlled, not just the figures.
+  //  • Not released, for whatever reason (no consent, no data, small, dominated, revision): one status, one generic
+  //    reason, every cell 'suppressed'. Distinct reasons or a no-data/suppressed pattern would tell the institution which
+  //    months a few organisations were active in, or that an organisation's consent or data changed.
+  //  • Excluded records: a band only ('0', '1–4', '5+'), only with a released total, and only if it matches every earlier
+  //    release of the year (otherwise it would difference); never an exact count.
+  const band = bad === 0 ? '0' : bad < CONTRIBUTION_MIN_RECORDS ? `1–${CONTRIBUTION_MIN_RECORDS - 1}` : `${CONTRIBUTION_MIN_RECORDS}+`;
+  const bandShown = released && (o.ledger ?? []).every((L) => !L.total || (L as LedgerEntry & { band?: string }).band === undefined || (L as LedgerEntry & { band?: string }).band === band);
+  const internal: ReleaseStatus | 'no_consent' = o.consenting.length === 0 ? 'no_consent' : rel.status;
+  const out = released
+    ? { status: rel.status as ContributionResult['status'], total: rel.total, cells: rel.cells, reasons: rel.reasons }
+    : { status: 'withheld' as const, total: { period: 'total', value: null, records: null, status: 'suppressed' as const, organisations: null }, reasons: [WITHHELD_REASON],
+      cells: rel.cells.map((c) => ({ period: c.period, value: null, records: null, status: 'suppressed' as const })) };
   return {
     indicator: { ...ind, record: record === 'session' ? 'charging session' : 'monitored site' },
-    jurisdiction: o.code, period: o.period, timezone: tz,
-    status: o.consenting.length === 0 ? 'no_consent' : rel.status, total: rel.total, cells: rel.cells, reasons: rel.reasons,
+    jurisdiction: o.code, period: o.period, timezone: tz, ...out,
     // Coverage is stated only for released figures, and only for consenting organisations: how many other organisations
     // hold data (and whether any exist) is not disclosed.
     coverage: { consentingOrganisationsWithData: released ? rel.total.organisations : null,
       note: 'Consenting organisations only. Tropos does not state how many other organisations hold data, does not know the jurisdiction\'s total, and never scales figures up.' },
-    quality: { excludedRecords: released && (bad === 0 || bad >= CONTRIBUTION_MIN_RECORDS) ? bad : null, excludedRecordsBand: bad === 0 ? '0' : bad < CONTRIBUTION_MIN_RECORDS ? `1–${CONTRIBUTION_MIN_RECORDS - 1}` : `${CONTRIBUTION_MIN_RECORDS}+`,
-      note: o.indicator.product === 'operations' ? 'Sessions without both meter readings are excluded and counted, never estimated.' : 'Missing and suspect intervals are excluded and counted, never filled.' },
-    suppression: { ...CONTRIBUTION_POLICY, secondary: true, sticky: true, suppressedCells: rel.cells.filter((c) => c.status === 'suppressed').length,
+    quality: { excludedRecords: null, excludedRecordsBand: bandShown ? band : null,
+      note: (o.indicator.product === 'operations' ? 'Sessions without both meter readings are excluded, never estimated.' : 'Missing and suspect intervals are excluded, never filled.') + ' Only a band is given, and only when it cannot be compared with an earlier release.' },
+    suppression: { ...CONTRIBUTION_POLICY, revisions: (o.policy ?? CONTRIBUTION_POLICY).revisions ?? 'frozen', secondary: true, sticky: true, suppressedCells: out.cells.filter((c) => c.status === 'suppressed').length,
       policyStatus: 'Demonstration defaults, not an approved statistical disclosure policy (DEC-C5-01).' },
     synthetic: o.demonstration,
     provenance: { products: [o.indicator.product === 'operations' ? 'Tropos Operations (public charging sessions)' : 'Tropos Energy (monitoring intervals)'], methodVersion: CONTRIBUTION_METHOD_VERSION, generatedAt: o.now.toISOString(),
       basis: o.demonstration ? 'SYNTHETIC demonstration records only (demonstration jurisdiction).' : 'Recorded data of consenting organisations; synthetic records are always excluded.' },
     // Kept for the ledger only; stripped before any response (see `publicView`).
-    ...({ _orgs: rel.orgs } as object),
+    ...({ _orgs: rel.orgs, _snapshot: rel.snapshot, _status: internal, _band: band, _reasons: rel.reasons } as object),
   };
 }
 
@@ -116,9 +128,15 @@ async function ledgerOf(q: Queryable, code: string, indicator: string, year: str
   return (await q.query<Row>('SELECT orgs, release FROM ecosystem_release_ledger WHERE jurisdiction=$1 AND indicator=$2 AND year=$3 ORDER BY id', [code, indicator, year])).rows
     .map((r) => ({ ...(typeof r.release === 'string' ? JSON.parse(r.release) : r.release), orgs: r.orgs as string[] }));
 }
-const publicView = (r: ContributionResult) => { const { _orgs: _o, ...rest } = r as ContributionResult & { _orgs?: string[] }; return rest as ContributionResult; };
+const publicView = (r: ContributionResult) => { const { _orgs: _o, _snapshot: _s, _status: _st, _band: _b, _reasons: _r, ...rest } = r as ContributionResult & Record<string, unknown>; return rest as ContributionResult; };
+type Internal = { _orgs: string[]; _snapshot: Snapshot; _status: string; _band: string; _reasons: string[] };
+/** The one reason given whenever a year is not released (C7-06: the specific cause is recorded for audit only). */
+export const WITHHELD_REASON = 'Not released. Either there is not enough consenting data to release this year safely, or releasing it now would reveal a change attributable to a few organisations. Tropos does not say which, because the reason itself could disclose it.';
+/** Indicators over the same records (C7-06): their record counts are the same statistic. */
+const linkedOf = (id: string) => { const i = contributionIndicator(id)!; return CONTRIBUTION_INDICATORS.filter((x) => x.id !== id && x.product === i.product && x.record === i.record).map((x) => x.id); };
 
 export function registerEcosystemReporting(app: Hono<Env>, deps: Deps) {
+  const policy = (): DisclosurePolicy => ({ ...CONTRIBUTION_POLICY, revisions: deps.cfg.CONTRIBUTION_REVISIONS ?? 'frozen' });
   const enabled = () => { if (deps.cfg.CROSS_PRODUCT_REPORTING !== 'on') throw new CapabilityDisabledError('cross_product_reporting'); };
   const isOrgAdmin = (p: Principal, tenantId: string) => p.memberships.some((m) => m.tenantId === tenantId && m.role === 'org_admin');
   async function rolesIn(p: Principal, code: string): Promise<Set<TrRole>> {
@@ -137,6 +155,34 @@ export function registerEcosystemReporting(app: Hono<Env>, deps: Deps) {
     q.query<Row>(`SELECT c.id, c.tenant_id FROM ecosystem_consents c JOIN tenants t ON t.id=c.tenant_id
       WHERE c.jurisdiction=$1 AND c.indicator=$2 AND c.revoked_at IS NULL AND (c.expires_at IS NULL OR c.expires_at > $3) AND t.territory=$1
       ORDER BY c.id${lock ? ' FOR SHARE OF c' : ''}`, [code, indicator, deps.now().toISOString()]);
+
+  /** C.7.1 (C7-05): an open contribution (submitted or reviewed) may only advance, or be read, while EVERY consent it
+   *  relied on is still active. Lapsed ones are withdrawn here, with a system event saying whether consent expired or was
+   *  revoked. Consents are locked FOR SHARE before the contribution (the order revocation uses), so a concurrent
+   *  revocation waits for this transaction, or this transaction sees it. Re-granting consent creates a new consent and
+   *  never revives a withdrawn contribution. Accepted and returned contributions are not changed (their history is
+   *  immutable; what an institution does with an accepted contribution after consent ends is DEC-C7-03). */
+  async function withdrawLapsed(q: Queryable, c: Context<Env>, by: { jurisdiction?: string; id?: string }) {
+    const now = deps.now().toISOString();
+    const open = (await q.query<Row>(`SELECT k.id, k.state, k.consent_ids FROM ecosystem_contributions k
+      WHERE k.state IN ('submitted','reviewed') AND ($1::text IS NULL OR k.jurisdiction=$1) AND ($2::text IS NULL OR k.id=$2) ORDER BY k.id`, [by.jurisdiction ?? null, by.id ?? null])).rows;
+    const out: string[] = [];
+    for (const k of open) {
+      const cs = (await q.query<Row>(`SELECT id, revoked_at, expires_at FROM ecosystem_consents WHERE id = ANY($1::bigint[]) ORDER BY id FOR SHARE`, [k.consent_ids])).rows;
+      const lapsed = cs.filter((c) => c.revoked_at != null || (c.expires_at != null && iso(c.expires_at)! <= now));
+      if (!lapsed.length) continue;
+      const expired = lapsed.some((c) => c.expires_at != null && iso(c.expires_at)! <= now && (c.revoked_at == null || iso(c.revoked_at) === iso(c.expires_at)));
+      const upd = (await q.query<Row>(`UPDATE ecosystem_contributions SET state='withdrawn', updated_at=$2 WHERE id=$1 AND state=$3 RETURNING id`, [k.id, now, k.state])).rows;
+      if (!upd.length) continue;
+      const note = expired ? 'a contributing organisation\'s consent expired' : 'a contributing organisation revoked its consent';
+      await q.query(`INSERT INTO ecosystem_contribution_events (contribution_id,from_state,to_state,actor_user_id,actor_role,note,at) VALUES ($1,$2,'withdrawn',NULL,'system',$3,$4)`, [k.id, k.state, note, now]);
+      await audit(q, c, { tenantId: null, action: 'ecosystem.contribution.withdrawn', category: 'data_access', targetType: 'ecosystem_contribution', targetId: String(k.id), detail: { reason: expired ? 'consent_expired' : 'consent_revoked' } });
+      out.push(String(k.id));
+    }
+    return out;
+  }
+  /** Whether any consent an (accepted or returned) contribution relied on has ended since. Stated, never acted on. */
+  const consentEnded = async (q: Queryable, ids: unknown) => !!(await q.query<Row>(`SELECT 1 FROM ecosystem_consents WHERE id = ANY($1::bigint[]) AND (revoked_at IS NOT NULL OR (expires_at IS NOT NULL AND expires_at <= $2)) LIMIT 1`, [ids, deps.now().toISOString()])).rows[0];
 
   // ── Commercial side: consent ──
   const ConsentIn = z.object({ tenantId: z.string().regex(/^ten_[a-z0-9_]+$/), jurisdiction: CODE, indicator: INDICATOR });
@@ -251,18 +297,21 @@ export function registerEcosystemReporting(app: Hono<Env>, deps: Deps) {
     if (!j) throw notFound('jurisdiction');
     if (j.demonstration && deps.cfg.REPORTS_INCLUDE_SYNTHETIC !== 'on') throw new ApiError('conflict', 'demonstration jurisdictions hold synthetic data only, which this environment does not report');
     return deps.db.sys(async (q) => {
-      await q.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`tropos.contrib:${code}:${req.indicator}:${req.period}`]);
+      // One lock for the indicator and its linked indicators, so linked releases are also serialised.
+      await q.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`tropos.contrib:${code}:${[req.indicator, ...linkedOf(req.indicator)].sort().join('+')}:${req.period}`]);
       const consents = (await activeConsents(q, code, req.indicator, true)).rows;
       const ledger = await ledgerOf(q, code, req.indicator, req.period);
-      const result = await computeContribution(q, { code, indicator: contributionIndicator(req.indicator)!, period: req.period, demonstration: !!j.demonstration, consenting: consents.map((x) => String(x.tenant_id)), now: deps.now(), ledger });
+      const linked = (await Promise.all(linkedOf(req.indicator).map((x) => ledgerOf(q, code, x, req.period)))).flat();
+      const result = await computeContribution(q, { code, indicator: contributionIndicator(req.indicator)!, period: req.period, demonstration: !!j.demonstration, consenting: consents.map((x) => String(x.tenant_id)), now: deps.now(), ledger, linked, policy: policy() });
       const shown = publicView(result);
-      const stored = store && !['no_consent', 'no_data', 'suppressed', 'withheld_revision'].includes(result.status) ? await store(q, shown, consents.map((x) => num(x.id)), !!j.demonstration) : null;
+      const stored = store && result.status !== 'withheld' ? await store(q, shown, consents.map((x) => num(x.id)), !!j.demonstration) : null;
       if (result.total.status === 'published' && (kind === 'preview' || stored)) {
-        const e = ledgerEntry({ status: result.status as ReleaseStatus, total: result.total, cells: result.cells, reasons: result.reasons, orgs: (result as unknown as { _orgs: string[] })._orgs });
+        const x = result as unknown as Internal;
+        const e = ledgerEntry({ status: x._status as ReleaseStatus, total: result.total, cells: result.cells, reasons: result.reasons, orgs: x._orgs, snapshot: x._snapshot });
         await q.query(`INSERT INTO ecosystem_release_ledger (jurisdiction,indicator,year,kind,orgs,release,actor_user_id,created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
-          [code, req.indicator, req.period, kind, e.orgs, JSON.stringify({ total: e.total, cells: e.cells, hidden: e.hidden }), p.userId, deps.now().toISOString()]);
+          [code, req.indicator, req.period, kind, e.orgs, JSON.stringify({ total: e.total, cells: e.cells, hidden: e.hidden, snapshot: e.snapshot, band: x._band, mode: policy().revisions }), p.userId, deps.now().toISOString()]);
       }
-      return { result: shown, stored };
+      return { result: shown, stored, internal: { status: (result as unknown as Internal)._status, reasons: (result as unknown as Internal)._reasons } };
     });
   }
 
@@ -272,8 +321,9 @@ export function registerEcosystemReporting(app: Hono<Env>, deps: Deps) {
     const code = CODE.parse(c.req.param('code'));
     if (!(await rolesIn(p, code)).has('contributor')) throw new ApiError('forbidden', 'the contributor role is required for this jurisdiction');
     const req = await body(c, Prep);
-    const { result } = await release(p, code, req, 'preview');
-    await deps.db.sys((q) => audit(q, c, { tenantId: null, action: 'ecosystem.contribution.previewed', category: 'data_access', targetType: 'jurisdiction', targetId: code, detail: { indicator: req.indicator, period: req.period, status: result.status } }));
+    const { result, internal } = await release(p, code, req, 'preview');
+    // The specific cause is kept in the audit trail (platform administrators only), never in the institution's response.
+    await deps.db.sys((q) => audit(q, c, { tenantId: null, action: 'ecosystem.contribution.previewed', category: 'data_access', targetType: 'jurisdiction', targetId: code, detail: { indicator: req.indicator, period: req.period, status: result.status, cause: internal.status } }));
     return c.json({ ...result, stored: false, note: 'Preview only: no contribution was stored, but the figures shown are recorded as released (they constrain later releases of this year). Submitting hands it to this jurisdiction\'s reviewers; Tropos never publishes it.' });
   });
 
@@ -297,7 +347,7 @@ export function registerEcosystemReporting(app: Hono<Env>, deps: Deps) {
       await audit(q, c, { tenantId: null, action: 'ecosystem.contribution.submitted', category: 'data_access', targetType: 'ecosystem_contribution', targetId: id, detail: { jurisdiction: code, indicator: req.indicator, period: req.period, status: r.status } });
       return { id, version: num(prev?.v) + 1 };
     }).catch((e) => { if ((e as { code?: string }).code === '23505') throw new ApiError('conflict', 'a contribution for this indicator and year is already under review'); throw e; });
-    if (!stored) throw new ApiError('unprocessable', `nothing to contribute (${result.status.replace(/_/g, ' ')}); nothing was stored`, { status: result.status, reasons: result.reasons });
+    if (!stored) throw new ApiError('unprocessable', 'nothing to contribute: the year is not released; nothing was stored', { status: result.status, reasons: result.reasons });
     return c.json({ ...stored, state: 'submitted', status: result.status }, 201);
   });
 
@@ -306,7 +356,7 @@ export function registerEcosystemReporting(app: Hono<Env>, deps: Deps) {
     const p = requireAuth(c);
     const code = CODE.parse(c.req.param('code'));
     staff(await rolesIn(p, code));
-    const rows = (await deps.db.sys((q) => q.query<Row>('SELECT * FROM ecosystem_contributions WHERE jurisdiction=$1 ORDER BY created_at DESC LIMIT 200', [code]))).rows;
+    const rows = (await deps.db.sys(async (q) => { await withdrawLapsed(q, c, { jurisdiction: code }); return q.query<Row>('SELECT * FROM ecosystem_contributions WHERE jurisdiction=$1 ORDER BY created_at DESC LIMIT 200', [code]); })).rows;
     return c.json({ data: rows.map(dto) });
   });
 
@@ -319,11 +369,21 @@ export function registerEcosystemReporting(app: Hono<Env>, deps: Deps) {
   app.get('/v1/transition/contributions/:id', async (c) => {
     enabled();
     const p = requireAuth(c);
-    const { r, roles } = await load(p, c.req.param('id'));
+    const { r: r0, roles } = await load(p, c.req.param('id'));
     staff(roles);
-    const ev = (await deps.db.sys((q) => q.query<Row>('SELECT from_state, to_state, actor_user_id, actor_role, note, at FROM ecosystem_contribution_events WHERE contribution_id=$1 ORDER BY id', [r.id]))).rows;
+    const { r, ev, ended } = await deps.db.sys(async (q) => {
+      await withdrawLapsed(q, c, { id: String(r0.id) });
+      const r = (await q.query<Row>('SELECT * FROM ecosystem_contributions WHERE id=$1', [r0.id])).rows[0]!;
+      return { r, ended: await consentEnded(q, r.consent_ids),
+        ev: (await q.query<Row>('SELECT from_state, to_state, actor_user_id, actor_role, note, at FROM ecosystem_contribution_events WHERE contribution_id=$1 ORDER BY id', [r.id])).rows };
+    });
     const payload = typeof r.payload === 'string' ? JSON.parse(r.payload) : r.payload;
-    return c.json({ ...dto(r), contribution: payload, history: ev.map((e) => ({ from: e.from_state, to: e.to_state, role: e.actor_role, actorIsYou: e.actor_user_id === p.userId, note: e.note, at: iso(e.at) })) });
+    // C.7.1 (C7-05): once a relied-on consent has ended, the figures of a withdrawn or returned contribution are no longer
+    // shown. An accepted contribution keeps its figures (immutable history) and says that consent has since ended.
+    const hide = r.state === 'withdrawn' || (r.state === 'returned' && ended);
+    return c.json({ ...dto(r), contribution: hide ? null : payload, ...(hide ? { figuresWithheld: 'A contributing organisation\'s consent has ended; the figures are no longer shown.' } : {}),
+      consentEndedSinceAcceptance: r.state === 'accepted' ? ended : undefined,
+      history: ev.map((e) => ({ from: e.from_state, to: e.to_state, role: e.actor_role, actorIsYou: e.actor_user_id === p.userId, note: e.note, at: iso(e.at) })) });
   });
 
   const Decide = z.object({ action: z.enum(['review', 'return', 'accept']), note: z.string().max(1000).optional() });
@@ -340,13 +400,17 @@ export function registerEcosystemReporting(app: Hono<Env>, deps: Deps) {
     if (!(rule.from as readonly string[]).includes(String(r.state))) throw new ApiError('conflict', `a ${r.state} contribution cannot be ${req.action === 'accept' ? 'accepted' : req.action === 'review' ? 'reviewed' : 'returned'}`);
     if (req.action === 'return' && !req.note) throw new ApiError('unprocessable', 'say why it is returned');
     const now = deps.now().toISOString();
-    await deps.db.sys(async (q) => {
+    const lapsed = await deps.db.sys(async (q) => {
+      // C.7.1 (C7-05): consents are revalidated (and locked) in the same transaction as the decision.
+      if ((await withdrawLapsed(q, c, { id: String(r.id) })).length) return true;
       const upd = await q.query(`UPDATE ecosystem_contributions SET state=$2, updated_at=$3, reviewed_by=CASE WHEN $4='review' THEN $5 ELSE reviewed_by END, accepted_by=CASE WHEN $4='accept' THEN $5 ELSE accepted_by END
         WHERE id=$1 AND state=$6 RETURNING id`, [r.id, rule.to, now, req.action, p.userId, r.state]);
       if (!upd.rows.length) throw new ApiError('conflict', 'the contribution changed meanwhile; reload it');
       await q.query(`INSERT INTO ecosystem_contribution_events (contribution_id,from_state,to_state,actor_user_id,actor_role,note,at) VALUES ($1,$2,$3,$4,$5,$6,$7)`, [r.id, r.state, rule.to, p.userId, role, req.note ?? null, now]);
       await audit(q, c, { tenantId: null, action: `ecosystem.contribution.${rule.to}`, category: 'data_access', targetType: 'ecosystem_contribution', targetId: String(r.id), detail: { jurisdiction: r.jurisdiction, role } });
+      return false;
     }).catch((e) => { if ((e as { code?: string }).code === '23514') throw new ApiError('forbidden', 'separation of duties'); throw e; });
+    if (lapsed) throw new ApiError('conflict', 'a contributing organisation\'s consent has ended; the contribution was withdrawn and cannot be decided. A new contribution can be prepared.');
     return c.json({ id: r.id, state: rule.to, publishedByTropos: false });
   });
 }

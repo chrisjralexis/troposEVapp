@@ -8,6 +8,7 @@ const round = (v: number) => Math.round(v * 1000) / 1000;
 /** Sessions: `n` sessions of organisation t in month m (value = n). */
 const s = (m: number, t: string, n: number): Unit => ({ m: MONTHS[m - 1]!, t, key: 's', n, value: n });
 const run = (u: Unit[], ledger = [] as ReturnType<typeof ledgerEntry>[], distinctKeys = false) => decideRelease(u, MONTHS, { policy: P, distinctKeys, ledger, round });
+const runA = (u: Unit[], ledger = [] as ReturnType<typeof ledgerEntry>[], distinctKeys = false) => decideRelease(u, MONTHS, { policy: { ...P, revisions: 'assessed' }, distinctKeys, ledger, round });
 const shown = (r: ReturnType<typeof run>) => r.cells.filter((c) => c.value != null).reduce((a, c) => a + c.value!, 0);
 
 describe('disclosure control (C.6.0)', () => {
@@ -65,14 +66,16 @@ describe('disclosure control (C.6.0)', () => {
     expect(run(base.filter((x) => x.t !== 'd'), L).status).toBe('withheld_revision');
     // One organisation joins.
     expect(run([...base, s(10, 'e', 30), s(11, 'e', 30)], L).status).toBe('withheld_revision');
-    // Three organisations join at once: the difference is itself a group of three.
-    expect(run([...base, ...['e', 'f', 'g'].flatMap((t) => [s(10, t, 10), s(11, t, 10)])], L).status).not.toBe('withheld_revision');
     // Two late sessions: the total moves by 2.
     expect(run([...base, s(11, 'a', 2)], L).status).toBe('withheld_revision');
-    // Five or more new sessions: released; a month whose value moved by fewer than 5 records is hidden.
-    const r = run([...base, s(10, 'a', 3), s(11, 'b', 3)], L);
-    expect(r.status).toBe('partly_suppressed');
-    expect(r.cells.filter((c) => c.status === 'suppressed').map((c) => c.period)).toEqual(['2026-10', '2026-11']);
+    // C.7.1 (C7-01): C.6 released this one: six new sessions, but all from two organisations. Now withheld in both modes.
+    expect(run([...base, s(10, 'a', 3), s(11, 'b', 3)], L).status).toBe('withheld_revision');
+    expect(runA([...base, s(10, 'a', 3), s(11, 'b', 3)], L).status).toBe('withheld_revision');
+    // Frozen (default): even a large, broad change is withheld once the year has been released; a repeat is not.
+    expect(run([...base, ...['e', 'f', 'g'].flatMap((t) => [s(10, t, 10), s(11, t, 10)])], L).status).toBe('withheld_revision');
+    expect(run(base, L)).toMatchObject({ status: 'published', total: first.total });
+    // Assessed: three organisations joining at once, evenly, is a safe change.
+    expect(runA([...base, ...['e', 'f', 'g'].flatMap((t) => [s(10, t, 10), s(11, t, 10)])], L).status).toBe('published');
   });
 
   it('no data and nothing to release are distinct, and nothing is zero-filled', () => {

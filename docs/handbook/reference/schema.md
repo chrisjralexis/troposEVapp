@@ -7,7 +7,7 @@
 
 **Row-level security (RLS):** every request transaction switches to the non-owner role `tropos_app` (`SET LOCAL ROLE`) with the caller's tenant list and user id set (services/core-api/src/db/db.ts); the owner role is used for migrations and the reviewed `db.sys()` paths. "RLS" below lists each table's policies; tables without RLS hold no customer data or are reachable only through reviewed privileged paths (docs/security/privileged-paths.json).
 
-**Tables:** 100. **Migrations:** 48.
+**Tables:** 101. **Migrations:** 50.
 
 ## Contents
 
@@ -16,7 +16,7 @@
 - **Charging and vehicles:** [`charger_commands`](#charger_commands), [`chargers`](#chargers), [`charging_plans`](#charging_plans), [`charging_sessions`](#charging_sessions), [`connectors`](#connectors), [`consents`](#consents), [`csms_messages`](#csms_messages), [`csms_transactions`](#csms_transactions), [`depots`](#depots), [`driver_favourites`](#driver_favourites), [`session_meter_values`](#session_meter_values), [`sites`](#sites), [`vehicle_assignments`](#vehicle_assignments), [`vehicle_telemetry`](#vehicle_telemetry), [`vehicles`](#vehicles)
 - **Energy and maintenance:** [`alarms`](#alarms), [`device_readings`](#device_readings), [`documents`](#documents), [`energy_devices`](#energy_devices), [`energy_intervals`](#energy_intervals), [`energy_sites`](#energy_sites), [`inspection_findings`](#inspection_findings), [`inspections`](#inspections), [`integration_connections`](#integration_connections), [`maintenance_plans`](#maintenance_plans), [`portfolios`](#portfolios), [`report_acknowledgements`](#report_acknowledgements), [`report_schedules`](#report_schedules), [`telemetry_raw`](#telemetry_raw), [`warranty_claims`](#warranty_claims), [`work_orders`](#work_orders)
 - **Identity, organisations and access:** [`approval_requests`](#approval_requests), [`auth_refresh_history`](#auth_refresh_history), [`auth_sessions`](#auth_sessions), [`data_requests`](#data_requests), [`departments`](#departments), [`invitations`](#invitations), [`memberships`](#memberships), [`privacy_preferences`](#privacy_preferences), [`retention_policies`](#retention_policies), [`support_access_grants`](#support_access_grants), [`tenants`](#tenants), [`users`](#users)
-- **Platform, audit and operations:** [`audit_events`](#audit_events), [`audit_seals`](#audit_seals), [`case_events`](#case_events), [`ecosystem_consents`](#ecosystem_consents), [`ecosystem_contribution_events`](#ecosystem_contribution_events), [`ecosystem_contributions`](#ecosystem_contributions), [`ecosystem_release_ledger`](#ecosystem_release_ledger), [`idempotency_keys`](#idempotency_keys), [`incident_events`](#incident_events), [`incidents`](#incidents), [`jobs`](#jobs), [`notifications`](#notifications), [`public_charging_site_confirmations`](#public_charging_site_confirmations), [`public_charging_sites`](#public_charging_sites), [`public_data_sources`](#public_data_sources), [`public_indicators`](#public_indicators), [`public_ingestion_runs`](#public_ingestion_runs), [`public_observation_confirmations`](#public_observation_confirmations), [`public_observations`](#public_observations), [`push_tokens`](#push_tokens), [`rate_limit_buckets`](#rate_limit_buckets), [`schema_migrations`](#schema_migrations), [`security_events`](#security_events), [`support_cases`](#support_cases), [`territories`](#territories), [`territory_versions`](#territory_versions)
+- **Platform, audit and operations:** [`audit_events`](#audit_events), [`audit_seals`](#audit_seals), [`case_events`](#case_events), [`ecosystem_consents`](#ecosystem_consents), [`ecosystem_contribution_events`](#ecosystem_contribution_events), [`ecosystem_contributions`](#ecosystem_contributions), [`ecosystem_release_ledger`](#ecosystem_release_ledger), [`idempotency_keys`](#idempotency_keys), [`incident_events`](#incident_events), [`incidents`](#incidents), [`jobs`](#jobs), [`notifications`](#notifications), [`outbound_messages`](#outbound_messages), [`public_charging_site_confirmations`](#public_charging_site_confirmations), [`public_charging_sites`](#public_charging_sites), [`public_data_sources`](#public_data_sources), [`public_indicators`](#public_indicators), [`public_ingestion_runs`](#public_ingestion_runs), [`public_observation_confirmations`](#public_observation_confirmations), [`public_observations`](#public_observations), [`push_tokens`](#push_tokens), [`rate_limit_buckets`](#rate_limit_buckets), [`schema_migrations`](#schema_migrations), [`security_events`](#security_events), [`support_cases`](#support_cases), [`territories`](#territories), [`territory_versions`](#territory_versions)
 
 ## Tropos Transition
 
@@ -73,7 +73,7 @@ Created in `0027_transition` · RLS: transition_datasets_insert (INSERT), transi
 
 _No description yet: add a COMMENT ON TABLE in a new migration._
 
-Created in `0048_transition_invitations` · RLS: off
+Created in `0048_transition_invitations` · RLS: off · Triggers: transition_invitation_final → transition_invitation_final()
 
 | Column | Type | Null | Default | Description |
 |---|---|:-:|---|---|
@@ -90,10 +90,12 @@ Created in `0048_transition_invitations` · RLS: off
 | `revoked_at` | timestamp with time zone | yes |  |  |
 | `revoked_by` | text | yes |  |  |
 | `created_at` | timestamp with time zone |  |  |  |
+| `superseded_at` | timestamp with time zone | yes |  |  |
+| `superseded_by` | text | yes |  |  |
 
-**Keys:** FK FOREIGN KEY (accepted_user_id) REFERENCES users(id); FK FOREIGN KEY (agency_id) REFERENCES transition_agencies(id); FK FOREIGN KEY (invited_by) REFERENCES users(id); FK FOREIGN KEY (jurisdiction) REFERENCES transition_jurisdictions(code); FK FOREIGN KEY (revoked_by) REFERENCES users(id); PK PRIMARY KEY (id); unique UNIQUE (token_hash); unique index transition_invitations_pending (partial: ((accepted_at IS NULL) AND (revoked_at IS NULL))); unique index transition_invitations_token_hash_key
+**Keys:** FK FOREIGN KEY (accepted_user_id) REFERENCES users(id); FK FOREIGN KEY (agency_id) REFERENCES transition_agencies(id); FK FOREIGN KEY (invited_by) REFERENCES users(id); FK FOREIGN KEY (jurisdiction) REFERENCES transition_jurisdictions(code); FK FOREIGN KEY (revoked_by) REFERENCES users(id); FK FOREIGN KEY (superseded_by) REFERENCES transition_invitations(id) DEFERRABLE INITIALLY DEFERRED; PK PRIMARY KEY (id); unique UNIQUE (token_hash); unique index transition_invitations_pending (partial: ((accepted_at IS NULL) AND (revoked_at IS NULL) AND (superseded_at IS NULL))); unique index transition_invitations_token_hash_key
 
-**Checks:** (((accepted_at IS NULL) OR (revoked_at IS NULL))); ((role = ANY (ARRAY['viewer'::text, 'contributor'::text, 'reviewer'::text, 'publisher'::text])))
+**Checks:** (((accepted_at IS NULL) OR (revoked_at IS NULL))); ((num_nonnulls(accepted_at, revoked_at, superseded_at) <= 1)); ((role = ANY (ARRAY['viewer'::text, 'contributor'::text, 'reviewer'::text, 'publisher'::text])))
 
 ### transition_jurisdictions
 
@@ -1714,6 +1716,7 @@ Created in `0007_closed_beta` · RLS: own_rows (ALL)
 | `notify_support` | boolean |  | `true` |  |
 | `notify_fleet` | boolean |  | `true` |  |
 | `updated_at` | timestamp with time zone |  | `now()` |  |
+| `notify_email` | boolean |  | `false` |  |
 
 **Keys:** FK FOREIGN KEY (user_id) REFERENCES users(id); PK PRIMARY KEY (user_id)
 
@@ -2076,6 +2079,42 @@ Created in `0007_closed_beta` · RLS: own_rows (ALL)
 | `read_at` | timestamp with time zone | yes |  |  |
 
 **Keys:** FK FOREIGN KEY (user_id) REFERENCES users(id); PK PRIMARY KEY (id)
+
+### outbound_messages
+
+_No description yet: add a COMMENT ON TABLE in a new migration._
+
+Created in `0050_outbound_messages` · RLS: off
+
+| Column | Type | Null | Default | Description |
+|---|---|:-:|---|---|
+| `id` | text |  |  |  |
+| `channel` | text |  |  |  |
+| `template` | text |  |  |  |
+| `recipient` | text |  |  |  |
+| `tenant_id` | text | yes |  |  |
+| `jurisdiction` | text | yes |  |  |
+| `subject_type` | text | yes |  |  |
+| `subject_id` | text | yes |  |  |
+| `idempotency_key` | text |  |  |  |
+| `params` | jsonb |  | `'{}'::jsonb` |  |
+| `secret_ciphertext` | text | yes |  |  |
+| `secret_expires_at` | timestamp with time zone | yes |  |  |
+| `state` | text |  |  |  |
+| `provider` | text | yes |  |  |
+| `provider_message_id` | text | yes |  |  |
+| `attempts` | integer |  | `0` |  |
+| `last_error` | text | yes |  |  |
+| `created_by` | text | yes |  |  |
+| `created_at` | timestamp with time zone |  |  |  |
+| `updated_at` | timestamp with time zone |  |  |  |
+| `sent_at` | timestamp with time zone | yes |  |  |
+| `delivered_at` | timestamp with time zone | yes |  |  |
+| `bounced_at` | timestamp with time zone | yes |  |  |
+
+**Keys:** FK FOREIGN KEY (created_by) REFERENCES users(id); FK FOREIGN KEY (jurisdiction) REFERENCES transition_jurisdictions(code); FK FOREIGN KEY (tenant_id) REFERENCES tenants(id); PK PRIMARY KEY (id); unique UNIQUE (idempotency_key); unique index outbound_messages_idempotency_key_key
+
+**Checks:** ((channel = ANY (ARRAY['email'::text, 'sms'::text]))); (((secret_ciphertext IS NULL) OR (state = 'queued'::text))); ((state = ANY (ARRAY['queued'::text, 'sent'::text, 'failed'::text, 'not_configured'::text, 'rate_limited'::text, 'cancelled'::text, 'delivered'::text, 'bounced'::text])))
 
 ### public_charging_site_confirmations
 
