@@ -24,6 +24,22 @@ The API refuses unsafe settings at start-up:
   `CAP_TRANSITION_MRV=live docker compose -f deploy/compose.staging.yml --profile transition up -d`.
 - Synthetic datasets stay excluded in staging (`REPORTS_INCLUDE_SYNTHETIC=off`).
 - `scripts/staging-smoke.mjs` checks the off state, the enabled state (sign-in and role required) and the web app's health.
+- **Container smoke with Transition (C.5.3, CI job `docker-transition`):**
+  - **Override:** `compose.smoke-transition.yml` (CI only) enables `CAP_TRANSITION_MRV=live` and starts the `transition` profile.
+  - **Checks run by `scripts/container-smoke.mjs` with `TRANSITION_URL`:**
+    - the platform administrator has onboarding only;
+    - a fictional demonstration jurisdiction is onboarded through the API;
+    - an institutional account is created through the invitation flow and reads its jurisdiction through the web app;
+    - onboarding, other data and the platform console are refused to the wrong people;
+    - every container stops cleanly.
+  - **Default job:** the commercial smoke (`docker` job) keeps checking that Transition is **off** (503 `capability_disabled`).
+
+**Variables for an enabled Transition** (in addition to the staging set):
+- `CAP_TRANSITION_MRV=live`;
+- the compose `--profile transition`;
+- `REPORTS_INCLUDE_SYNTHETIC=off` (already the default in this file).
+
+The web app needs `TROPOS_API_URL` (set in the compose file) and `HSTS` behind TLS.
 - `scripts/staging-smoke.mjs` checks these guards end to end (CI runs it on PostgreSQL).
 
 Full procedure: `docs/20-environments.md`. The compose file runs a one-shot `migrate` service before

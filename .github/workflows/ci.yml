@@ -119,6 +119,41 @@ jobs:
         if: always()
         run: $COMPOSE down -v
 
+  docker-transition:
+    # C.5.3: the same image and smoke with Tropos Transition EXPLICITLY enabled (opt-in compose profile), kept apart
+    # from the default commercial smoke above, which must keep Transition off.
+    name: Docker container smoke with Tropos Transition enabled (opt-in profile)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      COMPOSE: docker compose --env-file deploy/smoke.env -f deploy/compose.staging.yml -f deploy/compose.smoke.yml -f deploy/compose.smoke-transition.yml --profile transition
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (Node 24)
+        with: { persist-credentials: false }
+      - name: Build the production image
+        run: docker build -f deploy/Dockerfile --build-arg GIT_SHA=${GITHUB_SHA::12} -t tropos:ci . && docker image ls tropos:ci
+      - name: Start database, migrations, API, worker, Operations, Energy, Transition and the mock IdP
+        run: $COMPOSE up -d db idp migrate api worker operations energy transition
+      - name: Transition container runs as a non-root user and reports healthy
+        run: |
+          test "$($COMPOSE exec -T transition id -u)" = "10001"
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:5176/healthz && break; sleep 2; done
+      - name: Bootstrap the first admin and run the container smoke test (Transition phase)
+        run: |
+          for i in $(seq 1 60); do curl -sf http://127.0.0.1:4000/readyz >/dev/null && break; sleep 2; done
+          INVITE_TOKEN=$($COMPOSE exec -T api node services/core-api/dist/cli.mjs bootstrap-admin container.admin@example.invalid | sed -n 's/.*: \([A-Za-z0-9_-]\{20,\}\)$/\1/p' | tail -1)
+          test -n "$INVITE_TOKEN"
+          INVITE_TOKEN=$INVITE_TOKEN EXPECT_BUILD=${GITHUB_SHA::12} TRANSITION_URL=http://127.0.0.1:5176 node scripts/container-smoke.mjs
+      - name: Container logs on failure
+        if: failure()
+        run: $COMPOSE logs --no-color --tail=200
+      - name: Clean shutdown (every container stops within the timeout)
+        if: always()
+        run: |
+          $COMPOSE stop -t 20
+          test -z "$($COMPOSE ps --status running -q)"
+          $COMPOSE down -v
+
   e2e:
     name: Browser end-to-end (Driver web, Energy, Operations)
     runs-on: ubuntu-latest
