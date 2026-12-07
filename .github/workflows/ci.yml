@@ -1,9 +1,12 @@
 name: CI
 
 on:
+  # Pull requests (every stacked feature PR) and main. C.7: feature branches no longer also run on push, which ran
+  # every job twice for each update of a branch with an open PR. Run manually from the Actions tab when needed.
   pull_request:
   push:
-    branches: [main, 'feature/**']
+    branches: [main]
+  workflow_dispatch:
 
 # Least privilege: read-only token; no secrets are used, so pull requests from forks run with nothing to steal.
 # Third-party actions are pinned to full commit SHAs (tag in the comment); update them deliberately.
