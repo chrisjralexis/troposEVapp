@@ -18,5 +18,7 @@ services:
     environment: { DATABASE_URL: "postgres://tropos_owner:${POSTGRES_PASSWORD}@db:5432/tropos" }
   api:
     environment: { DATABASE_URL: "postgres://tropos_owner:${POSTGRES_PASSWORD}@db:5432/tropos" }
+  api-b:
+    environment: { DATABASE_URL: "postgres://tropos_owner:${POSTGRES_PASSWORD}@db:5432/tropos" }
   worker:
     environment: { DATABASE_URL: "postgres://tropos_owner:${POSTGRES_PASSWORD}@db:5432/tropos" }

@@ -13,6 +13,9 @@ services:
   api:
     labels: { tropos.edge: cloudflare-proxied }
     environment: { TRUSTED_PROXY_HOPS: "3" }
+  api-b:
+    labels: { tropos.edge: cloudflare-proxied }
+    environment: { TRUSTED_PROXY_HOPS: "3" }
   worker:
     environment: { TRUSTED_PROXY_HOPS: "3" }
   migrate:

@@ -148,6 +148,7 @@ From the configuration schema (`services/core-api/src/config.ts`). Production re
 | `DB_POOL_MAX` | `z.coerce.number().int().min(1).max(100).default(10)` |
 | `DB_STATEMENT_TIMEOUT_MS` | `z.coerce.number().int().min(1000).max(600_000).default(30_000)` |
 | `SHUTDOWN_GRACE_MS` | `z.coerce.number().int().min(0).max(120_000).default(10_000)` |
+| `SHUTDOWN_DELAY_MS` | `z.coerce.number().int().min(0).max(60_000).default(0)` |
 | `MIGRATE_ON_START` | `z.enum(['on', 'off']).optional()` |
 
 Capability overrides: `CAP_<CAPABILITY>` = `off` | `simulated` | `live` for each capability in §2.

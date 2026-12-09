@@ -21,14 +21,14 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const PRIVATE = ['api', 'worker', 'migrate', 'clamav'];
+const PRIVATE = ['api', 'api-b', 'api-lb', 'worker', 'migrate', 'clamav'];
 const PINNED_OFF = { ENERGY_CONNECTORS: 'off', ALLOW_UNVERIFIED_CONNECTORS: 'off', ALLOW_UNVERIFIED_CSMS: 'off', CHARGING_ADAPTER: 'sim', CROSS_PRODUCT_REPORTING: 'off', AI_PROVIDER: 'off', AUTO_SEED: 'off', REPORTS_INCLUDE_SYNTHETIC: 'off', AUTH_MODE: 'oidc', TROPOS_ENV: 'staging', RATE_LIMIT_STORE: 'postgres',
   // C.9.1 (DEP-04): security controls pinned in the file, not left to environment overrides.
   UPLOAD_SCANNER: 'clamav', OBJECT_STORAGE: 's3', ENTITLEMENT_MODE: 'enforce', DEPLOYMENT_PROFILE: 'beta_staging' };
 /** Settings a named local rehearsal may relax (the API also requires TROPOS_REHEARSAL=local for each). */
 const REHEARSAL_MAY_RELAX = ['AUTH_MODE', 'OBJECT_STORAGE'];
 /** Tropos's own containers (built from deploy/Dockerfile). */
-const TROPOS = ['migrate', 'api', 'worker', 'operations', 'energy', 'transition'];
+const TROPOS = ['migrate', 'api', 'api-b', 'worker', 'operations', 'energy', 'transition'];
 const DIGEST = /@sha256:[0-9a-f]{64}$/;
 /** C.9.2.3: where the managed database's CA appears inside the API, worker and migration containers. */
 export const CA_PATH = '/run/secrets/pg-ca.crt';
@@ -36,6 +36,10 @@ export const CA_PATH = '/run/secrets/pg-ca.crt';
  *  dns-only (staging reference): Traefik + web server = 2. cloudflare-proxied (production overlay): Cloudflare-trusting
  *  Traefik + web server, with Cloudflare's own entry = 3. A directly routed API: 1. */
 export function expectedHops(svcs) {
+  // C.9.3.3: every API replica must record the same edge mode (they share one TRUSTED_PROXY_HOPS).
+  const replicas = ['api', 'api-b'].filter((n) => svcs[n]);
+  const modes = new Set(replicas.map((n) => JSON.stringify(svcs[n]?.labels?.['tropos.edge'] ?? null)));
+  if (modes.size > 1) return { error: `API replicas record different edge modes (${replicas.map((n) => `${n}: ${svcs[n]?.labels?.['tropos.edge'] ?? 'none'}`).join(', ')}); they must match` };
   const labels = svcs.api?.labels ?? {};
   if (/traefik\.http\.routers/.test(JSON.stringify(labels))) return { hops: '1', why: 'a directly routed API' };
   const edge = labels['tropos.edge'];
@@ -121,7 +125,7 @@ export function checkResolved(cfg, target = 'staging', keys = configKeys()) {
     if (target === 'staging') for (const v of s.volumes ?? []) if (v.type === 'bind') out.push(`resolved: ${name} mounts a host path (${v.source ?? '?'}); staging uses no host mounts`);
     if (target === 'staging' && env.TROPOS_REHEARSAL) out.push(`resolved: ${name} sets TROPOS_REHEARSAL (compose.staging.local.yml is for local rehearsals and CI only)`);
     if (target === 'staging' && /^postgres(:|$)/.test(String(s.image ?? ''))) out.push(`resolved: ${name} runs a PostgreSQL container; staging uses managed PostgreSQL`);
-    if (['api', 'worker', 'migrate'].includes(name)) {
+    if (['api', 'api-b', 'worker', 'migrate'].includes(name)) {
       for (const k of Object.keys(env)) if (!keys.has(k) && !['ENGINE', 'PORT', 'TROPOS_REHEARSAL'].includes(k)) out.push(`resolved: ${name}: ${k} is not read by the API`);
       for (const [k, v] of Object.entries(PINNED_OFF)) if (k !== 'TROPOS_ENV' && String(env[k] ?? '') !== v && !(target === 'rehearsal' && REHEARSAL_MAY_RELAX.includes(k))) out.push(`resolved: ${name}: ${k} is ${JSON.stringify(env[k] ?? null)}, expected "${v}"`);
       if (target === 'staging') {

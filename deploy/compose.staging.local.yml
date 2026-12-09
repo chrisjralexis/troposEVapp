@@ -37,6 +37,12 @@ services:
     environment: { <<: *rehearsal-env }
     volumes: [objects:/data/objects]
     ports: ["127.0.0.1:4000:4000"]
+  api-b:                                    # C.9.3.3: second replica (same local image, same object volume)
+    <<: *local-image
+    environment: { <<: *rehearsal-env }
+    volumes: [objects:/data/objects]
+  api-lb:                                   # the load balancer, published on loopback for rolling-restart tests
+    ports: ["127.0.0.1:4010:4000"]
   operations:
     <<: *local-image
     ports: ["127.0.0.1:3000:3000"]
