@@ -9,6 +9,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, statSync } from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
+import { demoEnv, ignoredSettings } from './demo-env.mjs';
 
 const args = new Set(process.argv.slice(2));
 const SMOKE = args.has('--smoke');
@@ -44,7 +45,7 @@ if (busy.length) {
 // 2 · Latest builds.
 const run = (label, cmdArgs, extraEnv = {}) => {
   process.stdout.write(`• ${label}… `);
-  const r = spawnSync('npm', cmdArgs, { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, ...extraEnv } });
+  const r = spawnSync('npm', cmdArgs, { stdio: ['ignore', 'pipe', 'pipe'], env: demoEnv(process.env, extraEnv) });
   if (r.status !== 0) { console.log('failed'); console.error(String(r.stdout).slice(-2000), String(r.stderr).slice(-2000)); process.exit(1); }
   console.log('done');
 };
@@ -62,8 +63,12 @@ else console.log('• Driver web build is current');
 // check that the screens reflect the latest commit. Not a secret; never required (falls back to "dev").
 let revision = process.env.TROPOS_BUILD_SHA;
 if (!revision) { const g = spawnSync('git', ['rev-parse', '--short', 'HEAD'], { encoding: 'utf8' }); revision = g.status === 0 ? g.stdout.trim() : undefined; }
-// C.9.0: the demo enables the in-process MOCK AI model (free, no network) so the Energy Copilot can be demonstrated.
-const env = { ...process.env, TROPOS_ENV: 'development', AUTH_MODE: 'dev', SIMULATION: 'on', AI_PROVIDER: process.env.AI_PROVIDER ?? 'mock', ...(revision ? { TROPOS_BUILD_SHA: revision } : {}) };
+// C.9.3.7: an isolated, synthetic environment (scripts/demo-env.mjs): shell settings such as DATABASE_URL, cloud, mail,
+// OIDC or AI keys are NOT inherited, and integrations are forced off/simulated. The in-process MOCK AI model is on so the
+// Energy Copilot can be demonstrated (free, no network).
+const env = demoEnv(process.env, revision ? { TROPOS_BUILD_SHA: revision } : {});
+const ignored = ignoredSettings();
+if (ignored.length) console.log(`• Ignoring ${ignored.length} setting(s) from your shell so the demo stays synthetic: ${ignored.join(', ')}`);
 if (revision) console.log(`Tropos demonstration: code revision ${revision} (also shown at http://localhost:4000/v1/meta as "build")`);
 const cmds = {
   api: ['npm', ['run', 'start', '-w', '@tropos/core-api'], { PORT: '4000' }],

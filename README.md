@@ -61,7 +61,7 @@ CI (`.github/workflows/ci.yml`) runs all of the above, plus:
 
 ## Ground rules
 
-1. `main` is protected; work on feature branches with reviewed PRs. The latest tested branch and the consolidation plan for the stacked PRs are in [docs/66 §6](docs/66-release-candidate.md).
+1. The release candidate is `release/1.0` (draft PR #26 → `main`); `main` is not yet updated. Changes go through reviewed PRs; the merge and release sequence is in [docs/79 §12](docs/79-release-manifest-and-consolidation.md#12-exact-merge-and-release-sequence-c92-supersedes-10). Current state: [docs/00-current-status.md](docs/00-current-status.md).
 2. Never commit secrets, `.env`, real customer, driver or energy data, or the confidential business case.
 3. Never display a reading without its source and freshness; unknown is "—".
 4. No real charger, inverter, battery, vehicle or payment connection without a written, authorised integration-test plan ([docs/06](docs/06-integrations.md)).

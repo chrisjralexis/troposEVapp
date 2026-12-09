@@ -62,6 +62,14 @@
 </header>
 <main class="wrap">
   <p class="note" role="note"><b>Synthetic sandbox.</b> Chargers, payments and vendor platforms are simulated, equipment control is disabled, and all accounts are fictional (<code>@example.invalid</code>). Keep this preview private and don't enter real personal data.</p>
+  <details class="note" id="owner-testing"><summary><b>Testing this demonstration</b> (reset, report a problem, stop)</summary>
+    <ul>
+      <li><b>Reset all data:</b> stop the demonstration and run <code>npm run demo</code> again. The database lives in memory, so every start begins from the same synthetic data.</li>
+      <li><b>Report a problem:</b> note the <i>code revision</i> shown above, the page address, the persona, what you did, what you expected and what happened, plus a screenshot. Use the template in <code>docs/qa/c9.3-owner-browser-testing-guide.md</code>.</li>
+      <li><b>Stop:</b> press <kbd>Ctrl</kbd>+<kbd>C</kbd> in the terminal running the demo. Nothing keeps running afterwards.</li>
+      <li><b>Acceptance checklist:</b> <code>docs/qa/c9.3-owner-acceptance-checklist.md</code>.</li>
+    </ul>
+  </details>
   <section class="flows" aria-label="Testing modes" style="margin-bottom:18px">
     <div class="flow"><b>1 · Synthetic sandbox <small>default</small></b>Operating scenarios with fictional organisations, chargers, payments, fleets and energy sites, in all four apps. Nothing is real.</div>
     <div class="flow"><b>2 · Public-data intelligence <small>real published statistics</small></b>World Bank indicators for 14 Caribbean countries (dataset version 2026-11-11), with source, licence and year on every figure. <a data-app="transition" data-as="transition.viewer@example.invalid" data-tr-as="transition.viewer@example.invalid" data-hash="#/public/GD" href="#">Open Grenada's public-data profile</a>

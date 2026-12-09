@@ -11,9 +11,10 @@
 
 ```sh
 git clone <repository> && cd <repository>
-git checkout feature/tropos-phase6.3-handover   # the latest tested branch; main is out of date (docs/66 §6)
-npm install
-cp .env.example .env                              # optional: defaults work for local development
+git checkout release/1.0                        # the release candidate (draft PR #26); main is not yet updated
+npm ci                                          # exact versions from package-lock.json
+# No .env is needed. `npm run demo` ignores database, cloud, mail, IdP, AI and connector settings from your shell
+# (C.9.3 isolation); for `npm run dev` the defaults also work without one.
 ```
 
 ## 4.2 · Run the whole ecosystem (recommended)
