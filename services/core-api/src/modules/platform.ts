@@ -98,6 +98,26 @@ export function registerPlatform(app: Hono<Env>, deps: Deps) {
     return c.json({ id, suspended: true });
   });
 
+  // C.9.1 (C91-CON-01): undo a suspension without editing the database. A reason is required; the person signs in again
+  // (their sessions were revoked at suspension and stay revoked); audited and recorded as a security event.
+  app.post('/v1/platform/users/:id/reactivate', async (c) => {
+    const p = requirePlatform(c);
+    const req = await body(c, Suspend);
+    const id = c.req.param('id');
+    const done = await deps.db.sys(async (q) => {
+      const u = (await q.query<Row>('SELECT id, disabled_at, erased_at FROM users WHERE id=$1 FOR UPDATE', [id])).rows[0];
+      if (!u || u.erased_at) return 'missing' as const;
+      if (!u.disabled_at) return 'active' as const;
+      await q.query('UPDATE users SET disabled_at=NULL WHERE id=$1', [id]);
+      await audit(q, c, { tenantId: null, action: 'platform.user.reactivated', category: 'auth', targetType: 'user', targetId: id, detail: { reason: req.reason } });
+      return 'ok' as const;
+    });
+    if (done === 'missing') throw notFound('user');
+    if (done === 'active') throw new ApiError('conflict', 'this account is not suspended');
+    await recordSecurityEvent(deps, { kind: 'admin.user_reactivated', userId: id, ip: ip(c), detail: { by: p.userId } });
+    return c.json({ id, suspended: false });
+  });
+
   // Failed background jobs (payload keys only — payloads may reference customer records).
   app.get('/v1/platform/jobs', async (c) => {
     requirePlatform(c);

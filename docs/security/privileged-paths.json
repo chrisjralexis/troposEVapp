@@ -102,8 +102,8 @@
       "pattern": "aggregate reports (suppressed), depot capacity after vehicles.write"
     },
     "src/modules/platform.ts": {
-      "count": 28,
-      "pattern": "platform metadata (counts/states) and approvals/grants/incidents/security tables (revoked from app role); requirePlatform() or org-admin of the tenant C.7.3: transactional message list (recipients redacted; no bodies, links or secrets returned) and cancel (queued only; erases the secret), platform administrators only."
+      "count": 29,
+      "pattern": "platform metadata (counts/states) and approvals/grants/incidents/security tables (revoked from app role); requirePlatform() or org-admin of the tenant C.7.3: transactional message list (recipients redacted; no bodies, links or secrets returned) and cancel (queued only; erases the secret), platform administrators only. C.9.1: user re-activation (platform administrators; reason required; row locked; audited; security event)."
     },
     "src/modules/privacy.ts": {
       "count": 12,

@@ -13,12 +13,12 @@ type Row = Record<string, unknown>;
 export type SecurityEventKind =
   | 'auth.rate_limited' | 'auth.refresh_reuse' | 'auth.token_rejected' | 'webhook.signature_invalid'
   | 'admin.approval_requested' | 'admin.approval_decided' | 'admin.access_granted' | 'admin.access_revoked'
-  | 'admin.tenant_suspended' | 'admin.tenant_reactivated' | 'admin.user_suspended' | 'data.export' | 'upload.quarantined';
+  | 'admin.tenant_suspended' | 'admin.tenant_reactivated' | 'admin.user_suspended' | 'admin.user_reactivated' | 'data.export' | 'upload.quarantined';
 
 const SEVERITY: Record<SecurityEventKind, 'info' | 'warning' | 'high'> = {
   'auth.rate_limited': 'warning', 'auth.refresh_reuse': 'high', 'auth.token_rejected': 'info', 'webhook.signature_invalid': 'warning',
   'admin.approval_requested': 'info', 'admin.approval_decided': 'info', 'admin.access_granted': 'warning', 'admin.access_revoked': 'info',
-  'admin.tenant_suspended': 'high', 'admin.tenant_reactivated': 'warning', 'admin.user_suspended': 'high', 'data.export': 'info', 'upload.quarantined': 'high',
+  'admin.tenant_suspended': 'high', 'admin.tenant_reactivated': 'warning', 'admin.user_suspended': 'high', 'admin.user_reactivated': 'warning', 'data.export': 'info', 'upload.quarantined': 'high',
 };
 /** Events per 15 minutes above which an alert is raised. */
 export const SECURITY_THRESHOLDS: Partial<Record<SecurityEventKind, number>> = {

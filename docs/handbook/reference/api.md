@@ -23,7 +23,7 @@ TOKEN=$(curl -s -X POST localhost:4000/v1/auth/dev-login -H "content-type: appli
 curl -s localhost:4000/v1/sites -H "authorization: Bearer $TOKEN" | jq '.[0] | {id, name}'
 ```
 
-**Operations:** 272.
+**Operations:** 273.
 
 ## System and identity (20)
 
@@ -224,7 +224,7 @@ curl -s localhost:4000/v1/sites -H "authorization: Bearer $TOKEN" | jq '.[0] | {
 | POST | `/v1/work-orders/{id}/customer-acknowledgement` | Customer accepts or disputes completed maintenance (once). A dispute needs a note, alerts REAP and does not alter the technician record |  | 200 409 | [assets.ts](../../../services/core-api/src/modules/assets.ts) |
 | POST | `/v1/work-orders/{id}/state` | Work order lifecycle; closing requires findings; closing clears the linked alarm and returns the device to service |  | 200 422 | [assets.ts](../../../services/core-api/src/modules/assets.ts) |
 
-## Platform, organisations and reporting (98)
+## Platform, organisations and reporting (99)
 
 | Method | Path | Purpose | Query | Responses | Implemented in |
 |---|---|---|---|---|---|
@@ -286,6 +286,7 @@ curl -s localhost:4000/v1/sites -H "authorization: Bearer $TOKEN" | jq '.[0] | {
 | POST | `/v1/platform/territories` | Platform admin: create (planned) or update a territory configuration; every change is an immutable version with a reason; currency of an active territory is frozen; activation via approval kind territory_activate |  | 201 409 422 | [regional.ts](../../../services/core-api/src/modules/regional.ts) |
 | GET | `/v1/platform/territories/{code}/history` | Platform admin: territory configuration, readiness blockers and version history |  | 200 | [regional.ts](../../../services/core-api/src/modules/regional.ts) |
 | GET | `/v1/platform/users` | Platform admin: accounts (identity and roles) of one or all organisations | tenantId? | 200 | [platform.ts](../../../services/core-api/src/modules/platform.ts) |
+| POST | `/v1/platform/users/{id}/reactivate` | C.9.1: platform admin re-activates a suspended account (reason required; sessions stay revoked so the person signs in again; audited; security event) |  | 200 403 404 409 | [platform.ts](../../../services/core-api/src/modules/platform.ts) |
 | POST | `/v1/platform/users/{id}/suspend` | Platform admin: suspend a compromised account immediately (revokes all sessions; audited; security event) |  | 200 | [platform.ts](../../../services/core-api/src/modules/platform.ts) |
 | GET | `/v1/privacy/requests` | Data-subject requests (platform admin) |  | 200 403 | [privacy.ts](../../../services/core-api/src/modules/privacy.ts) |
 | POST | `/v1/privacy/requests/{id}/decide` | Approve or reject an erasure request. Approval anonymises personal data, revokes sessions and consents, and retains financial and audit records under the pseudonymous id. Refused while a session is active or a wallet balance remains |  | 200 409 422 | [privacy.ts](../../../services/core-api/src/modules/privacy.ts) |

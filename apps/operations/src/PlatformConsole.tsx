@@ -154,6 +154,37 @@ export function PlatformIncidents({ client, toast }: ConsoleProps) {
   );
 }
 
+// ── Accounts: suspend and re-activate (C.9.1, C91-CON-01) ──────────────────────────────────
+// Before C.9.1 suspension existed only in the API and re-activation not at all (a database edit). Both need a reason,
+// are audited and recorded as security events; a suspended person's sessions are revoked and they sign in again later.
+export function PlatformAccounts({ client, toast, userId }: ConsoleProps) {
+  const [users, reload, err] = useLoad<{ data: any[] }>(client, '/v1/platform/users');
+  const [q, setQ] = useState('');
+  const act = async (u: any, verb: 'suspend' | 'reactivate') => {
+    const what = verb === 'suspend' ? `Suspend ${u.email}? Every session ends immediately.` : `Re-activate ${u.email}? They will sign in again.`;
+    const reason = window.prompt(`${what}\nReason (at least 10 characters, kept in the audit log):`);
+    if (reason == null) return;
+    if (reason.trim().length < 10) { toast('Give a reason of at least 10 characters; nothing was changed.', 'warn'); return; }
+    try { await client.request('POST', `/v1/platform/users/${u.id}/${verb}`, { reason: reason.trim() }); toast(verb === 'suspend' ? `${u.email} suspended; sessions revoked.` : `${u.email} re-activated.`); reload(); }
+    catch (e) { toast(errText(e), 'warn'); }
+  };
+  const rows = (users?.data ?? []).filter((u) => !q || `${u.email} ${u.displayName ?? ''} ${(u.roles ?? []).join(' ')}`.toLowerCase().includes(q.toLowerCase()));
+  return (
+    <Wrap>
+      <div style={card}>
+        <div style={h}>Accounts</div>
+        <div style={sub}>Suspend a compromised account at once, or re-activate one after checking with the person. Both need a reason and are audited.</div>
+        <label style={{ ...lbl, marginTop: '10px', maxWidth: '360px' }}>Find by e-mail, name or organisation<input style={input} type="search" value={q} onChange={(e) => setQ(e.target.value)} /></label>
+        {!users ? <Loading err={err} /> : <Table label="Accounts" cols={['Account', 'Organisations and roles', 'Status', '']} empty={q ? 'No account matches.' : 'No accounts.'}
+          rows={rows.slice(0, 200).map((u) => [<span><b>{u.displayName ?? '—'}</b><br /><span style={mono}>{u.email}</span></span>,
+            <span style={sub}>{(u.roles ?? []).join(', ') || '—'}</span>, <Pill k={u.disabled ? 'suspended' : 'active'} />,
+            u.id === userId ? <span style={sub}>you</span>
+              : <button style={btn} aria-label={`${u.disabled ? 'Re-activate' : 'Suspend'} ${u.email}`} onClick={() => void act(u, u.disabled ? 'reactivate' : 'suspend')}>{u.disabled ? 'Re-activate' : 'Suspend'}</button>])} />}
+      </div>
+    </Wrap>
+  );
+}
+
 // ── Territories (versioned regional configuration) ─────────────────────────────────────────
 export function PlatformTerritories({ client, toast }: ConsoleProps) {
   const [list, reload, err] = useLoad<{ data: any[] }>(client, '/v1/territories');
