@@ -86,6 +86,12 @@ const Env = z.object({
   CROSS_PRODUCT_REPORTING: z.enum(['off', 'on']).default('off'),
   // C.7.1: how revised releases of an already released year are treated (docs/75 §4). `frozen` until DEC-C5-01 approves a method.
   CONTRIBUTION_REVISIONS: z.enum(['frozen', 'assessed']).default('frozen'),
+  // C.8.6 Tropos Intelligence (docs/83). `off` everywhere by default; `mock` is the in-process test provider (no network,
+  // no cost) for development and staging rehearsal. External providers are NOT implemented in this phase: adding one
+  // needs REAP approval, a data-processing review and a budget (docs/84 AI governance).
+  AI_PROVIDER: z.enum(['off', 'mock']).default('off'),
+  AI_TIMEOUT_MS: z.coerce.number().int().min(1000).max(120_000).default(30_000),
+  AI_RATE_PER_TENANT_MIN: z.coerce.number().int().min(1).max(600).default(10),
   CLAMAV_HOST: z.string().default('127.0.0.1'),
   CLAMAV_PORT: z.coerce.number().int().default(3310),
   /** Read-only energy vendor polling. Off by default everywhere; turn on per environment once a
@@ -192,6 +198,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     if (c.CROSS_PRODUCT_REPORTING === 'on') throw new Error('CROSS_PRODUCT_REPORTING=on is not allowed in production without an approved commercial-to-government reporting plan');
     if (c.UPLOAD_SCANNER === 'none') throw new Error('UPLOAD_SCANNER=clamav is required in production (uploads must be malware-scanned)');
     if (c.AUTO_SEED === 'on') throw new Error('AUTO_SEED=on is not allowed in production');
+    if (c.AI_PROVIDER === 'mock') throw new Error('AI_PROVIDER=mock is for development and staging rehearsal only, not production');
     if (c.CAPS.payments !== 'off' && weak(c.PAYMENT_WEBHOOK_SECRET)) throw new Error('Set PAYMENT_WEBHOOK_SECRET in production');
   }
   if (c.AUTH_MODE === 'oidc' && (!c.OIDC_ISSUER || !c.OIDC_JWKS_URL)) throw new Error('OIDC_ISSUER and OIDC_JWKS_URL required for AUTH_MODE=oidc');

@@ -110,6 +110,33 @@ export function registerEnergyServices(app: Hono<Env>, deps: Deps) {
     });
   });
 
+  // ── C.8.8 Energy Copilot (demonstration path; docs/85) ──────────────────────────────────────
+  // The indicators are the validated calculations above (sitePerformance, last 30 days); the model only EXPLAINS them,
+  // citing evidence refs, labelling inferences as hypotheses. It cannot act. With AI off, over budget or not entitled, the
+  // same evidence is returned without an answer, so the Energy product never depends on AI.
+  const CopilotIn = z.object({ question: z.string().min(3).max(500), idempotencyKey: z.string().min(8).max(100).optional() });
+  app.post('/v1/energy/sites/:id/copilot', async (c) => {
+    const p = requireAuth(c);
+    const s = await site(p, c.req.param('id'));
+    const req = await body(c, CopilotIn);
+    const tz = String(s.timezone ?? DEFAULT_TIMEZONE);
+    const to = localEndOfToday(deps.now(), tz), from = new Date(to.getTime() - 30 * 86_400_000);
+    const perf = await deps.db.tx(ctxFor(p, 'energy.read'), (q) => sitePerformance(q, s, from, to));
+    const money = hasPerm(p, 'reports.tenant', s.tenant_id as string);
+    const evidence = perf.kpis.filter((k) => money || k.id !== 'estimated_savings')
+      .map((k) => ({ ref: `kpi:${k.id}`, label: KPI_METHODS.find((m) => m.id === k.id)?.name ?? k.id, value: k.value, unit: k.unit || null, quality: perf.dataBasis }));
+    const r = perf.planned || !evidence.length
+      ? { status: 'unavailable' as const, reason: 'no_indicators', detail: 'this site has no calculated indicators for the period (planned facility or no data)' }
+      : await deps.ai.ask({ feature: 'energy.copilot', tenantId: s.tenant_id as string, userId: p.userId, dataClass: perf.dataBasis === 'synthetic' ? 'synthetic' : 'customer',
+        question: req.question, evidence, idempotencyKey: req.idempotencyKey ? `copilot:${p.userId}:${req.idempotencyKey}` : undefined });
+    return c.json({
+      energySiteId: s.id, period: { from: from.toISOString(), to: to.toISOString() }, dataBasis: perf.dataBasis, evidence,
+      answer: r.status === 'ok' ? r.output : null,
+      ai: r.status === 'ok' ? { status: 'ok', provider: r.usage.provider, model: r.usage.model, costUsd: r.usage.costUsd, cached: r.cached } : { status: r.status, reason: r.reason, detail: r.detail },
+      notice: 'Advisory explanation of calculated indicators. It does not control equipment and is not an engineering assessment; hypotheses need checking on site.',
+    });
+  });
+
   // ── Inspections ───────────────────────────────────────────────────────────────────────────
   const InspectionIn = z.object({
     energySiteId: z.string().regex(/^esite_[a-z0-9_]+$/), kind: z.enum(['thermal_drone', 'electrical', 'power_quality', 'commissioning', 'performance_diagnostic', 'preventive', 'warranty_assessment']),

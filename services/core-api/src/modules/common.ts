@@ -39,6 +39,10 @@ export interface Deps {
   scanner: import('../storage/scanner').MalwareScanner;
   /** C.7.3: transactional message provider (log in development and test, off elsewhere until one is chosen). */
   mail: import('../services/messages').MessageProvider;
+  /** C.8.6: Tropos Intelligence gateway (AI off unless AI_PROVIDER=mock; external providers not implemented). */
+  ai: import('../services/intelligence').Gateway;
+  /** The configured AI provider (null when off); tests may replace it. */
+  aiProvider: import('../services/intelligence').AiProvider | null;
   /** Engine liveness (updated each tick; read by health checks). */
   heartbeat: { engineAt: Date | null; draining?: boolean };
 }

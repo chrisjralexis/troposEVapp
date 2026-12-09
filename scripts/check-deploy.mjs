@@ -1,0 +1,100 @@
+#!/usr/bin/env node
+// C.8.4 deployment configuration checks (no network, no Docker needed).
+//
+//   node scripts/check-deploy.mjs                       # the staging compose files in this repository
+//   node scripts/check-deploy.mjs --env staging.env     # also an operator's env file (values are never printed)
+//
+// Topology rules (deploy/compose.staging.yml + compose.dokploy.yml):
+//   • no service in the base staging file publishes a host port; no database container in it;
+//   • the API, worker, migrations and ClamAV are not on the reverse-proxy (`edge`) network and have no router labels;
+//   • every API variable is one the API reads (catches renamed variables such as S3_ACCESS_KEY_ID);
+//   • unapproved integrations, cross-product reporting and external AI are pinned off, not left to defaults;
+//   • TRUSTED_PROXY_HOPS is 2 only while the API is reachable solely through a web server's proxy.
+// Env-file rules (managed PostgreSQL and secrets): DATABASE_URL uses TLS, a non-superuser role and a non-local host;
+// SESSION_SECRET and PAYMENT_WEBHOOK_SECRET are long enough; nothing development-only is set.
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { parse } from 'yaml';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const PRIVATE = ['api', 'worker', 'migrate', 'clamav'];
+const PINNED_OFF = { ENERGY_CONNECTORS: 'off', ALLOW_UNVERIFIED_CONNECTORS: 'off', ALLOW_UNVERIFIED_CSMS: 'off', CHARGING_ADAPTER: 'sim', CROSS_PRODUCT_REPORTING: 'off', AI_PROVIDER: 'off', AUTO_SEED: 'off', REPORTS_INCLUDE_SYNTHETIC: 'off', AUTH_MODE: 'oidc', TROPOS_ENV: 'staging', RATE_LIMIT_STORE: 'postgres' };
+/** Variables read outside config.ts's schema (by libraries or capability parsing). */
+const EXTRA_KNOWN = ['AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY', 'CAP_TRANSITION_MRV'];
+
+export function configKeys(src = readFileSync(path.join(ROOT, 'services/core-api/src/config.ts'), 'utf8')) {
+  return new Set([...src.matchAll(/^\s+([A-Z][A-Z0-9_]+):\s*z\./gm)].map((m) => m[1]).concat(EXTRA_KNOWN));
+}
+
+/** Check a parsed base compose file (and optionally a routing override). Returns a list of problems. */
+export function checkCompose(base, routing, keys = configKeys()) {
+  const out = [];
+  const svcs = base.services ?? {};
+  if (svcs.db || Object.values(svcs).some((s) => /^postgres(:|$)/.test(String(s.image ?? '')))) out.push('base: contains a database container (staging uses managed PostgreSQL; the stand-in belongs in compose.staging.local.yml)');
+  for (const [name, s] of Object.entries(svcs)) {
+    if (s.ports?.length) out.push(`base: ${name} publishes host ports (${s.ports.join(', ')}); use expose and the reverse proxy`);
+    const nets = Array.isArray(s.networks) ? s.networks : Object.keys(s.networks ?? {});
+    if (PRIVATE.includes(name) && nets.includes('edge')) out.push(`base: ${name} is on the edge network; it must be private`);
+  }
+  const env = svcs.api?.environment ?? {};
+  for (const k of Object.keys(env)) if (!keys.has(k) && !['ENGINE', 'PORT'].includes(k) && !keys.has(k.replace(/^CAP_/, 'CAP_'))) out.push(`api: ${k} is not read by the API (renamed or misspelt?)`);
+  for (const [k, v] of Object.entries(PINNED_OFF)) if (String(env[k] ?? '') !== v) out.push(`api: ${k} must be pinned to "${v}" in staging (found ${env[k] === undefined ? 'nothing' : JSON.stringify(env[k])})`);
+  if (!/^\$\{DATABASE_URL:\?/.test(String(env.DATABASE_URL ?? ''))) out.push('api: DATABASE_URL must be required (${DATABASE_URL:?...})');
+  const hops = String(env.TRUSTED_PROXY_HOPS ?? '').match(/(\d+)\}?$/)?.[1];
+  if (routing) {
+    for (const [name, s] of Object.entries(routing.services ?? {})) {
+      const labels = JSON.stringify(s.labels ?? {});
+      if (PRIVATE.includes(name) && /traefik\.http\.routers/.test(labels)) out.push(`routing: ${name} has a public router; only web servers may be routed`);
+      if (s.ports?.length) out.push(`routing: ${name} publishes host ports`);
+    }
+    const apiRouted = /traefik\.http\.routers/.test(JSON.stringify(routing.services?.api?.labels ?? {}));
+    if (apiRouted && hops !== '1') out.push('routing: the API is routed directly, so TRUSTED_PROXY_HOPS must be 1 (2 would trust a client-supplied X-Forwarded-For)');
+  }
+  if (hops !== '2' && hops !== '1') out.push(`api: TRUSTED_PROXY_HOPS default must be 1 or 2 (found ${hops ?? 'nothing'})`);
+  return out;
+}
+
+/** Parse KEY=VALUE lines (comments and blanks ignored). */
+export function parseEnv(text) {
+  const env = {};
+  for (const line of text.split(/\r?\n/)) {
+    const m = line.match(/^\s*([A-Z][A-Z0-9_]*)\s*=\s*(.*?)\s*$/);
+    if (m) env[m[1]] = m[2].replace(/\s+#.*$/, '').replace(/^(['"])(.*)\1$/, '$2');
+  }
+  return env;
+}
+
+/** Check an operator's env file. Messages name the variable and the rule, never the value. */
+export function checkEnv(env) {
+  const out = [];
+  const isPlaceholder = (v) => /^<.*>$/.test(v ?? '');
+  const db = env.DATABASE_URL;
+  if (!db || isPlaceholder(db)) out.push('DATABASE_URL: missing');
+  else {
+    let u;
+    try { u = new URL(db); } catch { out.push('DATABASE_URL: not a valid URL'); }
+    if (u) {
+      if (!/^postgres(ql)?:$/.test(u.protocol)) out.push('DATABASE_URL: must be a postgres:// URL');
+      if (['postgres', 'root', 'admin', 'rdsadmin', 'doadmin', 'azure_superuser'].includes(decodeURIComponent(u.username))) out.push('DATABASE_URL: connects as an administrator role; use the non-superuser owner (deploy/managed-db-setup.sql)');
+      if (['localhost', '127.0.0.1', '::1', 'db'].includes(u.hostname)) out.push('DATABASE_URL: points at a local database; staging uses managed PostgreSQL');
+      if (!['require', 'verify-ca', 'verify-full'].includes(u.searchParams.get('sslmode') ?? '')) out.push('DATABASE_URL: must set sslmode=require (or verify-full)');
+    }
+  }
+  for (const k of ['SESSION_SECRET', 'PAYMENT_WEBHOOK_SECRET']) if (!env[k] || isPlaceholder(env[k]) || env[k].length < 32) out.push(`${k}: missing or shorter than 32 characters`);
+  if ((env.AUTH_MODE ?? 'oidc') !== 'oidc') out.push('AUTH_MODE: must be oidc');
+  for (const k of ['OIDC_ISSUER', 'OIDC_JWKS_URL']) if (env[k] && !isPlaceholder(env[k]) && !env[k].startsWith('https://')) out.push(`${k}: must be https`);
+  if (env.MAIL_PROVIDER === 'log') out.push('MAIL_PROVIDER: log is for development only');
+  for (const [k, v] of Object.entries({ CROSS_PRODUCT_REPORTING: 'on', ALLOW_UNVERIFIED_CONNECTORS: 'on', ALLOW_UNVERIFIED_CSMS: 'on', AUTO_SEED: 'on' })) if (env[k] === v) out.push(`${k}: must stay off in staging`);
+  if (env.AI_PROVIDER && env.AI_PROVIDER !== 'off' && env.AI_PROVIDER !== 'mock') out.push('AI_PROVIDER: external AI providers need REAP approval (docs/83); use off or mock');
+  return out;
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const read = (f) => parse(readFileSync(path.join(ROOT, f), 'utf8'), { merge: true });
+  const problems = checkCompose(read('deploy/compose.staging.yml'), read('deploy/compose.dokploy.yml'));
+  const i = process.argv.indexOf('--env');
+  if (i > 0) problems.push(...checkEnv(parseEnv(readFileSync(process.argv[i + 1], 'utf8'))).map((p) => `env: ${p}`));
+  if (problems.length) { console.error(`deployment configuration: ${problems.length} problem(s)\n  - ${problems.join('\n  - ')}`); process.exit(1); }
+  console.log('deployment configuration: ok');
+}

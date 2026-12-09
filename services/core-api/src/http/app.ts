@@ -43,6 +43,7 @@ import { registerPayments } from '../modules/payments';
 import { registerReconCases } from '../modules/recon-cases';
 import { registerIntegrations } from '../modules/integrations';
 import { registerPlatform } from '../modules/platform';
+import { registerIntelligence } from '../modules/intelligence';
 import { registerEnergyServices } from '../modules/energy-services';
 import { registerEnergyOnboarding } from '../modules/energy-onboarding';
 import { registerTransition } from '../modules/transition';
@@ -193,6 +194,7 @@ export function createApp(deps: Deps, svc: ChargingService = createChargingServi
   registerReconCases(app, deps);
   registerIntegrations(app, deps);
   registerPlatform(app, deps);
+  registerIntelligence(app, deps);
   registerEnergyServices(app, deps);
   registerRegional(app, deps);
   registerPublicData(app, deps);

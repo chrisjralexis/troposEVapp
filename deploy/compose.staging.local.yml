@@ -1,0 +1,24 @@
+# LOCAL REHEARSAL AND CI SMOKE ONLY (C.8.4). Adds a PostgreSQL 16 stand-in and publishes the services on the LOOPBACK
+# interface (127.0.0.1) so a person or CI on the same machine can test them. Never use on a server: staging uses
+# managed PostgreSQL and is reached only through the reverse proxy (compose.dokploy.yml).
+#   docker compose --env-file deploy/smoke.env -f deploy/compose.staging.yml -f deploy/compose.staging.local.yml up -d
+services:
+  db:
+    image: postgres:16
+    # The superuser stays separate; the app connects as tropos_owner (NOSUPERUSER, so RLS applies).
+    environment: { POSTGRES_USER: postgres, POSTGRES_PASSWORD: "${POSTGRES_ADMIN_PASSWORD:?set in the secret store}", TROPOS_DB_PASSWORD: "${POSTGRES_PASSWORD:?set in the secret store}" }
+    volumes: [pgdata:/var/lib/postgresql/data, ./db-init.sh:/docker-entrypoint-initdb.d/10-tropos.sh:ro]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U postgres -d tropos"], interval: 5s, retries: 30 }
+    networks: [backend]
+  migrate:
+    depends_on: { db: { condition: service_healthy } }
+  api:
+    ports: ["127.0.0.1:4000:4000"]
+  operations:
+    ports: ["127.0.0.1:3000:3000"]
+  energy:
+    ports: ["127.0.0.1:5174:5174"]
+  transition:
+    ports: ["127.0.0.1:5176:5176"]
+volumes:
+  pgdata: {}

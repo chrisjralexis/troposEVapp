@@ -1,5 +1,6 @@
 import { serve } from '@hono/node-server';
 import { createMessageProvider } from './services/messages';
+import { createAiProvider, createGateway } from './services/intelligence';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadConfig } from './config';
@@ -46,12 +47,16 @@ export async function buildDeps(env: NodeJS.ProcessEnv = process.env, overrides:
   const now = overrides.now ?? (() => new Date());
   const log = overrides.log ?? createLogger(cfg.TROPOS_ENV === 'test' ? 'error' : cfg.LOG_LEVEL);
   const alerts = overrides.alerts ?? createAlertSink(cfg, log, now);
-  return {
+  const deps: Deps = {
     cfg, db, auth: createAuthProvider(cfg), charging: chargingAdapter(cfg, db, now), payments: cfg.CAPS.payments === 'simulated' ? createPaymentSandbox({ now }) : disabledPayments(), now,
     sessions: createSessionService(cfg, db, now), log, errors: createErrorReporter(cfg, log), alerts,
     jobs: createJobQueue(db, now, (j) => alerts.alert(`job.dead.${j.kind}`, `Background job ${j.kind} #${j.id} failed permanently`, { error: j.error })),
-    objects: createObjectStore(cfg), mail: createMessageProvider(cfg, log), scanner: cfg.UPLOAD_SCANNER === 'clamav' ? createClamAvScanner(cfg.CLAMAV_HOST, cfg.CLAMAV_PORT) : createNoScanner(), heartbeat: { engineAt: null }, ...overrides,
+    objects: createObjectStore(cfg), mail: createMessageProvider(cfg, log), scanner: cfg.UPLOAD_SCANNER === 'clamav' ? createClamAvScanner(cfg.CLAMAV_HOST, cfg.CLAMAV_PORT) : createNoScanner(), heartbeat: { engineAt: null },
+    aiProvider: createAiProvider(cfg), ai: null as never, ...overrides,
   };
+  // C.8.6: the gateway reads the provider at each request, so tests (and an emergency) can replace it.
+  if (!overrides.ai) deps.ai = createGateway({ db, cfg, now, log, alerts, ai: () => deps.aiProvider });
+  return deps;
 }
 
 async function main() {

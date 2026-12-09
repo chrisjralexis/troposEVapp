@@ -188,6 +188,14 @@
     "src/services/messages.ts": {
       "count": 3,
       "pattern": "Phase C.7.3 transactional message outbox (0050; no app-role grant), fenced in C.8.2B (0051). queueMessage runs in the caller's transaction (no db.sys of its own; advisory locks serialise rate limits). deliverMessage locks one message FOR UPDATE, claims it under a lease token, decrypts its secret (AES-256-GCM, key from SESSION_SECRET) only to render it; record() writes the outcome only while the lease token matches and erases the ciphertext on every final outcome; purgeExpiredSecrets erases secrets of expired messages; the job carries only the message id."
+    },
+    "src/services/intelligence.ts": {
+      "count": 3,
+      "pattern": "Phase C.8.6 Tropos Intelligence gateway (0052; no app-role grant). ask() reserves the worst-case cost in one transaction with the budget rows locked FOR UPDATE (platform → product → organisation), settles, releases or marks unknown afterwards with an audit record (metadata only), and overview() reads budgets, prices, usage metadata and alerts for the platform console. Never stores prompts or answers."
+    },
+    "src/modules/intelligence.ts": {
+      "count": 3,
+      "pattern": "Phase C.8.7 platform AI controls: platform administrators only (requirePlatform). Budget upsert, versioned price insert and the emergency switch, each audited."
     }
   }
 }

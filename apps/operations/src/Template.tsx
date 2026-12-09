@@ -28,6 +28,7 @@ import { FleetAccess } from './views/FleetAccess';
 import { Notice } from './views/Notice';
 import { Audit } from './views/Audit';
 import { ChargerMaintenance, GettingStarted, JobFailures, MessageDelivery, ReportingConsent, SupportCasePanel } from './Workflows';
+import { AiControls } from './AiControls';
 import { CsmsReview, FleetVehicleOnboarding, PaymentReconciliation, PublicChargingContext, PlatformApprovals, PlatformIncidents, PlatformIntegrations, PlatformSubscriptions, PlatformTerritories } from './PlatformConsole';
 import { Disputes } from './views/Disputes';
 import { Support } from './views/Support';
@@ -231,6 +232,7 @@ export function Template({ v }: { v: V }) {
             {v.vHealth ? <Health v={v} /> : null}
             {v.vHealth && v.console && v.isPlatformAdmin ? <div style={{ marginTop: '14px' }}><JobFailures {...v.console} /></div> : null}
             {v.vHealth && v.console && v.isPlatformAdmin ? <div style={{ marginTop: '14px' }}><MessageDelivery {...v.console} /></div> : null}
+            {v.vHealth && v.console && v.isPlatformAdmin ? <div style={{ marginTop: '14px' }}><AiControls {...v.console} /></div> : null}
             {v.vPortfolio ? <Portfolio v={v} /> : null}
             {v.vDepartments ? <Departments v={v} /> : null}
             {v.vAccess ? <Access v={v} /> : null}

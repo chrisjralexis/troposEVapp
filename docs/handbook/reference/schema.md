@@ -7,7 +7,7 @@
 
 **Row-level security (RLS):** every request transaction switches to the non-owner role `tropos_app` (`SET LOCAL ROLE`) with the caller's tenant list and user id set (services/core-api/src/db/db.ts); the owner role is used for migrations and the reviewed `db.sys()` paths. "RLS" below lists each table's policies; tables without RLS hold no customer data or are reachable only through reviewed privileged paths (docs/security/privileged-paths.json).
 
-**Tables:** 101. **Migrations:** 51.
+**Tables:** 106. **Migrations:** 52.
 
 ## Contents
 
@@ -16,7 +16,7 @@
 - **Charging and vehicles:** [`charger_commands`](#charger_commands), [`chargers`](#chargers), [`charging_plans`](#charging_plans), [`charging_sessions`](#charging_sessions), [`connectors`](#connectors), [`consents`](#consents), [`csms_messages`](#csms_messages), [`csms_transactions`](#csms_transactions), [`depots`](#depots), [`driver_favourites`](#driver_favourites), [`session_meter_values`](#session_meter_values), [`sites`](#sites), [`vehicle_assignments`](#vehicle_assignments), [`vehicle_telemetry`](#vehicle_telemetry), [`vehicles`](#vehicles)
 - **Energy and maintenance:** [`alarms`](#alarms), [`device_readings`](#device_readings), [`documents`](#documents), [`energy_devices`](#energy_devices), [`energy_intervals`](#energy_intervals), [`energy_sites`](#energy_sites), [`inspection_findings`](#inspection_findings), [`inspections`](#inspections), [`integration_connections`](#integration_connections), [`maintenance_plans`](#maintenance_plans), [`portfolios`](#portfolios), [`report_acknowledgements`](#report_acknowledgements), [`report_schedules`](#report_schedules), [`telemetry_raw`](#telemetry_raw), [`warranty_claims`](#warranty_claims), [`work_orders`](#work_orders)
 - **Identity, organisations and access:** [`approval_requests`](#approval_requests), [`auth_refresh_history`](#auth_refresh_history), [`auth_sessions`](#auth_sessions), [`data_requests`](#data_requests), [`departments`](#departments), [`invitations`](#invitations), [`memberships`](#memberships), [`privacy_preferences`](#privacy_preferences), [`retention_policies`](#retention_policies), [`support_access_grants`](#support_access_grants), [`tenants`](#tenants), [`users`](#users)
-- **Platform, audit and operations:** [`audit_events`](#audit_events), [`audit_seals`](#audit_seals), [`case_events`](#case_events), [`ecosystem_consents`](#ecosystem_consents), [`ecosystem_contribution_events`](#ecosystem_contribution_events), [`ecosystem_contributions`](#ecosystem_contributions), [`ecosystem_release_ledger`](#ecosystem_release_ledger), [`idempotency_keys`](#idempotency_keys), [`incident_events`](#incident_events), [`incidents`](#incidents), [`jobs`](#jobs), [`notifications`](#notifications), [`outbound_messages`](#outbound_messages), [`public_charging_site_confirmations`](#public_charging_site_confirmations), [`public_charging_sites`](#public_charging_sites), [`public_data_sources`](#public_data_sources), [`public_indicators`](#public_indicators), [`public_ingestion_runs`](#public_ingestion_runs), [`public_observation_confirmations`](#public_observation_confirmations), [`public_observations`](#public_observations), [`push_tokens`](#push_tokens), [`rate_limit_buckets`](#rate_limit_buckets), [`schema_migrations`](#schema_migrations), [`security_events`](#security_events), [`support_cases`](#support_cases), [`territories`](#territories), [`territory_versions`](#territory_versions)
+- **Platform, audit and operations:** [`ai_budget_alerts`](#ai_budget_alerts), [`ai_budgets`](#ai_budgets), [`ai_controls`](#ai_controls), [`ai_prices`](#ai_prices), [`ai_usage`](#ai_usage), [`audit_events`](#audit_events), [`audit_seals`](#audit_seals), [`case_events`](#case_events), [`ecosystem_consents`](#ecosystem_consents), [`ecosystem_contribution_events`](#ecosystem_contribution_events), [`ecosystem_contributions`](#ecosystem_contributions), [`ecosystem_release_ledger`](#ecosystem_release_ledger), [`idempotency_keys`](#idempotency_keys), [`incident_events`](#incident_events), [`incidents`](#incidents), [`jobs`](#jobs), [`notifications`](#notifications), [`outbound_messages`](#outbound_messages), [`public_charging_site_confirmations`](#public_charging_site_confirmations), [`public_charging_sites`](#public_charging_sites), [`public_data_sources`](#public_data_sources), [`public_indicators`](#public_indicators), [`public_ingestion_runs`](#public_ingestion_runs), [`public_observation_confirmations`](#public_observation_confirmations), [`public_observations`](#public_observations), [`push_tokens`](#push_tokens), [`rate_limit_buckets`](#rate_limit_buckets), [`schema_migrations`](#schema_migrations), [`security_events`](#security_events), [`support_cases`](#support_cases), [`territories`](#territories), [`territory_versions`](#territory_versions)
 
 ## Tropos Transition
 
@@ -1815,6 +1815,118 @@ Created in `0001_identity_tenancy` · RLS: off
 **Checks:** ((id ~ '^usr_[a-z0-9_]+$'::text))
 
 ## Platform, audit and operations
+
+### ai_budget_alerts
+
+_No description yet: add a COMMENT ON TABLE in a new migration._
+
+Created in `0052_ai_gateway` · RLS: off
+
+| Column | Type | Null | Default | Description |
+|---|---|:-:|---|---|
+| `budget_id` | text |  |  |  |
+| `period` | text |  |  |  |
+| `threshold` | integer |  |  |  |
+| `raised_at` | timestamp with time zone |  |  |  |
+
+**Keys:** FK FOREIGN KEY (budget_id) REFERENCES ai_budgets(id) ON DELETE CASCADE; PK PRIMARY KEY (budget_id, period, threshold)
+
+**Checks:** ((threshold = ANY (ARRAY[50, 80, 100])))
+
+### ai_budgets
+
+_No description yet: add a COMMENT ON TABLE in a new migration._
+
+Created in `0052_ai_gateway` · RLS: off
+
+| Column | Type | Null | Default | Description |
+|---|---|:-:|---|---|
+| `id` | text |  |  |  |
+| `scope` | text |  |  |  |
+| `product` | text | yes |  |  |
+| `tenant_id` | text | yes |  |  |
+| `monthly_limit_micros` | bigint |  |  |  |
+| `max_output_tokens` | integer |  | `1024` |  |
+| `updated_by` | text | yes |  |  |
+| `updated_at` | timestamp with time zone |  |  |  |
+
+**Keys:** FK FOREIGN KEY (tenant_id) REFERENCES tenants(id); FK FOREIGN KEY (updated_by) REFERENCES users(id); PK PRIMARY KEY (id); unique index ai_budgets_scope
+
+**Checks:** ((((scope = 'platform'::text) AND (product IS NULL) AND (tenant_id IS NULL)) OR ((scope = 'product'::text) AND (product IS NOT NULL) AND (tenant_id IS NULL)) OR ((scope = 'tenant'::text) AND (product IS NOT NULL) AND (tenant_id IS NOT NULL)))); (((max_output_tokens >= 1) AND (max_output_tokens <= 32000))); ((monthly_limit_micros >= 0)); ((product = ANY (ARRAY['energy'::text, 'operations'::text, 'driver'::text, 'transition'::text, 'platform'::text]))); ((scope = ANY (ARRAY['platform'::text, 'product'::text, 'tenant'::text])))
+
+### ai_controls
+
+_No description yet: add a COMMENT ON TABLE in a new migration._
+
+Created in `0052_ai_gateway` · RLS: off
+
+| Column | Type | Null | Default | Description |
+|---|---|:-:|---|---|
+| `id` | integer |  |  |  |
+| `emergency_off` | boolean |  | `false` |  |
+| `reason` | text | yes |  |  |
+| `updated_by` | text | yes |  |  |
+| `updated_at` | timestamp with time zone |  |  |  |
+
+**Keys:** PK PRIMARY KEY (id)
+
+**Checks:** ((id = 1))
+
+### ai_prices
+
+_No description yet: add a COMMENT ON TABLE in a new migration._
+
+Created in `0052_ai_gateway` · RLS: off
+
+| Column | Type | Null | Default | Description |
+|---|---|:-:|---|---|
+| `id` | text |  |  |  |
+| `provider` | text |  |  |  |
+| `model` | text |  |  |  |
+| `effective_from` | timestamp with time zone |  |  |  |
+| `input_usd_per_mtok` | numeric(12,4) |  |  |  |
+| `output_usd_per_mtok` | numeric(12,4) |  |  |  |
+| `source` | text |  |  |  |
+| `created_by` | text | yes |  |  |
+| `created_at` | timestamp with time zone |  |  |  |
+
+**Keys:** PK PRIMARY KEY (id); unique UNIQUE (provider, model, effective_from); unique index ai_prices_provider_model_effective_from_key
+
+**Checks:** ((input_usd_per_mtok >= (0)::numeric)); ((output_usd_per_mtok >= (0)::numeric))
+
+### ai_usage
+
+_No description yet: add a COMMENT ON TABLE in a new migration._
+
+Created in `0052_ai_gateway` · RLS: off
+
+| Column | Type | Null | Default | Description |
+|---|---|:-:|---|---|
+| `id` | text |  |  |  |
+| `idempotency_key` | text |  |  |  |
+| `period` | text |  |  |  |
+| `tenant_id` | text | yes |  |  |
+| `product` | text |  |  |  |
+| `feature` | text |  |  |  |
+| `user_id` | text | yes |  |  |
+| `provider` | text |  |  |  |
+| `model` | text |  |  |  |
+| `price_id` | text |  |  |  |
+| `data_class` | text |  |  |  |
+| `state` | text |  |  |  |
+| `reserved_micros` | bigint |  |  |  |
+| `cost_micros` | bigint | yes |  |  |
+| `input_tokens` | integer | yes |  |  |
+| `output_tokens` | integer | yes |  |  |
+| `request_hash` | text |  |  |  |
+| `outcome` | text | yes |  |  |
+| `error` | text | yes |  |  |
+| `created_at` | timestamp with time zone |  |  |  |
+| `settled_at` | timestamp with time zone | yes |  |  |
+
+**Keys:** FK FOREIGN KEY (price_id) REFERENCES ai_prices(id); FK FOREIGN KEY (tenant_id) REFERENCES tenants(id); FK FOREIGN KEY (user_id) REFERENCES users(id); PK PRIMARY KEY (id); unique UNIQUE (idempotency_key); unique index ai_usage_idempotency_key_key
+
+**Checks:** (((state = 'settled'::text) = (cost_micros IS NOT NULL))); ((cost_micros >= 0)); ((data_class = ANY (ARRAY['synthetic'::text, 'public'::text, 'customer'::text, 'institutional'::text, 'vehicle'::text]))); ((period ~ '^[0-9]{4}-[0-9]{2}$'::text)); ((reserved_micros >= 0)); ((state = ANY (ARRAY['reserved'::text, 'settled'::text, 'released'::text, 'unknown'::text])))
 
 ### audit_events
 
