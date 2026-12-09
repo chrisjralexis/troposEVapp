@@ -364,8 +364,12 @@ export function EnergyApp() {
     // Phase 2
     loading: (!!token && portfolio.loading && !portfolio.data) || (!!siteId && site.loading && !site.data),
     // Phase 6.6: say what could not be loaded, in plain words (failureText), not only the server's message.
-    error: portfolio.error ? `The portfolio could not be loaded. ${portfolio.error}` : site.error ? `This site could not be loaded. ${site.error}` : '',
-    retry: () => { portfolio.reload(); site.reload(); },
+    // C.9.1 (C91-ENG-02): an account without an Energy role (for example an organisation administrator, who manages people
+    // but sees no energy data by role) is told what is missing and who can grant it, not shown a technical load error.
+    error: me && !me.permissions.includes('energy.read')
+      ? `Your account (${me.roles || 'no role'}) has no access to energy data. An organisation administrator can invite you with the Energy owner or Energy manager role; an administrator can also hold one of those roles.`
+      : portfolio.error ? `The portfolio could not be loaded. ${portfolio.error}` : site.error ? `This site could not be loaded. ${site.error}` : '',
+    retry: me && !me.permissions.includes('energy.read') ? null : () => { portfolio.reload(); site.reload(); }, // retrying cannot grant access
     toast: ui.toast, toastDot: ui.toast?.tone === 'warn' ? '#E8A93B' : '#3FC59A',
     busy: ui.busy,
     canWriteEnergy: writeEnergy && !!d, canWriteWo: writeWo && !!d,

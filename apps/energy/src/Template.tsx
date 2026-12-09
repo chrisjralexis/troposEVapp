@@ -69,7 +69,7 @@ export function Template({ v }: { v: V }) {
           {v.error ? (
             <div role="alert" style={{ margin: '16px 0 0', padding: '12px 14px', background: '#FDF1EF', border: '1px solid #F0C9C2', borderRadius: '12px', font: '400 13px Archivo,sans-serif', color: '#8E2B20', display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
               {v.error}
-              <button onClick={v.retry} style={btn}>Retry</button>
+              {v.retry ? <button onClick={v.retry} style={btn}>Retry</button> : null}
             </div>
           ) : null}
           {v.loading ? <p role="status" style={{ margin: '24px 0', font: '400 14px Archivo,sans-serif', color: '#5F6270' }}>Loading from Tropos Core…</p> : null}
