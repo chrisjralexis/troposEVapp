@@ -8,19 +8,19 @@ import { Card, Toggle } from './ui';
 import { useApp } from '../state/AppState';
 import { cacheAge } from '../data/siteCache';
 
-export function DeferredBanner({ what }: { what: string }) {
+export function DeferredBanner({ what, body }: { what: string; body?: string }) {
   return (
     <View style={s.deferred} accessibilityRole="text">
       <Text style={s.deferredTitle}>NOT AVAILABLE IN THE BETA</Text>
-      <Text style={s.deferredBody}>{what} is shown as a design preview. Figures on this screen are samples, not your data.</Text>
+      <Text style={s.deferredBody}>{body ?? `${what} is shown as a design preview. Figures on this screen are samples, not your data.`}</Text>
     </View>
   );
 }
 
 /** Deferred-feature banner shown only when connected to Tropos Core (demo mode keeps the pure design). */
-export function LiveDeferred({ what }: { what: string }) {
+export function LiveDeferred({ what, body }: { what: string; body?: string }) {
   const { live } = useApp();
-  return live ? <DeferredBanner what={what} /> : null;
+  return live ? <DeferredBanner what={what} body={body} /> : null;
 }
 
 export function OfflineBanner() {

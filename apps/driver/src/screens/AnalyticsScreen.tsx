@@ -5,9 +5,12 @@ import { colors, fonts, radii } from '../theme';
 import { useApp } from '../state/AppState';
 import { LiveDeferred } from '../components/live';
 import { ScreenHeader } from '../components/ui';
+import { chargingSummaryView } from '../state/liveMapping';
 
 export default function AnalyticsScreen() {
-  const { goEv, analytics, energyBars, splitRows, live } = useApp();
+  const { goEv, analytics, energyBars, splitRows, live, chargingSummary, chargingSummaryUnavailable } = useApp();
+  // C.9.3: in the live build, the driver's own MEASURED charging records (charger meter readings and session prices).
+  const summary = live && (chargingSummary || chargingSummaryUnavailable) ? chargingSummaryView(chargingSummary) : null;
   // C.3 DRV-02: the live build has no per-driver analytics yet, so these are the design's sample figures. They must
   // never carry a MEASURED or ESTIMATED tag there: every tile reads SAMPLE (data honesty, ADR-0008).
   const tagOf = (measured: boolean) => (live ? 'SAMPLE' : measured ? 'MEASURED' : 'ESTIMATED');
@@ -20,9 +23,41 @@ export default function AnalyticsScreen() {
       contentContainerStyle={[styles.content, { paddingTop: insets.top + 22, paddingBottom: insets.bottom + 100 }]}
       showsVerticalScrollIndicator={false}
     >
-      <LiveDeferred what="Driving and charging analytics" />
-      <ScreenHeader title="September" onBack={goEv} />
+      <ScreenHeader title={live ? "Charging analytics" : "September"} onBack={goEv} />
 
+      {summary ? (
+        <View style={styles.panel} accessibilityLabel="Your charging, last 12 months, measured">
+          <View style={styles.metricHead}>
+            <Text style={styles.panelTitle}>Your charging · last 12 months</Text>
+            <View style={[styles.tag, styles.tagMeasured]}><Text style={[styles.tagTextSmall, styles.tagTextMeasured]}>MEASURED</Text></View>
+          </View>
+          <View style={[styles.grid, { marginTop: 12 }]}>
+            {summary.tiles.map((t) => (
+              <View key={t.label} style={styles.metricCard}>
+                <Text style={styles.metricLabel}>{t.label}</Text>
+                <Text style={styles.metricValue} numberOfLines={2}>{t.value}</Text>
+                <Text style={styles.metricNote}>{t.note}</Text>
+              </View>
+            ))}
+          </View>
+          {summary.bars.length ? (
+            <View style={styles.chart} accessibilityLabel={`Energy by month: ${summary.bars.map((b) => `${b.label} ${b.kwh.toFixed(0)} kWh`).join(', ')}`}>
+              {summary.bars.map((b) => (
+                <View key={b.label} style={styles.barColumn}>
+                  <View style={[styles.bar, { height: b.height, backgroundColor: b.current ? colors.teal : '#9FBFBB' }]} />
+                  <Text style={styles.barLabel}>{b.label}</Text>
+                </View>
+              ))}
+            </View>
+          ) : null}
+          {summary.basis ? <Text style={styles.panelNote}>{summary.basis}</Text> : null}
+        </View>
+      ) : null}
+
+      <LiveDeferred
+        what="Driving analytics"
+        body="Driving analytics from your car (efficiency, cost per km, where the energy came from) is not available in the beta. The figures below are design samples, not your data."
+      />
       {live ? (
       <View style={styles.legend}>
         <View style={styles.legendRow}>

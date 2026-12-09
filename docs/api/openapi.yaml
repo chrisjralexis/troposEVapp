@@ -285,6 +285,11 @@ paths:
       summary: 'The caller''s charging spend for a LOCAL period (YYYY | YYYY-MM | YYYY-MM-DD in timeZone, default America/Grenada), from session and payment records. Grouped by currency (never combined); personal (wallet/card) separated from fleet-billed; captured, unpaid and refunded amounts; per vehicle'
       parameters: [{ name: period, in: query, schema: { type: string } }, { name: timeZone, in: query, schema: { type: string } }]
       responses: { '200': { description: ok }, '400': { description: invalid period or zone }, '401': { description: sign in required } }
+  /v1/me/charging/summary:
+    get:
+      summary: 'C.9.3: the caller''s own charging summary over the last N LOCAL calendar months (default 12, max 24): sessions, energy (kWh), average energy and duration per session, sessions per month, spend per currency (session price before refunds; currencies never combined) and a monthly trend. Measured charger data only; no vehicle telematics (battery, efficiency, state of charge). Auth: bearer, own sessions only.'
+      parameters: [{ name: months, in: query, schema: { type: integer, minimum: 1, maximum: 24 } }, { name: timeZone, in: query, schema: { type: string } }]
+      responses: { '200': { description: ok }, '400': { description: invalid months or zone }, '401': { description: sign in required } }
   /v1/sessions/{id}:
     get:
       summary: 'Session with live meter data (DataPoint), price and payment status when completed, and its context (siteName, chargerOcppId, connectorStandard, connectorPowerKw, vehicleLabel, territory, timeZone, tariff, paymentMethod, stopRequestedAt). Auth: the driver, or sessions.read on the operator.'

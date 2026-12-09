@@ -267,6 +267,51 @@ export function registerCharging(app: Hono<Env>, deps: Deps, svc: ChargingServic
     });
   });
 
+  // C.9.3.8 (Driver analytics): a deterministic summary of the caller's OWN completed charging sessions — only what the
+  // charger metered and the session record holds. No vehicle telematics: no battery health, efficiency or state of
+  // charge. Spend is per currency (never combined) and is the session price, before refunds (see /v1/me/spending).
+  const SummaryQuery = z.object({ months: z.coerce.number().int().min(1).max(24).default(12), timeZone: z.string().max(64).default(DEFAULT_TIMEZONE) });
+  app.get('/v1/me/charging/summary', async (c) => {
+    const p = requireAuth(c);
+    const q0 = SummaryQuery.safeParse(c.req.query());
+    if (!q0.success) throw new ApiError('bad_request', 'months must be 1–24 and timeZone a valid IANA zone');
+    const { months, timeZone: tz } = q0.data;
+    try { new Intl.DateTimeFormat('en', { timeZone: tz }); } catch { throw new ApiError('bad_request', 'timeZone must be a valid IANA zone'); }
+    const now = deps.now();
+    // Calendar months counted back from the current LOCAL month (never by day arithmetic, which can skip a month).
+    const [cy, cm] = localMonthOf(now, tz).split('-').map(Number) as [number, number];
+    const monthsList = Array.from({ length: months }, (_, i) => { const k = cy * 12 + (cm - 1) - (months - 1 - i); return `${Math.floor(k / 12)}-${String((k % 12) + 1).padStart(2, '0')}`; });
+    const from = localPeriod(monthsList[0]!, tz)!.from;
+    const rows = (await deps.db.tx(ctxFor(p), (q) => q.query<Row>(
+      `SELECT s.started_at, s.ended_at, s.currency, coalesce(s.meter_stop_wh - s.meter_start_wh, 0)::bigint AS wh, coalesce(s.gross_minor, 0)::bigint AS gross
+       FROM charging_sessions s WHERE s.user_id=$1 AND s.state='completed' AND s.ended_at >= $2 AND s.ended_at <= $3 ORDER BY s.ended_at`,
+      [p.userId, from, now.toISOString()]))).rows;
+    const monthOf = (d: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit' }).format(d).slice(0, 7);
+    const monthly = new Map(monthsList.map((m) => [m, { month: m, sessions: 0, energyKwh: 0, spend: new Map<string, number>() }]));
+    const spend = new Map<string, { sessions: number; grossMinor: number }>();
+    let sessions = 0, wh = 0, minutes = 0, timed = 0;
+    for (const r of rows) {
+      const end = new Date(r.ended_at as string), start = r.started_at ? new Date(r.started_at as string) : null;
+      const e = num(r.wh), cur = (r.currency as string) ?? 'unknown';
+      sessions++; wh += e;
+      if (start && end > start) { minutes += (end.getTime() - start.getTime()) / 60_000; timed++; }
+      const s = spend.get(cur) ?? { sessions: 0, grossMinor: 0 }; s.sessions++; s.grossMinor += num(r.gross); spend.set(cur, s);
+      const m = monthly.get(monthOf(end));
+      if (m) { m.sessions++; m.energyKwh += e / 1000; m.spend.set(cur, (m.spend.get(cur) ?? 0) + num(r.gross)); }
+    }
+    const r3 = (x: number) => Math.round(x * 1000) / 1000;
+    return c.json({
+      period: { from, to: now.toISOString(), months, timeZone: tz },
+      sessions,
+      energyKwh: r3(wh / 1000),
+      averageKwhPerSession: sessions ? r3(wh / 1000 / sessions) : null,
+      averageDurationMinutes: timed ? Math.round(minutes / timed) : null,
+      sessionsPerMonth: r3(sessions / monthsList.length),
+      spendByCurrency: [...spend.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([currency, v]) => ({ currency, ...v })),
+      monthly: [...monthly.values()].map((m) => ({ month: m.month, sessions: m.sessions, energyKwh: r3(m.energyKwh), spendByCurrency: [...m.spend.entries()].map(([currency, grossMinor]) => ({ currency, grossMinor })) })),
+      basis: 'Measured: your completed charging sessions (charger meter readings and session prices). Not from your car: no battery, efficiency or state-of-charge figures. Spend is the session price before refunds; currencies are never combined.',
+    });
+  });
   app.get('/v1/sessions/:id', async (c) => {
     const s = await svc.advance(await loadSession(c, c.req.param('id')), actorOf(c));
     return c.json(await respond(s));

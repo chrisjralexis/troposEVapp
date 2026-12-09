@@ -153,3 +153,25 @@ export function vehicleView(s: Spending | null, vehicleId: string): { kwh: numbe
     spend: rows.map((v) => ({ currency: sym(v.currency), minor: v.grossMinor, paidBy: v.paidBy })),
   };
 }
+
+// ── C.9.3: measured charging summary (GET /v1/me/charging/summary) → Driver display. ──
+import type { ChargingSummary } from '@tropos/api-client';
+export type SummaryTile = { label: string; value: string; note: string };
+export type SummaryView = { tiles: SummaryTile[]; bars: { label: string; kwh: number; height: number; current: boolean }[]; basis: string };
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+/** Unknown is "—", never 0 (ADR-0008); currencies are listed separately, never added together. */
+export function chargingSummaryView(s: ChargingSummary | null, barMaxPx = 84, lastMonths = 6): SummaryView {
+  const dash = '—';
+  if (!s) return { tiles: [{ label: 'SESSIONS', value: dash, note: 'Could not load your charging records' }], bars: [], basis: '' };
+  const spend = s.spendByCurrency.length ? s.spendByCurrency.map((c) => `${c.currency} ${(c.grossMinor / 100).toFixed(2)}`).join(' · ') : '0.00';
+  const tiles: SummaryTile[] = [
+    { label: 'SESSIONS', value: String(s.sessions), note: `${s.sessionsPerMonth.toFixed(1)} per month on average` },
+    { label: 'ENERGY DELIVERED', value: `${s.energyKwh.toFixed(0)} kWh`, note: s.averageKwhPerSession == null ? 'No completed sessions yet' : `${s.averageKwhPerSession.toFixed(1)} kWh per session` },
+    { label: 'AVERAGE SESSION', value: s.averageDurationMinutes == null ? dash : `${s.averageDurationMinutes} min`, note: 'Plugged-in time, start to stop' },
+    { label: 'SPENT', value: spend, note: 'Session prices before refunds, by currency' },
+  ];
+  const recent = s.monthly.slice(-lastMonths);
+  const max = Math.max(0, ...recent.map((m) => m.energyKwh));
+  const bars = recent.map((m, i) => ({ label: MONTHS[Number(m.month.slice(5, 7)) - 1] ?? m.month, kwh: m.energyKwh, height: max > 0 ? Math.max(3, Math.round((m.energyKwh / max) * barMaxPx)) : 3, current: i === recent.length - 1 }));
+  return { tiles, bars, basis: s.basis };
+}

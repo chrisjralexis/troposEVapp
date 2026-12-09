@@ -68,6 +68,14 @@ export type SessionView = SessionDto & {
   vehicleLabel?: string | null; territory?: string | null; timeZone?: string | null;
   tariff?: TariffSummary | null;
 };
+/** C.9.3: GET /v1/me/charging/summary — measured charger data for the caller's own completed sessions. */
+export type ChargingSummary = {
+  period: { from: string; to: string; months: number; timeZone: string };
+  sessions: number; energyKwh: number; averageKwhPerSession: number | null; averageDurationMinutes: number | null; sessionsPerMonth: number;
+  spendByCurrency: { currency: string; sessions: number; grossMinor: number }[];
+  monthly: { month: string; sessions: number; energyKwh: number; spendByCurrency: { currency: string; grossMinor: number }[] }[];
+  basis: string;
+};
 export type SpendingBucket = { sessions: number; energyKwh: number; grossMinor: number; capturedMinor: number; refundedMinor: number; unpaidMinor: number; unpaidSessions: number };
 export type Spending = {
   period: { kind: 'day' | 'month' | 'year'; label: string; timeZone: string; from: string; to: string };
@@ -159,6 +167,7 @@ export function createTroposClient(opts: ClientOptions) {
       call<{ data: SessionListItem[]; nextBefore: string | null }>('GET', `/v1/sessions${qs({ scope: q.scope ?? 'mine', before: q.before, limit: q.limit ? String(q.limit) : undefined })}`),
     /** The caller's charging spend for a local period (YYYY | YYYY-MM | YYYY-MM-DD), grouped by currency. */
     spending: (q: { period?: string; timeZone?: string } = {}) => call<Spending>('GET', `/v1/me/spending${qs(q)}`),
+    chargingSummary: (q: { months?: number; timeZone?: string } = {}) => call<ChargingSummary>('GET', `/v1/me/charging/summary${qs({ months: q.months?.toString(), timeZone: q.timeZone })}`),
     wallet: () => call<{ balance: Money; ledger: LedgerEntry[]; simulated: boolean }>('GET', '/v1/wallet'),
     topup: (amountMinor: number, key = idempotencyKey('top'), method?: 'card_sandbox' | 'card_sandbox_decline') => call<{ balance: Money; receiptNumber?: string }>('POST', '/v1/wallet/topups', { amountMinor, idempotencyKey: key, ...(method ? { method } : {}) }),
     vehicles: (scope: 'mine' | 'tenant' = 'mine') => call<{ data: VehicleDto[] }>('GET', `/v1/vehicles${qs({ scope })}`),

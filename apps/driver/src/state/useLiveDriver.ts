@@ -13,7 +13,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState as RNAppState } from 'react-native';
 import type { VehicleCreateRequest, VehicleDto } from '@tropos/shared';
-import { idempotencyKey, TroposApiError, type LedgerEntry, type ResolvedCharger, type Spending } from '@tropos/api-client';
+import { idempotencyKey, TroposApiError, type ChargingSummary, type LedgerEntry, type ResolvedCharger, type Spending } from '@tropos/api-client';
 import { api, API_URL, describeError, fetchSites, IS_LIVE, onSessionExpired, pickConnector, type LiveSession } from '../data/live';
 import { oidcSignIn, signInSandbox, signOut as authSignOut } from '../data/auth';
 import { deliverFile } from '../data/files';
@@ -56,6 +56,9 @@ export function useLiveDriver() {
   /** Favourite charging sites, stored on the account (GET/POST /v1/me/favourites). */
   const [favourites, setFavourites] = useState<string[]>([]);
   const [spendingError, setSpendingError] = useState(false);
+  /** C.9.3: measured charging summary (own completed sessions, last 12 months); null + error = show "—". */
+  const [chargingSummary, setChargingSummary] = useState<ChargingSummary | null>(null);
+  const [chargingSummaryError, setChargingSummaryError] = useState(false);
   const [vehicles, setVehicles] = useState<VehicleDto[]>([]);
   const [vehiclesLoaded, setVehiclesLoaded] = useState(false);
   const [cases, setCases] = useState<any[]>([]);
@@ -102,6 +105,9 @@ export function useLiveDriver() {
     const [w, h, c, v, sp] = await Promise.allSettled([api.wallet(), api.sessionsPage({ limit: 50 }), api.myCases().catch(() => ({ data: [] })), api.vehicles('mine'),
       api.spending().then((x) => ({ ok: true as const, x })).catch(() => ({ ok: false as const, x: null }))]);
     if (e0 !== epoch.current) return;
+    // Not required for the app to work: loaded alongside, and a failure only shows "—" on the analytics screen.
+    void api.chargingSummary({ months: 12 }).then((x) => { if (e0 === epoch.current) { setChargingSummary(x); setChargingSummaryError(false); } })
+      .catch(() => { if (e0 === epoch.current) setChargingSummaryError(true); });
     if (v.status === 'fulfilled') { vehiclesRef.current = v.value.data; setVehicles(v.value.data); setVehiclesLoaded(true); }
     if (w.status === 'fulfilled') { setBalanceMinor(w.value.balance.amountMinor); setWalletCurrency(w.value.balance.currency); setLedger(w.value.ledger); }
     if (h.status === 'fulfilled') {
@@ -386,7 +392,7 @@ export function useLiveDriver() {
       try { const r = await api.request<{ siteIds: string[] }>('POST', '/v1/me/favourites', { siteId, favourite: on }); setFavourites(r.siteIds); }
       catch (e) { setFavourites((f) => (on ? f.filter((x) => x !== siteId) : [...f, siteId])); setError(describeError(e)); }
     },
-    balanceMinor, walletCurrency, ledger, history, historyMore: !!historyNext, loadMoreHistory, spending, spendingError, vehicles, vehiclesLoaded, cases,
+    balanceMinor, walletCurrency, ledger, history, historyMore: !!historyNext, loadMoreHistory, spending, spendingError, chargingSummary, chargingSummaryError, vehicles, vehiclesLoaded, cases,
     session, declined, closeDeclined: () => setDeclined(null),
     start, startScanned, stop, topup, reportIssue, refresh, busy, stopError, dismissStopError: () => setStopError(null),
     link, lastSyncAt, retryNow: () => { const s = sessionRef.current; if (s && isOpen(s.state)) pollSession(s.id, true); else void recover().catch(() => setLink('retrying')); },

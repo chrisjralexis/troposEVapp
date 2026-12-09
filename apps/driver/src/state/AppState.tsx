@@ -273,6 +273,10 @@ interface AppContextValue {
   monthUnpaidNote: string | null;
   /** Live: the spending summary could not be loaded (figures show "—"). */
   monthUnavailable: boolean;
+  /** C.9.3 live: measured charging summary from Tropos (own completed sessions); null before it loads or in the design demo. */
+  chargingSummary: import('@tropos/api-client').ChargingSummary | null;
+  /** Live: the charging summary could not be loaded (figures show "—"). */
+  chargingSummaryUnavailable: boolean;
   /** Signed-in person (live: from Core; demo: the design persona). */
   profile: { name: string; firstName: string; initials: string; email: string };
   /** Home vehicle card. soc null = not reported (shown as "—", never a guess). */
@@ -814,6 +818,8 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       monthFleetNote: IS_LIVE ? liveMonth.fleetNote : null,
       monthUnpaidNote: IS_LIVE ? liveMonth.unpaidNote : null,
       monthUnavailable: IS_LIVE && live.spendingError,
+      chargingSummary: IS_LIVE ? live.chargingSummary : null,
+      chargingSummaryUnavailable: IS_LIVE && live.chargingSummaryError,
       profile: IS_LIVE && live.me
         ? { name: live.me.displayName, firstName: live.me.displayName.split(' ')[0] ?? live.me.displayName, initials: initialsOf(live.me.displayName), email: live.me.email }
         : IS_LIVE ? { name: '—', firstName: '', initials: '—', email: '—' } : { name: 'Anderson Charles', firstName: 'Anderson', initials: 'AC', email: 'a.charles@example.invalid' },
