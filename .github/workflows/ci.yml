@@ -87,7 +87,10 @@ jobs:
       - name: Energy-only production profile starts (simulation off; charging and payments refused)
         run: |
           PGPASSWORD=postgres psql -h localhost -U postgres -c "CREATE DATABASE tropos_profile OWNER tropos_owner;"
-          node scripts/profile-smoke.mjs postgres://tropos_owner:devpass@localhost:5432/tropos_profile
+          # C.9.0.9B: production requires TLS to PostgreSQL. Give the CI database a throwaway CA and certificate, and connect
+          # with sslmode=verify-full exactly as against managed PostgreSQL (no rehearsal escape exists in production).
+          CA=$(scripts/ci-postgres-tls.sh "$RUNNER_TEMP/pgtls")
+          node scripts/profile-smoke.mjs "postgres://tropos_owner:devpass@localhost:5432/tropos_profile?sslmode=verify-full&sslrootcert=$CA"
       - name: Staging-profile smoke test (mock IdP, PostgreSQL, Operations server)
         run: |
           PGPASSWORD=postgres psql -h localhost -U postgres -c "CREATE DATABASE tropos_smoke OWNER tropos_owner;"

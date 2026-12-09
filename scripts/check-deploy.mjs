@@ -17,7 +17,6 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { parse } from 'yaml';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PRIVATE = ['api', 'worker', 'migrate', 'clamav'];
@@ -130,8 +129,10 @@ export function checkEnv(env) {
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const read = (f) => parse(readFileSync(path.join(ROOT, f), 'utf8'), { merge: true });
   const r = process.argv.indexOf('--resolved');
+  // `yaml` is loaded only for YAML input, so --resolved (JSON) runs without installed dependencies (CI container job).
+  const { parse } = r > 0 ? { parse: null } : await import('yaml');
+  const read = (f) => parse(readFileSync(path.join(ROOT, f), 'utf8'), { merge: true });
   const problems = r > 0
     ? checkResolved(JSON.parse(readFileSync(process.argv[r + 1], 'utf8')), process.argv.includes('--rehearsal') ? 'rehearsal' : 'staging')
     : checkCompose(read('deploy/compose.staging.yml'), read('deploy/compose.dokploy.yml'));
