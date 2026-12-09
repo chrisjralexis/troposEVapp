@@ -1,5 +1,7 @@
 # C.7 pilot readiness matrix and integration acceptance packages (C.7.7)
 
+> **Partly superseded (C.9.0).** The integration test procedures below remain current. For pilot scope and prerequisites, see [91](../91-pilot-packages.md). For the per-product assessment, see the [C.9.0 report](phase-c9-report.md#3-product-by-product-assessment). The "Readiness summary" percentages at the end are C.7 history.
+
 **Purpose.** For each product, this document says what exists today and what is only simulated. It also lists what still has to be built, what REAP must supply, how each part is tested and accepted, and the expected effort.
 
 **This is not a readiness claim.** Nothing below is connected to real equipment, payments or vehicles. No customer has accepted anything. Effort figures are engineering estimates for a professional team, in engineer-days (ed), excluding vendor and legal lead times.

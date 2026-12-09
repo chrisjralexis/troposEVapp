@@ -1,6 +1,6 @@
-# Release manifest and consolidation plan (C.8.1)
+# Release manifest and consolidation plan (C.8.1, updated C.9.0.12)
 
-Status: **plan**. Nothing here has been merged, tagged or protected. Each step that changes `main`, tags, repository settings or visibility needs the owner's explicit approval (owner actions OA-01 to OA-08 in the [owner action register](qa/c8-owner-action-register.md)).
+Status: **plan**. Nothing here has been merged, tagged or protected. Each step that changes `main`, tags, repository settings or visibility needs the owner's explicit approval (owner actions OA-01 to OA-08 in the [owner action register](qa/owner-action-register.md)).
 
 ## 1. Branch and pull-request inventory
 
@@ -12,21 +12,26 @@ All Tropos work lives in **25 stacked draft pull requests**. Each targets the pr
 | #2–#10 | `feature/tropos-ecosystem-beta-readiness` … `feature/tropos-phase5.5-ecosystem-acceptance` | previous | Phases 2–5.5 |
 | #11–#18 | `feature/tropos-phase6-pilot-transition` … `feature/tropos-phase6.7-public-data` | previous | Phases 6–6.7 |
 | #19–#24 | `feature/tropos-c2.2-core-remediation` … `feature/tropos-c7-pilot-assurance` | previous | C.2.2–C.7 |
-| #25 | `feature/tropos-c8-release-staging` | #24 | C.8 (this phase) |
+| #25 | `feature/tropos-c8-release-staging` | #24 | C.8 |
+| #26 | `release/1.0` | **`main`** | C.9.0: the consolidation PR (draft) |
 
-At the end of C.8 the head branch is **224+ commits ahead of `main`**. Every phase branch is an ancestor of the next one; nothing was rebased or force-pushed.
+**C.9.0 step 2 is done:** `release/1.0` was created from the C.8 head (`71a0f07`) and carries the C.9.0 commits. Draft PR #26 targets `main`, so it shows the whole ecosystem as one reviewable diff (over 230 commits). It is **not merged**: merging needs the owner's approval (OA-01). Every phase branch is an ancestor of the next one; nothing was rebased or force-pushed.
 
-## 2. Release-candidate manifest (RC `1.0.0-rc.1`, proposed)
+## 2. Release-candidate manifest (RC `1.0.0-rc.1`)
 
 | Component | Version source | Value at C.8 |
 |---|---|---|
-| Source | git commit | the final C.8 SHA (see the [C.8 report](qa/phase-c8-report.md)) |
-| Core API | `services/core-api/package.json` | 0.4.0 (to be bumped to 1.0.0-rc.1 at tagging) |
-| Database schema | `database/migrations` | 0001–0052, append-only; checksums recorded by the migration runner |
+| Source | git commit | head of `release/1.0` (the final SHA is in the [C.9.0 report](qa/phase-c9-report.md)) |
+| Platform and Core API | root and `services/core-api/package.json`; `/v1/meta` `version` | **1.0.0-rc.1** (set in C.9.0; the git tag `v1.0.0-rc.1` waits for OA-07) |
+| Database schema | `database/migrations` | 0001–0052, append-only (C.9.0 added none); checksums recorded by the migration runner. Generated reference: `docs/handbook/reference/schema.md` |
 | Container image | `deploy/Dockerfile`, built by CI with `GIT_SHA` | `tropos:<12-char SHA>` (`/readyz` reports the build) |
 | Web apps | Operations, Energy, Transition (inside the same image) | same SHA |
 | Driver | Expo app (`apps/driver`) | built separately with EAS; not part of the server release |
-| OpenAPI | `docs/api/openapi.yaml` | 270 operations; contract test enforces coverage |
+| OpenAPI | `docs/api/openapi.yaml` | 272 operations (C.9.0 added the AI budget removal and usage resolution); contract test enforces coverage; generated reference `docs/handbook/reference/api.md` |
+| Commit manifest | `git log --oneline origin/main..release/1.0` | every phase commit; the PR #26 commit list is the readable form |
+| SBOM | `npm sbom --omit dev --sbom-format cyclonedx` (run in CI) | CycloneDX 1.5, 535 production components at C.9.0 |
+| Licences | `docs/sbom/licences.md`, checked in CI (`license-inventory.mjs --check`) | 0 flagged for review |
+| Corporate website | `apps/website` (static, separate from the image) | not published; `noindex` by default |
 
 ### Migration checksum continuity
 
@@ -59,7 +64,7 @@ The integration could not read the current protection (HTTP 403). The owner appl
 | Setting | Value |
 |---|---|
 | Protected branches | `main`, `release/*` |
-| Required status checks | `checks`, `api-postgres`, `container`, `docker-transition`, `cross-browser` (the CI jobs in `.github/workflows/ci.yml`) |
+| Required status checks | all six CI jobs: `checks`, `api-postgres`, `container`, `docker-transition`, `e2e`, `cross-browser` (`.github/workflows/ci.yml`) |
 | Reviews | 1 approving review; dismiss stale approvals |
 | History | Linear history off (merge commits allowed); force-push and deletion blocked |
 | Signed commits | Recommended for release tags |
@@ -98,4 +103,33 @@ Recommendations (owner decision OA-03; **visibility is not changed by this phase
 1. **Make the repository private** before commercial pilots. Alternatively, keep a public mirror of selected packages only.
 2. Enable secret scanning, push protection and Dependabot alerts, plus private vulnerability reporting (`SECURITY.md`).
 3. Keep pilot configuration, customer names and commercial terms outside the repository (a private operations repository or the secret store).
-4. Add CODEOWNERS for `database/migrations`, `services/core-api/src/services/disclosure.ts`, `deploy/` and `docs/security/`.
+4. Add CODEOWNERS (OA-25). Proposed file, to be created only when the owner names the reviewers:
+
+```
+# .github/CODEOWNERS (proposal; replace @owner-team with named reviewers)
+/database/migrations/                         @owner-team
+/deploy/                                      @owner-team
+/.github/workflows/                           @owner-team
+/services/core-api/src/services/disclosure.ts @owner-team
+/services/core-api/src/services/intelligence.ts @owner-team
+/services/core-api/src/services/ai-*.ts       @owner-team
+/services/core-api/src/http/                  @owner-team
+/docs/security/                               @owner-team
+```
+
+## 9. Immutable image publication (C.9.0.12, inactive)
+
+`deploy/publish-image-workflow.example.yml` is a complete GitHub Actions workflow kept **outside** `.github/workflows/`, so it cannot run. Nothing has been published to GHCR. The owner activates it (OA-24) by:
+- pinning the two actions marked `<PIN>` to reviewed commit SHAs;
+- creating the `release` environment with required reviewers;
+- moving the file into `.github/workflows/`.
+
+| Property | How the workflow provides it |
+|---|---|
+| Trigger | Manual dispatch only, with an existing annotated release tag (`v1.0.0-rc.1` …) whose commit is on `main` or `release/1.0`; runs in the `release` environment (required reviewers = manual approval) |
+| Immutable tags | `ghcr.io/<owner>/tropos:<full SHA>` plus the release tag; the digest is recorded in the run summary; never `latest` |
+| Vulnerability scan | Trivy on the built image before push; HIGH or CRITICAL fixable findings block the push |
+| SBOM | `npm sbom` CycloneDX attached as an artifact |
+| Provenance | `actions/attest-build-provenance` on the pushed digest |
+| Rollback | Redeploy the previous digest recorded in the earlier run (no rebuild) |
+| Least privilege | `contents: read`, `packages: write`, `id-token: write`, `attestations: write` only in that job |

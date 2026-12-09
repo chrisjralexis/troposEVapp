@@ -1,4 +1,4 @@
-# API guide and integration register (C.8.5)
+# API guide and integration register (C.8.5, updated C.9.0.13)
 
 The code-level register is `packages/shared/src/integration-register.ts`; this document expands it. No endpoint, credential, approval or compatibility is claimed beyond the evidence named here.
 
@@ -7,7 +7,7 @@ The code-level register is `packages/shared/src/integration-register.ts`; this d
 | Topic | Current design |
 |---|---|
 | Versioning | Path prefix `/v1`; additive changes within v1; breaking changes need `/v2` with a deprecation period ([79 §4](79-release-manifest-and-consolidation.md#4-versioning-and-immutable-tags)) |
-| Contract | `docs/api/openapi.yaml` (270 operations); a contract test fails if a route is undocumented; generated reference in `docs/handbook/reference/api.md` |
+| Contract | `docs/api/openapi.yaml` (272 operations); a contract test fails if a route is undocumented; generated reference in `docs/handbook/reference/api.md` |
 | Browser access | Same-origin: each web app's server (BFF) proxies `/v1` and holds the session in an HttpOnly cookie; CORS is empty by default |
 | External and mobile access | Bearer access token (short TTL) plus rotating refresh token; the Driver app uses the API directly. A public `api.` host needs `TRUSTED_PROXY_HOPS=1` ([80 §1](80-dokploy-staging-package.md#1-topology)) |
 | Identity | Managed OIDC (authorization code + PKCE, completed server-side); `iss`, `aud`, signature via JWKS, `email_verified` required for invitations |
@@ -37,5 +37,19 @@ Levels: planned → synthetic contract tested → official specification reviewe
 | Vehicle telematics | Planned | — | — | OEM terms | Vehicle owner / fleet | VIN study, provider choice | Simulated OEM adapter | Consent model, provider contract |
 | Weather and public data (NASA POWER, World Bank, Open Charge Map) | In use for public data (licence-guarded) | API keys where required | Provider terms (docs/public-data) | Attribution and licence terms enforced in code | Public data | — | Public-data tests | Active within licence terms |
 | Identity provider (OIDC) | Synthetic contract tested | IdP tenant (to be chosen) | IdP documentation | Per-user fees above free tiers | — | Choose IdP; configure MFA, redirect URIs | Mock IdP e2e (`tests/e2e-oidc`) | Staging acceptance S5 |
-| Transactional e-mail | Synthetic contract tested | Provider account (to be chosen, DEC-C6-01) | Provider API | Sending-domain verification; volume fees | Recipients' addresses only | Adapter with an idempotency key; SPF/DKIM/DMARC | Outbox tests (C.7.3, C.8.2B) | Provider chosen; must de-duplicate on the idempotency key or accept `unknown` outcomes |
-| AI providers (Anthropic as reference; OpenAI, Gemini, private or Tropos models) | **Not implemented** (mock only) | None held | Provider API docs | Paid per token; data-processing terms | No real data to external AI ([84](84-ai-governance.md)) | Adapter, DPA review, prices entered, budgets | Gateway tests with mock and test doubles | REAP approval, budget, data-class policy, governance sign-off |
+| Transactional e-mail (SMTP reference adapter) | **Implemented, off** (C.9.0): `createSmtpProvider`, tested against an in-process fake SMTP server | Provider account and sending domain (to be chosen, OA-19) | Provider's SMTP settings | Sending-domain verification (SPF/DKIM/DMARC); volume fees | Recipients' addresses only | Choose a provider; prefer one with an HTTP API that de-duplicates on an idempotency key (SMTP cannot, C9-MAIL-01) | `c9-smtp.test.ts` (7), outbox tests | `MAIL_PROVIDER=smtp` with host and credentials in staging; TLS mandatory; provider chosen |
+| Anthropic Messages API (reference AI provider) | **Implemented, off** (C.9.0): `services/ai-anthropic.ts`, `@anthropic-ai/sdk` 1.13.0; structured outputs, token counting, error classification | None held | Anthropic API documentation (SDK 1.13.0) | Paid per token; prices entered in the console with their source; data-processing terms to review | No real customer data to external AI ([84](84-ai-governance.md)) | DPA review; prices; budgets; per-model settlement before any fallback (C9-AI-01) | `c9-ai-anthropic.test.ts` (13, mock HTTP), `c9-ai-gateway.test.ts` | `AI_PROVIDER=anthropic` + `AI_EXTERNAL_APPROVED=yes` + key, only after OA-16, OA-17, OA-31 |
+| Other AI providers (OpenAI, Gemini, private or Tropos models) | Planned | None | — | — | Same policy | Adapter behind the same gateway interface | — | Same approvals |
+| In-process mock AI | Implemented (demo and tests only) | — | — | Free; refused in production | Synthetic data | — | gateway tests | Demo profile (`npm run demo`) |
+| Solis, Sungrow, Growatt, Sigenergy | Planned | — | Official API documentation not yet obtained (OA-29) | Unknown | Plant owner's data | Obtain documentation and terms; synthetic contract tests | — | Documentation reviewed, consent, parallel run |
+
+## 3. Status summary (C.9.0)
+
+The five-level classification used across the C.9.0 deliverables:
+- **live-verified:** none;
+- **implemented:** CSV import, Huawei northbound (synthetic contract), SMTP, Anthropic, OIDC (mock IdP), public data;
+- **specification-reviewed:** SolarEdge, CitrineOS/OCPP;
+- **simulated:** Victron, Fronius/SunSpec, payments, telematics;
+- **planned:** SmartLogger Modbus, Deye/Sunsynk, Solis, Sungrow, Growatt, Sigenergy, other AI providers.
+
+"Implemented" means the code exists and is tested against a synthetic or mock counterpart. It is **not** a claim that the vendor's live service was used. The energy-brand view is also in the [C.9.0 refinement register §3](qa/c9-refinement-register.md#3-classification-of-multi-brand-energy-integrations-c903).

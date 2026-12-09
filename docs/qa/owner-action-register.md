@@ -1,6 +1,8 @@
-# C.8 owner action register
+# Owner action register
 
-Actions that only the owner (REAP) can take or approve. Nothing in this list has been done by this phase.
+Actions that only the owner (REAP) can take or approve. This is the single register: OA-01 to OA-23 were raised in C.8, and OA-24 onwards in C.9.0. **None of them has been done**: the software work never takes these steps on the owner's behalf.
+
+The order to take them in is in the [dependency-based roadmap](../89-roadmap-c9-to-e.md). The plain-language hosting steps are in the [owner's guide](../90-owner-domain-and-hosting-guide.md).
 
 | Id | Action | Why | Blocks | Suggested by |
 |---|---|---|---|---|
@@ -27,3 +29,11 @@ Actions that only the owner (REAP) can take or approve. Nothing in this list has
 | OA-21 | Commission an independent penetration test ([security report §5](c8-security-disclosure-assurance.md#5-penetration-test-scope-and-checklist-for-an-independent-tester)) | Independent assurance | Production | Before production |
 | OA-22 | Approve a disclosure methodology and thresholds with a statistics authority (DEC-C5-01) | Institutional reporting | Cross-product reporting | D |
 | OA-23 | Decide on drone inspection services (licensed operator, permissions) ([86](../86-uav-and-digital-twin-roadmap.md)) | UAV roadmap | U1 | After commissioning |
+| OA-24 | Approve the image publication workflow: pin the two marked actions to reviewed SHAs, create the `release` environment with reviewers, keep the GHCR package private ([79 §7](../79-release-manifest-and-consolidation.md)) | Immutable, scanned images (C9-DEP-04) | Staging deploy from a registry | With OA-07 |
+| OA-25 | Approve CODEOWNERS (proposed in [79](../79-release-manifest-and-consolidation.md)) and name the reviewers for `deploy/`, `database/migrations/`, security and AI code | Review of sensitive changes | Branch protection | With OA-06 |
+| OA-26 | Decide on publishing the corporate website: approved text (counsel), domain, `SITE_PUBLISH=yes` build, enquiry route (none today) | Website is built not for publication | Public presence | After OA-09, OA-15 |
+| OA-27 | Name the incident owner and deputy, the alert destination and out-of-hours contact ([90](../90-owner-domain-and-hosting-guide.md#incident-response-minimum-before-any-pilot)) | Incident response | Any pilot | Before staging acceptance |
+| OA-28 | Commission a manual accessibility review (screen reader, keyboard only) of the pilot screens (C9-A11Y-01) | Automated checks are not conformance | Pilot sign-off | Before pilot |
+| OA-29 | If the pilot portfolio includes Solis, Sungrow, Growatt or Sigenergy equipment, obtain the vendor's official API documentation and account terms | These integrations are only planned | Those sites in a live pilot | C.9A |
+| OA-30 | Validate the commercial scenario assumptions ([88](../88-commercial-guide-and-cost-model.md)) with REAP's own cost data, kept **outside** the public repository | Planning figures only | Pricing decision (OA-18) | Before OA-18 |
+| OA-31 | Record approval (or refusal) to switch on the Anthropic adapter for a named pilot: model, monthly budget, data classes; then set `AI_EXTERNAL_APPROVED=yes` only in that environment | Adapter built, off | AI pilot | With OA-16, OA-17 |

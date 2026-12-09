@@ -1,5 +1,7 @@
 # 54 · Integration verification register (Phase 5)
 
+> **Superseded (C.9.0).** The current integration register is [82](82-api-guide-and-integration-register.md); the code-level source remains `packages/shared/src/integration-register.ts`. This page is kept as Phase 5 history.
+
 Every external integration has one entry in `packages/shared/src/integration-register.ts`. The entry
 records:
 - a verification level;

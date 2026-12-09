@@ -8,7 +8,8 @@
 **Branches:**
 - C.2.2: `feature/tropos-c2.2-core-remediation`, from handover `4144e5e`;
 - C.3: `feature/tropos-c3-driver`, from `137d762`;
-- C.4: `feature/tropos-c4-transition-assurance`, from `f49beb5`.
+- C.4: `feature/tropos-c4-transition-assurance`, from `f49beb5`;
+- C.9: `release/1.0`, from the C.8 head `71a0f07`.
 
 **Status values:**
 - **Fixed:** corrected, with a regression test.
@@ -32,6 +33,37 @@
 | C2-WF-01 | High (workflow) | No customer fleet-vehicle creation (404); 20 vehicles needed SQL | **Fixed** | `/v1/fleet/vehicles` + edit, archive, CSV import, Operations panels (`7a01247`) | `c22-fleet-onboarding.test.ts` (20 accepted, 21st refused); runner registers via API; e2e `C.2.2D` |
 | QA-H-01 | Low (harness) | Runners failed on a fresh checkout (missing `generated-artifacts/`) | **Fixed** | `mkdir` in runners (`6543956`) | runners exit 2/0 instead of 1 |
 | QA-H-02 | Medium (harness) | A blocked required workflow exited 0 (could read as passing) | **Fixed** | blocked counts as failing (`7a01247`) | C.2 runner exit code |
+
+## C.9 defects (ecosystem refinement)
+
+Detail, acceptance criteria and evidence: [c9-refinement-register.md](c9-refinement-register.md). Branch `release/1.0`, from C.8 head `71a0f07`.
+
+| ID | Severity | Summary | Status |
+|---|---|---|---|
+| AI-01 | High | Cached AI answers bypassed the emergency switch and entitlement checks | **Fixed** (`2419241`) |
+| AI-02 | High | Token estimate could under-reserve | **Fixed** (`2419241`) |
+| AI-03 | High | Output usage capped at the reservation (understated cost) | **Fixed** (`2419241`) |
+| AI-04 | Medium | Raw provider error text stored | **Fixed** (`2419241`) |
+| AI-05 | Medium | Concurrent idempotency 500; abandoned reservations never resolved | **Fixed** (`2419241`) |
+| AI-06 | Medium | Zero budget counted as entitlement; budgets not removable | **Fixed** (`2419241`) |
+| DEP-01 | High | Deployment validated per file, not as resolved | **Fixed** (`d198b8b`) |
+| DEP-02 | High | Local rehearsal override could pass as staging | **Fixed** (`d198b8b`) |
+| DEP-03 | High | Staging/production accepted a database URL without TLS | **Fixed** (`d198b8b`, `7006ef0`) |
+| KPI-01 | High | Derived KPIs from simulated data labelled "calculated" | **Fixed** (`306335b`) |
+| KPI-02 | Medium | Negative readings reduced totals | **Fixed** (`306335b`) |
+| COP-01 | Medium | Copilot savings as a bare minor-unit integer | **Fixed** (`306335b`) |
+| C9-OPS-01 | Medium | First tariff could not be published from Operations | **Fixed** (`306335b`) |
+| C9-OPS-02 | Medium | Fleet "accept plan" claimed a non-existent record | **Fixed** (`306335b`) |
+| TRN-01 | Low | Transition invitation errors in browser alert boxes; no revoke confirmation | **Fixed** (`306335b`) |
+| PORT-01 | Low | Undefined portfolio column abbreviations | **Fixed** (`306335b`) |
+| CI-01..03 | Medium/Low | Validator dependency order; non-TLS CI smoke; website licence flag | **Fixed** |
+| C9-PERF-01 | Low | Two tables scanned sequentially (fast at tier X) | Open (deferred until scale) |
+| C9-DEP-04 | Medium | Image publication workflow inactive; two actions unpinned | Blocked (OA-24) |
+| C9-SEC-01 | Low | Moderate `minimatch` advisories via Expo build tooling | Open (Expo upgrade) |
+| C9-AI-01 | Low | No AI fallback model (per-model settlement not built) | Open (by design) |
+| C9-MAIL-01 | Low | SMTP cannot distinguish some send failures; treated as `unknown` | Open (provider choice, OA-19) |
+| C9-A11Y-01 | Medium | No manual accessibility review | Blocked (OA-28) |
+| C9-DRV-01 | Medium | No native Driver builds or device tests | Blocked (Expo v57 docs, accounts) |
 
 ## C.3 defects (detail in `phase-c3-defects.md`)
 

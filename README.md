@@ -1,6 +1,6 @@
 # Tropos — Caribbean energy & mobility platform (REAP Ltd.)
 
-Monorepo for the Tropos ecosystem. Five products share a backend, an identity model and a data standard:
+Monorepo for the Tropos ecosystem, **release candidate 1.0.0-rc.1** (branch `release/1.0`, not yet merged or deployed). Five products share a backend, an identity model and a data standard:
 
 | Product | What it is |
 |---|---|
@@ -8,7 +8,7 @@ Monorepo for the Tropos ecosystem. Five products share a backend, an identity mo
 | **Operations** | Charging network, fleet, organisations, ministry and platform administration |
 | **Energy** | Solar and storage asset management |
 | **Transition** | Energy-transition MRV for governments and regional institutions |
-| **Tropos Core** | The shared backend |
+| **Tropos Core** | The shared backend, including Tropos Intelligence (an AI gateway with hard budgets, **off** by default) |
 
 > **Status: development sandbox.** Three kinds of data, never mixed:
 > 1. **Public reference statistics (real).** World Bank indicators for 14 Caribbean countries (dataset version 2026-11-11), each with its source, licence and year. Shown in Transition → Public data when an approved snapshot is loaded ([docs/public-data](docs/public-data/README.md)).
@@ -28,7 +28,8 @@ Monorepo for the Tropos ecosystem. Five products share a backend, an identity mo
 | `packages/shared` | Domain model and rules: units, money, RBAC, capabilities, energy KPIs, Transition indicators, fixtures | — |
 | `packages/api-client` | Typed client and sign-in helpers used by every app | — |
 | `packages/design-tokens` | Brand tokens shared by mobile and web | — |
-| `database/migrations` | PostgreSQL schema with row-level security (0001–0043) | `npm run db:migrate` |
+| `apps/website` | Corporate website: static, built not for publication by default | `npm run build -w @tropos/website` |
+| `database/migrations` | PostgreSQL schema with row-level security (0001–0052) | `npm run db:migrate` |
 | `docs/` | [Handbook](docs/handbook/README.md), ADRs, OpenAPI, runbooks, historical phase reports | [docs/README.md](docs/README.md) |
 
 ## Quick start

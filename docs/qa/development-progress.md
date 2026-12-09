@@ -6,11 +6,25 @@
 
 | | |
 |---|---|
-| Branch | `feature/tropos-c7-pilot-assurance` (draft PR #24, stacked on #23) |
-| Based on | `ff438bf` (C.6 tip) |
-| Last completed | **C.7** (C.7.0–C.7.8): see `phase-c7-report.md` and `phase-c7-checkpoint.md` |
+| Branch | `release/1.0` (draft consolidation PR #26 → `main`), version 1.0.0-rc.1 |
+| Based on | `71a0f07` (C.8 head, PR #25) |
+| Last completed | **C.9.0**: see `phase-c9-report.md` and `phase-c9-checkpoint.md` |
 | Authoritative current status | [`docs/00-current-status.md`](../00-current-status.md) |
-| Next action | Owner review of the stacked pull requests (#20 → … → #23 → #24); decisions in the C.7 report §8 |
+| Next action | Owner decisions OA-01 (merge), OA-06/OA-25 (protection, CODEOWNERS), OA-07 (tag), then staging (OA-09 … OA-14). See the [roadmap dependency graph](../89-roadmap-c9-to-e.md#dependency-graph-c90) |
+
+## Checkpoint C.9.0 (9 December 2026)
+
+| Step | Result | Commit |
+|---|---|---|
+| Baseline | C.8 head `71a0f07` verified (CI run 48209151940, 6/6 jobs); `release/1.0` created; draft PR #26 to `main` | — |
+| C.9.0.9A | AI gateway findings AI-01 … AI-06 reproduced and fixed | `2419241` |
+| C.9.0.9B | Resolved-deployment validation; rehearsal guard; database TLS required (DEP-01 … DEP-03) | `d198b8b` |
+| C.9.0.3/.4/.6/.10C | KPI provenance and reference cases; Copilot UI; first tariff; honest messages | `306335b` |
+| C.9.0.10A/.13 | Anthropic and SMTP adapters (off, mock-tested) | `26ca707` |
+| C.9.0.14 | Corporate website (static, unpublished) | `0cf6dd7` |
+| CI follow-up | TLS in the CI production smoke; validator without dependencies | `7006ef0` |
+| C.9.0.7/.12/.18 | Performance tier X; image workflow; RC version; licence fix; regression tests; deliverable documents | final commits |
+
 
 ## Checkpoint C.7 (7 December 2026)
 

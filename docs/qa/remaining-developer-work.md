@@ -18,11 +18,13 @@ Work a professional team still needs to do before controlled production, with in
 | A1 | Identity provider (OIDC) with MFA for privileged roles | Partial: **C.7.2**: browser sign-in completed server-side by the BFF (C7-07 fixed); new-user invitation journeys (Transition and organisations) tested in a browser with a mock IdP; no real IdP | Choose and configure the IdP (staging guide §5); register redirect URIs; repeat `npm run test:e2e:oidc`-equivalent checks against it | 3–5 |
 | A2 | Payment provider | Simulated: sandbox capture, refunds, reconciliation | Provider agreement; real checkout and webhooks with signature verification; settlement import; PCI scope review; production key handling | 10–15 |
 | A3 | Charger connectivity (OCPP via CitrineOS) | Simulated: OCPP simulator and CSMS frame ingestion tested | Real hardware bench tests, firmware matrix, failure recovery on site; commissioning procedure | 10–20, plus hardware |
-| A4 | Invitation and notification e-mail/SMS delivery | Partial: **C.7.3** outbox, encrypted secrets, templates, retries, rate limits, admin view; provider `off` | Provider adapter, signed bounce/complaint webhook, DNS (SPF/DKIM/DMARC), staging test to REAP inboxes (doc 77 §3) | 2–3 |
+| A4 | Invitation and notification e-mail/SMS delivery | Partial: **C.7.3** outbox, encrypted secrets, templates, retries, rate limits, admin view; **C.9.0 SMTP reference adapter** (mock-tested, off) | Provider choice (OA-19); an HTTP-API adapter with an idempotency key if the provider offers one; signed bounce/complaint webhook; DNS (SPF/DKIM/DMARC); staging test to REAP inboxes (doc 77 §3) | 1–3 |
 | A5 | Trial-expiry and pre-subscription seat policy (POLICY-01/02) | Decision pending | Owner decision; then about 1 day to apply in `decideEntitlement`, plus tests | 1–2 after the decision |
 | A6 | Hosting, staging and production | Partial: Docker image and two container smokes in CI; **C.7.6** staging setup guide (`78-staging-setup-guide.md`), Caddy and Dokploy notes, local disposable rehearsal | Provision staging (REAP accounts), run the guide end to end, backup drill in the target environment | 6–10 |
 | A7 | Security review and penetration test | Partial: internal reviews, RLS tests, secret scanning | Independent penetration test; fix findings | 5–10, plus vendor |
 | A8 | Native apps (Driver) | Partial: web export tested at 5 widths and with Pixel 7 emulation; EAS configuration checked; **no device testing** | Review against the Expo v57 docs; Apple and Google developer accounts, signing, store listings; an iOS development profile (the current one targets the Android emulator); real-device tests of camera QR, push, secure storage, map WebView and deep links (C.3 report §7) | 8–12 |
+| A10 | Image publication (C9-DEP-04) | Example workflow (scan, SBOM, provenance, approval), inactive | Owner approval (OA-24); pin action SHAs; first dry run | 1 |
+| A11 | Manual accessibility review (C9-A11Y-01) | Automated sweep at 9 widths, 0 findings | Screen-reader and keyboard walkthrough of pilot screens; fix findings | 3–5, plus reviewer |
 | A9 | Identity-provider e-mail claims | Core requires the invited, verified e-mail at acceptance (C.3 INV-02) | Confirm the chosen IdP sends `email` and `email_verified` (or issues only verified addresses) | 0.5 (part of A1) |
 
 ## B · Product completion
@@ -45,11 +47,24 @@ Work a professional team still needs to do before controlled production, with in
 | B6 | Charging interruption/reconnect, maintenance lifecycle, case assignment and failed-job-retry journeys end to end (C2-QA-01) | **Done**: API (C.5.4) and browser (C.6.1) | — |
 | B15 | Retiring a used electricity system (Transition) | Not built: only unused systems can be removed | 1–2 |
 | B16 | Cross-product reporting: approved disclosure policy, revision policy, more indicators, Energy-app consent screen | Tested slice, disabled (C.6.0, C.6.3); see docs/75 | 2–4 software after the decisions |
+| B18 | Energy integrations beyond Huawei and CSV: SolarEdge, Victron, Fronius/SunSpec live; Solis, Sungrow, Growatt, Sigenergy | Specification-reviewed, simulated or planned (C.9.0 register §3) | 5–10 per brand after documentation and an account |
+| B19 | AI: per-model settlement and approved fallbacks (C9-AI-01); evaluation set for the Copilot | Single model, no fallback | 3–5 |
+| B20 | Indexes for fleet vehicles and AI usage at larger scale (C9-PERF-01) | Sequential scans, fast at tier X | 0.5 when needed |
 | B17 | Resumed OCPP transaction after a communications gap (DEC-C5-02) | Interrupted until the transaction ends | 1–2 after the decision |
 
 ## C · Programme phases
 
-C.5 and C.6 are complete (see `development-progress.md`). The recommended next phase is in `phase-c6-report.md` §11.
+C.5 to C.9.0 are complete (see `development-progress.md`). The order of the remaining work, with its dependencies, is in the [roadmap](../89-roadmap-c9-to-e.md#dependency-graph-c90).
+
+## Totals (C.9.0)
+
+| Group | Engineering estimate | Mostly waiting on |
+|---|---|---|
+| A, required before controlled production (A1–A11) | about 50–85 engineer-days, plus hardware and vendors | owner accounts and decisions (OA-09 … OA-21) |
+| B, open product-completion items | about 30–52 engineer-days, plus 5–10 per additional energy brand (B18) and 10+ per telematics programme (B5) | owner decisions and vendor documentation |
+| Pilot-specific start-up work | see [91](../91-pilot-packages.md#effort-to-make-each-pilot-startable-engineering-excluding-owner-lead-times) | |
+
+These are planning ranges, not quotes. Most of the elapsed time will be owner and vendor lead time, not engineering.
 
 ## D · Technical debt (known)
 
@@ -57,5 +72,5 @@ C.5 and C.6 are complete (see `development-progress.md`). The recommended next p
 |---|---|
 | Operations views are design ports with inline styles | Kept on purpose (design fidelity). A shared token layer exists for Energy and Transition; Operations adoption would be incremental |
 | `services/core-api/src/modules/*` route modules are large | Split by sub-domain when next touched; routes are covered by the OpenAPI contract test |
-| Three moderate dependency advisories | **Reviewed in C.6.5**: a single `minimatch` 10.2.6 chain under `@expo/fingerprint` (Expo build tooling, not shipped in any server or app bundle; patterns come from project config). npm's only fix is a semver-major Expo change. Re-check on the next Expo upgrade |
+| Three moderate dependency advisories (C9-SEC-01) | **Reviewed in C.6.5, unchanged in C.9.0**: a single `minimatch` 10.2.6 chain under `@expo/fingerprint` (Expo build tooling, not shipped in any server or app bundle; patterns come from project config). npm's only fix is a semver-major Expo change. Re-check on the next Expo upgrade |
 | Entitlement enforcement defaults to report mode outside production | Intended; staging should run `ENTITLEMENT_MODE=enforce` for acceptance |

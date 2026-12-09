@@ -1,6 +1,6 @@
 # Energy Copilot specification and demonstration (C.8.8)
 
-Status: **demonstration path implemented with the mock model only** (`POST /v1/energy/sites/{id}/copilot`). There is no UI yet and no external model.
+Status (C.9.0): **API and UI implemented.** The Copilot card is on the Energy site's Performance tab (`apps/energy/src/Copilot.tsx`) and calls `POST /v1/energy/sites/{id}/copilot`. It runs with the in-process mock model in the demo. The Anthropic adapter exists but is off ([83](83-tropos-intelligence.md#anthropic-adapter-c90)). Customer data is never sent to an external model.
 
 ## 1. Purpose
 
@@ -24,7 +24,7 @@ Help energy managers understand a site's calculated performance: what the indica
 
 ## 4. Roadmap
 
-1. UI panel in Energy (site page), reusing existing components, with the evidence table always visible.
+1. ~~UI panel in Energy (site page), with the evidence table always visible.~~ **Done in C.9.0** (`c9-energy-copilot.spec.ts`).
 2. An evaluation set on synthetic sites: citation validity, hypothesis labelling, no invented figures.
 3. External model pilot on synthetic data only, after approval ([84](84-ai-governance.md)).
 4. Consenting pilot organisations with human review.

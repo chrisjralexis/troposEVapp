@@ -42,31 +42,54 @@ sequenceDiagram
 
 Model choice is a deployment setting recorded on every usage row (`provider`, `model`, `price_id`), so each answer can be traced to a model version and price.
 
-## 4. Controls built in this phase
+## 4. Controls (built in C.8, extended in C.9.0)
 
 | Control | Implementation | Evidence (test) |
 |---|---|---|
 | Off by default; core works without AI | `AI_PROVIDER=off`; the copilot returns its evidence with `ai_off` | `c8-intelligence` "with AI off" |
-| Production refuses the mock; external providers not configurable | `loadConfig` | "production refuses the mock provider" |
-| Entitlements | An organisation budget row per product is required | "without budgets nobody is entitled" |
+| Production refuses the mock; an external provider needs `AI_PROVIDER=anthropic` + `AI_EXTERNAL_APPROVED=yes` + a key (C.9.0) | `loadConfig`, `createAiProvider` | "production refuses the mock provider"; `config.test.ts` |
+| Entitlements | An organisation budget row per product with a limit above zero is required, checked **before** any cache hit (C.9.0 AI-01, AI-06) | "without budgets nobody is entitled"; `c9-ai-gateway` |
 | Platform-admin-only controls | `requirePlatform` on every `/v1/platform/ai*` route | "only platform administrators" (org admin, member, anonymous refused) |
 | Cross-tenant isolation | The copilot uses the existing site authorisation | "cross-tenant" |
 | Versioned pricing, fail closed | `ai_prices` (append-only; duplicates 409); no price → `no_price` | "versioned prices", "no recorded price" |
-| Concurrency-safe reservation | Budget rows locked FOR UPDATE; worst-case reserve | "concurrent requests cannot overspend" (PostgreSQL and PGlite) |
+| Concurrency-safe reservation | Budget rows locked FOR UPDATE; worst-case reserve from the provider's token count or a conservative estimate (AI-02); duplicate keys ⇒ `duplicate` (AI-05) | "concurrent requests cannot overspend" (PostgreSQL and PGlite); `c9-ai-gateway` |
 | Hard limits and alerts | Refuse if used + reserve > limit; 50/80/100 % alerts once per month | "budget exhaustion is a hard limit" |
-| Ambiguous outcomes | Timeout → `unknown` (still counted, never retried); definite error → released | "mock failures" |
+| Ambiguous outcomes | Timeout or lost connection → `unknown` (still counted, never retried); definite error → released; abandoned reservations swept to `unknown` every 10 minutes and resolved by an administrator (AI-05) | "mock failures"; `c9-ai-gateway`, `c9-ai-anthropic` |
 | Output validation | JSON + schema + cited refs ⊆ given refs | "mock failures" (invalid JSON, invented refs) |
 | Redaction | Addresses, phone numbers, links and long tokens removed before dispatch | "inputs are redacted" |
 | Data class | External provider + customer data → refused before reservation | "an external provider is refused customer data" |
 | Emergency shutoff | `ai_controls`; audited and alerted; a missing row fails closed | "the emergency switch" |
 | Rate limit, idempotency, cache | Per organisation per minute; idempotency key; 10-minute in-process cache (no storage) | "rate limits per organisation…" |
-| Metering without content | `ai_usage` and audit hold metadata only | "metadata only" assertions |
+| Metering without content | `ai_usage` and audit hold metadata only; provider errors stored as a short code (AI-04); actual usage settled uncapped with overrun alerts (AI-03) | "metadata only" assertions; `c9-ai-gateway` |
 
-Platform console: **Operations → Health → Tropos Intelligence**. It shows budgets with month-to-date use, the emergency switch, a synthetic self-test and usage.
+Platform console: **Operations → Health → Tropos Intelligence**. It shows:
+- budgets with month-to-date use (UTC month), with a remove action;
+- the emergency switch;
+- a synthetic self-test;
+- usage, with a "Not billed" / "Billed" resolution for `unknown` rows.
+
+### Anthropic adapter (C.9.0)
+
+`services/core-api/src/services/ai-anthropic.ts` implements `AiProvider` with the official SDK (`@anthropic-ai/sdk` 1.13.0, pinned):
+- structured output via `output_config.format` with the feature's schema;
+- `countTokens` for reservations;
+- usage from the response (cache tokens counted as input);
+- SDK retries off;
+- an approved model list (`AI_MODEL`, default `claude-opus-5-5`).
+
+Classification of failures:
+- API error responses are definite (released, not billed);
+- connection failures and time-outs are ambiguous (`unknown`).
+
+It is **off**. It has been tested only against a mock HTTP server, and no billable call has been made. There are no server-side fallbacks until per-model settlement exists (C9-AI-01).
+
+**Demo:** `npm run demo` uses the free in-process mock with small synthetic budgets, so the Copilot can be shown. Every other profile defaults to off.
 
 ## 5. Budget model
 
 - **Scopes:** platform (all AI), product (energy, operations, driver, transition, platform), and organisation × product. All applicable limits must hold.
 - **Units:** USD micros. Prices are USD per million tokens, so tokens × price gives micro-USD exactly.
 - **Illustrative pilot allowance:** USD 25–50 per month at platform level. This is an example for planning, **not approval to spend** (OA-16).
-- **Not yet built (C.9):** per-user limits, scheduled monthly reports, budget forecasting, provider-side spend caps, and a background job that resolves long-`reserved` rows after a crash. Today they stay counted, which is the conservative choice.
+- **Month:** use belongs to the UTC calendar month in which it was reserved.
+- **Built in C.9.0:** the abandoned-reservation sweep (`ai.sweep`); administrator resolution; budget removal.
+- **Not yet built:** per-user limits, scheduled monthly reports, budget forecasting, provider-side spend caps, per-model settlement for fallbacks.

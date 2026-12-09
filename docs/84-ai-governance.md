@@ -32,7 +32,7 @@ Enforcement: the gateway has no write tools; features gather evidence through ex
 | Institutional (Transition) | Institutional AI stays **disabled** | **refused** |
 | Vehicle | allowed in-process only | **refused** |
 
-No real customer, institutional or vehicle data is sent to external AI providers in this phase. Lifting a refusal later needs:
+No real customer, institutional or vehicle data is sent to external AI providers in this phase. C.9.0 added a real external adapter (Anthropic, off). The refusal above is enforced in the gateway before any reservation, so it applies to that adapter too. Lifting a refusal later needs:
 
 - a data-processing agreement;
 - a provider retention and training review;
