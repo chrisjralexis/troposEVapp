@@ -7,10 +7,18 @@
 //    for good, is cancelled or rate-limited, or the secret expires. The job payload holds only the message id. Plain
 //    text exists in memory only while the message is rendered for the provider.
 //  • Idempotency. Each message has a unique idempotency key (for example `invitation:tin_…`): queueing twice returns
-//    the first message. Delivery locks the row and sends only from `queued`, so a retried job never sends twice once
-//    the provider has accepted it.
+//    the first message, also when two transactions queue the same key at once.
+//  • Delivery fencing (C.8.2B, migration 0051). Delivery claims a message by moving it from `queued` to `sending` with
+//    a random lease token and a lease expiry; only the holder of the current token records the outcome. The provider
+//    call is bounded by a timeout well inside the lease, so no lease renewal is needed during a call. A message found
+//    in `sending` with an expired lease (the worker stopped mid-call) has an unknown outcome: it is resent only through
+//    a provider that de-duplicates on the message's idempotency key, otherwise it is marked `unknown` for an
+//    administrator and never resent blindly. Ambiguous provider answers (timeouts, `AmbiguousSendError`) are treated
+//    the same way. `PermanentSendError` is never retried.
 //  • Rate limits. Per recipient per hour and per organisation or jurisdiction per hour; excess messages are recorded as
-//    `rate_limited` (no secret kept) for administrators to see, never silently dropped.
+//    `rate_limited` (no secret kept) for administrators to see, never silently dropped. Counting and inserting are
+//    serialised per scope and per recipient (transaction-scoped advisory locks), so concurrent requests cannot exceed
+//    a limit.
 //  • Providers. `log` (development and test): records redacted metadata only; in test it also keeps the rendered message
 //    in memory so tests can check templates and links. `off`: sends nothing and marks the message `not_configured`. A
 //    real e-mail or SMS provider is an adapter behind the same interface, added only when chosen (DEC-C6-01).
@@ -27,18 +35,31 @@ export type Channel = 'email' | 'sms';
 export interface OutgoingMessage { channel: Channel; to: string; from: string; subject: string; text: string; html?: string; idempotencyKey: string }
 export interface MessageProvider {
   readonly name: string;
-  /** Returns the provider's message id. Throws on failure; `permanent` errors are not retried. */
+  /** True only if the provider de-duplicates on `idempotencyKey`, so resending after an unknown outcome is safe. */
+  readonly idempotent: boolean;
+  /** Returns the provider's message id. Throws on failure: `PermanentSendError` is never retried; `AmbiguousSendError`
+   *  (the provider may have accepted the message) is retried only by an idempotent provider; anything else is a
+   *  definite failure and is retried with backoff. */
   send(m: OutgoingMessage): Promise<{ providerMessageId: string }>;
   /** Test environment only: the rendered messages (never populated elsewhere). */
   readonly outbox?: OutgoingMessage[];
 }
 export class ProviderNotConfigured extends Error { constructor() { super('no message provider is configured'); } }
+/** The provider definitely refused the message (for example an invalid address): retrying cannot help. */
+export class PermanentSendError extends Error {}
+/** The outcome is unknown: the request may have been accepted (for example a timeout after it was sent). */
+export class AmbiguousSendError extends Error {}
+/** Upper bound on one provider call; well inside the delivery lease. */
+export const SEND_TIMEOUT_MS = 30_000;
+/** How long a delivery claim is held. Must exceed SEND_TIMEOUT_MS plus the time to record the outcome. */
+export const SEND_LEASE_MS = 120_000;
 
 export function createMessageProvider(cfg: Config, log: Logger): MessageProvider {
   if (cfg.MAIL_PROVIDER === 'log') {
     const outbox: OutgoingMessage[] | undefined = cfg.TROPOS_ENV === 'test' ? [] : undefined;
     return {
-      name: 'log', outbox,
+      // The log provider sends nothing, so repeating it is harmless.
+      name: 'log', idempotent: true, outbox,
       async send(m) {
         const id = `log_${randomBytes(8).toString('hex')}`;
         // Metadata only: never the address, the body or a link.
@@ -49,7 +70,7 @@ export function createMessageProvider(cfg: Config, log: Logger): MessageProvider
       },
     };
   }
-  return { name: 'off', async send() { throw new ProviderNotConfigured(); } };
+  return { name: 'off', idempotent: false, async send() { throw new ProviderNotConfigured(); } };
 }
 
 // ── Secrets at rest ──
@@ -133,64 +154,104 @@ export type QueueResult = { id: string; state: 'queued' | 'rate_limited' | 'dupl
 
 /** Queue a message in the CALLER'S transaction (with its delivery job). */
 export async function queueMessage(q: Queryable, cfg: Config, now: Date, m: QueueInput): Promise<QueueResult> {
+  const scope = m.tenantId ?? m.jurisdiction ?? '';
+  // C.8.2B (C8-02): serialise the count-then-insert below. Locks are taken scope first, then recipient, and held until
+  // the caller's transaction ends; under READ COMMITTED each count after the lock sees every committed message.
+  await q.query(`SELECT pg_advisory_xact_lock(hashtext('tropos.msg.scope'), hashtext($1))`, [scope]);
+  await q.query(`SELECT pg_advisory_xact_lock(hashtext('tropos.msg.recipient'), hashtext(lower($1)))`, [m.to]);
   const prior = (await q.query<{ id: string }>('SELECT id FROM outbound_messages WHERE idempotency_key=$1', [m.idempotencyKey])).rows[0];
   if (prior) return { id: prior.id, state: 'duplicate' };
   const hourAgo = new Date(now.getTime() - 3600_000).toISOString();
   const toRecipient = Number((await q.query<{ n: number }>(`SELECT count(*)::int n FROM outbound_messages WHERE lower(recipient)=lower($1) AND created_at > $2 AND state <> 'rate_limited'`, [m.to, hourAgo])).rows[0]!.n);
-  const scope = m.tenantId ?? m.jurisdiction ?? '';
   const inScope = Number((await q.query<{ n: number }>(`SELECT count(*)::int n FROM outbound_messages WHERE coalesce(tenant_id, jurisdiction, '')=$1 AND created_at > $2 AND state <> 'rate_limited'`, [scope, hourAgo])).rows[0]!.n);
   const limited = toRecipient >= cfg.MAIL_RATE_PER_RECIPIENT_HOUR || inScope >= cfg.MAIL_RATE_PER_SCOPE_HOUR;
   const id = newId('msg'), t = now.toISOString();
-  await q.query(`INSERT INTO outbound_messages (id,channel,template,recipient,tenant_id,jurisdiction,subject_type,subject_id,idempotency_key,params,secret_ciphertext,secret_expires_at,state,last_error,created_by,created_at,updated_at)
-    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$16)`,
+  const ins = await q.query(`INSERT INTO outbound_messages (id,channel,template,recipient,tenant_id,jurisdiction,subject_type,subject_id,idempotency_key,params,secret_ciphertext,secret_expires_at,state,last_error,created_by,created_at,updated_at)
+    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$16) ON CONFLICT (idempotency_key) DO NOTHING RETURNING id`,
     [id, m.channel ?? 'email', m.template, m.to, m.tenantId ?? null, m.jurisdiction ?? null, m.subjectType ?? null, m.subjectId ?? null, m.idempotencyKey, JSON.stringify(m.params),
       !limited && m.secret ? sealSecret(cfg, m.secret) : null, m.secretExpiresAt ?? null, limited ? 'rate_limited' : 'queued',
       limited ? (toRecipient >= cfg.MAIL_RATE_PER_RECIPIENT_HOUR ? 'too many messages to this recipient in the last hour' : 'too many messages for this organisation or jurisdiction in the last hour') : null, m.createdBy ?? null, t]);
+  if (!ins.rows.length) { // the same key under a different recipient or scope, committed meanwhile
+    const p = (await q.query<{ id: string }>('SELECT id FROM outbound_messages WHERE idempotency_key=$1', [m.idempotencyKey])).rows[0]!;
+    return { id: p.id, state: 'duplicate' };
+  }
   if (!limited) await q.query(`INSERT INTO jobs (kind, payload, dedupe_key, run_at, max_attempts, created_at, updated_at) VALUES ('message.send', $1, $2, $3, 6, $3, $3) ON CONFLICT (dedupe_key) DO NOTHING`,
     [JSON.stringify({ messageId: id }), `msg:${id}`, t]);
   return { id, state: limited ? 'rate_limited' : 'queued' };
 }
 
 export const MAX_SEND_ATTEMPTS = 5;
-/** Deliver one queued message (the `message.send` job). Never throws for outcomes that retrying cannot change. */
-export async function deliverMessage(d: { db: Db; cfg: Config; now: () => Date; mail: MessageProvider; log: Logger }, messageId: string): Promise<string> {
-  // Claim: lock the row and read what is needed; the provider call happens outside the lock.
+type DeliverDeps = { db: Db; cfg: Config; now: () => Date; mail: MessageProvider; log: Logger; sendTimeoutMs?: number };
+/** Deliver one message (the `message.send` job). Returns the outcome; throws only when the job should run again later. */
+export async function deliverMessage(d: DeliverDeps, messageId: string): Promise<string> {
+  const token = randomBytes(16).toString('hex');
+  // Claim: lock the row, decide, and move it to `sending` under our lease. The provider call happens outside the lock.
   const claim = await d.db.sys(async (q) => {
     const m = (await q.query<Record<string, unknown>>('SELECT * FROM outbound_messages WHERE id=$1 FOR UPDATE', [messageId])).rows[0];
-    if (!m || m.state !== 'queued') return { done: String(m?.state ?? 'missing') };
-    const t = d.now().toISOString();
-    const finish = async (state: string, err: string | null) => { await q.query(`UPDATE outbound_messages SET state=$2, secret_ciphertext=NULL, last_error=$3, provider=$4, updated_at=$5 WHERE id=$1`, [messageId, state, err, d.mail.name, t]); return { done: state }; };
+    if (!m) return { done: 'missing' };
+    const now = d.now(), t = now.toISOString();
+    const finish = async (state: string, err: string | null) => { await q.query(`UPDATE outbound_messages SET state=$2, secret_ciphertext=NULL, lease_token=NULL, lease_until=NULL, last_error=$3, provider=$4, updated_at=$5 WHERE id=$1`, [messageId, state, err, d.mail.name, t]); return { done: state }; };
+    if (m.state === 'sending') {
+      if (new Date(String(m.lease_until)) > now) return { busy: true }; // another worker holds a live lease
+      // The previous worker stopped mid-call: the provider may or may not have accepted the message.
+      if (!d.mail.idempotent) return finish('unknown', 'a delivery attempt stopped before its outcome was recorded; not resent automatically (check with the recipient or renew)');
+    } else if (m.state !== 'queued') return { done: String(m.state) };
     if (d.mail.name === 'off') return finish('not_configured', 'no e-mail provider is configured for this environment (DEC-C6-01)');
-    if (m.secret_expires_at && new Date(String(m.secret_expires_at)) <= d.now()) return finish('failed', 'the link expired before it could be delivered');
+    if (m.secret_expires_at && new Date(String(m.secret_expires_at)) <= now) return finish('failed', 'the link expired before it could be delivered');
     let secret: string | null = null;
     if (m.secret_ciphertext) { secret = openSecret(d.cfg, String(m.secret_ciphertext)); if (secret === null) return finish('failed', 'the stored link could not be decrypted (key rotated?); renew the invitation'); }
-    await q.query('UPDATE outbound_messages SET attempts=attempts+1, updated_at=$2 WHERE id=$1', [messageId, t]);
+    await q.query(`UPDATE outbound_messages SET state='sending', lease_token=$2, lease_until=$3, attempts=attempts+1, updated_at=$4 WHERE id=$1`,
+      [messageId, token, new Date(now.getTime() + SEND_LEASE_MS).toISOString(), t]);
     return { m, secret, attempt: Number(m.attempts) + 1 };
   });
+  if ('busy' in claim) throw new Error('delivery in progress under another lease; will check again');
   if ('done' in claim && claim.done !== undefined) return claim.done;
   const { m, secret, attempt } = claim as { m: Record<string, unknown>; secret: string | null; attempt: number };
+  /** Record an outcome only while we still hold the lease (fencing). False: another worker or an administrator took over. */
+  const record = async (state: 'sent' | 'failed' | 'unknown' | 'queued', fields: { error?: string | null; providerMessageId?: string }) => {
+    const t = d.now().toISOString();
+    const keep = state === 'queued'; // released for a retry: the secret is kept, the lease is dropped
+    const r = await d.db.sys((q) => q.query(`UPDATE outbound_messages SET state=$3, lease_token=NULL, lease_until=NULL, updated_at=$4, last_error=$5, provider=$6,
+        secret_ciphertext = CASE WHEN $7 THEN secret_ciphertext ELSE NULL END,
+        provider_message_id = coalesce($8, provider_message_id), sent_at = CASE WHEN $3 = 'sent' THEN $4::timestamptz ELSE sent_at END
+      WHERE id=$1 AND ((state='sending' AND lease_token=$2) OR ($3 = 'sent' AND state = 'unknown')) RETURNING id`,
+      [messageId, token, state, t, fields.error ?? null, d.mail.name, keep, fields.providerMessageId ?? null]));
+    if (!r.rows.length) d.log.warn('message outcome not recorded: the delivery lease was lost', { messageId, attempt, outcome: state });
+    return r.rows.length > 0;
+  };
   let rendered: Rendered;
   try { rendered = render(d.cfg, m.template as TemplateId, (typeof m.params === 'string' ? JSON.parse(m.params) : m.params) as Record<string, unknown>, secret); }
-  catch (e) { await settle(d, messageId, 'failed', redactError((e as Error).message)); return 'failed'; }
+  catch (e) { await record('failed', { error: redactError((e as Error).message) }); return 'failed'; }
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    const r = await d.mail.send({ channel: m.channel as Channel, to: String(m.recipient), from: d.cfg.MAIL_FROM, subject: rendered.subject, text: rendered.text, html: m.channel === 'email' ? rendered.html : undefined, idempotencyKey: String(m.idempotency_key) });
-    await d.db.sys((q) => q.query(`UPDATE outbound_messages SET state='sent', secret_ciphertext=NULL, provider=$2, provider_message_id=$3, sent_at=$4, updated_at=$4, last_error=NULL WHERE id=$1 AND state='queued'`, [messageId, d.mail.name, r.providerMessageId, d.now().toISOString()]));
+    const timeoutMs = d.sendTimeoutMs ?? SEND_TIMEOUT_MS;
+    const r = await Promise.race([
+      d.mail.send({ channel: m.channel as Channel, to: String(m.recipient), from: d.cfg.MAIL_FROM, subject: rendered.subject, text: rendered.text, html: m.channel === 'email' ? rendered.html : undefined, idempotencyKey: String(m.idempotency_key) }),
+      new Promise<never>((_, rej) => { timer = setTimeout(() => rej(new AmbiguousSendError(`the provider did not answer within ${timeoutMs} ms`)), timeoutMs); }),
+    ]);
+    await record('sent', { providerMessageId: r.providerMessageId });
     return 'sent';
   } catch (e) {
     const err = redactError((e as Error).message);
-    d.log.warn('message delivery failed', { messageId, attempt, error: err });
-    if (attempt >= MAX_SEND_ATTEMPTS) { await settle(d, messageId, 'failed', err); return 'failed'; }
-    await d.db.sys((q) => q.query('UPDATE outbound_messages SET last_error=$2, updated_at=$3 WHERE id=$1', [messageId, err, d.now().toISOString()]));
+    d.log.warn('message delivery failed', { messageId, attempt, error: err, kind: e instanceof PermanentSendError ? 'permanent' : e instanceof AmbiguousSendError ? 'ambiguous' : 'transient' });
+    if (e instanceof PermanentSendError) { await record('failed', { error: err }); return 'failed'; }
+    if (e instanceof AmbiguousSendError && !d.mail.idempotent) {
+      await record('unknown', { error: `outcome unknown (${err}); not resent automatically because the provider does not de-duplicate` });
+      return 'unknown';
+    }
+    if (attempt >= MAX_SEND_ATTEMPTS) { const state = e instanceof AmbiguousSendError ? 'unknown' : 'failed'; await record(state, { error: err }); return state; }
+    if (!(await record('queued', { error: err }))) return 'lease_lost';
     throw new Error(`delivery failed (attempt ${attempt}); will retry`); // the job queue retries with backoff
-  }
+  } finally { if (timer) clearTimeout(timer); }
 }
-const settle = (d: { db: Db; now: () => Date }, id: string, state: string, err: string) =>
-  d.db.sys((q) => q.query(`UPDATE outbound_messages SET state=$2, secret_ciphertext=NULL, last_error=$3, updated_at=$4 WHERE id=$1 AND state='queued'`, [id, state, err, d.now().toISOString()]));
 
 /** Retention: erase any secret past its expiry (belt and braces; delivery already erases them). */
 export async function purgeExpiredSecrets(db: Db, now: Date): Promise<number> {
-  return (await db.sys((q) => q.query(`UPDATE outbound_messages SET secret_ciphertext=NULL, state='failed', last_error='the link expired before it could be delivered', updated_at=$1
-    WHERE secret_ciphertext IS NOT NULL AND secret_expires_at <= $1 RETURNING id`, [now.toISOString()]))).rows.length;
+  // A message being sent under a live lease is left to its worker; one whose lease expired has an unknown outcome.
+  return (await db.sys((q) => q.query(`UPDATE outbound_messages SET secret_ciphertext=NULL, lease_token=NULL, lease_until=NULL,
+      state = CASE WHEN state = 'sending' THEN 'unknown' ELSE 'failed' END,
+      last_error = CASE WHEN state = 'sending' THEN 'a delivery attempt stopped before its outcome was recorded, and the link has since expired' ELSE 'the link expired before it could be delivered' END, updated_at=$1
+    WHERE secret_ciphertext IS NOT NULL AND secret_expires_at <= $1 AND (state = 'queued' OR lease_until <= $1) RETURNING id`, [now.toISOString()]))).rows.length;
 }
 
 /** Delivery state of the latest message about a subject (for invitation lists). */

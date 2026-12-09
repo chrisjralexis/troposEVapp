@@ -108,10 +108,10 @@ export function registerPlatform(app: Hono<Env>, deps: Deps) {
 
   // C.7.3: transactional messages (platform administrators). Recipients are redacted; message bodies, links and
   // secrets are never returned (the secret is ciphertext at rest and erased after delivery).
-  const MSG_STATES = ['queued', 'sent', 'failed', 'not_configured', 'rate_limited', 'cancelled', 'delivered', 'bounced'];
+  const MSG_STATES = ['queued', 'sending', 'sent', 'failed', 'unknown', 'not_configured', 'rate_limited', 'cancelled', 'delivered', 'bounced'];
   app.get('/v1/platform/messages', async (c) => {
     requirePlatform(c);
-    const states = (c.req.query('state') ?? MSG_STATES.join(',')).split(',').filter((x) => MSG_STATES.includes(x)).slice(0, 8);
+    const states = (c.req.query('state') ?? MSG_STATES.join(',')).split(',').filter((x) => MSG_STATES.includes(x)).slice(0, MSG_STATES.length);
     const rows = (await deps.db.sys((q) => q.query<Row>(`SELECT id, channel, template, recipient, tenant_id, jurisdiction, subject_type, subject_id, state, provider, attempts, last_error, created_at, sent_at,
         secret_ciphertext IS NOT NULL AS holds_secret FROM outbound_messages WHERE state = ANY($1) ORDER BY created_at DESC LIMIT 200`, [states]))).rows;
     const counts = Object.fromEntries((await deps.db.sys((q) => q.query<Row>(`SELECT state, count(*)::int n FROM outbound_messages GROUP BY state`))).rows.map((r) => [r.state, num(r.n)]));

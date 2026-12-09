@@ -67,7 +67,7 @@ describe('C.7.3 transactional messages', () => {
   it('a failing provider is retried with backoff, then marked failed after 5 attempts; the secret is erased and the error redacted', async () => {
     const real = h.deps.mail;
     let calls = 0;
-    const failing: MessageProvider = { name: 'smtp-test', async send(m) { calls++; throw new Error(`550 mailbox ${m.to} unavailable for https://x.example.invalid/?invite=AAAAAAAAAAAAAAAAAAAAAAAAAAAA`); } };
+    const failing: MessageProvider = { name: 'smtp-test', idempotent: false, async send(m) { calls++; throw new Error(`550 mailbox ${m.to} unavailable for https://x.example.invalid/?invite=AAAAAAAAAAAAAAAAAAAAAAAAAAAA`); } };
     h.deps.mail = failing;
     try {
       const r = await tinvite('c7.msg.fail@example.invalid');
@@ -182,7 +182,7 @@ describe('C.7.3 transactional messages', () => {
 
   it('with no provider configured, messages are marked not_configured (never reported as sent) and the secret is erased', async () => {
     const real = h.deps.mail;
-    h.deps.mail = { name: 'off', async send() { throw new Error('unreachable'); } };
+    h.deps.mail = { name: 'off', idempotent: false, async send() { throw new Error('unreachable'); } };
     try {
       const r = await tinvite('c7.msg.off@example.invalid');
       await runJobs();

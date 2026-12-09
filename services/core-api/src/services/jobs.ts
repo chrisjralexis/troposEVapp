@@ -1,6 +1,9 @@
 // Durable background jobs (Postgres table `jobs`): enqueue with optional de-duplication key,
 // exponential backoff on failure, dead-lettering after max attempts (alerted), and recovery of
 // jobs whose worker died (lock expiry). Safe with several workers (FOR UPDATE SKIP LOCKED).
+// C.8.2B (C8-03): the attempt number is the fencing token. A worker whose lease expired and whose job was claimed again
+// (attempts incremented) can no longer mark it done or re-queue it; handlers must still be idempotent, because a job
+// can run twice after a lease expires (the message handler is fenced on the message row, see services/messages.ts).
 import type { Db } from '../db/db';
 
 export type JobHandler = (payload: Record<string, unknown>) => Promise<void>;
@@ -30,14 +33,15 @@ export function createJobQueue(db: Db, now: () => Date, onDead?: (job: { id: num
         try {
           if (!h) throw new Error(`no handler for job kind ${j.kind}`);
           await h((typeof j.payload === 'string' ? JSON.parse(j.payload) : j.payload) as Record<string, unknown>);
-          await db.sys((q) => q.query(`UPDATE jobs SET state='done', locked_until=NULL, last_error=NULL, updated_at=$2 WHERE id=$1`, [j.id, now().toISOString()]));
+          await db.sys((q) => q.query(`UPDATE jobs SET state='done', locked_until=NULL, last_error=NULL, updated_at=$2 WHERE id=$1 AND state='running' AND attempts=$3`, [j.id, now().toISOString(), j.attempts]));
           out.ran++;
         } catch (e) {
           const msg = (e as Error).message.slice(0, 500);
           const dead = j.attempts >= j.max_attempts;
           const delayMs = Math.min(6 * 3600_000, 30_000 * 2 ** (j.attempts - 1));
-          await db.sys((q) => q.query(`UPDATE jobs SET state=$2, last_error=$3, locked_until=NULL, run_at=$4, updated_at=$5 WHERE id=$1`,
-            [j.id, dead ? 'dead' : 'queued', msg, new Date(now().getTime() + delayMs).toISOString(), now().toISOString()]));
+          const owned = await db.sys((q) => q.query(`UPDATE jobs SET state=$2, last_error=$3, locked_until=NULL, run_at=$4, updated_at=$5 WHERE id=$1 AND state='running' AND attempts=$6 RETURNING id`,
+            [j.id, dead ? 'dead' : 'queued', msg, new Date(now().getTime() + delayMs).toISOString(), now().toISOString(), j.attempts]));
+          if (!owned.rows.length) { out.failed++; continue; } // the lease was lost: the current holder decides
           if (dead) { out.dead++; onDead?.({ id: Number(j.id), kind: j.kind, error: msg }); } else out.failed++;
         }
       }

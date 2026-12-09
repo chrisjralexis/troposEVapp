@@ -7,7 +7,7 @@
 
 **Row-level security (RLS):** every request transaction switches to the non-owner role `tropos_app` (`SET LOCAL ROLE`) with the caller's tenant list and user id set (services/core-api/src/db/db.ts); the owner role is used for migrations and the reviewed `db.sys()` paths. "RLS" below lists each table's policies; tables without RLS hold no customer data or are reachable only through reviewed privileged paths (docs/security/privileged-paths.json).
 
-**Tables:** 101. **Migrations:** 50.
+**Tables:** 101. **Migrations:** 51.
 
 ## Contents
 
@@ -2111,10 +2111,12 @@ Created in `0050_outbound_messages` · RLS: off
 | `sent_at` | timestamp with time zone | yes |  |  |
 | `delivered_at` | timestamp with time zone | yes |  |  |
 | `bounced_at` | timestamp with time zone | yes |  |  |
+| `lease_token` | text | yes |  |  |
+| `lease_until` | timestamp with time zone | yes |  |  |
 
 **Keys:** FK FOREIGN KEY (created_by) REFERENCES users(id); FK FOREIGN KEY (jurisdiction) REFERENCES transition_jurisdictions(code); FK FOREIGN KEY (tenant_id) REFERENCES tenants(id); PK PRIMARY KEY (id); unique UNIQUE (idempotency_key); unique index outbound_messages_idempotency_key_key
 
-**Checks:** ((channel = ANY (ARRAY['email'::text, 'sms'::text]))); (((secret_ciphertext IS NULL) OR (state = 'queued'::text))); ((state = ANY (ARRAY['queued'::text, 'sent'::text, 'failed'::text, 'not_configured'::text, 'rate_limited'::text, 'cancelled'::text, 'delivered'::text, 'bounced'::text])))
+**Checks:** ((channel = ANY (ARRAY['email'::text, 'sms'::text]))); (((state = 'sending'::text) = ((lease_token IS NOT NULL) AND (lease_until IS NOT NULL)))); (((secret_ciphertext IS NULL) OR (state = ANY (ARRAY['queued'::text, 'sending'::text])))); ((state = ANY (ARRAY['queued'::text, 'sending'::text, 'sent'::text, 'failed'::text, 'unknown'::text, 'not_configured'::text, 'rate_limited'::text, 'cancelled'::text, 'delivered'::text, 'bounced'::text])))
 
 ### public_charging_site_confirmations
 
