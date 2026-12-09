@@ -37,7 +37,20 @@ COPY --from=build /app/apps/transition/package.json /app/apps/transition/server.
 COPY --from=build /app/apps/transition/dist ./apps/transition/dist
 # C.9.1.2: the release scan blocks HIGH/CRITICAL findings. Apply Debian security updates to the base image, and remove
 # npm/npx/corepack: the runtime only runs `node`, and npm's bundled dependencies carried most of the findings.
-RUN apt-get update && apt-get upgrade -y --no-install-recommends && rm -rf /var/lib/apt/lists/* \
+# --error-on=any: an index that cannot be fetched FAILS the build (apt otherwise warns and installs nothing, which would
+# ship an unpatched image that looks patched; found by the C.9.1 dry run).
+# Packages are fetched over HTTP and verified with Debian's signing keys (the slim image has no CA store). On a build
+# machine that only allows HTTPS through a TLS-intercepting proxy, the optional `extra_ca` secret switches the sources to
+# HTTPS and trusts that bundle; signatures are verified either way.
+# OS_PATCH=skip-local-rehearsal is ONLY for a disposable local rehearsal on a machine that cannot reach Debian. The image
+# then records "skipped" in /etc/tropos-os-patch, and the release dry run and publication workflow refuse it.
+ARG OS_PATCH=required
+RUN --mount=type=secret,id=extra_ca,required=false \
+    if [ "$OS_PATCH" = skip-local-rehearsal ]; then echo skipped > /etc/tropos-os-patch; else \
+    APT_OPT=""; if [ -f /run/secrets/extra_ca ]; then sed -i 's|http://deb.debian.org|https://deb.debian.org|g' /etc/apt/sources.list.d/debian.sources; APT_OPT="-o Acquire::https::CAInfo=/run/secrets/extra_ca"; fi \
+ && apt-get $APT_OPT update --error-on=any && apt-get $APT_OPT upgrade -y --no-install-recommends && rm -rf /var/lib/apt/lists/* \
+ && sed -i 's|https://deb.debian.org|http://deb.debian.org|g' /etc/apt/sources.list.d/debian.sources \
+ && echo applied > /etc/tropos-os-patch; fi \
  && rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack \
  && useradd --system --uid 10001 tropos && mkdir -p /data/objects && chown -R tropos /data
 USER tropos

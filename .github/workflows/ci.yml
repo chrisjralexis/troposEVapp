@@ -111,6 +111,17 @@ jobs:
         with: { persist-credentials: false }
       - name: Build the production image
         run: docker build -f deploy/Dockerfile --build-arg GIT_SHA=${GITHUB_SHA::12} -t tropos:ci . && docker image ls tropos:ci
+      - name: Runtime image carries no package manager and has OS security updates applied (C.9.1)
+        run: |
+          ! docker run --rm --entrypoint sh tropos:ci -c 'command -v npm || command -v npx || command -v corepack'
+          test "$(docker run --rm --entrypoint cat tropos:ci /etc/tropos-os-patch)" = applied
+      - name: Vulnerability report for the built image (report only here; the release workflow BLOCKS HIGH/CRITICAL)
+        # C.9.1.2: evidence from a runner with full network access (Debian security updates applied in the build).
+        run: |
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
+            aquasec/trivy:0.76.2@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb \
+            image --severity HIGH,CRITICAL --exit-code 0 --format table tropos:ci | tee "$RUNNER_TEMP/scan.txt" | tail -80
+          { echo '### Image vulnerability report (HIGH/CRITICAL)'; echo '```'; grep -E 'Total:|^│ [a-z]' "$RUNNER_TEMP/scan.txt" | head -80; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - name: Resolved deployment configuration (staging with Dokploy routing; the CI rehearsal itself)
         # C.9.0.9B: validate what Docker would actually run after merging the files. Placeholder values only (no secrets).
         run: |

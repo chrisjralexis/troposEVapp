@@ -23,6 +23,8 @@ trivy() { docker run --rm "${extra[@]}" -v /var/run/docker.sock:/var/run/docker.
 if [ "${SKIP_BUILD:-}" != 1 ]; then
   build_extra=()
   [ -n "${BUILD_EXTRA_CA:-}" ] && build_extra+=(--network host --secret "id=extra_ca,src=$BUILD_EXTRA_CA")   # local proxy only
+  # Proxy settings are Docker's predefined build arguments: used during the build, never stored in the image.
+  for v in HTTPS_PROXY https_proxy HTTP_PROXY http_proxy NO_PROXY no_proxy; do [ -n "${!v:-}" ] && build_extra+=(--build-arg "$v=${!v}"); done
   docker build "${build_extra[@]}" -f deploy/Dockerfile --build-arg GIT_SHA="${SHA::12}" \
     --label org.opencontainers.image.revision="$SHA" --label org.opencontainers.image.version="$TAG" \
     -t "$IMAGE:$SHA" -t "$IMAGE:$TAG" .
@@ -30,6 +32,8 @@ fi
 # A pre-built image (SKIP_BUILD=1) must carry this commit's build SHA: never label an older image as this release.
 built=$(docker image inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$IMAGE:$SHA" | sed -n 's/^TROPOS_BUILD_SHA=//p')
 [ "$built" = "${SHA::12}" ] || { echo "image $IMAGE:$SHA was built from ${built:-unknown}, not ${SHA::12}: refusing"; exit 1; }
+patch=$(docker run --rm --entrypoint cat "$IMAGE:$SHA" /etc/tropos-os-patch 2>/dev/null || echo unknown)
+[ "$patch" = applied ] || { echo "image OS security updates: $patch (built with OS_PATCH=skip-local-rehearsal?): not releasable"; exit 1; }
 uid=$(docker run --rm --entrypoint id "$IMAGE:$SHA" -u)
 [ "$uid" = 10001 ] || { echo "image runs as uid $uid, expected 10001"; exit 1; }
 echo "image user: uid $uid (unprivileged)"
@@ -48,7 +52,8 @@ node -e "
   process.exit(v.length?1:0);" || { echo 'BLOCKED: HIGH/CRITICAL findings (see release-out/scan-summary.json). Fix, or record an approved, expiring exception in deploy/trivyignore.yaml.'; SCAN_BLOCKED=1; }
 
 trivy image --format cyclonedx --quiet "$IMAGE:$SHA" > "$OUT/sbom-image.cdx.json"
-npm sbom --sbom-format cyclonedx --omit dev > "$OUT/sbom-lockfile.cdx.json"
+# From the lockfile that `npm ci` installs (no node_modules needed; a clean checkout has none).
+npm sbom --sbom-format cyclonedx --omit dev --package-lock-only > "$OUT/sbom-lockfile.cdx.json"
 node -e "
   const f=require('fs'),c=require('crypto'),h=(p)=>c.createHash('sha256').update(f.readFileSync(p)).digest('hex');
   const n=(p)=>(JSON.parse(f.readFileSync(p,'utf8')).components||[]).length;
