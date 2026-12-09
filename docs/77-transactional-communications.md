@@ -43,6 +43,16 @@ worker (job "message.send") ──▶ lock message ─▶ decrypt ─▶ render 
 
 **Key rotation.** If `SESSION_SECRET` changes while messages are queued, their secrets cannot be decrypted. Those messages fail with a clear error, and the administrator renews the invitation. `SESSION_SECRET_PREVIOUS` is not used for message secrets, deliberately: a link should not outlive a rotated key.
 
+### C.8.2B delivery fencing (migration 0051)
+
+- **Claim and lease.** A worker claims a message by moving it from `queued` to `sending`, with a random lease token and a lease expiry (120 s). The provider call is bounded at 30 s, so no lease renewal is needed during a call. Only the holder of the current token records the outcome.
+- **Stale lease.** A message still `sending` after its lease expired has an unknown outcome. It is resent only through a provider that de-duplicates on the message's idempotency key. Otherwise it becomes `unknown` and an administrator decides; for an invitation, they renew it. A late definite success still replaces `unknown`.
+- **Error kinds.** `PermanentSendError` fails at once. `AmbiguousSendError` and timeouts are treated like a stale lease. Any other error is retried with backoff, up to 5 attempts.
+- **Rate limits** are serialised with transaction-scoped advisory locks (scope first, then recipient). A concurrent duplicate idempotency key returns the first message.
+- **Job queue fencing.** The job queue fences completion on the attempt number, so a worker whose job lease expired cannot undo another worker's result.
+- **Cancellation and renewal.** An administrator can cancel only a `queued` message. Renewing an invitation cancels queued messages for the old link; a message already `sending` completes, but its link no longer works.
+- Tests: `services/core-api/test/c8-outbox-concurrency.test.ts`, on PGlite and PostgreSQL.
+
 ## 3. Activating a real provider (owner decisions and steps)
 
 None of this has been done. REAP decides and provides:

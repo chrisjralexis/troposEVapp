@@ -104,7 +104,7 @@ export function MessageDelivery({ client, toast }: ConsoleProps) {
       {!msgs ? <Loading err={err} /> : (
         <Table label="Messages" cols={['Created', 'Message', 'To', 'For', 'State', 'Last error', '']} empty="No messages yet."
           rows={msgs.data.map((m) => [<span style={mono}>{t16(m.createdAt)}</span>, MSG_TEXT[m.template] ?? m.template, <span style={mono}>{m.recipient}</span>, m.jurisdiction ?? m.tenantId ?? '—',
-            <Pill k={m.state === 'sent' || m.state === 'delivered' ? 'done' : m.state === 'queued' ? 'queued' : 'failed'}>{m.state.replace(/_/g, ' ').toUpperCase()}</Pill>, m.lastError ?? '—',
+            <Pill k={m.state === 'sent' || m.state === 'delivered' ? 'done' : m.state === 'queued' || m.state === 'sending' ? 'queued' : 'failed'}>{m.state.replace(/_/g, ' ').toUpperCase()}</Pill>, m.lastError ?? '—',
             m.state === 'queued' ? <button type="button" style={btn} disabled={busy} onClick={() => void run(() => client.request('POST', `/v1/platform/messages/${m.id}/cancel`, {}), 'Message cancelled; its link was erased.')}>Cancel</button> : ''])} />
       )}
     </section>

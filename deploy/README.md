@@ -7,7 +7,11 @@ REAP's approval (see `docs/17-release-gates.md`, gate D).
 | File | Purpose |
 |---|---|
 | `Dockerfile` | One image for the Core API and the Operations server (non-root user, Node 22). Energy builds to static files in `apps/energy/dist`. |
-| `compose.staging.yml` | Reference topology: PostgreSQL 16 (with a non-superuser owner, so RLS applies), the API, Operations and Energy; Transition behind the opt-in `transition` profile. |
+| `compose.staging.yml` | Reference topology (C.8.4): no host ports, managed PostgreSQL via `DATABASE_URL`, private API/worker/ClamAV, web servers on the proxy network; Transition behind the opt-in `transition` profile; integrations, reporting and AI pinned off. |
+| `compose.dokploy.yml` | Dokploy/Traefik routing for the web hosts only ([docs/80](../docs/80-dokploy-staging-package.md)). |
+| `compose.staging.local.yml` | Local rehearsal and CI smoke only: PostgreSQL stand-in and loopback ports. |
+| `managed-db-setup.sql` | Owner role (NOSUPERUSER, NOBYPASSRLS) and database on managed PostgreSQL. |
+| `../scripts/check-deploy.mjs` | Offline validator for the topology and an operator env file. |
 
 The API refuses unsafe settings at start-up:
 

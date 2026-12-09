@@ -99,7 +99,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
-      COMPOSE: docker compose --env-file deploy/smoke.env -f deploy/compose.staging.yml -f deploy/compose.smoke.yml
+      COMPOSE: docker compose --env-file deploy/smoke.env -f deploy/compose.staging.yml -f deploy/compose.staging.local.yml -f deploy/compose.smoke.yml
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (Node 24)
         with: { persist-credentials: false }
@@ -129,7 +129,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
-      COMPOSE: docker compose --env-file deploy/smoke.env -f deploy/compose.staging.yml -f deploy/compose.smoke.yml -f deploy/compose.smoke-transition.yml --profile transition
+      COMPOSE: docker compose --env-file deploy/smoke.env -f deploy/compose.staging.yml -f deploy/compose.staging.local.yml -f deploy/compose.smoke.yml -f deploy/compose.smoke-transition.yml --profile transition
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (Node 24)
         with: { persist-credentials: false }

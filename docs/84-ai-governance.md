@@ -1,0 +1,55 @@
+# AI governance framework (C.8.10)
+
+Applies to every AI feature in Tropos. Owner: REAP (AI governance lead, to be named, OA-17).
+
+## 1. Principles
+
+1. **Advisory only.** AI explains results Tropos has calculated. It does not decide, approve, publish or act.
+2. **Evidence first.** Every statement cites evidence it was given. Inferences are labelled as hypotheses. Unknown values stay unknown.
+3. **Off unless approved.** Each feature, provider, data class and budget is approved separately and recorded.
+4. **No silent cost.** Hard budgets, alerts and an emergency switch apply before any paid provider exists.
+
+## 2. Prohibited uses (enforced by design, not only by policy)
+
+AI must never:
+
+- control equipment (inverters, batteries, chargers);
+- dispatch batteries or send charger commands;
+- start financial transactions, refunds or billing changes;
+- suspend or restrict a customer or user;
+- publish official statistics or institutional releases;
+- change authoritative records (readings, contributions, invoices, audit).
+
+Enforcement: the gateway has no write tools; features gather evidence through existing authorised read paths; equipment control is disabled platform-wide; publication paths require named human roles. A new tool may only be added if it is read-only and passes a governance review.
+
+## 3. Data rules for this phase
+
+| Data class | Mock (in-process) | External provider |
+|---|---|---|
+| Synthetic | allowed | allowed after approval |
+| Public data (licensed) | allowed | allowed after approval, within licence terms |
+| Customer (commercial) | allowed (never leaves Tropos) | **refused** |
+| Institutional (Transition) | Institutional AI stays **disabled** | **refused** |
+| Vehicle | allowed in-process only | **refused** |
+
+No real customer, institutional or vehicle data is sent to external AI providers in this phase. Lifting a refusal later needs:
+
+- a data-processing agreement;
+- a provider retention and training review;
+- customer contract terms;
+- per-organisation opt-in.
+
+## 4. Lifecycle of an AI feature
+
+1. Proposal: purpose, users, evidence, output schema, prohibited-use check.
+2. Evaluation on synthetic data, covering accuracy, citation validity, hypothesis labelling and refusal behaviour.
+3. Approval by the AI governance lead and the product owner, with a budget.
+4. Pilot with consenting organisations, with human review of outputs.
+5. Monitoring: usage, invalid-output rate, user reports, and a cost review each month.
+6. Retirement or revision, with a model or prompt change logged as a new version.
+
+## 5. Accountability
+
+- **Audit:** every request is recorded (feature, model, tokens, cost, outcome) without content.
+- **Incidents:** a harmful or wrong answer is handled as a product incident. The emergency switch stops all AI immediately.
+- **User notice:** every AI answer is labelled as advisory, with its evidence and data-quality basis shown.

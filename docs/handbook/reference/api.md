@@ -23,7 +23,7 @@ TOKEN=$(curl -s -X POST localhost:4000/v1/auth/dev-login -H "content-type: appli
 curl -s localhost:4000/v1/sites -H "authorization: Bearer $TOKEN" | jq '.[0] | {id, name}'
 ```
 
-**Operations:** 264.
+**Operations:** 270.
 
 ## System and identity (20)
 
@@ -169,7 +169,7 @@ curl -s localhost:4000/v1/sites -H "authorization: Bearer $TOKEN" | jq '.[0] | {
 | POST | `/v1/vehicles` | The caller registers their own vehicle (personal, no telematics). Fleet vehicles are created in Operations |  | 201 400 409 | [vehicles.ts](../../../services/core-api/src/modules/vehicles.ts) |
 | POST | `/v1/vehicles/{id}/archive` | Remove one of the caller's own vehicles (archived; receipts keep it). Refused while charging or while its data sharing is active |  | 200 404 409 | [vehicles.ts](../../../services/core-api/src/modules/vehicles.ts) |
 
-## Energy, assets and maintenance (49)
+## Energy, assets and maintenance (50)
 
 | Method | Path | Purpose | Query | Responses | Implemented in |
 |---|---|---|---|---|---|
@@ -193,6 +193,7 @@ curl -s localhost:4000/v1/sites -H "authorization: Bearer $TOKEN" | jq '.[0] | {
 | POST | `/v1/energy/sites` | Create an energy site (energy.write); portfolio created if new |  | 201 | [assets.ts](../../../services/core-api/src/modules/assets.ts) |
 | GET | `/v1/energy/sites/{id}` | Site KPIs, time series (bucket=day\|hour, America/Grenada), alarms, work orders, integration status |  | 200 404 | [energy.ts](../../../services/core-api/src/modules/energy.ts) |
 | POST | `/v1/energy/sites/{id}/control` | Always 403 — equipment control is disabled platform-wide |  | 403 | [energy.ts](../../../services/core-api/src/modules/energy.ts) |
+| POST | `/v1/energy/sites/{id}/copilot` | C.8.8 Energy Copilot (demonstration path): the last 30 days of calculated indicators as evidence, and an advisory explanation from the AI gateway that cites only that evidence and labels inferences as hypotheses. With AI off, over budget or not entitled the evidence is returned with answer null and ai.status unavailable. Never controls equipment |  | 200 401 404 | [energy-services.ts](../../../services/core-api/src/modules/energy-services.ts) |
 | POST | `/v1/energy/sites/{id}/devices` | Add a device (unique manufacturer + serial; adapter key must exist in the register) |  | 201 | [assets.ts](../../../services/core-api/src/modules/assets.ts) |
 | GET | `/v1/energy/sites/{id}/ev-balance` | EV charging energy at the linked charging site vs site generation and demand. EV energy measured; solar share calculated; grid import unavailable without a utility feed. Advisory only | from?, to? | 200 404 | [energy.ts](../../../services/core-api/src/modules/energy.ts) |
 | POST | `/v1/energy/sites/{id}/import` | Validated CSV import of interval energy (text/csv): ISO or site-local timestamps, interval or cumulative registers (resets → missing), hourly rows split and labelled calculated, empty cells missing (never zero); dryRun returns the report; measured connector data never overwritten; energy.write | interval?, mode?, dryRun? | 200 422 | [energy-import.ts](../../../services/core-api/src/modules/energy-import.ts) |
@@ -223,7 +224,7 @@ curl -s localhost:4000/v1/sites -H "authorization: Bearer $TOKEN" | jq '.[0] | {
 | POST | `/v1/work-orders/{id}/customer-acknowledgement` | Customer accepts or disputes completed maintenance (once). A dispute needs a note, alerts REAP and does not alter the technician record |  | 200 409 | [assets.ts](../../../services/core-api/src/modules/assets.ts) |
 | POST | `/v1/work-orders/{id}/state` | Work order lifecycle; closing requires findings; closing clears the linked alarm and returns the device to service |  | 200 422 | [assets.ts](../../../services/core-api/src/modules/assets.ts) |
 
-## Platform, organisations and reporting (91)
+## Platform, organisations and reporting (96)
 
 | Method | Path | Purpose | Query | Responses | Implemented in |
 |---|---|---|---|---|---|
@@ -258,6 +259,11 @@ curl -s localhost:4000/v1/sites -H "authorization: Bearer $TOKEN" | jq '.[0] | {
 | GET | `/v1/plans/catalogue` *(public)* | Plan catalogue (products, features, billing model); no prices are held in Tropos |  | 200 | [saas.ts](../../../services/core-api/src/modules/saas.ts) |
 | GET | `/v1/platform/access-grants` | Support-access grants (platform admins; organisation admins for their organisation) |  | 200 | [platform.ts](../../../services/core-api/src/modules/platform.ts) |
 | POST | `/v1/platform/access-grants/{id}/revoke` | End a support-access grant early |  | 200 | [platform.ts](../../../services/core-api/src/modules/platform.ts) |
+| GET | `/v1/platform/ai` | C.8.7 Tropos Intelligence (platform admin): provider, emergency switch, budgets with month-to-date use, versioned prices, latest 50 usage records (metadata only, never prompts or answers) and this month's 50/80/100 % alerts |  | 200 401 403 | [intelligence.ts](../../../services/core-api/src/modules/intelligence.ts) |
+| POST | `/v1/platform/ai/budgets` | C.8.7: set (create or replace) a monthly AI budget (hard limit, USD) at platform, product or organisation scope, with an output-token cap. An organisation without a budget for a product is not entitled. Audited |  | 200 400 403 404 | [intelligence.ts](../../../services/core-api/src/modules/intelligence.ts) |
+| POST | `/v1/platform/ai/emergency` | C.8.7: platform emergency switch for all AI requests (off true/false, with a reason). Audited and alerted |  | 200 403 | [intelligence.ts](../../../services/core-api/src/modules/intelligence.ts) |
+| POST | `/v1/platform/ai/prices` | C.8.7: add a VERSIONED model price (USD per million tokens) with its source. Never edited in place; a model without a current price cannot be used. Audited |  | 201 403 409 | [intelligence.ts](../../../services/core-api/src/modules/intelligence.ts) |
+| POST | `/v1/platform/ai/self-test` | C.8.7: run one gateway request with SYNTHETIC evidence (budgets, reservation, provider, validation, metering). Returns ok, unavailable (with reason) or failed |  | 200 403 | [intelligence.ts](../../../services/core-api/src/modules/intelligence.ts) |
 | GET | `/v1/platform/approvals` | Approval requests (platform admins; organisation admins see support-access requests for their organisation) |  | 200 | [platform.ts](../../../services/core-api/src/modules/platform.ts) |
 | POST | `/v1/platform/approvals` | Request a sensitive operation: support_access (scoped, ≤ 8 h), tenant_suspend, tenant_reactivate, retention_shorten |  | 201 | [platform.ts](../../../services/core-api/src/modules/platform.ts) |
 | POST | `/v1/platform/approvals/{id}/decide` | Approve or reject. Two-person rule enforced by the API and the database; support access may be approved by the customer's organisation admin |  | 200 403 409 | [platform.ts](../../../services/core-api/src/modules/platform.ts) |
