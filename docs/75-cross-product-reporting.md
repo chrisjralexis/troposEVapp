@@ -126,6 +126,14 @@ The rules are implemented as a pure function, `services/core-api/src/services/di
 - Dominance (rule 2).
 - Single-contributor disclosure (rule 2).
 
+**C.8.2A (C8-01): revisions that change a month's presence or status.**
+- Under the frozen model a new release must repeat the latest release **cell by cell**: value, record count, published, suppressed or no-data. Otherwise the year is withheld.
+  - Before C.8, a revision that moved figures between months but kept the year total produced a hidden month next to a month newly shown as "no data", and that pair was deducible. Example: 60 in total, January 30 and February 30, revised so all 60 fall in February.
+- Under the assessed model, a month that became empty is assessed like any changed month.
+- A month hidden in any earlier release never reads as "no data" again, including in a withheld response.
+- Linked indicators must match month by month on record presence.
+- Regression tests: `services/core-api/test/c8-disclosure-revisions.test.ts`. Six of its nine cases fail on the C.7 code.
+
 **Known limits** (decisions needed before any real use):
 - **Thresholds.** 5 records, 3 organisations and 75 % dominance are demonstration defaults, not approved by any statistics office.
 - **Frozen by default.** A year released early (for example by a preview during the year) cannot be revised until a revision method is approved. An institution should prepare a year once it has closed. `assessed` mode is engineered and tested but is not an approved method.
