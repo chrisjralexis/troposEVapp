@@ -129,7 +129,7 @@ jobs:
           set -euo pipefail
           export TROPOS_IMAGE="$IMAGE:$SHA"
           $COMPOSE up -d --no-build
-          for i in $(seq 1 90); do curl -sf http://127.0.0.1:4000/readyz >/dev/null && break; sleep 2; done
+          for i in $(seq 1 90); do curl -sf http://127.0.0.1:4000/readyz >/dev/null && curl -sf http://127.0.0.1:4010/readyz >/dev/null && break; sleep 2; done
           INVITE_TOKEN=$($COMPOSE exec -T api node services/core-api/dist/cli.mjs bootstrap-admin container.admin@example.invalid | sed -n 's/.*: \([A-Za-z0-9_-]\{20,\}\)$/\1/p' | tail -1)
           INVITE_TOKEN=$INVITE_TOKEN EXPECT_BUILD=${SHA::12} node scripts/container-smoke.mjs | tee release-out/container-smoke.txt
           node scripts/rehearsal-checks.mjs | tee release-out/rehearsal-checks.txt

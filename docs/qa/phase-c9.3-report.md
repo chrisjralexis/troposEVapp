@@ -154,4 +154,19 @@ Details: [evidence](c9.3-redundancy-and-auth-evidence.md), [matrix](c9.3-schema-
 
 ## 8. Final verification
 
-To be completed with the final commit's results.
+**Local `npm run check` (final tree):** exit 0. Core API 845 passed and 8 skipped; shared 143; scripts 72; Driver 59; API client 10; the Operations, Energy, Transition and website suites all passed with 0 failures. The Driver e2e file was rerun locally against a freshly built live export: 12/12 passed.
+
+**Intermediate CI failures, recorded honestly.** CI run 48411500856 (the documentation commit `a71f91c`) failed three jobs. Both were caused by this phase's own changes, and neither was a product defect:
+
+- **Browser e2e (DRV-02).** The live-build analytics test used a substring match for "NOT AVAILABLE IN THE BETA". The new deferral text also contains those words, so the match became ambiguous (a strict-mode violation). It also asserted that no MEASURED tag appears on the screen. That is now wrong, because the server-computed charging summary is measured data.
+  - The match is now exact.
+  - The test now allows exactly one MEASURED tag, and only inside the "Your charging · last 12 months" panel.
+  - Everything else must still be SAMPLE, and there are still no ESTIMATED tags.
+  - The assertion is narrower in scope but not weaker.
+- **Both Docker smoke jobs.** The readiness waits in CI polled replica A directly on port 4000. The smoke test then signed in through Operations, which goes through `api-lb`, before HAProxy had marked any replica UP (`rise 2`, `inter 1s`). The sign-in, cookie-refresh and console checks failed. The worker check failed after them because it needs the access token from that sign-in: its health calls returned 401 without one. The same code had passed on `981db8a`, so this was a timing race.
+  - Every wait now also requires `http://127.0.0.1:4010/readyz` through the load balancer.
+  - This covers `ci.yml` (both jobs), `scripts/dr-rehearsal.sh` and `deploy/publish-image-workflow.example.yml`.
+
+**CI for the fix commit:** the run and its per-job results are recorded in the PR #26 description, because a commit cannot cite its own CI run.
+
+**Not done in this phase:** no cloud deployment and no cloud acceptance; no physical-device testing; no publication of images, tags or artifacts; no merge.

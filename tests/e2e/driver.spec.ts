@@ -162,9 +162,15 @@ test('live build: analytics sample figures are tagged SAMPLE, never MEASURED or 
   await page.getByText('Garage', { exact: true }).click();
   await page.getByText('Open my EV', { exact: true }).click();
   await page.getByText('Driving and charging analytics', { exact: true }).click();
-  await expect(page.getByText('NOT AVAILABLE IN THE BETA')).toBeVisible();
+  await expect(page.getByText('NOT AVAILABLE IN THE BETA', { exact: true })).toBeVisible();
   await expect(page.getByText('SAMPLE', { exact: true }).first()).toBeVisible();
-  await expect(page.getByText('MEASURED', { exact: true })).toHaveCount(0);
+  // C.9.3: the only MEASURED tag allowed is the server-computed charging summary panel; the sample grid never carries one.
+  const measuredPanel = page.getByLabel('Your charging, last 12 months, measured');
+  const measured = page.getByText('MEASURED', { exact: true });
+  const panelCount = await measuredPanel.count();
+  expect(panelCount).toBeLessThanOrEqual(1);
+  await expect(measured).toHaveCount(panelCount);
+  if (panelCount) await expect(measuredPanel.getByText('MEASURED', { exact: true })).toHaveCount(1);
   await expect(page.getByText('ESTIMATED', { exact: true })).toHaveCount(0);
 });
 

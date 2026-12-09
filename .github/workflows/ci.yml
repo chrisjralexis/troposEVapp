@@ -139,7 +139,7 @@ jobs:
         run: test "$($COMPOSE exec -T api node -e "process.stdout.write(String(process.getuid()))")" = "10001"
       - name: Bootstrap the first admin and run the container smoke test
         run: |
-          for i in $(seq 1 60); do curl -sf http://127.0.0.1:4000/readyz >/dev/null && break; sleep 2; done
+          for i in $(seq 1 60); do curl -sf http://127.0.0.1:4000/readyz >/dev/null && curl -sf http://127.0.0.1:4010/readyz >/dev/null && break; sleep 2; done
           INVITE_TOKEN=$($COMPOSE exec -T api node services/core-api/dist/cli.mjs bootstrap-admin container.admin@example.invalid | sed -n 's/.*: \([A-Za-z0-9_-]\{20,\}\)$/\1/p' | tail -1)
           test -n "$INVITE_TOKEN"
           INVITE_TOKEN=$INVITE_TOKEN EXPECT_BUILD=${GITHUB_SHA::12} node scripts/container-smoke.mjs
@@ -171,7 +171,7 @@ jobs:
           for i in $(seq 1 30); do curl -sf http://127.0.0.1:5176/healthz && break; sleep 2; done
       - name: Bootstrap the first admin and run the container smoke test (Transition phase)
         run: |
-          for i in $(seq 1 60); do curl -sf http://127.0.0.1:4000/readyz >/dev/null && break; sleep 2; done
+          for i in $(seq 1 60); do curl -sf http://127.0.0.1:4000/readyz >/dev/null && curl -sf http://127.0.0.1:4010/readyz >/dev/null && break; sleep 2; done
           INVITE_TOKEN=$($COMPOSE exec -T api node services/core-api/dist/cli.mjs bootstrap-admin container.admin@example.invalid | sed -n 's/.*: \([A-Za-z0-9_-]\{20,\}\)$/\1/p' | tail -1)
           test -n "$INVITE_TOKEN"
           INVITE_TOKEN=$INVITE_TOKEN EXPECT_BUILD=${GITHUB_SHA::12} TRANSITION_URL=http://127.0.0.1:5176 node scripts/container-smoke.mjs

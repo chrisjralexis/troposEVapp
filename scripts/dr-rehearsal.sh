@@ -62,7 +62,7 @@ restore)
   docker run --rm --network none -v "${dst}_objects:/data" -v "$(realpath "$out"):/in:ro" "$HELPER" \
     sh -c 'cd /data && tar -xzf /in/objects.tar.gz --numeric-owner && sha256sum --quiet -c /in/objects.manifest && echo "objects restored and every hash matches"'
   docker compose -p "$dst" "${FILES[@]}" up -d --no-build
-  for i in $(seq 1 120); do curl -sf http://127.0.0.1:4000/readyz >/dev/null && break; sleep 2; done
+  for i in $(seq 1 120); do curl -sf http://127.0.0.1:4000/readyz >/dev/null && curl -sf http://127.0.0.1:4010/readyz >/dev/null && break; sleep 2; done
   curl -s http://127.0.0.1:4000/readyz; echo
   echo "RESTORE_SECONDS=$(( $(date -u +%s) - t0 ))"
   ;;
