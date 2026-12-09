@@ -98,10 +98,12 @@ export function decideRelease(units: Unit[], months: string[], o: { policy: Disc
   const year = group(units, 'total', o.distinctKeys);
   const months0 = months.map((m) => group(units.filter((u) => u.m === m), m, o.distinctKeys));
   const reasons: string[] = [];
+  // C.8 (C8-01): a month hidden in any earlier release never reads as "no data", even in a withheld response.
+  const wasHidden = new Set([...o.ledger, ...(o.linked ?? [])].flatMap((L) => L.hidden));
   const nothing = (status: ReleaseStatus, why?: string): Release => {
     if (why) reasons.push(why);
     return { status, orgs, reasons, snapshot, total: { period: 'total', value: null, records: null, status: year.records ? 'suppressed' : 'no_data', organisations: null },
-      cells: months0.map((g) => ({ period: g.period, value: null, records: null, status: g.records ? 'suppressed' as const : 'no_data' as const })) };
+      cells: months0.map((g) => ({ period: g.period, value: null, records: null, status: g.records || wasHidden.has(g.period) ? 'suppressed' as const : 'no_data' as const })) };
   };
   if (year.records === 0) return nothing('no_data');
   if (isSmall(year, P)) return nothing('suppressed', 'the year is below the disclosure thresholds (records, organisations or dominance)');
@@ -133,10 +135,21 @@ export function decideRelease(units: Unit[], months: string[], o: { policy: Disc
 
   const hidden = new Set<string>();
   for (const g of months0) if (isSmall(g, P)) hidden.add(g.period); // 2. primary
-  for (const L of [...o.ledger, ...linked]) for (const m of L.hidden) if (months0.find((g) => g.period === m)?.records) hidden.add(m); // 4. sticky
+  // 4. sticky. C.8 (C8-01): a month hidden earlier stays hidden even when it now has no data: showing it as "no data"
+  // would itself reveal the earlier hidden figure's change to zero.
+  for (const L of [...o.ledger, ...linked]) for (const m of L.hidden) if (months.includes(m)) hidden.add(m);
   // 5. revised months: a month whose shown figure would differ from an earlier release.
   for (const g of months0) {
-    if (!g.records || hidden.has(g.period)) continue;
+    if (hidden.has(g.period)) continue;
+    if (!g.records) {
+      // C.8 (C8-01): "no data" is a figure too (zero). A month published earlier that is now empty has changed; in
+      // assessed mode that change must be safe, otherwise the month is shown as withheld, never as "no data".
+      for (const L of earlier) {
+        if (!L.cells.some((x) => x.period === g.period)) continue;
+        if (frozenAgainst(L) || !changeSafe(changeOf(snapshot, L.snapshot!, [g.period], o.distinctKeys, eps), P)) { hidden.add(g.period); break; }
+      }
+      continue;
+    }
     for (const L of earlier) {
       const c = L.cells.find((x) => x.period === g.period);
       if (c && c.value === o.round(g.value) && c.records === g.records) continue;
@@ -164,8 +177,28 @@ export function decideRelease(units: Unit[], months: string[], o: { policy: Disc
     if (!next) break; // every month hidden: only the (checked) total is released
     hidden.add(next.period);
   }
-  const cells: Cell[] = months0.map((g) => !g.records ? { period: g.period, value: null, records: null, status: 'no_data' }
-    : hidden.has(g.period) ? { period: g.period, value: null, records: null, status: 'suppressed' } : { period: g.period, value: o.round(g.value), records: g.records, status: 'published' });
+  const cells: Cell[] = months0.map((g) => hidden.has(g.period) ? { period: g.period, value: null, records: null, status: 'suppressed' }
+    : !g.records ? { period: g.period, value: null, records: null, status: 'no_data' } : { period: g.period, value: o.round(g.value), records: g.records, status: 'published' });
+  // C.8 (C8-01): under the frozen model a release may only REPEAT an earlier one, cell by cell. Hiding a changed month
+  // next to an unchanged total is not enough: the hidden month is deducible (total minus the visible months, with
+  // "no data" months counting as zero), so any difference in a month's value, presence or status withholds the year.
+  // Applies to frozen mode (against the latest release) and to pre-C.7 ledger entries without a snapshot.
+  const vector = (cs: { period: string; value?: number | null; records?: number | null; status?: string }[], hiddenList: string[], recordsOnly = false) =>
+    months.map((m) => { const c = cs.find((x) => x.period === m && (x.status === undefined || x.status === 'published'));
+      return hiddenList.includes(m) ? 'h' : c ? (recordsOnly ? `r${c.records}` : `v${c.value}/${c.records}`) : '-'; }).join('|');
+  const nowHidden = cells.filter((c) => c.status === 'suppressed').map((c) => c.period);
+  const mustRepeat = mode === 'frozen' ? earlier.slice(-1) : earlier.filter((L) => !L.snapshot);
+  for (const L of mustRepeat)
+    if (vector(cells, nowHidden) !== vector(L.cells, L.hidden))
+      return nothing('withheld_revision', 'figures for this year were already released; under the frozen-release model a later release may only repeat them exactly, month by month (DEC-C5-01, DEC-C7-01)');
+  const linkedRepeat = mode === 'frozen' ? earlierLinked.slice(-1) : earlierLinked.filter((L) => !L.snapshot);
+  for (const L of linkedRepeat) {
+    // Linked indicators share record counts only; a month's record count (or its presence) must not differ where both
+    // releases show it.
+    const a = vector(cells, nowHidden, true).split('|'), b = vector(L.cells, L.hidden, true).split('|');
+    if (a.some((x, i) => x !== 'h' && b[i] !== 'h' && x !== b[i]))
+      return nothing('withheld_revision', 'a linked indicator over the same records was released with different monthly record counts; under the frozen-release model the difference is withheld');
+  }
   if (hidden.size) reasons.push(`${hidden.size} month(s) withheld (small groups, dominance, earlier releases or complementary suppression)`);
   return { status: hidden.size ? 'partly_suppressed' : 'published', orgs, reasons, cells, snapshot,
     total: { period: 'total', value: yearValue, records: year.records, status: 'published', organisations: year.orgs } };
