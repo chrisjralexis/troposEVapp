@@ -1,15 +1,15 @@
 # Production dependency licence inventory
 
-Generated from `npm sbom --sbom-format cyclonedx --omit dev` (529 packages). Regenerate with `node scripts/license-inventory.mjs docs/sbom/licences.md`.
+Generated from `npm sbom --sbom-format cyclonedx --omit dev` (535 packages). Regenerate with `node scripts/license-inventory.mjs docs/sbom/licences.md`.
 
 | Licence | Packages |
 |---|---:|
-| MIT | 442 |
+| MIT | 445 |
 | ISC | 28 |
 | BSD-2-Clause | 13 |
-| Apache-2.0 | 9 |
+| Apache-2.0 | 10 |
+| UNKNOWN | 9 |
 | BlueOak-1.0.0 | 9 |
-| UNKNOWN | 8 |
 | BSD-3-Clause | 6 |
 | MIT AND OFL-1.1 | 2 |
 | OFL-1.1 | 2 |
@@ -21,6 +21,7 @@ Generated from `npm sbom --sbom-format cyclonedx --omit dev` (529 packages). Reg
 | 0BSD | 1 |
 | CC0-1.0 | 1 |
 | (BSD-3-Clause OR GPL-2.0) | 1 |
+| MIT-0 | 1 |
 
 ## Needs review before commercial distribution
 

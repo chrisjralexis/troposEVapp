@@ -1,0 +1,59 @@
+# EXAMPLE image publication workflow (C.9.0.12) — intentionally NOT in .github/workflows. It does nothing until REAP
+# approves publishing to GitHub Container Registry (or another approved registry) and copies it there deliberately.
+#
+# Properties:
+#  • manual only (workflow_dispatch), from a tagged commit, behind the `release` GitHub Environment (required reviewers);
+#  • least privilege: contents read, packages write, attestations write, id-token write (for provenance) — nothing else;
+#  • immutable: the image is tagged with the full git SHA and the release tag; deployments use the DIGEST printed below;
+#  • the same tests as CI must already be green for that commit (required checks on the release branch);
+#  • vulnerability scan BEFORE push: a HIGH/CRITICAL finding in an OS or production package stops publication;
+#  • SBOM (CycloneDX, production dependencies) and SLSA build provenance attached to the image;
+#  • rollback = redeploy the previous digest (docs/80 §8); images are never overwritten or deleted by this workflow.
+#
+# Before activation: pin every third-party action and image below to a full commit SHA / digest that REAP has reviewed
+# (placeholders are marked <PIN>), and create the `release` environment with reviewers (OA-08).
+name: Publish image (manual)
+on:
+  workflow_dispatch:
+    inputs:
+      tag: { description: 'Release tag to publish, e.g. v1.0.0-rc.1 (must exist and point at a green commit)', required: true }
+permissions:
+  contents: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment: release
+    permissions: { contents: read, packages: write, attestations: write, id-token: write }
+    concurrency: publish-${{ inputs.tag }}
+    env:
+      IMAGE: ghcr.io/${{ github.repository_owner }}/tropos
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { ref: 'refs/tags/${{ inputs.tag }}', fetch-depth: 0, persist-credentials: false }
+      - name: Refuse anything but an annotated release tag on the release branch history
+        env: { TAG: '${{ inputs.tag }}' }
+        run: |
+          case "$TAG" in v[0-9]*.[0-9]*.[0-9]*) ;; *) echo "not a release tag: $TAG"; exit 1 ;; esac
+          test "$(git cat-file -t "refs/tags/$TAG")" = tag || { echo "$TAG is not an annotated tag"; exit 1; }
+          git merge-base --is-ancestor HEAD origin/main || git merge-base --is-ancestor HEAD origin/release/1.0 \
+            || { echo "$TAG is not on main or release/1.0"; exit 1; }
+          echo "SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+      - name: Build (same Dockerfile as CI)
+        run: docker build -f deploy/Dockerfile --build-arg GIT_SHA=${SHA::12} -t "$IMAGE:$SHA" -t "$IMAGE:${{ inputs.tag }}" .
+      - name: Vulnerability scan (blocks HIGH/CRITICAL)
+        run: docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:<PIN> image --exit-code 1 --severity HIGH,CRITICAL --ignore-unfixed "$IMAGE:$SHA"
+      - name: SBOM (CycloneDX, production dependencies)
+        run: npm sbom --omit dev --sbom-format cyclonedx > sbom.cdx.json
+      - name: Push (immutable tags) and record the digest
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker push "$IMAGE:$SHA" && docker push "$IMAGE:${{ inputs.tag }}"
+          DIGEST=$(docker inspect --format='{{index .RepoDigests 0}}' "$IMAGE:$SHA" | cut -d@ -f2)
+          echo "DIGEST=$DIGEST" >> "$GITHUB_ENV"
+          echo "Published $IMAGE@$DIGEST (git $SHA, ${{ inputs.tag }}). Deploy by digest." >> "$GITHUB_STEP_SUMMARY"
+      - name: Build provenance attestation
+        uses: actions/attest-build-provenance@<PIN>
+        with: { subject-name: '${{ env.IMAGE }}', subject-digest: '${{ env.DIGEST }}', push-to-registry: true }
+      - name: Keep the SBOM with the run
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: 'sbom-${{ inputs.tag }}', path: sbom.cdx.json, retention-days: 90 }

@@ -387,3 +387,34 @@ test('C.6.2 institutional invitation: an administrator invites, the person accep
   await table.getByRole('row').filter({ has: page.getByRole('cell', { name: 'XA', exact: true }) }).getByRole('button', { name: 'Open' }).click();
   await expect(page.getByRole('region', { name: 'Invitations' }).getByRole('row').filter({ hasText: email })).toContainText('accepted');
 });
+
+// C.9.0 (TRN-01): revoking asks for confirmation; a failure is shown on the page (role=alert), not in a browser alert box.
+test('C.9 invitation revocation is confirmed, and a failed revocation is reported inline', async ({ page }) => {
+  const email = `xa.revoke.${Date.now()}@example.invalid`;
+  await page.goto(`${BASE}/?as=${encodeURIComponent('admin@example.invalid')}#/onboarding`);
+  await expect(page.getByRole('heading', { name: 'Jurisdiction onboarding' })).toBeVisible({ timeout: 20_000 });
+  const table = page.getByRole('region', { name: 'Jurisdictions' });
+  await table.getByRole('row').filter({ has: page.getByRole('cell', { name: 'XA', exact: true }) }).getByRole('button', { name: 'Open' }).click();
+  const inv = page.locator('section', { has: page.getByRole('heading', { name: 'XA: configuration' }) });
+  await inv.getByLabel('E-mail', { exact: true }).fill(email);
+  await inv.getByLabel('Agency').last().selectOption({ index: 1 });
+  await inv.getByLabel('Role').last().selectOption('viewer');
+  await inv.getByRole('button', { name: 'Apply' }).last().click();
+  await expect(inv.getByRole('status').filter({ hasText: 'Sandbox acceptance link' })).toBeVisible();
+  const row = page.getByRole('region', { name: 'Invitations' }).getByRole('row').filter({ hasText: email });
+  const dialogs: string[] = [];
+  page.on('dialog', (d) => { dialogs.push(d.type()); void (dialogs.length === 1 ? d.dismiss() : d.accept()); });
+  // 1. Cancelled confirmation: nothing happens.
+  await row.getByRole('button', { name: 'Revoke' }).click();
+  await expect(row).toContainText('pending');
+  // 2. The server fails: the reason appears on the page.
+  await page.route('**/invitations/*/revoke', (r) => r.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: { code: 'internal', message: 'synthetic failure' } }) }));
+  await row.getByRole('button', { name: 'Revoke' }).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'The invitation was not revoked' })).toBeVisible();
+  // 3. Confirmed and successful.
+  await page.unroute('**/invitations/*/revoke');
+  await row.getByRole('button', { name: 'Revoke' }).click();
+  await expect(page.getByText('Invitation revoked. Its link no longer works.')).toBeVisible();
+  await expect(row).toContainText('revoked');
+  expect(dialogs).toEqual(['confirm', 'confirm', 'confirm']); // confirmations only; never an alert box
+});

@@ -1,6 +1,6 @@
 {
   "name": "tropos",
-  "version": "0.2.0",
+  "version": "1.0.0-rc.1",
   "license": "UNLICENSED",
   "private": true,
   "description": "Tropos ecosystem monorepo — Driver (Expo), Operations (web), Energy (web), Core API and shared packages. REAP Ltd.",

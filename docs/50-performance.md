@@ -40,6 +40,32 @@ The other measured queries were already index-backed at every tier:
 
 Full tables are in `docs/evidence/phase4/perf-before.md` and `perf-after.md`.
 
+### Tier X (Phase C.9.0): the brief's scale targets
+
+Tier X seeds the scale named in the C.9.0 brief: 1,000 energy sites, 1,000 chargers and 10,000 vehicles (plus 10,000 drivers, 100,000 sessions, 100,000 payments, 672,000 intervals and 500,000 OCPP messages across 50 tenants). Seeding took 30.6 s. Run with `node scripts/perf-scale.mjs x`.
+
+| Query | Execution | Plan |
+|---|---:|---|
+| Driver history (user, recent 20) | 0.13 ms | `sessions_user_idx` |
+| Operator sessions (tenant, 30 days) | 0.47 ms | `sessions_tenant_time_idx` |
+| Site sessions by end time | 0.34 ms | `sessions_site_ended_idx` |
+| Engine tick (active sessions) | 0.01 ms | `sessions_active_connector_uq` |
+| Payment by session / by provider ref | 0.03 ms | unique / ref index |
+| Documents by owner | 0.09 ms | `documents_owner_idx` |
+| Energy intervals, one site, 7 days | 0.38 ms | `energy_intervals_pkey` |
+| Portfolio aggregation, one tenant, 7 days | 5.66 ms | `energy_intervals_tenant_time_idx` |
+| CSMS dedupe / charger message log | 0.02 / 0.26 ms | index-only scans |
+| Fleet vehicles of one tenant (new) | 1.05 ms | sequential scan of `vehicles` |
+| Chargers of one tenant with connector status (new) | 0.29 ms | sequential scans |
+| Outbox: queued messages due (new) | 0.01 ms | sequential scan (table nearly empty) |
+| AI month-to-date use (new) | 0.04 ms | sequential scan (table nearly empty) |
+
+**Reading these numbers.**
+- They are single-query execution times on one development container with a warm cache. They are not throughput, latency under concurrency, or results on the target host.
+- The 10 and 100 energy-site and 100 charger scales are covered by tiers S and M above.
+- The four new queries use sequential scans because the tables are small at this scale (10,000 vehicles is about 1 ms). Add `vehicles (tenant_id)` and `ai_usage (tenant_id, created_at)` indexes if a pilot grows these tables by an order of magnitude; this is recorded in the remaining-work list rather than added speculatively.
+- Outbox and AI usage tables were empty in the synthetic seed, so their timings say nothing about a busy outbox.
+
 ## 2 · HTTP measurements (same container, PostgreSQL, standard seed)
 
 **CSMS ingestion:**

@@ -6,7 +6,7 @@ import type { Deps, Env } from './common';
 import { profileOf } from '../config';
 
 /** Version of this build: package version + image/commit id (TROPOS_BUILD_SHA, set by the Docker build). */
-export const VERSION = '0.4.0';
+export const VERSION = '1.0.0-rc.1';
 export const BUILD = process.env.TROPOS_BUILD_SHA ?? 'dev';
 let latest: string | null | undefined;
 async function latestMigration(): Promise<string | null> {

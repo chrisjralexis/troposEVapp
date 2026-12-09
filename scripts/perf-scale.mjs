@@ -8,11 +8,13 @@ import pg from 'pg';
 import { writeFileSync } from 'node:fs';
 
 const [url, tierArg = 's', out] = process.argv.slice(2);
-if (!url || !/\/tropos_perf/.test(url)) { console.error('usage: perf-scale.mjs postgres://…/tropos_perf_<x> s|m|l [out.md]  (database name must start with tropos_perf)'); process.exit(2); }
+if (!url || !/\/tropos_perf/.test(url)) { console.error('usage: perf-scale.mjs postgres://…/tropos_perf_<x> s|m|l|x [out.md]  (database name must start with tropos_perf)'); process.exit(2); }
 const TIERS = {
   s: { tenants: 5, sites: 10, chargers: 10, drivers: 100, sessionsPerDriver: 10, energySites: 10, days: 30, messages: 20_000 },
   m: { tenants: 20, sites: 100, chargers: 100, drivers: 1_000, sessionsPerDriver: 10, energySites: 100, days: 14, messages: 100_000 },
   l: { tenants: 50, sites: 500, chargers: 500, drivers: 10_000, sessionsPerDriver: 10, energySites: 1_000, days: 7, messages: 500_000 },
+  // C.9.0.7: the brief's reference scale: 1,000 chargers, 10,000 fleet vehicles, 1,000 energy sites.
+  x: { tenants: 50, sites: 1_000, chargers: 1_000, drivers: 10_000, sessionsPerDriver: 10, energySites: 1_000, days: 7, messages: 500_000, vehicles: 10_000 },
 };
 const T = TIERS[tierArg];
 const c = new pg.Client({ connectionString: url });
@@ -55,6 +57,8 @@ await q(`INSERT INTO documents (id, tenant_id, owner_type, owner_id, kind, stora
 await q(`INSERT INTO csms_messages (source, station_id, tenant_id, charger_id, event, origin, frame_kind, msg_id, action, raw, outcome, received_at)
   SELECT 'citrineos', 'PERF-' || (1 + g % ${T.chargers}), 'ten_p' || (1 + (g % ${T.chargers}) % ${T.tenants}), 'chg_perf_' || (1 + g % ${T.chargers}), 'message', 'cs', 'call', 'm' || g, 'MeterValues', '[2]', 'applied', now() - g * interval '1 second'
   FROM generate_series(1, ${T.messages}) g`);
+if (T.vehicles) await q(`INSERT INTO vehicles (id, tenant_id, make, model, plate, battery_kwh, inlet, km_per_kwh, depot)
+  SELECT 'veh_perf_' || g, 'ten_p' || (1 + g % ${T.tenants}), 'Synthetic', 'EV ' || (g % 7), 'PERF' || g, 60, 'CCS2', 6.5, 'Depot ' || (g % 20) FROM generate_series(1, ${T.vehicles}) g ON CONFLICT DO NOTHING`);
 }
 await q('ANALYZE');
 const seedS = ((Date.now() - t0) / 1000).toFixed(1);
@@ -74,6 +78,11 @@ const QUERIES = [
   ['Portfolio aggregation, one tenant, 7 days', `SELECT energy_site_id, sum(generation_kwh) FROM energy_intervals WHERE tenant_id='ten_p3' AND interval_start >= now() - interval '7 days' GROUP BY 1`],
   ['CSMS dedupe lookup', `SELECT 1 FROM csms_messages WHERE source='citrineos' AND station_id='PERF-5' AND origin='cs' AND msg_id='m5' AND frame_kind='call' AND outcome<>'duplicate' LIMIT 1`],
   ['Charger message log', `SELECT id FROM csms_messages WHERE charger_id='chg_perf_5' ORDER BY id DESC LIMIT 200`],
+  // C.9.0.7 additions
+  ['Fleet vehicles of one tenant (list)', `SELECT id, plate FROM vehicles WHERE tenant_id='ten_p3' ORDER BY plate LIMIT 200`],
+  ['Chargers of one tenant with connector status', `SELECT c.id, k.status FROM chargers c JOIN connectors k ON k.charger_id=c.id WHERE c.tenant_id='ten_p3'`],
+  ['Outbox: queued messages due', `SELECT id FROM outbound_messages WHERE state='queued' ORDER BY created_at LIMIT 50`],
+  ['AI month-to-date use (budget check)', `SELECT coalesce(sum(cost_micros),0) FROM ai_usage WHERE period=to_char(now(),'YYYY-MM') AND product='energy' AND tenant_id='ten_p3'`],
 ];
 const rows = [];
 for (const [name, sql] of QUERIES) {

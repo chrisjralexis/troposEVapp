@@ -90,6 +90,10 @@ test('fleet manager changes a departure; readiness comes from Tropos Core and ma
   await page.getByRole('button', { name: /^Vehicle readiness/ }).first().click();
   await expect(page.getByText(/have not reported recently/)).toBeVisible();
   await expect(page.getByText('DATA STALE').first()).toBeVisible();
+  // C.9.0 (C9-OPS-02): accepting a plan says honestly that nothing was stored (it used to claim "recorded locally").
+  await page.getByRole('button', { name: 'Accept the plan' }).click();
+  await expect(page.getByText(/Nothing was changed: automatic charging plans need the depot scheduler/)).toBeVisible();
+  await expect(page.getByText(/recorded locally/)).toHaveCount(0);
 });
 
 test('fleet overview: month figures are labelled as month, and every vehicle is in exactly one status bucket', async ({ page, request }) => {

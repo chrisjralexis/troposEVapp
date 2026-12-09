@@ -131,3 +131,27 @@ for (const width of [390, 768]) {
     }
   });
 }
+
+// C.9.0 (C9-OPS-01): a site with no tariff yet can be priced from Operations. Previously the screen said "no tariff"
+// and pointed at the API, a dead end for a new charging customer. Idle and connection fees start at none.
+test('C.9 a new customer publishes the first tariff of a site from the Tariffs screen', async ({ page, request }) => {
+  const customer = await onboard(request, 'cpo', 'charge_operator');
+  const siteId = 'c9-first-tariff-site';
+  await customer.call('post', '/v1/sites', {
+    tenantId: customer.tenantId, id: siteId, network: 'C9F', name: 'SYNTHETIC first-tariff site',
+    address: 'Fictional isolated QA location', parish: 'St. George', lat: 12.05, lng: -61.75,
+    access: 'public', hours: 'Synthetic fixture only',
+  });
+  await openCustomer(page, 'operator', customer.token);
+  await signedIn(page);
+  await page.getByRole('button', { name: /^Tariffs/ }).first().click();
+  await page.getByRole('button', { name: /SYNTHETIC first-tariff site/ }).first().click();
+  await expect(page.getByText(/No tariff yet\. Enter the energy price/).first()).toBeVisible();
+  await page.locator('#tariff-energy').fill('1.23');
+  await page.getByRole('button', { name: 'Publish new version' }).click();
+  await expect(page.getByText(/First tariff version published for SYNTHETIC first-tariff site/)).toBeVisible();
+  const tariffs = await customer.call('get', '/v1/tariffs');
+  const t = (tariffs.data).filter((x: any) => x.siteId === siteId);
+  expect(t).toHaveLength(1);
+  expect(t[0]).toMatchObject({ energyPriceMinorPerKwh: 123, idleFeeMinorPerMin: 0, sessionFeeMinor: 0 });
+});

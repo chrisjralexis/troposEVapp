@@ -13,7 +13,7 @@ export const LEVEL_LABEL: Record<VerificationLevel, string> = {
 export const levelAtLeast = (l: VerificationLevel, min: VerificationLevel) => VERIFICATION_LEVELS.indexOf(l) >= VERIFICATION_LEVELS.indexOf(min);
 
 export interface IntegrationEntry {
-  key: string; name: string; category: 'energy' | 'charging' | 'payments' | 'telematics' | 'identity' | 'communications';
+  key: string; name: string; category: 'energy' | 'charging' | 'payments' | 'telematics' | 'identity' | 'communications' | 'ai';
   method: string; level: VerificationLevel; readOnly: boolean; evidence: string; blocker: string | null; doc: string;
 }
 
@@ -45,6 +45,8 @@ export const INTEGRATION_REGISTER: readonly IntegrationEntry[] = [
   { key: 'oidc', name: 'Managed identity provider (OIDC)', category: 'identity', method: 'OIDC authorization code + PKCE', level: 'synthetic_contract_tested', readOnly: true,
     evidence: 'Mock IdP in CI (staging and container smoke); C.7.2: browser sign-in and new-user invitation journeys (Transition, Operations) with authorization code + PKCE completed by the web server (tests/e2e-oidc)', blocker: "REAP's IdP tenant (DEC-C4-01)", doc: 'docs/78-staging-setup-guide.md' },
   { key: 'email', name: 'Transactional e-mail provider', category: 'communications', method: 'Provider API behind MessageProvider (outbox, encrypted links)', level: 'synthetic_contract_tested', readOnly: false,
-    evidence: 'C.7.3: outbox, templates, retries, rate limits and redaction tested with the development log provider; staging and production default to off (nothing sent)', blocker: 'Provider choice, sending domain and DNS (DEC-C6-01)', doc: 'docs/77-transactional-communications.md' },
+    evidence: 'C.7.3: outbox, templates, retries, rate limits and redaction tested with the development log provider; staging and production default to off (nothing sent). C.9.0: SMTP reference adapter (MAIL_PROVIDER=smtp) tested against an in-process fake SMTP server (c9-smtp.test.ts); no message sent', blocker: 'Provider choice, sending domain and DNS (DEC-C6-01, OA-19)', doc: 'docs/77-transactional-communications.md' },
+  { key: 'ai.anthropic', name: 'Anthropic Messages API (reference AI provider)', category: 'ai', method: 'Server-side SDK behind the AI gateway (budgets, reservations, audit)', level: 'synthetic_contract_tested', readOnly: true,
+    evidence: 'C.9.0: the real SDK driven against a mock HTTP server (c9-ai-anthropic.test.ts); no billable call. Off unless AI_PROVIDER=anthropic, AI_EXTERNAL_APPROVED=yes and a key are all set', blocker: 'Owner approval, AI governance lead, prices and budgets, data-processing terms (OA-16, OA-17, OA-31)', doc: 'docs/83-tropos-intelligence.md' },
 ];
 export const integration = (key: string) => INTEGRATION_REGISTER.find((x) => x.key === key);
