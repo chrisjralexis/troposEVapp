@@ -5,7 +5,7 @@ import { harness, U } from './helpers';
 
 const strong = 'x'.repeat(48);
 const oidc = { AUTH_MODE: 'oidc', OIDC_ISSUER: 'https://idp.example.invalid', OIDC_JWKS_URL: 'https://idp.example.invalid/jwks', OIDC_AUDIENCE: 'tropos' };
-const prod = { TROPOS_ENV: 'production', ...oidc, DATABASE_URL: 'postgres://db/tropos?sslmode=require', SESSION_SECRET: strong, RATE_LIMIT_STORE: 'postgres', UPLOAD_SCANNER: 'clamav', AUTO_SEED: 'off' };
+const prod = { TROPOS_ENV: 'production', ...oidc, DATABASE_URL: 'postgres://db/tropos?sslmode=verify-full', OBJECT_STORAGE: 's3', S3_BUCKET: 'tropos-test-bucket', SESSION_SECRET: strong, RATE_LIMIT_STORE: 'postgres', UPLOAD_SCANNER: 'clamav', AUTO_SEED: 'off' };
 
 describe('capability resolution and validation', () => {
   it('energy-only production starts with simulation off, charging/payments/wallets off', () => {

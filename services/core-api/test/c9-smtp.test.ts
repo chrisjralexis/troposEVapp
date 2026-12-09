@@ -97,7 +97,7 @@ describe('C.9.0.13 SMTP configuration', () => {
     expect(() => loadConfig({ TROPOS_ENV: 'test', MAIL_PROVIDER: 'smtp' } as never)).toThrow(/SMTP_HOST/);
     expect(loadConfig({ TROPOS_ENV: 'test', MAIL_PROVIDER: 'smtp', SMTP_HOST: 'smtp.example.invalid', SMTP_USER: 'u', SMTP_PASSWORD: 'p' } as never).SMTP_SECURITY).toBe('starttls');
     const prod = { TROPOS_ENV: 'production', AUTH_MODE: 'oidc', OIDC_ISSUER: 'https://idp.example.invalid', OIDC_JWKS_URL: 'https://idp.example.invalid/jwks', OIDC_AUDIENCE: 'tropos',
-      DATABASE_URL: 'postgres://db/tropos?sslmode=require', SESSION_SECRET: 'x'.repeat(48), RATE_LIMIT_STORE: 'postgres', UPLOAD_SCANNER: 'clamav', AUTO_SEED: 'off', DEPLOYMENT_PROFILE: 'energy_production',
+      DATABASE_URL: 'postgres://db/tropos?sslmode=verify-full', OBJECT_STORAGE: 's3', S3_BUCKET: 'tropos-test-bucket', SESSION_SECRET: 'x'.repeat(48), RATE_LIMIT_STORE: 'postgres', UPLOAD_SCANNER: 'clamav', AUTO_SEED: 'off', DEPLOYMENT_PROFILE: 'energy_production',
       MAIL_PROVIDER: 'smtp', SMTP_HOST: 'smtp.example.invalid', SMTP_USER: 'u', SMTP_PASSWORD: 'p', WEB_URL_TRANSITION: 'https://t.example.invalid', WEB_URL_OPERATIONS: 'https://o.example.invalid', WEB_URL_ENERGY: 'https://e.example.invalid' };
     expect(loadConfig(prod as never).MAIL_PROVIDER).toBe('smtp');
     expect(() => loadConfig({ ...prod, SMTP_SECURITY: 'none' } as never)).toThrow(/SMTP_SECURITY=none/);

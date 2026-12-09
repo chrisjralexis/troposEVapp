@@ -15,16 +15,26 @@
 #  • Unapproved integrations and cross-product reporting are pinned OFF here, not left to defaults.
 #  • Nothing deploys automatically: images are built by CI, deployed by a person (docs/80 §7).
 #
-#   TROPOS_IMAGE=ghcr.io/<org>/tropos:<sha> docker compose -f deploy/compose.staging.yml up -d
+# C.9.1 hardening:
+#  • Staging runs ONLY an approved, immutable image referenced by digest (TROPOS_IMAGE=…@sha256:…). This file has no
+#    `build:` section, so a server can never build an unreviewed image; local builds live in compose.staging.local.yml.
+#  • Security controls are pinned, not overridable from the environment: malware scanning (clamav), private S3 storage,
+#    enforced entitlements, the beta_staging profile and the proxy-hop count. The API refuses the unsafe values too.
+#  • Every container: no-new-privileges; Tropos containers drop all Linux capabilities, run as uid 10001 (Dockerfile) and
+#    have memory and process limits (sized from the C.9.1 rehearsal, docs/93).
+#
+#   TROPOS_IMAGE=ghcr.io/<org>/tropos@sha256:<digest> docker compose -f deploy/compose.staging.yml up -d
 #   (Dokploy: add -f deploy/compose.dokploy.yml; local rehearsal: add -f deploy/compose.staging.local.yml)
 #   Validate first: node scripts/check-deploy.mjs
 x-image: &image
-  image: ${TROPOS_IMAGE:-tropos:local}
-  build: { context: .., dockerfile: deploy/Dockerfile }
+  image: ${TROPOS_IMAGE:?approved release image by digest, e.g. ghcr.io/<org>/tropos@sha256:<digest> (docs/79)}
   restart: unless-stopped
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+  pids_limit: 256
 x-api-env: &api-env
   TROPOS_ENV: staging
-  DATABASE_URL: ${DATABASE_URL:?managed PostgreSQL URL (non-superuser owner, sslmode=require)}
+  DATABASE_URL: ${DATABASE_URL:?managed PostgreSQL URL (non-superuser owner, sslmode=verify-full&sslrootcert=<provider CA>)}
   DB_POOL_MAX: ${DB_POOL_MAX:-10}
   AUTH_MODE: oidc                           # dev sign-in is refused in staging
   OIDC_ISSUER: ${OIDC_ISSUER:?managed IdP issuer}
@@ -35,18 +45,18 @@ x-api-env: &api-env
   SESSION_SECRET: ${SESSION_SECRET:?≥32 random characters}
   SESSION_SECRET_PREVIOUS: ${SESSION_SECRET_PREVIOUS:-}
   RATE_LIMIT_STORE: postgres                # shared across instances
-  TRUSTED_PROXY_HOPS: ${TRUSTED_PROXY_HOPS:-2}    # reverse proxy + web server (BFF) in front of the API (see above)
-  DEPLOYMENT_PROFILE: "${DEPLOYMENT_PROFILE:-beta_staging}"   # docs/52: beta_staging simulates chargers/payments/telematics
+  TRUSTED_PROXY_HOPS: "2"                   # reverse proxy + web server (BFF). Pinned: a routed API needs its own service with 1
+  DEPLOYMENT_PROFILE: beta_staging         # docs/52: simulates chargers/payments/telematics. Pinned (C.9.1)
+  ENTITLEMENT_MODE: enforce                 # C.9.1: subscriptions and limits enforced (the API refuses report in staging)
   AUTO_SEED: "off"                          # no synthetic accounts; synthetic users are locked at start
   CORS_ORIGINS: ${CORS_ORIGINS:-}           # empty: same-origin only (browsers reach the API through the BFF)
-  OBJECT_STORAGE: ${OBJECT_STORAGE:-s3}
+  OBJECT_STORAGE: s3                        # C.9.1: pinned (private, versioned bucket); rehearsals override to local
   S3_ENDPOINT: ${S3_ENDPOINT:-}
   S3_BUCKET: ${S3_BUCKET:-}
   S3_REGION: ${S3_REGION:-}
   AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}          # C.8.4: same name as staging.env.example and the API (was S3_ACCESS_KEY_ID)
   AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
-  OBJECT_STORAGE_DIR: /data/objects         # used only when OBJECT_STORAGE=local
-  UPLOAD_SCANNER: ${UPLOAD_SCANNER:-clamav}
+  UPLOAD_SCANNER: clamav                    # C.9.1: pinned. Uploads stay quarantined until ClamAV reports them clean
   CLAMAV_HOST: clamav
   PAYMENT_WEBHOOK_SECRET: ${PAYMENT_WEBHOOK_SECRET:?≥32 random characters}
   ERROR_REPORT_URL: ${ERROR_REPORT_URL:-}
@@ -91,11 +101,12 @@ services:
     restart: "no"
     command: ["node", "services/core-api/dist/cli.mjs", "migrate"]
     environment: *api-env
+    mem_limit: 512m
     networks: [backend]
   api:                                      # stateless; scale horizontally (ENGINE=off). Private: no host port, not on edge.
     <<: *image
     environment: { <<: *api-env, ENGINE: "off", PORT: "4000" }
-    volumes: [objects:/data/objects]
+    mem_limit: 1g
     depends_on: { migrate: { condition: service_completed_successfully } }
     expose: ["4000"]
     networks: [backend]
@@ -103,7 +114,7 @@ services:
   worker:                                   # exactly one: simulator engine, jobs, polling, sealing. Private.
     <<: *image
     environment: { <<: *api-env, ENGINE: "on", PORT: "4001" }
-    volumes: [objects:/data/objects]
+    mem_limit: 768m
     depends_on: { migrate: { condition: service_completed_successfully } }
     networks: [backend]
   operations:
@@ -111,6 +122,7 @@ services:
     command: ["node", "apps/operations/server.mjs"]
     # C.7.2: the web server completes OIDC sign-in (BFF) and proxies /v1 to the private API.
     environment: { <<: *web-env, PORT: "3000" }
+    mem_limit: 384m
     depends_on: [api]
     expose: ["3000"]
     networks: [backend, edge]
@@ -119,6 +131,7 @@ services:
     <<: *image
     command: ["node", "apps/energy/server.mjs"]
     environment: { <<: *web-env, PORT: "5174" }
+    mem_limit: 384m
     depends_on: [api]
     expose: ["5174"]
     networks: [backend, edge]
@@ -127,18 +140,20 @@ services:
     <<: *image
     command: ["node", "apps/transition/server.mjs"]
     environment: { <<: *web-env, PORT: "5176" }
+    mem_limit: 384m
     depends_on: [api]
     expose: ["5176"]
     networks: [backend, edge]
     profiles: ["transition"]
     healthcheck: { <<: *web-health, test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:5176/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"] }
   clamav:                                   # upload malware scanning (clamd, ~1 GB signatures, ~1.5 GB RAM). Private.
-    image: clamav/clamav:stable
+    image: ${CLAMAV_IMAGE:-clamav/clamav:stable}   # pin to a reviewed digest for staging (docs/79 §9)
     restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]     # its entrypoint drops from root to the clamav user (allowed)
+    mem_limit: 3g                                # signatures load into memory (~1.5 GB, more during updates)
     networks: [backend]
 networks:
   backend: {}                               # private: API, worker, migrations, ClamAV (egress allowed for IdP, S3, DB)
   edge:                                     # the reverse proxy attaches here; only the web servers join it
     name: ${EDGE_NETWORK:-tropos-staging-edge}
-volumes:
-  objects: {}
+# No volumes: staging stores documents in S3. The local rehearsal adds a volume for OBJECT_STORAGE=local.

@@ -13,7 +13,7 @@ const env = {
   ...process.env, TROPOS_ENV: 'production', DEPLOYMENT_PROFILE: 'energy_production', PORT: String(port), DATABASE_URL: db,
   AUTH_MODE: 'oidc', OIDC_ISSUER: 'https://idp.example.invalid', OIDC_JWKS_URL: 'https://idp.example.invalid/.well-known/jwks.json', OIDC_AUDIENCE: 'tropos',
   SESSION_SECRET: 'profile-smoke-'.padEnd(48, 'x'), RATE_LIMIT_STORE: 'postgres', UPLOAD_SCANNER: 'clamav', CLAMAV_HOST: '127.0.0.1', AUTO_SEED: 'off',
-  OBJECT_STORAGE: 'local', ENGINE: 'off', LOG_LEVEL: 'warn',
+  OBJECT_STORAGE: 's3', S3_BUCKET: 'tropos-profile-smoke', S3_REGION: 'us-east-1', S3_ENDPOINT: 'https://s3.example.invalid', ENGINE: 'off', LOG_LEVEL: 'warn', // C.9.1: production refuses local storage; S3 is not contacted at start-up
 };
 for (const k of ['SIMULATION', 'CAP_CHARGING', 'CAP_PAYMENTS']) delete env[k];
 // Always test the current code: build the production bundle first.

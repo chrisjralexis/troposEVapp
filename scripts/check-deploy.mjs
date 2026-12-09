@@ -12,7 +12,9 @@
 //   • every API variable is one the API reads (catches renamed variables such as S3_ACCESS_KEY_ID);
 //   • unapproved integrations, cross-product reporting and external AI are pinned off, not left to defaults;
 //   • TRUSTED_PROXY_HOPS is 2 only while the API is reachable solely through a web server's proxy.
-// Env-file rules (managed PostgreSQL and secrets): DATABASE_URL uses TLS, a non-superuser role and a non-local host;
+//   • C.9.1: an approved image by digest (no build on the server), no-new-privileges, dropped capabilities, memory limits,
+//     no host mounts or host namespaces; scanning, S3 storage, enforced entitlements and the profile pinned.
+// Env-file rules (managed PostgreSQL and secrets): DATABASE_URL uses verify-full TLS, a non-superuser role and a non-local host;
 // SESSION_SECRET and PAYMENT_WEBHOOK_SECRET are long enough; nothing development-only is set.
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -20,7 +22,14 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PRIVATE = ['api', 'worker', 'migrate', 'clamav'];
-const PINNED_OFF = { ENERGY_CONNECTORS: 'off', ALLOW_UNVERIFIED_CONNECTORS: 'off', ALLOW_UNVERIFIED_CSMS: 'off', CHARGING_ADAPTER: 'sim', CROSS_PRODUCT_REPORTING: 'off', AI_PROVIDER: 'off', AUTO_SEED: 'off', REPORTS_INCLUDE_SYNTHETIC: 'off', AUTH_MODE: 'oidc', TROPOS_ENV: 'staging', RATE_LIMIT_STORE: 'postgres' };
+const PINNED_OFF = { ENERGY_CONNECTORS: 'off', ALLOW_UNVERIFIED_CONNECTORS: 'off', ALLOW_UNVERIFIED_CSMS: 'off', CHARGING_ADAPTER: 'sim', CROSS_PRODUCT_REPORTING: 'off', AI_PROVIDER: 'off', AUTO_SEED: 'off', REPORTS_INCLUDE_SYNTHETIC: 'off', AUTH_MODE: 'oidc', TROPOS_ENV: 'staging', RATE_LIMIT_STORE: 'postgres',
+  // C.9.1 (DEP-04): security controls pinned in the file, not left to environment overrides.
+  UPLOAD_SCANNER: 'clamav', OBJECT_STORAGE: 's3', ENTITLEMENT_MODE: 'enforce', DEPLOYMENT_PROFILE: 'beta_staging' };
+/** Settings a named local rehearsal may relax (the API also requires TROPOS_REHEARSAL=local for each). */
+const REHEARSAL_MAY_RELAX = ['AUTH_MODE', 'OBJECT_STORAGE'];
+/** Tropos's own containers (built from deploy/Dockerfile). */
+const TROPOS = ['migrate', 'api', 'worker', 'operations', 'energy', 'transition'];
+const DIGEST = /@sha256:[0-9a-f]{64}$/;
 /** Variables read outside config.ts's schema (by libraries or capability parsing). */
 const EXTRA_KNOWN = ['AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY', 'CAP_TRANSITION_MRV'];
 
@@ -42,6 +51,12 @@ export function checkCompose(base, routing, keys = configKeys()) {
   for (const k of Object.keys(env)) if (!keys.has(k) && !['ENGINE', 'PORT'].includes(k) && !keys.has(k.replace(/^CAP_/, 'CAP_'))) out.push(`api: ${k} is not read by the API (renamed or misspelt?)`);
   for (const [k, v] of Object.entries(PINNED_OFF)) if (String(env[k] ?? '') !== v) out.push(`api: ${k} must be pinned to "${v}" in staging (found ${env[k] === undefined ? 'nothing' : JSON.stringify(env[k])})`);
   if (!/^\$\{DATABASE_URL:\?/.test(String(env.DATABASE_URL ?? ''))) out.push('api: DATABASE_URL must be required (${DATABASE_URL:?...})');
+  // C.9.1 (DEP-06): the base file never builds; it runs a required, approved image (by digest at deployment time).
+  for (const name of TROPOS) {
+    const sv = svcs[name]; if (!sv) continue;
+    if (sv.build) out.push(`base: ${name} has a build section; staging runs an approved image only (local builds: compose.staging.local.yml)`);
+    if (!/^\$\{TROPOS_IMAGE:\?/.test(String(sv.image ?? ''))) out.push(`base: ${name} image must be \${TROPOS_IMAGE:?...} (required, no local default)`);
+  }
   const hops = String(env.TRUSTED_PROXY_HOPS ?? '').match(/(\d+)\}?$/)?.[1];
   if (routing) {
     for (const [name, s] of Object.entries(routing.services ?? {})) {
@@ -75,14 +90,29 @@ export function checkResolved(cfg, target = 'staging', keys = configKeys()) {
     if (PRIVATE.includes(name) && nets.includes(edge)) out.push(`resolved: ${name} is on the reverse-proxy network (${edge}); it must be private`);
     if (PRIVATE.includes(name) && /traefik\.http\.routers/.test(JSON.stringify(s.labels ?? {}))) out.push(`resolved: ${name} has a public router`);
     const env = s.environment ?? {};
+    // C.9.1 (DEP-06/07): immutable image, least privilege and limits.
+    if (s.privileged) out.push(`resolved: ${name} is privileged`);
+    if (s.network_mode === 'host' || s.pid === 'host' || s.ipc === 'host') out.push(`resolved: ${name} shares a host namespace`);
+    if (!(s.security_opt ?? []).some((o) => /^no-new-privileges(:true)?$/.test(o))) out.push(`resolved: ${name} lacks security_opt no-new-privileges:true`);
+    if ((s.cap_add ?? []).length) out.push(`resolved: ${name} adds Linux capabilities (${s.cap_add.join(', ')})`);
+    if (!s.mem_limit && !s.deploy?.resources?.limits?.memory) out.push(`resolved: ${name} has no memory limit`);
+    if (TROPOS.includes(name)) {
+      if (!(s.cap_drop ?? []).includes('ALL')) out.push(`resolved: ${name} does not drop all Linux capabilities`);
+      if (s.user && /^(0|root)(:|$)/.test(String(s.user))) out.push(`resolved: ${name} runs as root`);
+      if (target === 'staging' && !DIGEST.test(String(s.image ?? ''))) out.push(`resolved: ${name} image is ${JSON.stringify(s.image ?? null)}; staging runs an approved image by digest (…@sha256:<64 hex>)`);
+      if (target === 'staging' && s.build) out.push(`resolved: ${name} would be built on the server; staging runs an approved image only`);
+    }
+    if (target === 'staging') for (const v of s.volumes ?? []) if (v.type === 'bind') out.push(`resolved: ${name} mounts a host path (${v.source ?? '?'}); staging uses no host mounts`);
     if (target === 'staging' && env.TROPOS_REHEARSAL) out.push(`resolved: ${name} sets TROPOS_REHEARSAL (compose.staging.local.yml is for local rehearsals and CI only)`);
     if (target === 'staging' && /^postgres(:|$)/.test(String(s.image ?? ''))) out.push(`resolved: ${name} runs a PostgreSQL container; staging uses managed PostgreSQL`);
     if (['api', 'worker', 'migrate'].includes(name)) {
       for (const k of Object.keys(env)) if (!keys.has(k) && !['ENGINE', 'PORT', 'TROPOS_REHEARSAL'].includes(k)) out.push(`resolved: ${name}: ${k} is not read by the API`);
-      for (const [k, v] of Object.entries(PINNED_OFF)) if (k !== 'TROPOS_ENV' && String(env[k] ?? '') !== v && !(target === 'rehearsal' && ['AUTH_MODE'].includes(k))) out.push(`resolved: ${name}: ${k} is ${JSON.stringify(env[k] ?? null)}, expected "${v}"`);
+      for (const [k, v] of Object.entries(PINNED_OFF)) if (k !== 'TROPOS_ENV' && String(env[k] ?? '') !== v && !(target === 'rehearsal' && REHEARSAL_MAY_RELAX.includes(k))) out.push(`resolved: ${name}: ${k} is ${JSON.stringify(env[k] ?? null)}, expected "${v}"`);
       if (target === 'staging') {
-        let mode = null; try { mode = new URL(String(env.DATABASE_URL)).searchParams.get('sslmode'); } catch { /* reported below */ }
-        if (!['require', 'verify-ca', 'verify-full'].includes(mode ?? '')) out.push(`resolved: ${name}: DATABASE_URL must use sslmode=require or verify-full`);
+        // C.9.1 (DEP-05): verify-full only (require/verify-ca lose certificate checks in pg v9; see services/core-api/src/config.ts).
+        let q = null; try { q = new URL(String(env.DATABASE_URL)).searchParams; } catch { /* reported below */ }
+        if (q?.get('sslmode') !== 'verify-full') out.push(`resolved: ${name}: DATABASE_URL must use sslmode=verify-full (with sslrootcert= for the provider's CA)`);
+        if ((q?.get('uselibpqcompat') ?? '').toLowerCase() === 'true') out.push(`resolved: ${name}: DATABASE_URL must not set uselibpqcompat=true`);
         const hops = String(env.TRUSTED_PROXY_HOPS ?? '');
         const apiRouted = /traefik\.http\.routers/.test(JSON.stringify(svcs.api?.labels ?? {}));
         if (hops !== (apiRouted ? '1' : '2')) out.push(`resolved: ${name}: TRUSTED_PROXY_HOPS is ${hops || 'unset'}; expected ${apiRouted ? 1 : 2} for this routing`);
@@ -116,7 +146,8 @@ export function checkEnv(env) {
       if (!/^postgres(ql)?:$/.test(u.protocol)) out.push('DATABASE_URL: must be a postgres:// URL');
       if (['postgres', 'root', 'admin', 'rdsadmin', 'doadmin', 'azure_superuser'].includes(decodeURIComponent(u.username))) out.push('DATABASE_URL: connects as an administrator role; use the non-superuser owner (deploy/managed-db-setup.sql)');
       if (['localhost', '127.0.0.1', '::1', 'db'].includes(u.hostname)) out.push('DATABASE_URL: points at a local database; staging uses managed PostgreSQL');
-      if (!['require', 'verify-ca', 'verify-full'].includes(u.searchParams.get('sslmode') ?? '')) out.push('DATABASE_URL: must set sslmode=require (or verify-full)');
+      if (u.searchParams.get('sslmode') !== 'verify-full') out.push('DATABASE_URL: must set sslmode=verify-full (and sslrootcert= for the provider\'s CA)');
+      if ((u.searchParams.get('uselibpqcompat') ?? '').toLowerCase() === 'true') out.push('DATABASE_URL: must not set uselibpqcompat=true');
     }
   }
   for (const k of ['SESSION_SECRET', 'PAYMENT_WEBHOOK_SECRET']) if (!env[k] || isPlaceholder(env[k]) || env[k].length < 32) out.push(`${k}: missing or shorter than 32 characters`);
@@ -124,6 +155,8 @@ export function checkEnv(env) {
   for (const k of ['OIDC_ISSUER', 'OIDC_JWKS_URL']) if (env[k] && !isPlaceholder(env[k]) && !env[k].startsWith('https://')) out.push(`${k}: must be https`);
   if (env.MAIL_PROVIDER === 'log') out.push('MAIL_PROVIDER: log is for development only');
   for (const [k, v] of Object.entries({ CROSS_PRODUCT_REPORTING: 'on', ALLOW_UNVERIFIED_CONNECTORS: 'on', ALLOW_UNVERIFIED_CSMS: 'on', AUTO_SEED: 'on' })) if (env[k] === v) out.push(`${k}: must stay off in staging`);
+  if (env.TROPOS_IMAGE && !isPlaceholder(env.TROPOS_IMAGE) && !DIGEST.test(env.TROPOS_IMAGE)) out.push('TROPOS_IMAGE: must reference the approved image by digest (…@sha256:<64 hex>), never a mutable tag');
+  for (const [k, v] of Object.entries({ UPLOAD_SCANNER: 'none', OBJECT_STORAGE: 'local', ENTITLEMENT_MODE: 'report' })) if (env[k] === v) out.push(`${k}: ${v} is refused in staging`);
   if (env.AI_PROVIDER && env.AI_PROVIDER !== 'off' && env.AI_PROVIDER !== 'mock') out.push('AI_PROVIDER: external AI providers need REAP approval (docs/83); use off or mock');
   return out;
 }

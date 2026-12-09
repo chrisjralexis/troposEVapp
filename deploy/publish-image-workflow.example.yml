@@ -1,59 +1,127 @@
-# EXAMPLE image publication workflow (C.9.0.12) — intentionally NOT in .github/workflows. It does nothing until REAP
-# approves publishing to GitHub Container Registry (or another approved registry) and copies it there deliberately.
+# Release image publication workflow (C.9.1.2). INACTIVE: it lives outside .github/workflows, so GitHub never runs it.
+# REAP activates it (OA-24) by copying it to .github/workflows/publish-image.yml after:
+#   1. creating the GitHub Environment `release` with required reviewers (the manual approval gate, OA-08);
+#   2. confirming the GHCR package `tropos` is PRIVATE (package settings); the workflow cannot set visibility;
+#   3. approving the tag policy below (annotated tags; signed tags if REQUIRE_SIGNED_TAG is set to 'true').
 #
-# Properties:
-#  • manual only (workflow_dispatch), from a tagged commit, behind the `release` GitHub Environment (required reviewers);
-#  • least privilege: contents read, packages write, attestations write, id-token write (for provenance) — nothing else;
-#  • immutable: the image is tagged with the full git SHA and the release tag; deployments use the DIGEST printed below;
-#  • the same tests as CI must already be green for that commit (required checks on the release branch);
-#  • vulnerability scan BEFORE push: a HIGH/CRITICAL finding in an OS or production package stops publication;
-#  • SBOM (CycloneDX, production dependencies) and SLSA build provenance attached to the image;
-#  • rollback = redeploy the previous digest (docs/80 §8); images are never overwritten or deleted by this workflow.
+# What it guarantees:
+#   • builds ONLY an annotated release tag (vMAJOR.MINOR.PATCH[-rc.N]) whose commit is on main or release/1.0;
+#   • refuses to build unless every required CI job passed for that EXACT commit (cancelled, skipped, pending or failed
+#     check runs all refuse);
+#   • never overwrites: refuses if the release tag or the commit's image already exists in the registry;
+#   • scans the built image BEFORE pushing (Trivy, pinned by digest). HIGH and CRITICAL findings block publication,
+#     fixed or not. Accepted exceptions live in deploy/trivyignore.yaml, each with a justification, a risk owner, an
+#     approval reference and an expiry date (expired exceptions stop applying);
+#   • SBOM (CycloneDX) generated FROM THE BUILT IMAGE (OS packages and the pruned production node_modules actually
+#     shipped), plus the lockfile SBOM of the reproducible `npm ci` install, both kept with the run;
+#   • pushes immutable tags (full commit SHA and release tag) and records the DIGEST; deployments use the digest;
+#   • SLSA build provenance attestation bound to that digest;
+#   • a release record (tag, commit, digest, SBOM hashes, scan result) as an artifact and in the run summary;
+#   • rollback = redeploy an earlier recorded digest (docs/79 §6); this workflow never deletes or retags images;
+#   • `dry_run: true` (the default) performs every step except push and attestation.
 #
-# Before activation: pin every third-party action and image below to a full commit SHA / digest that REAP has reviewed
-# (placeholders are marked <PIN>), and create the `release` environment with reviewers (OA-08).
-name: Publish image (manual)
+# Pins (reviewed 2026-12-09 from the upstream git tags; re-review when updating):
+#   actions/checkout                 v7.0.1  3d3c42e5aac5ba805825da76410c181273ba90b1  (also used by ci.yml)
+#   actions/upload-artifact          v7.0.2  cf430e030ddbb5b0abf93d22962f4752f3646cd9  (also used by ci.yml)
+#   actions/attest-build-provenance  v4.2.2  4d101475d8b20a2381f78447822ac1eab6504dd8  (2026-08-06)
+#   aquasec/trivy                    0.76.2  sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb
+#                                            (2026-11-05; 0.77.0 of 2026-12-01 was too recent for the two-week rule)
+name: Publish release image (manual, approved)
 on:
   workflow_dispatch:
     inputs:
-      tag: { description: 'Release tag to publish, e.g. v1.0.0-rc.1 (must exist and point at a green commit)', required: true }
-permissions:
-  contents: read
+      tag: { description: 'Annotated release tag, e.g. v1.0.0-rc.1 (must already exist)', required: true }
+      dry_run: { description: 'Build, verify, scan and record only; push nothing', type: boolean, default: true }
+permissions: {}                      # nothing by default; each job asks for exactly what it needs
+concurrency: { group: 'publish-${{ inputs.tag }}', cancel-in-progress: false }
+env:
+  IMAGE: ghcr.io/${{ github.repository_owner }}/tropos
+  TRIVY: aquasec/trivy:0.76.2@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb
+  REQUIRE_SIGNED_TAG: 'false'        # set to 'true' once REAP adopts signed release tags (GitHub must show them verified)
+  # The six required CI jobs (the `name:` of each job in .github/workflows/ci.yml). All must have concluded `success`.
+  REQUIRED_CHECKS: |
+    Secrets, types, unit & API tests (PGlite)
+    API tests on PostgreSQL 16 (RLS as non-superuser)
+    Docker image build + container smoke test (staging profile, mock IdP)
+    Docker container smoke with Tropos Transition enabled (opt-in profile)
+    Browser end-to-end (Driver web, Energy, Operations)
+    Cross-browser smoke (Firefox, WebKit, mobile emulation)
+
 jobs:
-  publish:
+  verify:
+    name: Verify the release source
     runs-on: ubuntu-latest
-    environment: release
-    permissions: { contents: read, packages: write, attestations: write, id-token: write }
-    concurrency: publish-${{ inputs.tag }}
-    env:
-      IMAGE: ghcr.io/${{ github.repository_owner }}/tropos
+    permissions: { contents: read, checks: read }
+    outputs:
+      sha: ${{ steps.src.outputs.sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { ref: 'refs/tags/${{ inputs.tag }}', fetch-depth: 0, persist-credentials: false }
-      - name: Refuse anything but an annotated release tag on the release branch history
-        env: { TAG: '${{ inputs.tag }}' }
+      - name: Tag is an annotated release tag on main or release/1.0
+        id: src
+        env: { TAG: '${{ inputs.tag }}', GH_TOKEN: '${{ github.token }}', REPO: '${{ github.repository }}' }
         run: |
-          case "$TAG" in v[0-9]*.[0-9]*.[0-9]*) ;; *) echo "not a release tag: $TAG"; exit 1 ;; esac
-          test "$(git cat-file -t "refs/tags/$TAG")" = tag || { echo "$TAG is not an annotated tag"; exit 1; }
-          git merge-base --is-ancestor HEAD origin/main || git merge-base --is-ancestor HEAD origin/release/1.0 \
-            || { echo "$TAG is not on main or release/1.0"; exit 1; }
-          echo "SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
-      - name: Build (same Dockerfile as CI)
-        run: docker build -f deploy/Dockerfile --build-arg GIT_SHA=${SHA::12} -t "$IMAGE:$SHA" -t "$IMAGE:${{ inputs.tag }}" .
-      - name: Vulnerability scan (blocks HIGH/CRITICAL)
-        run: docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:<PIN> image --exit-code 1 --severity HIGH,CRITICAL --ignore-unfixed "$IMAGE:$SHA"
-      - name: SBOM (CycloneDX, production dependencies)
-        run: npm sbom --omit dev --sbom-format cyclonedx > sbom.cdx.json
-      - name: Push (immutable tags) and record the digest
+          set -euo pipefail
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$ ]] || { echo "::error::not a release tag: $TAG"; exit 1; }
+          [ "$(git cat-file -t "refs/tags/$TAG")" = tag ] || { echo "::error::$TAG is not an annotated tag"; exit 1; }
+          SHA=$(git rev-parse "refs/tags/$TAG^{commit}")
+          git fetch --no-tags origin main release/1.0
+          git merge-base --is-ancestor "$SHA" origin/main || git merge-base --is-ancestor "$SHA" origin/release/1.0 \
+            || { echo "::error::$TAG ($SHA) is not on main or release/1.0"; exit 1; }
+          if [ "$REQUIRE_SIGNED_TAG" = true ]; then
+            OBJ=$(git rev-parse "refs/tags/$TAG")
+            [ "$(gh api "repos/$REPO/git/tags/$OBJ" --jq .verification.verified)" = true ] || { echo "::error::$TAG is not a verified signed tag"; exit 1; }
+          fi
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+      - name: Every required CI job passed for this exact commit
+        env: { GH_TOKEN: '${{ github.token }}', REPO: '${{ github.repository }}', SHA: '${{ steps.src.outputs.sha }}' }
         run: |
-          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
-          docker push "$IMAGE:$SHA" && docker push "$IMAGE:${{ inputs.tag }}"
+          set -euo pipefail
+          gh api --paginate "repos/$REPO/commits/$SHA/check-runs?per_page=100" --jq '.check_runs[] | [.name, .status, (.conclusion // "none"), (.started_at // "")] | @tsv' > runs.tsv
+          node scripts/release-checks.mjs runs.tsv
+        # scripts/release-checks.mjs reads REQUIRED_CHECKS: the newest run per name decides; anything but completed/success
+        # (cancelled, skipped, neutral, timed_out, action_required, in progress, missing) refuses. Unit-tested.
+
+  publish:
+    name: Build, scan and record (push and attest unless dry run)
+    needs: verify
+    runs-on: ubuntu-latest
+    environment: release              # required reviewers approve here (manual gate)
+    permissions: { contents: read, packages: write, attestations: write, id-token: write }
+    env: { SHA: '${{ needs.verify.outputs.sha }}', TAG: '${{ inputs.tag }}', DRY_RUN: '${{ inputs.dry_run }}' }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { ref: '${{ needs.verify.outputs.sha }}', persist-credentials: false }
+      - name: Source is exactly the verified commit
+        run: test "$(git rev-parse HEAD)" = "$SHA"
+      - name: Never overwrite an existing release
+        if: ${{ !inputs.dry_run }}
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          for ref in "$IMAGE:$TAG" "$IMAGE:$SHA"; do
+            if docker manifest inspect "$ref" > /dev/null 2>&1; then echo "::error::$ref already exists; releases are immutable"; exit 1; fi
+          done
+      - name: Build, scan and generate SBOMs (the same script as the local dry run)
+        run: scripts/release-dry-run.sh "$IMAGE" "$SHA" "$TAG"
+      - name: Push immutable tags and record the digest
+        if: ${{ !inputs.dry_run }}
+        run: |
+          docker push "$IMAGE:$SHA" && docker push "$IMAGE:$TAG"
           DIGEST=$(docker inspect --format='{{index .RepoDigests 0}}' "$IMAGE:$SHA" | cut -d@ -f2)
           echo "DIGEST=$DIGEST" >> "$GITHUB_ENV"
-          echo "Published $IMAGE@$DIGEST (git $SHA, ${{ inputs.tag }}). Deploy by digest." >> "$GITHUB_STEP_SUMMARY"
-      - name: Build provenance attestation
-        uses: actions/attest-build-provenance@<PIN>
+          node -e "const f=require('fs'),r=JSON.parse(f.readFileSync('release-out/release-record.json','utf8'));r.digest=process.env.DIGEST;r.dryRun=false;f.writeFileSync('release-out/release-record.json',JSON.stringify(r,null,2))"
+      - name: Build provenance attestation (bound to the digest)
+        if: ${{ !inputs.dry_run }}
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with: { subject-name: '${{ env.IMAGE }}', subject-digest: '${{ env.DIGEST }}', push-to-registry: true }
-      - name: Keep the SBOM with the run
+      - name: Release record in the run summary
+        run: |
+          { echo '### Release record'; echo '```json'; cat release-out/release-record.json; echo '```'
+            echo "Deploy with TROPOS_IMAGE=$IMAGE@${DIGEST:-<dry run: nothing pushed>}"; } >> "$GITHUB_STEP_SUMMARY"
+      - name: Keep the release record, scan report and SBOMs with the run
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with: { name: 'sbom-${{ inputs.tag }}', path: sbom.cdx.json, retention-days: 90 }
+        with:
+          name: release-${{ inputs.tag }}
+          path: release-out/
+          retention-days: 90

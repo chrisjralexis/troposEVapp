@@ -45,7 +45,7 @@ test('routing the API directly with two trusted hops fails (spoofable X-Forwarde
 
 test('managed database URL: administrator role, local host or no TLS fail; messages never include values', () => {
   const secret = 'q'.repeat(40);
-  const ok = { DATABASE_URL: `postgres://tropos_owner:${secret}@pg.provider.example.invalid:5432/tropos?sslmode=require`, SESSION_SECRET: secret, PAYMENT_WEBHOOK_SECRET: secret, OIDC_ISSUER: 'https://idp.example.invalid/' };
+  const ok = { DATABASE_URL: `postgres://tropos_owner:${secret}@pg.provider.example.invalid:5432/tropos?sslmode=verify-full&sslrootcert=/run/secrets/pg-ca.crt`, SESSION_SECRET: secret, PAYMENT_WEBHOOK_SECRET: secret, OIDC_ISSUER: 'https://idp.example.invalid/' };
   assert.deepEqual(checkEnv(ok), []);
   const bad = checkEnv({ ...ok, DATABASE_URL: `postgres://postgres:${secret}@localhost:5432/tropos`, SESSION_SECRET: 'short', MAIL_PROVIDER: 'log', CROSS_PRODUCT_REPORTING: 'on', AI_PROVIDER: 'openai' });
   const p = bad.join('\n');
@@ -63,15 +63,17 @@ test('the env template parses and only its placeholders are reported', () => {
 
 // C.9.0.9B: the resolved configuration (all files merged) is what is actually deployed.
 import { checkResolved } from '../check-deploy.mjs';
-const okEnv = { TROPOS_ENV: 'staging', DATABASE_URL: 'postgres://o@pg.example.invalid/t?sslmode=require', TRUSTED_PROXY_HOPS: '2', ENERGY_CONNECTORS: 'off', ALLOW_UNVERIFIED_CONNECTORS: 'off', ALLOW_UNVERIFIED_CSMS: 'off', CHARGING_ADAPTER: 'sim', CROSS_PRODUCT_REPORTING: 'off', AI_PROVIDER: 'off', AUTO_SEED: 'off', REPORTS_INCLUDE_SYNTHETIC: 'off', AUTH_MODE: 'oidc', RATE_LIMIT_STORE: 'postgres' };
+const okEnv = { TROPOS_ENV: 'staging', DATABASE_URL: 'postgres://o@pg.example.invalid/t?sslmode=verify-full', TRUSTED_PROXY_HOPS: '2', UPLOAD_SCANNER: 'clamav', OBJECT_STORAGE: 's3', ENTITLEMENT_MODE: 'enforce', DEPLOYMENT_PROFILE: 'beta_staging', ENERGY_CONNECTORS: 'off', ALLOW_UNVERIFIED_CONNECTORS: 'off', ALLOW_UNVERIFIED_CSMS: 'off', CHARGING_ADAPTER: 'sim', CROSS_PRODUCT_REPORTING: 'off', AI_PROVIDER: 'off', AUTO_SEED: 'off', REPORTS_INCLUDE_SYNTHETIC: 'off', AUTH_MODE: 'oidc', RATE_LIMIT_STORE: 'postgres' };
+const IMG = `ghcr.io/example/tropos@sha256:${'a'.repeat(64)}`;
+const hard = { image: IMG, security_opt: ['no-new-privileges:true'], cap_drop: ['ALL'], mem_limit: '536870912' };
 const resolved = () => ({
   networks: { backend: { name: 'x_backend' }, edge: { name: 'dokploy-network', external: true } },
   services: {
-    api: { environment: { ...okEnv, ENGINE: 'off', PORT: '4000' }, networks: { backend: null } },
-    worker: { environment: { ...okEnv, ENGINE: 'on' }, networks: { backend: null } },
-    migrate: { environment: { ...okEnv }, networks: { backend: null } },
-    clamav: { image: 'clamav/clamav:stable', networks: { backend: null } },
-    operations: { networks: { backend: null, edge: null }, labels: { 'traefik.http.routers.tropos-ops.rule': 'Host(`o.example.invalid`)' } },
+    api: { ...hard, environment: { ...okEnv, ENGINE: 'off', PORT: '4000' }, networks: { backend: null } },
+    worker: { ...hard, environment: { ...okEnv, ENGINE: 'on' }, networks: { backend: null } },
+    migrate: { ...hard, environment: { ...okEnv }, networks: { backend: null } },
+    clamav: { image: 'clamav/clamav:stable', security_opt: ['no-new-privileges:true'], mem_limit: '3221225472', networks: { backend: null } },
+    operations: { ...hard, networks: { backend: null, edge: null }, labels: { 'traefik.http.routers.tropos-ops.rule': 'Host(`o.example.invalid`)' } },
   },
 });
 
@@ -82,7 +84,7 @@ test('resolved: a clean staging configuration passes', () => {
 test('resolved: an override that publishes ports, adds a database, the rehearsal marker or TLS-less DB is refused for staging', () => {
   const c = resolved();
   c.services.api.ports = [{ target: 4000, published: '4000', host_ip: '' }];
-  c.services.db = { image: 'postgres:16', networks: { backend: null } };
+  c.services.db = { image: 'postgres:16', security_opt: ['no-new-privileges:true'], mem_limit: '1g', networks: { backend: null } };
   c.services.api.environment = { ...c.services.api.environment, TROPOS_REHEARSAL: 'local', DATABASE_URL: 'postgres://o@db/t' };
   c.services.worker.networks = { backend: null, edge: null };
   delete c.services.clamav;
@@ -97,4 +99,70 @@ test('resolved: a rehearsal may bind to loopback only', () => {
   assert.deepEqual(checkResolved(c, 'rehearsal'), []);
   c.services.operations.ports = [{ target: 3000, published: '3000', host_ip: '' }];
   assert.match(checkResolved(c, 'rehearsal').join('\n'), /operations publishes port 3000 on all interfaces/);
+});
+
+// C.9.1.3: negative tests. Each unsafe override must be refused for a real staging deployment.
+test('resolved (C.9.1): a mutable tag or a server-side build is refused; staging runs an approved digest', () => {
+  const c = resolved();
+  c.services.api.image = 'ghcr.io/example/tropos:latest';
+  c.services.worker.build = { context: '..' };
+  const p = checkResolved(c).join('\n');
+  assert.match(p, /api image is .*by digest/);
+  assert.match(p, /worker would be built on the server/);
+});
+
+test('resolved (C.9.1): privilege escalation, added capabilities, host mounts, host namespaces and missing limits are refused', () => {
+  const c = resolved();
+  c.services.api.security_opt = [];
+  c.services.api.cap_drop = [];
+  c.services.worker.cap_add = ['NET_ADMIN'];
+  c.services.worker.privileged = true;
+  c.services.migrate.volumes = [{ type: 'bind', source: '/var/run/docker.sock', target: '/var/run/docker.sock' }];
+  c.services.operations.network_mode = 'host';
+  delete c.services.clamav.mem_limit;
+  c.services.migrate.user = 'root';
+  const p = checkResolved(c).join('\n');
+  for (const re of [/api lacks security_opt no-new-privileges/, /api does not drop all Linux capabilities/, /worker adds Linux capabilities/, /worker is privileged/,
+    /migrate mounts a host path/, /operations shares a host namespace/, /clamav has no memory limit/, /migrate runs as root/]) assert.match(p, re);
+});
+
+test('resolved (C.9.1): switching off scanning, S3 storage, entitlement enforcement or the profile by override is refused', () => {
+  for (const [k, v] of [['UPLOAD_SCANNER', 'none'], ['OBJECT_STORAGE', 'local'], ['ENTITLEMENT_MODE', 'report'], ['DEPLOYMENT_PROFILE', 'sandbox']]) {
+    const c = resolved();
+    c.services.api.environment[k] = v;
+    assert.match(checkResolved(c).join('\n'), new RegExp(`api: ${k} is "${v}"`), k);
+  }
+  const r = resolved();
+  r.services.api.environment.OBJECT_STORAGE = 'local';
+  r.services.api.environment.UPLOAD_SCANNER = 'none';
+  const p = checkResolved(r, 'rehearsal').join('\n');
+  assert.doesNotMatch(p, /OBJECT_STORAGE/); // a named rehearsal may use local disk
+  assert.match(p, /UPLOAD_SCANNER/);        // but never skips malware scanning
+});
+
+test('resolved (C.9.1): database TLS must be verify-full; require, verify-ca and libpq-compatible semantics are refused', () => {
+  for (const url of ['postgres://o@pg.example.invalid/t?sslmode=require', 'postgres://o@pg.example.invalid/t?sslmode=verify-ca', 'postgres://o@pg.example.invalid/t?sslmode=verify-full&uselibpqcompat=true']) {
+    const c = resolved();
+    c.services.api.environment.DATABASE_URL = url;
+    assert.match(checkResolved(c).join('\n'), /sslmode=verify-full|uselibpqcompat/, url);
+  }
+});
+
+test('env file (C.9.1): a mutable image tag and unsafe overrides are refused; values never printed', () => {
+  const secret = 'q'.repeat(40);
+  const ok = { DATABASE_URL: `postgres://tropos_owner:${secret}@pg.provider.example.invalid:5432/tropos?sslmode=verify-full`, SESSION_SECRET: secret, PAYMENT_WEBHOOK_SECRET: secret };
+  assert.deepEqual(checkEnv({ ...ok, TROPOS_IMAGE: IMG }), []);
+  const p = checkEnv({ ...ok, TROPOS_IMAGE: 'ghcr.io/example/tropos:v1.0.0-rc.1', UPLOAD_SCANNER: 'none', OBJECT_STORAGE: 'local', ENTITLEMENT_MODE: 'report',
+    DATABASE_URL: `postgres://tropos_owner:${secret}@pg.provider.example.invalid:5432/tropos?sslmode=require` }).join('\n');
+  for (const re of [/TROPOS_IMAGE: must reference/, /UPLOAD_SCANNER/, /OBJECT_STORAGE/, /ENTITLEMENT_MODE/, /sslmode=verify-full/]) assert.match(p, re);
+  assert.ok(!p.includes(secret));
+});
+
+test('base file (C.9.1): no build section and a required image', () => {
+  const b = base();
+  b.services.api.build = { context: '..' };
+  b.services.worker.image = '${TROPOS_IMAGE:-tropos:local}';
+  const p = checkCompose(b, routing()).join('\n');
+  assert.match(p, /api has a build section/);
+  assert.match(p, /worker image must be/);
 });

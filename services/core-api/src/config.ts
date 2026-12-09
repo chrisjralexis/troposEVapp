@@ -185,7 +185,7 @@ const weak = (s: string) => s.length < 32 || s.startsWith('dev-only');
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const raw = Env.parse(env);
   const r = resolveCapabilities(env, raw);
-  const c: Config = { ...raw, SIMULATION: r.simulation, DEPLOYMENT_PROFILE: r.profile, CAPS: r.caps, ENTITLEMENT_MODE: raw.ENTITLEMENT_MODE ?? (raw.TROPOS_ENV === 'production' ? 'enforce' : 'report'),
+  const c: Config = { ...raw, SIMULATION: r.simulation, DEPLOYMENT_PROFILE: r.profile, CAPS: r.caps, ENTITLEMENT_MODE: raw.ENTITLEMENT_MODE ?? (profileOf(raw) === 'demo' ? 'report' : 'enforce'), // C.9.1: staging enforces too
     REPORTS_INCLUDE_SYNTHETIC: raw.REPORTS_INCLUDE_SYNTHETIC ?? (profileOf(raw) === 'demo' ? 'on' : 'off'),
     MAIL_PROVIDER: raw.MAIL_PROVIDER ?? (profileOf(raw) === 'demo' ? 'log' : 'off') };
   const profile = profileOf(c);
@@ -226,8 +226,23 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   }
   if (c.TROPOS_REHEARSAL && profile === 'production') throw new Error('TROPOS_REHEARSAL is for local rehearsals and CI only, never production');
   if ((profile === 'staging' || profile === 'production') && c.DATABASE_URL && !c.TROPOS_REHEARSAL) {
-    const mode = (() => { try { return new URL(c.DATABASE_URL!).searchParams.get('sslmode'); } catch { return null; } })();
-    if (!['require', 'verify-ca', 'verify-full'].includes(mode ?? '')) throw new Error(`DATABASE_URL must use TLS in ${c.TROPOS_ENV} (?sslmode=require or verify-full); a local rehearsal sets TROPOS_REHEARSAL=local`);
+    // C.9.1 (DEP-05): only verify-full. node-postgres treats require/verify-ca as verify-full today, but its own security
+    // warning says they adopt libpq semantics (no certificate or hostname check for `require`) in pg v9, and
+    // uselibpqcompat=true gives those weaker semantics now. Accepting only verify-full keeps certificate AND hostname
+    // verification whatever the driver version. The provider's CA goes in sslrootcert= (docs/90).
+    const q = (() => { try { return new URL(c.DATABASE_URL!).searchParams; } catch { return null; } })();
+    if (q?.get('sslmode') !== 'verify-full') throw new Error(`DATABASE_URL must use sslmode=verify-full in ${c.TROPOS_ENV} (certificate and hostname verification; add sslrootcert= for the provider's CA). A local rehearsal sets TROPOS_REHEARSAL=local`);
+    if ((q.get('uselibpqcompat') ?? '').toLowerCase() === 'true') throw new Error(`DATABASE_URL must not set uselibpqcompat=true in ${c.TROPOS_ENV} (it weakens TLS verification)`);
+  }
+  // C.9.1 (DEP-04): a genuine staging deployment cannot run with security controls switched off by an environment override.
+  // Only a named local rehearsal (TROPOS_REHEARSAL=local, refused in production) may relax storage and entitlements.
+  if (profile === 'staging' || profile === 'production') {
+    if (c.UPLOAD_SCANNER !== 'clamav') throw new Error(`UPLOAD_SCANNER=clamav is required in ${c.TROPOS_ENV} (uploads must be malware-scanned before they can be downloaded)`);
+    if (!c.TROPOS_REHEARSAL) {
+      if (c.OBJECT_STORAGE !== 's3') throw new Error(`OBJECT_STORAGE=s3 is required in ${c.TROPOS_ENV} (private, versioned object storage; local disk is for rehearsals)`);
+      if (c.ENTITLEMENT_MODE !== 'enforce') throw new Error(`ENTITLEMENT_MODE=enforce is required in ${c.TROPOS_ENV} (subscriptions and limits must be enforced, not only reported)`);
+      if (c.AUTO_SEED === 'on') throw new Error(`AUTO_SEED=on is not allowed in ${c.TROPOS_ENV} (no synthetic demonstration accounts)`);
+    }
   }
   return c;
 }

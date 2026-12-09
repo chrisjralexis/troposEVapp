@@ -91,6 +91,9 @@ jobs:
           # with sslmode=verify-full exactly as against managed PostgreSQL (no rehearsal escape exists in production).
           CA=$(scripts/ci-postgres-tls.sh "$RUNNER_TEMP/pgtls")
           node scripts/profile-smoke.mjs "postgres://tropos_owner:devpass@localhost:5432/tropos_profile?sslmode=verify-full&sslrootcert=$CA"
+          # C.9.1.3B: prove the TLS checks rather than assume them: the intended URL connects; a missing CA, an untrusted CA
+          # and an address the certificate does not name (127.0.0.1; it names only localhost) are refused; roles do not bypass RLS.
+          node scripts/db-tls-assurance.mjs "postgres://tropos_owner:devpass@localhost:5432/tropos_profile?sslmode=verify-full&sslrootcert=$CA"
       - name: Staging-profile smoke test (mock IdP, PostgreSQL, Operations server)
         run: |
           PGPASSWORD=postgres psql -h localhost -U postgres -c "CREATE DATABASE tropos_smoke OWNER tropos_owner;"
@@ -111,7 +114,8 @@ jobs:
       - name: Resolved deployment configuration (staging with Dokploy routing; the CI rehearsal itself)
         # C.9.0.9B: validate what Docker would actually run after merging the files. Placeholder values only (no secrets).
         run: |
-          printf '%s\n' "DATABASE_URL=postgres://tropos_owner:$(openssl rand -hex 12)@pg.example.invalid:5432/tropos?sslmode=require" \
+          printf '%s\n' "DATABASE_URL=postgres://tropos_owner:$(openssl rand -hex 12)@pg.example.invalid:5432/tropos?sslmode=verify-full&sslrootcert=/run/secrets/pg-ca.crt" \
+            "TROPOS_IMAGE=ghcr.io/example/tropos@sha256:$(openssl rand -hex 32)" \
             'OIDC_ISSUER=https://idp.example.invalid/' 'OIDC_JWKS_URL=https://idp.example.invalid/jwks' 'OIDC_AUDIENCE=tropos' 'OIDC_CLIENT_ID=tropos-web' \
             "SESSION_SECRET=$(openssl rand -hex 24)" "PAYMENT_WEBHOOK_SECRET=$(openssl rand -hex 24)" \
             'HOST_OPERATIONS=operations.staging.example.invalid' 'HOST_ENERGY=energy.staging.example.invalid' > "$RUNNER_TEMP/staging.env"
