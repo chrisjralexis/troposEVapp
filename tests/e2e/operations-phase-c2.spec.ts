@@ -135,7 +135,7 @@ for (const width of [390, 768]) {
 // C.9.0 (C9-OPS-01): a site with no tariff yet can be priced from Operations. Previously the screen said "no tariff"
 // and pointed at the API, a dead end for a new charging customer. Idle and connection fees start at none.
 test('C.9 a new customer publishes the first tariff of a site from the Tariffs screen', async ({ page, request }) => {
-  const customer = await onboard(request, 'cpo', 'charge_operator');
+  const customer = await onboard(request, 'cpo', 'charge_operator', '_c9_tariff'); // own tenant: the C.2 test above uses 'cpo'
   const siteId = 'c9-first-tariff-site';
   await customer.call('post', '/v1/sites', {
     tenantId: customer.tenantId, id: siteId, network: 'C9F', name: 'SYNTHETIC first-tariff site',
