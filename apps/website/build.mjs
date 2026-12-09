@@ -1,13 +1,17 @@
 #!/usr/bin/env node
-// Tropos Systems corporate website: static build (C.9.0.14). Writes dist/ (HTML, CSS, robots.txt, sitemap.xml).
-// Independent of the products: no API calls, no cookies, no secrets, no third-party requests (fonts or trackers).
+// Tropos Systems corporate website: static build (C.9.0.14; redesigned C.9.2.6). Writes dist/ (HTML, CSS, fonts,
+// screenshots, robots.txt, sitemap.xml). Independent of the products: no API calls, no cookies, no secrets, no scripts and
+// no third-party requests (the typeface is self-hosted, OFL-1.1; screenshots are our own, of synthetic demonstration data).
 // NOT PUBLISHED. By default every page is `noindex` and robots.txt disallows all crawling. A publication build needs
-//   SITE_PUBLISH=yes SITE_URL=https://<approved domain>   (and owner approval: docs/81, OA-09/OA-15)
+//   SITE_PUBLISH=yes SITE_URL=https://<approved domain>   (and owner approval: docs/81, OA-09/OA-15/OA-26)
 // Product sign-in links appear only when SITE_APP_URLS is set, e.g. '{"energy":"https://energy.<domain>/"}'.
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { PAGES, SITE, STATUS } from './src/content.mjs';
+import { PAGES, PRODUCTS, SCREENS, SCREEN_NOTE, SEGMENTS, SITE, STATUS } from './src/content.mjs';
+import { CSS } from './src/styles.mjs';
+import { architectureSvg, ecosystemSvg, LOGO } from './src/art.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const out = path.join(here, 'dist');
@@ -20,50 +24,68 @@ const appLinks = Object.entries({ energy: 'Tropos Energy', operations: 'Tropos O
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const href = (slug) => (slug === 'index' ? 'index.html' : `${slug}.html`);
+const idOf = (slug, h) => `h-${slug}-${String(h).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}`;
 const NAV = PAGES.filter((p) => p.slug !== 'index' && !p.footer);
+const haveScreen = (k) => existsSync(path.join(here, 'assets', SCREENS[k].file));
 
-const CSS = `:root{--surface:#F6F5F2;--card:#FFFFFF;--line:#E4E2DD;--text:#14151A;--text2:#54576A;--muted:#5F6270;--brand:#174C4F;--deep:#0E2E30;--accent:#2A6467;--lime:#E3E52C;--onDark:#F6F5F2;--onDarkMuted:#A9C6C5;
---ok:#0A6E55;--okBg:#E6F4F0;--warn:#7A5510;--warnBg:#FCF3E2;--info:#2B4171;--infoBg:#EAEEF7;--plan:#54576A;--planBg:#F3F1EC}
-*{box-sizing:border-box}html{-webkit-text-size-adjust:100%}
-body{margin:0;background:var(--surface);color:var(--text);font:400 16px/1.6 Archivo,"Helvetica Neue",Arial,sans-serif}
-a{color:var(--accent)}a:focus-visible,button:focus-visible{outline:3px solid var(--accent);outline-offset:2px;border-radius:4px}
-.skip{position:absolute;left:-9999px}.skip:focus{left:16px;top:8px;background:#fff;padding:8px 12px;z-index:10}
-.wrap{max-width:1120px;margin:0 auto;padding:0 16px}
-header{background:var(--deep);color:var(--onDark)}
-.bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 16px;padding:14px 0}
-.brand{color:var(--onDark);text-decoration:none;font-weight:700;letter-spacing:.04em;display:flex;align-items:center;gap:10px}
-.dot{width:10px;height:10px;border-radius:50%;background:var(--lime);display:inline-block}
-nav ul{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:4px 14px}
-nav a{color:var(--onDarkMuted);text-decoration:none;font-size:14px;padding:4px 0;display:inline-block}
-nav a[aria-current=page]{color:var(--onDark);border-bottom:2px solid var(--lime)}
-.hero{background:var(--deep);color:var(--onDark);padding:40px 0 48px}
-.hero h1{font-size:clamp(28px,5vw,44px);line-height:1.15;margin:0 0 14px;max-width:820px}
-.hero p{color:var(--onDarkMuted);max-width:760px;margin:0;font-size:18px}
-main section{padding:32px 0;border-bottom:1px solid var(--line)}
-h2{font-size:22px;margin:0 0 14px}
-.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:14px}
-.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px}
-.card h3{margin:0 0 6px;font-size:17px}.card p{margin:0 0 8px;color:var(--text2);font-size:15px}
-ul.items{list-style:none;margin:0;padding:0;display:grid;gap:10px}
-ul.items li{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px;display:flex;flex-wrap:wrap;gap:8px 12px;align-items:baseline}
-.tag{flex:none;font:500 12px/1.4 "JetBrains Mono",ui-monospace,monospace;border-radius:999px;padding:2px 10px;white-space:nowrap}
-.t-live{background:var(--okBg);color:var(--ok)}.t-demo{background:var(--infoBg);color:var(--info)}.t-verify{background:var(--warnBg);color:var(--warn)}.t-planned{background:var(--planBg);color:var(--plan)}
-.legend{display:flex;flex-wrap:wrap;gap:8px 18px;font-size:14px;color:var(--muted);margin:0;padding:0;list-style:none}
-footer{padding:28px 0 40px;color:var(--muted);font-size:14px}
-.notice{background:var(--warnBg);color:var(--warn);border-radius:12px;padding:12px 14px}`;
+function shot(k, cls = '') {
+  const s = SCREENS[k];
+  if (!haveScreen(k)) return '';
+  const lazy = cls.includes('framed') ? 'fetchpriority="high"' : 'loading="lazy"'; // hero shots load at once
+  return `<figure class="shot ${cls}${s.w < 600 ? ' phone' : ''}"><img src="${esc(s.file)}" width="${s.w}" height="${s.h}" alt="${esc(s.alt)}" ${lazy} decoding="async"><figcaption>${esc(SCREEN_NOTE)}</figcaption></figure>`;
+}
+const tag = (st) => `<span class="tag t-${st}">${esc(STATUS[st].label)}</span>`;
+const items = (list) => `<ul class="items">${list.map(([st, t]) => `<li>${tag(st)}<span>${esc(t)}</span></li>`).join('')}</ul>`;
+const paras = (p) => (Array.isArray(p) ? p : p ? [p] : []).map((t) => `<p>${esc(t)}</p>`).join('\n');
 
-const legend = `<ul class="legend" aria-label="Status labels">${Object.entries(STATUS).map(([k, s]) => `<li><span class="tag t-${k}">${esc(s.label)}</span> ${esc(s.note)}</li>`).join('')}</ul>`;
+function section(p, s) {
+  const id = idOf(p.slug, s.h ?? s.type);
+  const head = s.h ? `<h2 id="${id}">${esc(s.h)}</h2>` : '';
+  const wrap = (inner, cls = '') => `<section class="s-${s.type} ${cls}" aria-labelledby="${id}"><div class="wrap">${inner}</div></section>`;
+  switch (s.type) {
+    case 'pillars':
+      return wrap(`${head}<div class="pillars">${s.items.map((x, i) => `<div class="pillar"><span class="num" aria-hidden="true">0${i + 1}</span><h3>${esc(x.h)}</h3><p>${esc(x.p)}</p></div>`).join('')}</div>`);
+    case 'products':
+      return wrap(`${head}<p class="intro">${esc(s.p)}</p><div class="products">${PRODUCTS.map((x) => `<a class="product" href="${href(x.slug)}">
+<span class="kicker">${esc(x.kicker)}</span><h3>${esc(x.name)}</h3><p>${esc(x.p)}</p>${haveScreen(x.screen) ? `<img src="${esc(SCREENS[x.screen].file)}" alt="" width="${SCREENS[x.screen].w}" height="${SCREENS[x.screen].h}" loading="lazy" decoding="async"${SCREENS[x.screen].w < 600 ? ' class="phone"' : ''}>` : ''}<span class="more">Explore ${esc(x.name)} <span aria-hidden="true">→</span></span></a>`).join('')}</div>`, 'tinted');
+    case 'feature':
+      return wrap(`<div class="feature"><div>${head}${paras(s.p)}</div>${shot(s.screen)}</div>`);
+    case 'values':
+      return wrap(`${head}<div class="values">${s.items.map((x) => `<div class="value"><h3>${esc(x.h)}</h3><p>${esc(x.p)}</p></div>`).join('')}</div>`, 'dark');
+    case 'segments-teaser':
+      return wrap(`${head}<ul class="chips">${SEGMENTS.map((x) => `<li><a href="solutions.html#${x.id}">${esc(x.h)}</a></li>`).join('')}</ul>`);
+    case 'segments':
+      return `<section class="s-segments" aria-label="Sectors"><div class="wrap"><div class="segments">${SEGMENTS.map((x) => `<article class="segment" id="${x.id}" aria-labelledby="h-${x.id}">
+<h2 id="h-${x.id}">${esc(x.h)}</h2><p class="need">${esc(x.need)}</p><ul>${x.offer.map((o) => `<li>${esc(o)}</li>`).join('')}</ul>
+<p class="uses">${x.products.map((k) => { const pr = PRODUCTS.find((y) => y.slug === k); return `<a href="${href(k)}">${esc(pr.name)}</a>`; }).join(' · ')}</p></article>`).join('')}</div></div></section>`;
+    case 'status':
+    case 'items':
+      return wrap(`${head}${paras(s.p)}${items(s.items)}`);
+    case 'architecture':
+      return wrap(`${head}<div class="diagram">${architectureSvg()}</div>`);
+    case 'cta':
+      return wrap(`<div class="cta"><div>${head}<p>${esc(s.p)}</p></div><a class="btn" href="${href(s.link)}">${esc(s.label)}</a></div>`);
+    case 'text':
+    default:
+      return wrap(`${head}${paras(s.p)}${s.signin ? (appLinks.length ? `<ul>${appLinks.map(([u, l]) => `<li><a href="${esc(u)}" rel="noopener">${esc(l)} sign-in</a></li>`).join('')}</ul>` : '<p class="notice">Sign-in is not available yet.</p>') : ''}`);
+  }
+}
+
+const legend = `<ul class="legend" aria-label="Status labels">${Object.entries(STATUS).map(([k, s]) => `<li>${tag(k)} ${esc(s.note)}</li>`).join('')}</ul>`;
+
+function hero(p) {
+  const art = p.heroArt === 'ecosystem' ? `<div class="hero-art">${ecosystemSvg()}</div>` : p.heroScreen ? `<div class="hero-art">${shot(p.heroScreen, 'framed')}</div>` : '';
+  const ctas = p.slug === 'index'
+    ? '<p class="ctas"><a class="btn" href="solutions.html">Find your sector</a><a class="btn ghost" href="energy.html">Explore the products</a></p>' : '';
+  return `<div class="hero${art ? ' with-art' : ''}${p.slug === 'index' ? ' home' : ''}"><div class="wrap hero-grid"><div>
+${p.eyebrow ? `<p class="eyebrow">${esc(p.eyebrow)}</p>` : ''}<h1>${esc(p.title)}</h1><p class="lede">${esc(p.lede)}</p>${ctas}</div>${art}</div></div>`;
+}
 
 function page(p) {
   const canonical = publish ? `<link rel="canonical" href="${esc(`${siteUrl}/${p.slug === 'index' ? '' : href(p.slug)}`)}">` : '';
   const title = p.slug === 'index' ? `${SITE.name} — ${p.title}` : `${p.title} · ${SITE.name}`;
-  const body = p.sections.map((s) => `<section aria-labelledby="h-${esc(p.slug)}-${esc(s.h).replace(/\W+/g, '-')}"><div class="wrap">
-<h2 id="h-${esc(p.slug)}-${esc(s.h).replace(/\W+/g, '-')}">${esc(s.h)}</h2>
-${(s.p ?? []).map((t) => `<p>${esc(t)}</p>`).join('\n')}
-${s.cards ? `<div class="cards">${s.cards.map((c) => `<div class="card"><h3>${esc(c.h)}</h3><p>${esc(c.p)}</p><a href="${href(c.link.replace('.html', ''))}">About ${esc(c.h)}<span class="skip"> product page</span></a></div>`).join('')}</div>` : ''}
-${s.items ? `<ul class="items">${s.items.map(([st, t]) => `<li><span class="tag t-${st}">${esc(STATUS[st].label)}</span><span>${esc(t)}</span></li>`).join('')}</ul>` : ''}
-${s.signin ? (appLinks.length ? `<ul>${appLinks.map(([u, l]) => `<li><a href="${esc(u)}" rel="noopener">${esc(l)} sign-in</a></li>`).join('')}</ul>` : '<p class="notice">Sign-in is not available yet.</p>') : ''}
-</div></section>`).join('\n');
+  const navList = NAV.map((n) => `<li><a href="${href(n.slug)}"${n.slug === p.slug ? ' aria-current="page"' : ''}>${esc(n.nav)}</a></li>`).join('');
+  const ogImage = publish && p.heroScreen && haveScreen(p.heroScreen) ? `<meta property="og:image" content="${esc(`${siteUrl}/${SCREENS[p.heroScreen].file}`)}">` : '';
   return `<!doctype html>
 <html lang="en-GB">
 <head>
@@ -76,24 +98,34 @@ ${canonical}
 <meta property="og:title" content="${esc(title)}">
 <meta property="og:description" content="${esc(p.lede)}">
 <meta property="og:type" content="website">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; img-src 'self' data:; script-src 'none'; form-action 'none'; base-uri 'none'">
+<meta property="og:site_name" content="${esc(SITE.name)}">
+${ogImage}
+<meta name="theme-color" content="#0E2E30">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; script-src 'none'; form-action 'none'; base-uri 'none'">
 <meta name="referrer" content="no-referrer">
+<link rel="preload" href="fonts/archivo-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
-<header><div class="wrap bar">
-<a class="brand" href="index.html"><span class="dot" aria-hidden="true"></span>TROPOS SYSTEMS</a>
-<nav aria-label="Main"><ul>${NAV.map((n) => `<li><a href="${href(n.slug)}"${n.slug === p.slug ? ' aria-current="page"' : ''}>${esc(n.nav)}</a></li>`).join('')}</ul></nav>
+<header class="site"><div class="wrap bar">
+<a class="brand" href="index.html" aria-label="Tropos Systems home">${LOGO}<span>TROPOS <b>SYSTEMS</b></span></a>
+<nav aria-label="Main" class="desktop"><ul>${navList}</ul></nav>
+<details class="mobile"><summary>Menu</summary><nav aria-label="Main (compact)"><ul>${navList}</ul></nav></details>
 </div></header>
-<div class="hero"><div class="wrap"><h1>${esc(p.title)}</h1><p>${esc(p.lede)}</p></div></div>
+${hero(p)}
 <main id="main">
-${body}
-<section aria-labelledby="h-status"><div class="wrap"><h2 id="h-status">What the labels mean</h2>${legend}</div></section>
+${p.sections.map((s) => section(p, s)).join('\n')}
+<section class="s-legend" aria-labelledby="h-status"><div class="wrap"><h2 id="h-status">What the labels mean</h2>${legend}</div></section>
 </main>
-<footer><div class="wrap">
-<p>${esc(SITE.operator)} ${esc(SITE.nameNote)}</p>
-<p>This site uses no cookies and no tracking. <a href="${href('privacy')}"${p.slug === 'privacy' ? ' aria-current="page"' : ''}>Privacy</a></p>
+<footer class="site"><div class="wrap">
+<div class="cols">
+<div><a class="brand" href="index.html" aria-label="Tropos Systems home">${LOGO}<span>TROPOS <b>SYSTEMS</b></span></a><p>${esc(SITE.tagline)}</p></div>
+<div><h2>Products</h2><ul>${PRODUCTS.map((x) => `<li><a href="${href(x.slug)}">${esc(x.name)}</a></li>`).join('')}</ul></div>
+<div><h2>Solutions</h2><ul>${SEGMENTS.map((x) => `<li><a href="solutions.html#${x.id}">${esc(x.h)}</a></li>`).join('')}</ul></div>
+<div><h2>Company</h2><ul><li><a href="about.html">About</a></li><li><a href="pilot.html">Pilot programme</a></li><li><a href="contact.html">Contact</a></li><li><a href="${href('privacy')}"${p.slug === 'privacy' ? ' aria-current="page"' : ''}>Privacy</a></li></ul></div>
+</div>
+<p class="fine">${esc(SITE.operator)} ${esc(SITE.nameNote)} This site uses no cookies and no tracking. Screenshots show the Tropos demonstration with synthetic data.</p>
 </div></footer>
 </body>
 </html>
@@ -101,8 +133,16 @@ ${body}
 }
 
 rmSync(out, { recursive: true, force: true });
-mkdirSync(out, { recursive: true });
+mkdirSync(path.join(out, 'fonts'), { recursive: true });
 writeFileSync(path.join(out, 'styles.css'), CSS);
+// Self-hosted typeface (Archivo, SIL Open Font License 1.1), shipped with its licence.
+const require = createRequire(import.meta.url);
+const fontDir = path.join(path.dirname(require.resolve('@fontsource/archivo/package.json')), 'files');
+for (const w of [400, 500, 600, 700]) copyFileSync(path.join(fontDir, `archivo-latin-${w}-normal.woff2`), path.join(out, 'fonts', `archivo-latin-${w}-normal.woff2`));
+copyFileSync(path.join(fontDir, '..', 'LICENSE'), path.join(out, 'fonts', 'ARCHIVO-OFL-LICENSE.txt'));
+// Screenshots (assets/screens, captured from the synthetic demonstration; provenance in assets/PROVENANCE.md).
+const screens = path.join(here, 'assets', 'screens');
+if (existsSync(screens)) { mkdirSync(path.join(out, 'screens'), { recursive: true }); for (const f of readdirSync(screens)) copyFileSync(path.join(screens, f), path.join(out, 'screens', f)); }
 for (const p of PAGES) writeFileSync(path.join(out, href(p.slug)), page(p));
 writeFileSync(path.join(out, 'robots.txt'), publish ? `User-agent: *\nAllow: /\nSitemap: ${siteUrl}/sitemap.xml\n` : 'User-agent: *\nDisallow: /\n');
 if (publish) writeFileSync(path.join(out, 'sitemap.xml'), `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${PAGES.map((p) => `  <url><loc>${siteUrl}/${p.slug === 'index' ? '' : href(p.slug)}</loc></url>`).join('\n')}\n</urlset>\n`);

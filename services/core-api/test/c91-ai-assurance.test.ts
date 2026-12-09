@@ -3,7 +3,7 @@
 // free-text data rule. A test double flagged `external` stands in for a paid provider; nothing leaves the process.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { harness, U } from './helpers';
-import { createMockProvider, type AiProvider } from '../src/services/intelligence';
+import { createMockProvider, unsupportedFigures, type AiProvider } from '../src/services/intelligence';
 
 let h: Awaited<ReturnType<typeof harness>>;
 const sys = <T = any>(sql: string, args: unknown[] = []) => h.deps.db.sys((q) => q.query<any>(sql, args)).then((r) => r.rows as T[]);
@@ -51,6 +51,15 @@ describe('AI-07: no external call (not even token counting) before the emergency
     const x = external({ name: 'unpriced', model: 'unpriced-1' }); h.deps.aiProvider = x.p;
     expect(await ask()).toMatchObject({ status: 'unavailable', reason: 'no_price' });
     expect(x.calls).toEqual({ count: 0, complete: 0 });
+  });
+  it('C.9.2 (AI-10): an organisation over its rate limit is refused before token counting', async () => {
+    const x = external(); h.deps.aiProvider = x.p;
+    const before = h.deps.cfg.AI_RATE_PER_TENANT_MIN;
+    (h.deps.cfg as { AI_RATE_PER_TENANT_MIN: number }).AI_RATE_PER_TENANT_MIN = 0; // a limit already reached
+    try {
+      expect(await ask()).toMatchObject({ status: 'unavailable', reason: 'rate_limited' });
+      expect(x.calls).toEqual({ count: 0, complete: 0 });
+    } finally { (h.deps.cfg as { AI_RATE_PER_TENANT_MIN: number }).AI_RATE_PER_TENANT_MIN = before; }
   });
   it('an entitled request counts first, then dispatches once', async () => {
     const x = external(); h.deps.aiProvider = x.p;
@@ -130,5 +139,22 @@ describe('AI-08: cost-overrun circuit breaker', () => {
     h.deps.aiProvider = { ...m, async complete(r, s) { const o = await m.complete(r, s); return { ...o, outputTokens: 99_999 }; } };
     expect((await ask()).status).toBe('ok');
     expect((await sys(`SELECT emergency_off FROM ai_controls WHERE id=1`))[0].emergency_off).toBe(false);
+  });
+});
+
+// C.9.2.7 (AI-09): a citation must support the figure it is attached to.
+describe('C.9.2 output evidence validation: cited figures must match the evidence', () => {
+  const gen = { ref: 'kpi:generation', label: 'Generation (30 d)', value: 23639.1, unit: 'kWh', quality: 'synthetic' };
+  const pr = { ref: 'kpi:pr', label: 'Performance ratio', value: 0.8, unit: null, quality: 'calculated' };
+  it('accepts figures that equal a cited value at the precision written, including fraction ⇄ percent and label text', () => {
+    expect(unsupportedFigures('Generation: 23639.1 kWh (synthetic).', [gen])).toEqual([]);
+    expect(unsupportedFigures('Generation was about 23,639 kWh over 30 days.', [gen])).toEqual([]);
+    expect(unsupportedFigures('Performance ratio: 80 % (calculated).', [pr])).toEqual([]);
+    expect(unsupportedFigures('Performance ratio: 0.80.', [pr])).toEqual([]);
+  });
+  it('flags a figure that the cited evidence does not contain, even when the citation itself is real', () => {
+    expect(unsupportedFigures('Generation: 31000 kWh (synthetic).', [gen])).toEqual(['31000']);
+    expect(unsupportedFigures('Performance ratio: 92 %.', [pr])).toEqual(['92']);
+    expect(unsupportedFigures('Generation: 23639.1 kWh.', [pr])).toEqual(['23639.1']); // cites the wrong indicator
   });
 });

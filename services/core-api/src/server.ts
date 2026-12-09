@@ -27,6 +27,7 @@ import { sessionIdTag } from './integrations/charging/ocpp';
 import { csmsTokens } from './modules/csms';
 import { jobHandlers } from './services/handlers';
 import type { Deps } from './modules/common';
+import { drainable } from './http/drain';
 
 function chargingAdapter(cfg: ReturnType<typeof loadConfig>, db: Deps['db'], now: () => Date): Deps['charging'] {
   // Mode is validated in config: off → refuses, simulated → simulator, live → CSMS adapter. Never a silent fallback.
@@ -78,7 +79,8 @@ async function main() {
   const svc = createChargingService(deps);
   const stopEngine = deps.cfg.ENGINE === 'on' ? startEngine(deps, svc, { handlers: jobHandlers(deps) }) : () => {};
   const app = createApp(deps, svc);
-  const server = serve({ fetch: app.fetch, port: deps.cfg.PORT, hostname: deps.cfg.HOST }, (i) =>
+  const drain = drainable(app.fetch);
+  const server = serve({ fetch: drain.fetch, port: deps.cfg.PORT, hostname: deps.cfg.HOST }, (i) =>
     deps.log.info('Tropos Core API listening', { environment: deps.cfg.TROPOS_ENV, profile: profileOf(deps.cfg), db: deps.db.kind, auth: deps.cfg.AUTH_MODE, simulation: deps.cfg.SIMULATION, deploymentProfile: deps.cfg.DEPLOYMENT_PROFILE, capabilities: deps.cfg.CAPS, port: i.port }));
   // Graceful shutdown: readiness turns 503 (load balancer drains), engine timers stop, in-flight requests get
   // SHUTDOWN_GRACE_MS to finish, then connections close. A second signal exits immediately.
@@ -89,7 +91,14 @@ async function main() {
     deps.heartbeat.draining = true;
     deps.log.info('shutting down', { signal, graceMs: deps.cfg.SHUTDOWN_GRACE_MS });
     stopEngine();
-    await new Promise<void>((resolve) => { const t = setTimeout(resolve, deps.cfg.SHUTDOWN_GRACE_MS); server.close(() => { clearTimeout(t); resolve(); }); });
+    // C.9.2.8: refuse new requests (503, Connection: close), stop accepting connections, close idle keep-alive ones, then
+    // wait for in-flight requests to finish before the pool closes (a request must never see a closed pool).
+    drain.startDraining();
+    server.close();
+    (server as unknown as { closeIdleConnections?: () => void }).closeIdleConnections?.();
+    const clean = await drain.idle(deps.cfg.SHUTDOWN_GRACE_MS);
+    if (!clean) deps.log.warn('shutdown grace elapsed with requests still in flight', { inflight: drain.inflight() });
+    (server as unknown as { closeAllConnections?: () => void }).closeAllConnections?.();
     await deps.db.close().catch(() => {});
     deps.log.info('stopped');
     process.exit(0);

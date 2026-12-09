@@ -127,6 +127,13 @@ describe('C.8.6–C.8.8 with the mock provider', () => {
     expect(await ask('ten_harbour', junk)).toMatchObject({ status: 'failed', reason: 'invalid_output' });
     const liar: AiProvider = { ...createMockProvider(), async complete() { return { text: JSON.stringify({ summary: 's', findings: [{ statement: 'x', kind: 'observation', evidence: ['kpi:invented'] }], limitations: [] }), inputTokens: 10, outputTokens: 5 }; } };
     expect(await ask('ten_harbour', liar)).toMatchObject({ status: 'failed', reason: 'invalid_output', detail: expect.stringMatching(/cited evidence/) });
+    // C.9.2.7 (AI-09): a real citation attached to an invented figure is refused too (cost still recorded).
+    const inventor: AiProvider = { ...createMockProvider(), async complete() { return { text: JSON.stringify({ summary: 's', findings: [{ statement: 'Generation: 9999 kWh.', kind: 'observation', evidence: ['kpi:generation'] }], limitations: [] }), inputTokens: 10, outputTokens: 5 }; } };
+    const r3 = await ask('ten_harbour', inventor);
+    expect(r3).toMatchObject({ status: 'failed', reason: 'invalid_output', detail: expect.stringMatching(/figure its cited evidence does not contain/) });
+    expect((await sys(`SELECT outcome FROM ai_usage WHERE id=$1`, [(r3 as { usageId: string }).usageId]))[0].outcome).toBe('invalid_output');
+    const honest: AiProvider = { ...createMockProvider(), async complete() { return { text: JSON.stringify({ summary: 's', findings: [{ statement: 'Generation: 1,234 kWh (synthetic).', kind: 'observation', evidence: ['kpi:generation'] }], limitations: [] }), inputTokens: 10, outputTokens: 5 }; } };
+    expect(await ask('ten_harbour', honest)).toMatchObject({ status: 'ok' });
     h.deps.aiProvider = createMockProvider();
   });
 

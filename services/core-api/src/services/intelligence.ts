@@ -95,6 +95,25 @@ export const FEATURES = {
 } as const;
 export type Feature = keyof typeof FEATURES;
 
+/** Figures in `statement` that none of `cited` supports. A figure is supported when a cited value (or its label/unit
+ *  text, e.g. "30 d") equals it at the precision written, also as a fraction ⇄ percentage (0.8 ⇄ 80 %). Exported for tests. */
+export function unsupportedFigures(statement: string, cited: Evidence[]): string[] {
+  const nums = [...statement.replace(/(\d),(?=\d{3}\b)/g, '$1').matchAll(/-?\d+(?:\.\d+)?/g)].map((m) => m[0]);
+  const values: number[] = [];
+  for (const e of cited) {
+    for (const t of [e.value, e.label, e.unit ?? '']) {
+      if (typeof t === 'number') values.push(t);
+      else if (typeof t === 'string') for (const m of t.replace(/(\d),(?=\d{3}\b)/g, '$1').matchAll(/-?\d+(?:\.\d+)?/g)) values.push(Number(m[0]));
+    }
+  }
+  return nums.filter((n) => {
+    const dec = (n.split('.')[1] ?? '').length;
+    const x = Number(n);
+    const same = (v: number) => Math.abs(Number(v.toFixed(dec)) - x) < 1e-9 || Math.abs(v - x) < 1e-9;
+    return !values.some((v) => same(v) || same(v * 100) || same(v / 100));
+  });
+}
+
 // ── Redaction (applied to every input before dispatch) ──
 export const redactForAi = (s: string) => s
   .replace(/[^\s@]+@[^\s@]+\.[^\s@]+/g, '[address]')
@@ -176,6 +195,10 @@ export function createGateway(d: GatewayDeps) {
       const ok = await admit(q, f.product, r.tenantId, false);
       if ('refused' in ok) return ok;
       if (!(await currentPrice(q, ai.name, ai.model))) return { refused: 'no_price' as const, detail: `no current price is recorded for ${ai.name}/${ai.model}; a platform administrator must enter one` };
+      // C.9.2.7 (AI-10): the per-organisation rate limit also applies BEFORE token counting, so a refused organisation
+      // cannot keep calling the provider's counting endpoint (its own rate limits). Re-checked under lock below.
+      const recent = Number((await q.query<{ n: number }>(`SELECT count(*)::int n FROM ai_usage WHERE tenant_id IS NOT DISTINCT FROM $1 AND created_at > $2`, [r.tenantId, new Date(d.now().getTime() - 60_000).toISOString()])).rows[0]!.n);
+      if (recent >= d.cfg.AI_RATE_PER_TENANT_MIN) return { refused: 'rate_limited' as const, detail: `at most ${d.cfg.AI_RATE_PER_TENANT_MIN} AI requests per minute for this organisation` };
       return null;
     });
     if (pre) return { status: 'unavailable', reason: pre.refused, detail: pre.detail };
@@ -276,7 +299,12 @@ export function createGateway(d: GatewayDeps) {
       else {
         const refs = new Set(evidence.map((e) => e.ref));
         const bad = v.data.findings.flatMap((x) => x.evidence).filter((x) => !refs.has(x));
-        if (bad.length) why = 'the answer cited evidence it was not given'; else parsed = v.data;
+        if (bad.length) why = 'the answer cited evidence it was not given';
+        // C.9.2.7 (AI-09): a citation must SUPPORT the claim. Every figure an observation states must be a value of the
+        // evidence it cites (at the precision written); otherwise a model could cite a real indicator and invent a number.
+        else if (v.data.findings.some((x) => x.kind === 'observation' && unsupportedFigures(x.statement, evidence.filter((e) => x.evidence.includes(e.ref))).length))
+          why = 'an observation states a figure its cited evidence does not contain';
+        else parsed = v.data;
       }
     } catch { why = 'the answer was not valid JSON'; }
     const cost = await settle('settled', parsed ? 'ok' : 'invalid_output', { inTok, outTok });

@@ -39,6 +39,7 @@
 x-image: &image
   image: ${TROPOS_IMAGE:?approved release image by digest, e.g. ghcr.io/<org>/tropos@sha256:<digest> (docs/79)}
   restart: unless-stopped
+  stop_grace_period: 20s                    # C.9.2.8: longer than SHUTDOWN_GRACE_MS (10 s) so in-flight requests finish
   security_opt: ["no-new-privileges:true"]
   cap_drop: [ALL]
   pids_limit: 256

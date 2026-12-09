@@ -750,7 +750,7 @@ paths:
   /v1/platform/users:
     get: { summary: 'Platform admin: accounts (identity and roles) of one or all organisations', parameters: [{ name: tenantId, in: query, schema: { type: string } }], responses: { '200': { description: ok } } }
   /v1/platform/users/{id}/suspend:
-    post: { summary: 'Platform admin: suspend a compromised account immediately (revokes all sessions; audited; security event)', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: suspended } } }
+    post: { summary: 'Platform admin: suspend a compromised account immediately (revokes all sessions; audited; security event). C.9.2: an already suspended or erased account is refused (409), so the original suspension is never overwritten', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: suspended }, '403': { description: platform administrators only }, '404': { description: not found }, '409': { description: already suspended or erased } } }
   /v1/platform/users/{id}/reactivate:
     post: { summary: 'C.9.1: platform admin re-activates a suspended account (reason required; sessions stay revoked so the person signs in again; audited; security event)', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], requestBody: { required: true, content: { application/json: { schema: { type: object, required: [reason], properties: { reason: { type: string, minLength: 10 } } } } } }, responses: { '200': { description: reactivated }, '403': { description: platform administrators only }, '404': { description: not found }, '409': { description: not suspended } } }
   /v1/platform/messages:
@@ -783,7 +783,7 @@ paths:
   /v1/platform/access-grants:
     get: { summary: 'Support-access grants (platform admins; organisation admins for their organisation)', responses: { '200': { description: ok } } }
   /v1/platform/access-grants/{id}/revoke:
-    post: { summary: 'End a support-access grant early', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: revoked } } }
+    post: { summary: 'End a support-access grant early. Idempotent (C.9.2): only the request that revokes it is audited; a repeated or concurrent revoke returns the same result', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: revoked }, '404': { description: not found } } }
   /v1/platform/incidents:
     get: { summary: 'Platform admin: incidents with timelines', responses: { '200': { description: ok } } }
     post: { summary: 'Platform admin: open an incident (S1/S2 raise an alert)', responses: { '201': { description: opened } } }

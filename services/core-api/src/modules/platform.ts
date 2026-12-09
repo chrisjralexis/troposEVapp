@@ -89,7 +89,12 @@ export function registerPlatform(app: Hono<Env>, deps: Deps) {
     if (id === p.userId) throw new ApiError('forbidden', 'you cannot suspend yourself');
     const u = (await deps.db.sys((q) => q.query<Row>('SELECT id FROM users WHERE id=$1', [id]))).rows[0];
     if (!u) throw notFound('user');
+    // C.9.2.5 (ADM-C92-01): guarded, so a repeated or concurrent suspension cannot overwrite the original suspension
+    // time or record a second audit event; an erased account cannot be suspended. Mirrors reactivation (409).
     await deps.db.sys(async (q) => {
+      const cur = (await q.query<Row>('SELECT disabled_at, erased_at FROM users WHERE id=$1 FOR UPDATE', [id])).rows[0];
+      if (cur?.erased_at) throw new ApiError('conflict', 'this account has been erased');
+      if (cur?.disabled_at) throw new ApiError('conflict', 'this account is already suspended');
       await q.query('UPDATE users SET disabled_at=$2, session_epoch=session_epoch+1 WHERE id=$1', [id, deps.now().toISOString()]);
       await audit(q, c, { tenantId: null, action: 'platform.user.suspended', category: 'auth', targetType: 'user', targetId: id, detail: { reason: req.reason } });
     });
@@ -278,10 +283,15 @@ export function registerPlatform(app: Hono<Env>, deps: Deps) {
     const g = (await deps.db.sys((q) => q.query<Row>('SELECT * FROM support_access_grants WHERE id=$1', [c.req.param('id')]))).rows[0];
     if (!g || !(isPlatformAdmin(p) || p.memberships.some((m) => m.role === 'org_admin' && m.tenantId === g.tenant_id))) throw notFound('grant');
     if (g.revoked_at) return c.json({ id: g.id, revoked: true });
-    await deps.db.sys(async (q) => {
-      await q.query('UPDATE support_access_grants SET revoked_at=$2, revoked_by=$3 WHERE id=$1', [g.id, deps.now().toISOString(), p.userId]);
+    // C.9.2.5 (ADM-C92-02): only the request that actually revokes records it; a concurrent revoke is idempotent and
+    // never overwrites who revoked the grant or duplicates the audit and security events.
+    const won = await deps.db.sys(async (q) => {
+      const upd = await q.query('UPDATE support_access_grants SET revoked_at=$2, revoked_by=$3 WHERE id=$1 AND revoked_at IS NULL RETURNING id', [g.id, deps.now().toISOString(), p.userId]);
+      if (!upd.rows.length) return false;
       await audit(q, c, { tenantId: g.tenant_id as string, action: 'platform.support_access.revoked', category: 'data_access', targetType: 'grant', targetId: g.id as string });
+      return true;
     });
+    if (!won) return c.json({ id: g.id, revoked: true });
     await recordSecurityEvent(deps, { kind: 'admin.access_revoked', userId: p.userId, tenantId: g.tenant_id as string, ip: ip(c), detail: { grant: g.id } });
     return c.json({ id: g.id, revoked: true });
   });
