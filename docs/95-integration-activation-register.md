@@ -83,3 +83,32 @@ No state in this register enables it.
 3. **Pilot:** Huawei FusionSolar, read-only, on REAP's own plant first. REAP's planned Conference 200 kW AC / 223.2 kWp DC facility is a **future reference project**. It is not operating, and it is not a data source until it is commissioned.
 4. **Pilot:** the AI provider, only if REAP approves a budget (the illustrative USD 25–50 per month is **not** approval).
 5. **Later phases:** charging (CitrineOS HIL), then payments and telematics. Each needs a further release, because `live` is refused today.
+
+## 4. C.9.3: services for first private staging (exact requirements)
+
+All accounts are opened by REAP (Gate C). Nothing below has been created or connected.
+
+| Service | Tropos setting(s) | Requirements to verify **before** selecting a provider | Acceptance in staging |
+|---|---|---|---|
+| Managed PostgreSQL 16 | `DATABASE_URL` (`sslmode=verify-full&sslrootcert=/run/secrets/pg-ca.crt`); `PG_CA_CERT` (the provider's CA, PEM); `DB_POOL_MAX` (default 6) | Version 16; TLS with a downloadable CA; **non-superuser roles can be created** (C91-DB-01); at least 25 connections; point-in-time recovery; restricted inbound addresses | `scripts/db-tls-assurance.mjs`: TLS 1.3, wrong CA refused, plaintext refused; role checks |
+| S3-compatible object storage | `OBJECT_STORAGE=s3`, `S3_ENDPOINT`, `S3_BUCKET`, `S3_REGION`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | Private bucket; **versioning**; server-side encryption; a key scoped to that bucket only | Upload, scan and download through the app; a direct anonymous GET of an object is refused |
+| OIDC identity provider (**one issuer**) | `OIDC_ISSUER`, `OIDC_JWKS_URL`, `OIDC_AUDIENCE`, `OIDC_CLIENT_ID` (+ `OIDC_CLIENT_SECRET` on the web servers only, if confidential); `OIDC_EMAIL_VERIFIED=required` | Authorization code with **PKCE**; `email` and `email_verified` claims (or only verified addresses); an **`amr`** claim that shows MFA (privileged roles are refused without it); an access-token **audience** equal to `OIDC_AUDIENCE`; logout endpoint; self-service account recovery | The IdP checks of [78 §5](78-staging-setup-guide.md) repeated against the real IdP: invitation acceptance; MFA refusal without `amr`; sign-out |
+| Transactional e-mail | `MAIL_PROVIDER=smtp`, `SMTP_*`, `MAIL_FROM` | SMTP with STARTTLS; SPF, DKIM and DMARC for the sending domain (OA-34); bounce handling. An HTTP-API adapter only if the provider offers **idempotency keys** (C.9.0 decision) | One test invitation to a REAP mailbox (OA-34); the outbox shows delivered |
+| Monitoring and alerts | `ALERT_WEBHOOK_URL`, `ERROR_REPORT_URL`; uptime checks on `/readyz` of each web server through the proxy | Alerts reach the incident owner (OA-27) | A test alert received |
+| Container registry | GHCR private package `tropos`; `TROPOS_IMAGE=ghcr.io/…@sha256:…` | The package stays **private** (the workflow checks it); a read-only pull token for the VM | Pull by digest on the VM; an anonymous pull is refused |
+
+**Identity:** use **one** managed OIDC issuer for the first deployment. The API verifies tokens from a single configured issuer and JWKS. Multiple simultaneous identity providers are **not supported or tested**, so do not plan for them.
+
+## 5. C.9.3: integration packages (no live activation in initial staging)
+
+| Integration | Implementation status | Credentials needed | Possible fees | Limits | Acceptance test |
+|---|---|---|---|---|---|
+| Huawei FusionSolar (northbound) | Built, read-only, off; contract-tested | Northbound API user per plant (site owner) | Per vendor terms (OA-20) | API rate limits; 5-minute data granularity on some plants | [C.9A](qa/c9a-live-energy-pilot-plan.md) steps 2–6 |
+| Huawei SmartLogger (local Modbus/TCP) | **Not built** (planned; a local gateway would be needed) | Site network access | Gateway hardware | Needs on-site equipment; equipment control stays disabled | To be specified |
+| SolarEdge monitoring API | Simulated; specification-reviewed | API key per site (owner) | Per vendor terms | Daily request quota | Parallel run as C.9A |
+| Other inverter brands (Victron, Fronius/SunSpec; Solis, Sungrow, Growatt, Sigenergy) | Victron and Fronius simulated; others planned | Per vendor | Per vendor | — | Per vendor, after documentation (OA-29) |
+| CitrineOS / OCPP 1.6J–2.0.1 | Adapter built, refused in staging (`ALLOW_UNVERIFIED_CSMS=off`) | CSMS host and charger access | CSMS hosting; charger connectivity | Firmware differences | Hardware-in-the-loop with one charger (D.1) |
+| Payments | Sandbox simulation only | Merchant account (provider not chosen) | Transaction fees | PCI scope | Sandbox capture, refund and dispute, then reconciliation (D.1) |
+| EV telematics | Simulated provider only | OEM programme | Per vehicle | Consent per vehicle | Per programme (D.2) |
+| Weather and public datasets (NASA POWER, World Bank, Open Charge Map) | Adapters built; fixture-tested; snapshots with licence checks | OCM API key | None or low | Host reachability; licence terms | Snapshot refresh and licence guard |
+| Anthropic (Tropos Intelligence) | Adapter built, off; mock-HTTP tested | API key (REAP account) | Per token, capped by budgets | Data-class rules: no customer data or typed text to an external provider | OA-16/OA-31, then C.10 evaluation |

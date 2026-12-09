@@ -90,6 +90,23 @@ classified: deferred until scale, Expo upgrade, by design, and blocked on accoun
 | C91-DB-01 | Low | Separate owner and request roles may not be creatable on some managed PostgreSQL plans | Open: `db-tls-assurance.mjs` reports the role checks; choose a plan that allows it (OA-11) | CI role checks |
 | C91-DRV-02 | Low | Driver sign-in uses a custom URL scheme for PKCE; app links or universal links are stronger | Open (before public store release) | — |
 
+## C.9.3 defects and findings (deployment readiness, reliability, owner testing)
+
+| ID | Severity | Summary | Status | Regression evidence |
+|---|---|---|---|---|
+| A14 / SEC-C92-01 | High (release gate) | glibc CVE-2026-136270; upstream distroless not rebuilt | **Resolved**: build-time Debian security overlay (`deploy/os-patch.sh`); `verify-image --release` refuses unpatched builds | CI image job: glibc deb13u6, Trivy 0 |
+| REL-C93-01 | High (IP exposure, never active) | The inactive release workflow would have uploaded the image archive as an Actions artifact on a **public** repository | **Fixed**: single approved release job; no archive leaves the runner; evidence guard; package-privacy checks | Workflow review (inactive) |
+| REL-C92-04 | Low | 401s during an API restart | **Fixed** (see the C.9.2 table) | `c93-auth-continuity.test.ts` |
+| A15 | Medium (availability) | A single API replica caused refused connections during restarts | **Fixed**: two replicas, HAProxy health routing, pre-drain delay, rolling-restart script | Rehearsal: 0 errors in 44,959 requests across two rolls |
+| READY-C93-01 | Medium | `/readyz` checked only the newest migration; a gap or an edited migration passed | **Fixed**: every shipped migration and its checksum | `c93-readiness-integrity.test.ts` (3) |
+| DEMO-C93-01 | High (safety) | `npm run demo` inherited the whole shell environment, including `DATABASE_URL`, cloud, mail, OIDC and AI keys, and honoured an existing `AI_PROVIDER` | **Fixed**: allow-listed environment; integrations forced synthetic; ignored names printed | `demo-env.test.mjs` (4); fresh-clone smoke with hostile settings |
+| DEP-C93-01 | Medium | The ClamAV image was a mutable tag in staging | **Fixed**: digest-pinned default; `check-deploy` refuses third-party tags in staging | `check-deploy.test.mjs` |
+| AI-C93-01 | Medium | In-flight revocation ignored the requester's own access (suspension, membership or site removal, grant expiry) | **Fixed**: `stillAuthorised` re-check; `access_revoked` | `c93-ai-access.test.ts` (3) |
+| DRV-C93-01 | Low | The live Driver analytics screen showed only sample figures | **Fixed**: measured charging summary (own sessions) | `c93-driver-summary.test.ts`, `charging-summary.test.ts` |
+| CORE-C93-01 | Low | Document upload has no idempotency key; a client retry after an ambiguous failure can create a duplicate document | **Open** (about 0.5 engineer-days) | SIGKILL rehearsal (1 committed-without-response upload) |
+| EXT-C93-01 | Medium (deployment) | Dokploy's Traefik v3.6 image had 38 fixable HIGH findings; ClamAV `stable` 7 | **Open, deployment step**: update at VM build (C.9.3 plan §5) | Local Trivy scans |
+| OPS-C93-01 | Low | "Accept plan" for fleet charging persists nothing (stated honestly in the UI) | **Deferred** (B21, D.1) | — |
+
 ## C.9.2 defects and findings (release hardening)
 
 Review of the open C.9.1 items:
@@ -104,7 +121,7 @@ Review of the open C.9.1 items:
 | REL-C92-01 | High (release) | The publication workflow rebuilt the image after approval, so the published image was not the one tested | **Fixed**: promotion of the saved candidate, compared by image ID and SHA-256 | Workflow (inactive); [79 §11](../79-release-manifest-and-consolidation.md) |
 | REL-C92-02 | Medium (release) | The CI-check gate matched check names only: a lookalike workflow, a fork or an older attempt could satisfy it | **Fixed**: workflow id and path, repository, SHA, newest run and attempt, each job present once | `release-checks.test.mjs` (4); real run 48299993588 |
 | REL-C92-03 | Medium | SIGTERM closed the database pool under in-flight requests, which failed with 500 | **Fixed**: graceful drain; `stop_grace_period: 20s` | `c92-graceful-drain.test.ts` (3); rerun under load: 0 × 500 |
-| REL-C92-04 | Low (to investigate) | 65 responses with 401 during an API restart under load (run 1) | **Open**: reproduce on staging (A16) | [performance §2](c9.2-performance-results.md) |
+| REL-C92-04 | Low (to investigate) | 65 responses with 401 during an API restart under load (run 1) | **Fixed in C.9.3**: cause reproduced (the start-up lock disabled IdP-linked `@example.invalid` rehearsal accounts) | `c93-auth-continuity.test.ts`; [evidence §3](c9.3-redundancy-and-auth-evidence.md#3-authentication-continuity-rel-c92-04-a16) |
 | DEP-C92-01 | Medium | Managed PostgreSQL CA had no delivery mechanism in the compose files | **Fixed**: compose secret `pg_ca` from `PG_CA_CERT` at `/run/secrets/pg-ca.crt`; an empty value fails start | `check-deploy.test.mjs`; TLS rehearsal (wrong CA refused) |
 | DEP-C92-02 | Medium (docs) | Docs 90 and 93 disagreed on Cloudflare proxied versus DNS-only for staging | **Fixed**: DNS-only for staging, proxied with an overlay and 3 hops for production; validated by label | `check-deploy.test.mjs` |
 | ADM-C92-01 | Medium | Concurrent suspensions all succeeded (duplicate audit events and session revocations); an erased account could be suspended | **Fixed**: row lock, 409 | `c92-admin-concurrency.test.ts` |
@@ -112,7 +129,7 @@ Review of the open C.9.1 items:
 | AI-C92-01 | Medium | A model could cite a real indicator but state an invented figure | **Fixed**: `unsupportedFigures` validation (`invalid_output`, cost recorded) | `c91-ai-assurance.test.ts`, `c8-intelligence.test.ts` |
 | AI-C92-02 | Low | The per-organisation rate limit was applied after token counting, which is a provider call | **Fixed**: rate limit in the preflight | `c91-ai-assurance.test.ts` |
 | AI-C92-03 | Medium | An answer was returned and cached even if the emergency switch or entitlement was withdrawn while the call was in flight | **Fixed**: post-call re-check; the answer is withheld, the cost settled, nothing cached | `c91-ai-assurance.test.ts` (2) |
-| SEC-C92-01 | High (release gate) | CVE-2026-136270 in glibc (distroless base) | **Fix available upstream** (deb13u6, 2026-12-08). Refresh the base digest (A14). **No exception** | Dry run blocks, as designed |
+| SEC-C92-01 | High (release gate) | CVE-2026-136270 in glibc (distroless base) | **Resolved in C.9.3**: Debian security updates applied at build time to the base's own packages (distroless not yet rebuilt). CI scan: 0 findings. **No exception** | [C.9.3 evidence §1](c9.3-runtime-and-release-evidence.md) |
 | CI-C92-01 | Medium (CI) | After the distroless change (`5acc9ed`), both CI container jobs failed: their non-root check ran `id -u` inside the container, and the image has no such tool. CI runs for `5acc9ed`, `791e01d` and `a86d10a` were red on those two jobs. This was noticed late, at the end of the phase | **Fixed**: the check uses `node -e process.getuid()`. The image was not changed | CI container jobs on the final commit |
 | DRV-C92-01 | Low | Release-mode native configuration still contains placeholder API hosts and the App Store id | **Open (owner inputs)**: `validate-native-config.mjs --release` fails until they are supplied | `native-config.test.ts` |
 

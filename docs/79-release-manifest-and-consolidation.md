@@ -234,3 +234,18 @@ Each step needs REAP's explicit approval. **None has been taken.**
 8. Run the workflow with `dry_run=false`. Record the digest, and attach the evidence to the GitHub Release (§11). The GHCR package stays **private**.
 9. **OA-02:** close the superseded PRs #1–#25. Their branches are kept.
 10. Staging (C.9.3) deploys only that digest ([C.9.3 plan](qa/c9.3-deployment-execution-plan.md)).
+
+## 13. C.9.3 changes to the release process
+
+* **No image archive in artifact storage (REL-C93-01).** The repository is public, so the workflow was restructured.
+  * `verify` (no approval) is followed by one `release` job in the `release` environment.
+  * The `release` job re-verifies the tag and CI after the approval wait, then builds, tests and pushes the **same** image ID within that job.
+  * Dry runs use `release-dry-run` and push nothing.
+  * The evidence upload refuses archives.
+  * The GHCR package must be private before and after the push (OA-40).
+  * See [C.9.3 evidence §4](qa/c9.3-runtime-and-release-evidence.md#4-release-publication-and-intellectual-property-protection-c932).
+* **Patched runtime (A14).** Release builds must carry `/etc/tropos-os-patch` = `applied: …`; `verify-image --release` (dry run and workflow) refuses a `skipped` build.
+* **Sequence (§12) unchanged**, except that step 7's base-digest refresh is no longer a precondition. Add a **tag-protection ruleset** for `v*` to step 3 (OA-06), and make the repository private (OA-03) before the first publication.
+* **Recovery additions:**
+  * A failure between the SHA-tag push and the release-tag push leaves an unattested digest. Never deploy it; re-run after fixing the cause (the SHA tag already exists, so the run refuses). REAP deletes that package version, then re-runs.
+  * If the package is found public after a push, make it private at once and record that this image was exposed. It contains no credentials.

@@ -1,6 +1,32 @@
-# Roadmap: C.9, C.9A, C.10, C.11, D and E (updated C.9.2)
+# Roadmap: C.9, C.9A, C.10, C.11, D and E (updated C.9.3)
 
 Owner actions (OA-…) are in the [owner action register](qa/owner-action-register.md). All costs are illustrative, in USD per month unless stated.
+
+## C.9.3 update: parallel product pathways
+
+C.9.3 engineering is complete:
+
+* the release blocker is resolved (patched runtime, 0 findings);
+* the release workflow protects proprietary artifacts;
+* the API runs as two replicas with rolling restarts;
+* authentication continuity is verified;
+* readiness checks migration integrity;
+* the owner can test the whole platform from a fresh clone.
+
+**What remains is owner-driven:** Gate B (merge, tag, publish), then Gate C (accounts), then the actual staging deployment and its acceptance ([plan](qa/c9.3-deployment-execution-plan.md)).
+
+**Energy commercialisation does not wait for the other products.** After staging acceptance, C.9A → C.11 can proceed on its own, while D.1, D.2 and D.3 run in parallel as their prerequisites arrive.
+
+| Phase | Prerequisites | Engineering (engineer-days) | Independent professionals | Owner decisions |
+|---|---|---|---|---|
+| **C.9.3 staging deployment** | Gate B; accounts (OA-09…OA-14, OA-33, OA-39) | 8.5–14.5 | DevOps reviewer (optional) | OA-37 sign-off |
+| **C.9A** live Energy pilot ([plan](qa/c9a-live-energy-pilot-plan.md)) | Staging accepted; consenting **operating** sites; Huawei access or CSV | 6–10 | Electrical engineer for reconciliation; counsel (agreement) | OA-15, OA-20 |
+| **C.10** Intelligence pilot | C.9A running; approved provider and budget; data-governance approval | 5–9 (structured claims, evaluation set, per-model settlement, weather-adjusted analytics; forecasting and anomaly detection only on accumulated real data) | AI governance lead | OA-16, OA-17, OA-31 |
+| **C.11** Energy commercialisation | C.9A results; pricing | 3–6 (manual invoicing support, onboarding templates, support process tooling) | Accountant; counsel (terms) | OA-18, OA-30, support SLA |
+| **D.1** Operations (charger, CSMS, payments, host agreements) | Staging; one OCPP charger; payment sandbox; host-share policy | 20–35 (CSMS 10–20, payments 10–15, host settlement 4–6 after OA-36, fleet plan 2–3) | OCPP engineer; PCI review | OA-36, payment provider |
+| **D.2** Driver and fleet | EAS, Apple and Google accounts (OA-35); D.1 for live charging | 9–14 (native builds, device acceptance, QR, payments, analytics extensions) | Device test lab (optional) | OA-35 |
+| **D.3** Transition | An approved institutional partner; methodology (fiscal year, retirement) | 6–11 | Statistics or methodology reviewer | OA-22, DEC-C92-02 |
+| **E** Regional | D results; penetration test | Per territory | Regional counsel; drone operators | Territory approvals |
 
 ## C.9.2 update: phases, parallel workstreams and estimates
 

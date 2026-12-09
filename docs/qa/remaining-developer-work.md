@@ -25,9 +25,11 @@ Work a professional team still needs to do before controlled production, with in
 | A8 | Native apps (Driver) | Partial: web export tested at 5 widths and with Pixel 7 emulation; EAS configuration checked; **C.9.2:** Android and iOS prebuild clean, static native-config validator with a `--release` mode; **no device testing** | Review against the Expo v57 docs; Apple and Google developer accounts, signing, store listings; an iOS development profile (the current one targets the Android emulator); real-device tests of camera QR, push, secure storage, map WebView and deep links (C.3 report §7) | 8–12 |
 | A10 | Image publication (C9-DEP-04) | **C.9.2:** promotion model: built once, verified, scanned, SBOM-checked, smoke-tested and rehearsed, then the same archive is published after approval. Check identity is verified (workflow id, repository, SHA, attempt). Inactive | Owner approval (OA-24); refresh the distroless digest (A14); first dry run on the tag | 0.5 |
 | A12 | Smaller runtime image (SEC-C91-01 option B, REL-C91-02) | **Done in C.9.2:** distroless Debian 13, server-only closure of 27 packages, 1.05 GB → 320 MB, 9 → 1 HIGH ([evidence](c9.2-runtime-image-and-release-evidence.md)) | — | — |
-| A14 | Refresh the runtime base digest for glibc deb13u6 (CVE-2026-136270) | Fixed upstream 2026-12-08; distroless not yet rebuilt on 9 Dec | Update `RUNTIME_IMAGE` digest when published; dry run must show 0 HIGH/CRITICAL | 0.25 |
-| A15 | Two API replicas with a rolling update (C.9.2 performance §4) | One replica: about 12 s of refused connections per restart (no 500s since REL-C92-03) | Second replica in compose, health-checked rolling update in Dokploy, re-run the restart test (target 0 failed requests) | 1–2 |
-| A16 | REL-C92-04: 65 responses with 401 while the API restarted under load | Observed once (run 1); cause not established | Reproduce on staging with request logging; a valid token must never be refused while the API is up | 0.5–1 |
+| A14 | glibc CVE-2026-136270 in the runtime | **Done in C.9.3**: build-time Debian security overlay; CI scan 0 findings. Refresh `RUNTIME_IMAGE` when distroless is rebuilt (routine) | — | — |
+| A15 | Two API replicas with a rolling update | **Done in C.9.3** (rehearsed locally: 0 errors across two rolls) | Repeat on staging (C.9.3 plan step 12) | 0.5 (staging drill) |
+| A16 | REL-C92-04 (401s on restart) | **Done in C.9.3**: cause reproduced and fixed | Confirm with the real IdP on staging | — |
+| A17 | CORE-C93-01: idempotency key for document uploads | Not built | `Idempotency-Key` on upload, like charging and AI | 0.5 |
+| A18 | Update Dokploy and Traefik, and choose a current ClamAV digest at VM build (EXT-C93-01) | Findings recorded | Deployment step, with scans recorded in acceptance | 0.25 |
 | A13 | Staging acceptance on the real VM | **C.9.1:** full local rehearsal ([evidence](c9.1-deployment-rehearsal.md)); **C.9.2:** CA as a secret, edge-mode consistency, coordinated DR rehearsal, schema-compatibility policy ([evidence](c9.2-deployment-and-recovery-evidence.md)); execution plan [C.9.3](c9.3-deployment-execution-plan.md) | Run the same checks against staging; re-measure capacity; rollback by digest | 1–2 after Gate C |
 | A11 | Manual accessibility review (C9-A11Y-01) | Automated sweep at 9 widths, 0 findings; **C.9.1** keyboard task journeys (A11Y-C91-01 fixed) and a manual script ([package](c9.1-accessibility-test-package.md)) | Screen-reader and keyboard walkthrough of pilot screens; fix findings | 3–5, plus reviewer |
 | A9 | Identity-provider e-mail claims | Core requires the invited, verified e-mail at acceptance (C.3 INV-02) | Confirm the chosen IdP sends `email` and `email_verified` (or issues only verified addresses) | 0.5 (part of A1) |
@@ -41,7 +43,6 @@ Work a professional team still needs to do before controlled production, with in
 | B3 | Transition commercial catalogue entry | Not in catalogue (owner decision; no prices) | 1–2 after the decision |
 | B4 | Live public data: NASA POWER, Open Charge Map | Blocked: hosts unreachable, no OCM key; adapters fixture-tested | 3–5 once reachable, plus licence reviews |
 | B5 | OEM telematics | Simulated provider only | 10+ per OEM programme |
-| B7 | Driver per-person analytics, home charging, referrals | Not built: labelled "not in the beta"; samples tagged SAMPLE (C.3) | 6–10 |
 | B8 | Driver help and contact content (UX-01) | Not built; owner to supply channel and hours | 0.5 after content |
 | B9 | Accessibility at 768 px in Energy (A11Y-768-01/02); Transition's A11Y-768-03 fixed in C.4 | **Done in C.5.1** | — |
 | B10 | Transition onboarding admin API and UI for jurisdictions, agencies, systems and members (ONB-01) | **Done in C.5.2** (invitations C.6.2); fiscal year and system retirement remain | see B12, B15 |
@@ -55,11 +56,15 @@ Work a professional team still needs to do before controlled production, with in
 | B18 | Energy integrations beyond Huawei and CSV: SolarEdge, Victron, Fronius/SunSpec live; Solis, Sungrow, Growatt, Sigenergy | Specification-reviewed, simulated or planned (C.9.0 register §3) | 5–10 per brand after documentation and an account |
 | B19 | AI: per-model settlement and approved fallbacks (C9-AI-01); evaluation set for the Copilot | Single model, no fallback. C.9.2 added evidence-figure validation, rate preflight and in-flight revocation | 3–5 |
 | B20 | Indexes for fleet vehicles and AI usage at larger scale (C9-PERF-01) | Sequential scans, fast at tier X | 0.5 when needed |
+| B21 | Persisted advisory fleet charging plan (OPS-C93-01): versioned snapshots, acceptance and audit; never controls chargers | Not built: "Accept plan" says nothing is saved | 2–3 (D.1) |
+| B22 | Driver development-client build profile (`expo-dev-client`) and first internal builds | Validator passes; release mode waits for OA-35 | 1–2 after OA-35 |
+| B23 | Copilot structured claims (bind each figure to its cited reference's label and unit) and an evaluation set | Figure-in-evidence check only (AI-C92-01) | 2–3 (C.10) |
+| B7 | Driver per-person analytics | **Partly done in C.9.3**: measured charging summary. Home charging, referrals and car-derived figures not built | 4–8 |
 | B17 | Resumed OCPP transaction after a communications gap (DEC-C5-02) | Interrupted until the transaction ends | 1–2 after the decision |
 
 ## C · Programme phases
 
-C.5 to C.9.2 are complete (see `development-progress.md`). The order of the remaining work, with its dependencies, is in the [roadmap](../89-roadmap-c9-to-e.md#dependency-graph-c90).
+C.5 to C.9.3 (engineering) are complete (see `development-progress.md`). The order of the remaining work, with its dependencies, is in the [roadmap](../89-roadmap-c9-to-e.md#dependency-graph-c90).
 
 ## Totals (C.9.0)
 

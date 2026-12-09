@@ -8,9 +8,22 @@
 |---|---|
 | Branch | `release/1.0` (draft consolidation PR #26 → `main`), version 1.0.0-rc.1 |
 | Based on | `71a0f07` (C.8 head, PR #25) |
-| Last completed | **C.9.2**: see `phase-c9.2-report.md` and `phase-c9.2-checkpoint.md` (C.9.1: `phase-c9.1-report.md`) |
+| Last completed | **C.9.3 (engineering)**: see `phase-c9.3-report.md` and `phase-c9.3-checkpoint.md` (C.9.2: `phase-c9.2-report.md`) |
 | Authoritative current status | [`docs/00-current-status.md`](../00-current-status.md) |
-| Next action | A14: refresh the distroless digest when glibc deb13u6 is in it. Gate B in the order of [79 §12](../79-release-manifest-and-consolidation.md#12-exact-merge-and-release-sequence-c92-supersedes-10): OA-25 → OA-06 → review → OA-01 → OA-07 → OA-24. Then the [C.9.3 plan](c9.3-deployment-execution-plan.md) once Gate C accounts exist. See the [prioritised owner register](owner-action-register.md#prioritised-checklist-c92) |
+| Next action | Owner: OA-38 (browser acceptance) and OA-03 (make the repository private), then Gate B in the [79 §12–13](../79-release-manifest-and-consolidation.md#13-c93-changes-to-the-release-process) order, then Gate C accounts and the [C.9.3 deployment plan](c9.3-deployment-execution-plan.md). See the [owner register](owner-action-register.md#prioritised-checklist-c93) |
+
+## Checkpoint C.9.3 (9 December 2026)
+
+| Step | Result | Commit |
+|---|---|---|
+| Baseline | C.9.2 head `26c31bd` verified (CI run 48359967555, 6/6) | — |
+| A14 and REL-C92-04 | Patch stage (CI: glibc deb13u6, 0 findings); start-up lock fixed | `5f5ad25`, `714e694` |
+| A15 | Two replicas, HAProxy, rolling restart (rehearsed) | `e95d195` |
+| Readiness integrity | Every migration and its checksum | `aad46a8` |
+| Owner testing | Demo isolation, guide, checklist, fresh-clone verification | `e6dfd37` |
+| Driver and AI | Charging summary; requester access revocation | `6dc0f3e`, `b9575b7` |
+| REL-C93-01 | Release workflow without artifact exposure | `981db8a` |
+| Docs and registers | Report, evidence, plans, registers | final C.9.3 commits |
 
 ## Checkpoint C.9.2 (9 December 2026)
 

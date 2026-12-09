@@ -2,7 +2,7 @@
 
 **This is the one place that states where the ecosystem stands.** Phase reports and older readiness documents record history; where they disagree with this page, this page wins.
 
-**Last updated:** Phase C.9.2, 9 December 2026 ([report](qa/phase-c9.2-report.md)).
+**Last updated:** Phase C.9.3, 9 December 2026 ([report](qa/phase-c9.3-report.md)).
 **Branch:** `release/1.0`, version **1.0.0-rc.1** (release candidate). Draft consolidation PR **#26** targets `main` and contains every phase. The earlier stacked PRs (#1–#25) end at C.8. **Nothing is merged into `main`, tagged, published or deployed**: those steps wait for the owner ([owner action register](qa/owner-action-register.md)).
 
 **Which code a demonstration is running:** `npm run demo` prints the git revision. The API reports it at `http://localhost:4000/v1/meta` as `"build"`. Compare it with `git log -1 --format=%h` on the branch you expect.
@@ -19,6 +19,18 @@
 | **Tropos Intelligence** | AI gateway: budgets, reservations, alerts, emergency switch, metadata-only metering; **C.9.0 fixes AI-01–AI-06**; **Anthropic adapter (off)** tested against a mock server | In-process mock model (demo only) | Any approved external AI use (OA-16, OA-17, OA-31); per-model settlement for fallbacks |
 | **Corporate website** | **Redesigned in C.9.2:** 11 pages (homepage, 5 products, 7 industry solutions, about, pilot, contact, privacy), real screenshots of the synthetic demonstration with recorded provenance, self-hosted typeface, honest status labels ([preview](qa/c9.2-website-preview.md)) | — | Publication (built `noindex`, no enquiries, no live links; OA-26) |
 | **Cross-product reporting** | Consent, aggregation with disclosure control (C.6.0; revisions frozen by default, consent revalidation and response metadata controls in C.7.1), review, interfaces (C.6.3, Energy C.7.4) | **Disabled by default; production refuses it** | An approved disclosure policy; a revision policy; legal agreements |
+
+## C.9.3 in one paragraph
+
+* **Release blocker resolved:** Debian security updates are applied at build time to the distroless base's own packages, so the CI-built image scans with **0** HIGH/CRITICAL findings. No exception was used.
+* **IP protection:** the release workflow no longer passes the image archive through public Actions artifacts.
+* **Reliability:** two API replicas behind a private HAProxy. Rehearsed: rolling restarts with 0 errors under load; a replica kill affects only in-flight requests.
+* **Authentication:** the C.9.2 restart 401s were explained and fixed.
+* **Readiness** checks every migration and its checksum.
+* **Owner testing:** the demo is isolated from real credentials and verified from a fresh clone. There is an owner browser guide and an acceptance checklist.
+* **Driver:** a measured charging summary.
+* **AI:** answers are withheld if the requester loses access mid-request.
+* **Not deployed: Gate C (accounts) is still pending.** Next: OA-38 (owner test) and OA-03 (make the repository private) now; then Gate B; then the [C.9.3 deployment plan](qa/c9.3-deployment-execution-plan.md).
 
 ## C.9.2 in one paragraph
 
@@ -50,12 +62,12 @@
 * **Owner package:** infrastructure budgets ([93](93-infrastructure-schedule-and-budget.md)), identity and e-mail activation ([94](94-identity-and-email-activation.md)), integration activation ([95](95-integration-activation-register.md)), and a prioritised owner register.
 * **Live staging:** not started. It needs REAP's approval and accounts (Gate C).
 
-## Readiness gates (C.9.0 assessment, updated in C.9.2)
+## Readiness gates (C.9.0 assessment, updated in C.9.3)
 
 | Gate | State | Why |
 |---|---|---|
 | Internal demonstration | **Ready** | All four apps and the API run from `npm run demo` with synthetic data and labelled personas. Every journey in the demo guide has a browser test |
-| Release candidate | **Approval-ready, not approved** | `release/1.0` at 1.0.0-rc.1, manifest, SBOMs, licences, distroless image, promotion workflow (inactive) and exact release sequence ([79 §12](79-release-manifest-and-consolidation.md#12-exact-merge-and-release-sequence-c92-supersedes-10)). Needs OA-25 → OA-06 → review → OA-01 → OA-07 → OA-24, plus the A14 digest refresh |
+| Release candidate | **Approval-ready, not approved** | `release/1.0` at 1.0.0-rc.1: patched distroless image (0 HIGH/CRITICAL in CI), release workflow (inactive, no artifact exposure) and exact sequence ([79 §12–13](79-release-manifest-and-consolidation.md#13-c93-changes-to-the-release-process)). Needs OA-25 → OA-06 → review → OA-01 → OA-07 → OA-24 (with OA-40) |
 | Software implementation completeness | **Substantially complete for a controlled pilot** | Remaining software work is in `qa/remaining-developer-work.md` (C.9.2 split: about 22–41 shared and 28–47 product-specific engineer-days before controlled production); most items depend on external decisions or providers |
 | Developer handover | **Ready for a professional team** | Handbook; current status (this page); generated API, schema and client references; checkpoint and resume notes; staging setup guide; pilot acceptance packages; tests run locally and in CI |
 | Controlled closed beta | **Not yet** | Software for sign-in, invitations and e-mail is in place and tested against mocks. Still blocked by: choosing and configuring a production identity provider, an e-mail provider (OA-19), owner-controlled hosting with a verified backup drill there ([90](90-owner-domain-and-hosting-guide.md)), an independent penetration test (OA-21), a manual accessibility review (OA-28), and named incident ownership (OA-27) |
@@ -86,7 +98,10 @@ Passing CI does not change any of these gates.
 | Open defects and their history | [qa/consolidated-defect-register.md](qa/consolidated-defect-register.md) |
 | Remaining work with estimates | [qa/remaining-developer-work.md](qa/remaining-developer-work.md) |
 | Progress by phase and how to resume | [qa/development-progress.md](qa/development-progress.md) |
-| Latest phase report | [qa/phase-c9.2-report.md](qa/phase-c9.2-report.md) (previous: [C.9.1](qa/phase-c9.1-report.md), [C.9.0](qa/phase-c9-report.md)) |
+| Latest phase report | [qa/phase-c9.3-report.md](qa/phase-c9.3-report.md) (previous: [C.9.2](qa/phase-c9.2-report.md), [C.9.1](qa/phase-c9.1-report.md)) |
+| Test the platform in your browser (owner) | [qa/c9.3-owner-browser-testing-guide.md](qa/c9.3-owner-browser-testing-guide.md), [checklist](qa/c9.3-owner-acceptance-checklist.md) |
+| C.9.3 evidence | [runtime and release](qa/c9.3-runtime-and-release-evidence.md), [redundancy and authentication](qa/c9.3-redundancy-and-auth-evidence.md), [schema compatibility](qa/c9.3-schema-compatibility-matrix.md), [products](qa/c9.3-product-refinement-report.md) |
+| Live Energy pilot plan (C.9A) | [qa/c9a-live-energy-pilot-plan.md](qa/c9a-live-energy-pilot-plan.md) |
 | First deployment plan (C.9.3) | [qa/c9.3-deployment-execution-plan.md](qa/c9.3-deployment-execution-plan.md) |
 | Release, deployment and recovery evidence (C.9.2) | [image and release](qa/c9.2-runtime-image-and-release-evidence.md), [deployment and recovery](qa/c9.2-deployment-and-recovery-evidence.md), [performance](qa/c9.2-performance-results.md), [security](qa/c9.2-security-assessment.md) |
 | Staging budget, identity and e-mail, integration activation | [93](93-infrastructure-schedule-and-budget.md), [94](94-identity-and-email-activation.md), [95](95-integration-activation-register.md) |
