@@ -412,9 +412,23 @@ export function applyLive(out: any, live: Live, h: Helpers): any {
       o.tariffSiteName = tSiteId ? tSites.find((x) => x.id === tSiteId)?.name ?? tSiteId : 'No charging site in this organisation';
       o.tariffRows = [{ label: 'Tariff', note: d.tariffs == null ? 'Tariffs could not be loaded from Tropos Core' : tSiteId ? 'No tariff published for this site yet' : 'Nothing to price', value: '—' }];
       o.tariffAssign = d.tariffs == null ? [] : tSites.slice(0, 12).map((site) => ({ scope: site.name, detail: `${(d.tariffs as any[]).filter((x) => x.siteId === site.id).length} version(s) · ${site.lifecycle}`, rate: 'no tariff', pick: () => h.setState({ tariffSite: site.id }) }));
-      o.tariffExample = d.tariffs == null ? 'Tariffs are unknown until Tropos Core answers; nothing can be published.' : 'Publish a first tariff version for this site through the API (docs/handbook/products/operations.md).';
-      o.tariffDraft = ''; o.setTariffDraft = () => {};
-      o.publishTariff = cannot('Tariff publishing');
+      // C.9.0 (OPS-01): the first tariff of a site can be published here too (previously a dead end pointing at the API).
+      // Only the energy price is set; idle and connection fees start at none (Core's defaults) and stay visible in the history.
+      if (d.tariffs != null && tSiteId) {
+        o.tariffExample = 'No tariff yet. Enter the energy price per kWh and publish the first version. Idle and connection fees start at none; each later change is a new version.';
+        o.tariffDraft = s.tariffDraft ?? '';
+        o.setTariffDraft = (e: any) => h.setState({ tariffDraft: e.target.value });
+        o.publishTariff = async () => {
+          const v = parseTariffMinor(String(o.tariffDraft));
+          if (v == null) { h.toast(`Enter a price between 0.00 and 10.00 ${o.tariffCurrency ?? 'EC$'}/kWh, using at most two decimal places.`, 'warn'); return; }
+          try { await h.client.publishTariff(tSiteId, { energyPriceMinorPerKwh: v, reason: 'First tariff published from Tropos Operations' });
+            h.toast(`First tariff version published for ${o.tariffSiteName}. Drivers see it immediately.`); h.setState({ tariffDraft: undefined }); h.reload(); } catch (e) { fail(e); }
+        };
+      } else {
+        o.tariffExample = 'Tariffs are unknown until Tropos Core answers; nothing can be published.';
+        o.tariffDraft = ''; o.setTariffDraft = () => {};
+        o.publishTariff = cannot('Tariff publishing');
+      }
     }
 
     // Revenue: from priced sessions (no invented costs).
@@ -517,7 +531,8 @@ export function applyLive(out: any, live: Live, h: Helpers): any {
       o.fvChoices = s.fvEdit === 'departs' ? ['05:30', '06:00', '06:30', '07:00', '07:30', '08:00', '09:00'].map((t) => ({ label: t, pick: () => save({ departureAt: nextAt(t) }), ...choice(hm(fv.assignment?.departureAt ?? null) === t) }))
         : s.fvEdit === 'needs' ? [50, 60, 70, 80, 90, 100].map((n) => ({ label: n + '%', pick: () => save({ requiredSocPct: n }), ...choice(fv.assignment?.requiredSocPct === n) })) : [];
       o.fvEditTitle = s.fvEdit === 'departs' ? 'NEW DEPARTURE TIME FOR ' + fv.plate : 'REQUIRED CHARGE AT DEPARTURE FOR ' + fv.plate;
-      o.fvAccept = () => h.toast('Plan acceptance is recorded locally in this build; the charging schedule optimiser is not connected yet.', 'info');
+      // C.9.0 (OPS-02): this used to claim the plan was "recorded locally"; nothing was recorded anywhere.
+      o.fvAccept = () => h.toast('Nothing was changed: automatic charging plans need the depot scheduler, which is not connected. The departure time and required charge you set are saved to Tropos Core.', 'info');
       o.fvPrioritise = () => h.toast('Priority changes need the depot scheduler (not connected yet). Departure and required charge are saved to Tropos Core.', 'info');
       o.fvPause = () => h.toast('Pausing a fleet session needs an operator command on the charger; it is not exposed to fleet managers yet.', 'info');
     }

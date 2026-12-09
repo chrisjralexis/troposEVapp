@@ -209,3 +209,16 @@ describe('C.8.6–C.8.8 with the mock provider', () => {
     expect(JSON.stringify(o.json.usage)).not.toContain('cached question');
   });
 });
+
+describe('C.9.0 COP-01: money in Copilot evidence', () => {
+  let h: Awaited<ReturnType<typeof harness>>;
+  beforeAll(async () => { h = await harness(); });
+  afterAll(async () => { await h.close(); });
+  it('estimated savings are given in the site currency (major units), never as a bare minor-unit integer', async () => {
+    const r = await h.req('POST', '/v1/energy/sites/esite_coral_resort/copilot', { as: U.energyMgr, body: { question: 'savings?' } });
+    expect(r.status).toBe(200);
+    const sav = r.json.evidence.find((e: { ref: string }) => e.ref === 'kpi:estimated_savings');
+    if (sav) { expect(sav.unit).toBe('XCD'); expect(Number.isInteger(sav.value * 100)).toBe(true); }
+    for (const e of r.json.evidence) expect(e.unit).not.toBe('currency');
+  });
+});

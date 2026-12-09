@@ -164,10 +164,10 @@ export function Template({ v }: { v: V }) {
                           SELF-SUFF.
                         </th>
                         <th style={{ "textAlign": "right", "padding": "10px 10px", "font": "500 11px 'JetBrains Mono',monospace", "letterSpacing": ".06em", "color": "#5F6270", "borderBottom": "1px solid #EFEDE8" }}>
-                          DATA
+                          <abbr title="Data completeness: share of the expected 15-minute intervals received" style={{ textDecoration: 'none' }}>DATA COMPL.</abbr>
                         </th>
                         <th style={{ "textAlign": "left", "padding": "10px 10px", "font": "500 11px 'JetBrains Mono',monospace", "letterSpacing": ".06em", "color": "#5F6270", "borderBottom": "1px solid #EFEDE8" }}>
-                          STATUS
+                          <abbr title="Generation as a share of expected generation for the period" style={{ textDecoration: 'none' }}>STATUS · VS EXPECTED</abbr>
                         </th>
                         <th style={{ "textAlign": "right", "padding": "10px 14px", "font": "500 11px 'JetBrains Mono',monospace", "letterSpacing": ".06em", "color": "#5F6270", "borderBottom": "1px solid #EFEDE8" }}>
                           ALARMS
@@ -223,7 +223,7 @@ export function Template({ v }: { v: V }) {
                 </div>
               </div>
               <p style={{ "margin": "12px 0 0", "font": "400 12px/1.55 Archivo,sans-serif", "color": "#5F6270", "maxWidth": "860px", "textWrap": "pretty" }}>
-                PR (performance ratio) is shown only where plane-of-array irradiance is measured; otherwise “—”. Status then falls back to an expected-yield model (estimated). Specific yield is kWh per kWp over the last 30 days.
+                PR (performance ratio) is shown only where plane-of-array irradiance is measured; otherwise “—”. Status then falls back to an expected-yield model (estimated); its percentage is generation as a share of expected generation. Specific yield is kWh per kWp over the last 30 days. Data completeness is the share of expected 15-minute intervals received.
               </p>
               {v.portfolioExtras ?? null}
             </>

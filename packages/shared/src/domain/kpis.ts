@@ -73,11 +73,14 @@ function weakest(rows: Iv[], floor: Exclude<Provenance, 'unavailable'> = 'measur
 export function computePerformance(i: PerformanceInput): KpiValue[] {
   const ok = i.intervals.filter((x) => !x.missing);
   const expectedIntervals = Math.max(1, Math.round(i.days * 96));
-  const ch = (c: Ch) => ok.filter((x) => x[c] != null);
+  // C.9.0 (KPI-02): a negative energy value is a data fault (ingestion rejects them; this is defence in depth for any other
+  // path): it is excluded like a missing value, never subtracted from a total.
+  const valid = (x: Iv, c: Ch) => x[c] != null && (x[c] as number) >= 0;
+  const ch = (c: Ch) => ok.filter((x) => valid(x, c));
   const val = (rows: Iv[], c: Ch) => total(rows.map((x) => x[c] as number));
   const cover = (rows: Iv[]) => rows.length / expectedIntervals;
   const coverNote = (rows: Iv[]) => (rows.length && cover(rows) < MIN_COVERAGE ? `covers ${Math.round(cover(rows) * 100)} % of the period; missing intervals are not counted as zero` : undefined);
-  const both = (a: Ch, b: Ch) => ok.filter((x) => x[a] != null && x[b] != null);
+  const both = (a: Ch, b: Ch) => ok.filter((x) => valid(x, a) && valid(x, b));
 
   const G = ch('gen'), C = ch('cons'), I = ch('imp'), E = ch('exp'), BC = ch('bch'), BD = ch('bdis');
   const gen = val(G, 'gen');
@@ -93,15 +96,16 @@ export function computePerformance(i: PerformanceInput): KpiValue[] {
   const poa = total(G.map((x) => x.poa ?? 0));
   add('performance_ratio', poaComplete && poa > 0 ? pct(gen / i.dcKwp / poa) : null, weakest(G, 'calculated'), poaComplete ? undefined : 'needs measured irradiation for every interval — not shown without it');
   add('expected_generation', expected == null ? null : r1(expected), 'estimated', expected == null ? (G.length ? 'reference yield not configured' : 'no generation data in the period') : undefined);
-  add('performance_deviation', expected ? pct((gen - expected) / expected) : null, 'estimated');
-  add('generation_losses', expected == null ? null : r1(Math.max(0, expected - gen)), 'estimated');
+  // C.9.0 (KPI-01): a result derived from simulated inputs is simulated, whatever the method (weakest input wins).
+  add('performance_deviation', expected ? pct((gen - expected) / expected) : null, weakest(G, 'estimated'));
+  add('generation_losses', expected == null ? null : r1(Math.max(0, expected - gen)), weakest(G, 'estimated'));
   const dayData = G.filter((x) => { const h = localHour(x.t, i.timeZone); return h >= 6 && h < 18; });
   // Phase 6.5: availability needs telemetry for (nearly) the whole daylight period. Dividing by REPORTED intervals
   // only made half a day of data look like 100 %; alarms alone (no telemetry) made inverters look 100 % available.
   const daylightExpected = Math.max(1, Math.round(i.days * 48));        // 06:00–18:00 local, 15-minute intervals
   const daylightCovered = dayData.length / daylightExpected >= MIN_COVERAGE;
   const daylightNote = dayData.length ? `needs reporting for at least ${MIN_COVERAGE * 100} % of daylight intervals (has ${Math.round((dayData.length / daylightExpected) * 100)} %)` : 'no telemetry in daylight hours';
-  add('plant_availability', daylightCovered ? pct(dayData.filter((x) => (x.gen ?? 0) > 0).length / dayData.length) : null, 'calculated', daylightCovered ? undefined : daylightNote);
+  add('plant_availability', daylightCovered ? pct(dayData.filter((x) => (x.gen ?? 0) > 0).length / dayData.length) : null, weakest(dayData, 'calculated'), daylightCovered ? undefined : daylightNote);
   const periodStart = i.periodEnd - i.days * 86_400_000;
   const daylightHours = i.days * 12;
   if (i.inverterCount > 0 && !daylightCovered) add('inverter_availability', null, 'calculated', dayData.length ? daylightNote : 'no telemetry: fault alarms alone cannot show availability');
@@ -124,15 +128,15 @@ export function computePerformance(i: PerformanceInput): KpiValue[] {
     pairedOk ? undefined : G.length ? 'needs grid export for the same intervals as generation' : undefined);
   const peak = C.length ? Math.max(...C.map((x) => (x.cons as number) * 4)) : null;
   const hourlyCons = C.some((x) => x.source === 'calculated');
-  add('peak_demand', peak == null ? null : r1(peak), 'calculated', !C.length ? 'no consumption data' : hourlyCons ? 'includes hourly data: the true 15-minute peak may be higher' : coverNote(C));
+  add('peak_demand', peak == null ? null : r1(peak), weakest(C, 'calculated'), !C.length ? 'no consumption data' : hourlyCons ? 'includes hourly data: the true 15-minute peak may be higher' : coverNote(C));
   const B = both('bch', 'bdis');
   const bch = val(B, 'bch'), bdis = val(B, 'bdis');
-  add('battery_round_trip', B.length && bch > 0 && i.days >= 7 ? pct(bdis / bch) : null, 'calculated', !BC.length && !BD.length ? 'no battery data' : !B.length ? 'needs both charge and discharge data' : i.days < 7 ? 'period shorter than 7 days: state-of-charge change distorts the ratio' : undefined);
-  add('battery_cycles', BD.length && i.batteryUsableKwh ? Math.round((val(BD, 'bdis') / i.batteryUsableKwh) * 10) / 10 : null, 'calculated', coverNote(BD));
+  add('battery_round_trip', B.length && bch > 0 && i.days >= 7 ? pct(bdis / bch) : null, weakest(B, 'calculated'), !BC.length && !BD.length ? 'no battery data' : !B.length ? 'needs both charge and discharge data' : i.days < 7 ? 'period shorter than 7 days: state-of-charge change distorts the ratio' : undefined);
+  add('battery_cycles', BD.length && i.batteryUsableKwh ? Math.round((val(BD, 'bdis') / i.batteryUsableKwh) * 10) / 10 : null, weakest(BD, 'calculated'), coverNote(BD));
   const selfKwh = Math.max(0, genP - expP);
   const savings = pairedOk && i.tariffs.importMinorPerKwh != null && i.tariffs.exportMinorPerKwh != null ? Math.round(selfKwh * i.tariffs.importMinorPerKwh + expP * i.tariffs.exportMinorPerKwh) : null;
-  add('estimated_savings', savings, 'estimated', !pairedOk ? 'needs generation and grid export for the same intervals' : i.tariffs.confirmed ? 'minor currency units' : 'minor currency units; site tariffs are placeholders until confirmed');
-  add('avoided_emissions', i.emissionFactorKgPerKwh != null && G.length ? Math.round(gen * i.emissionFactorKgPerKwh) : null, 'estimated');
+  add('estimated_savings', savings, weakest(GE, 'estimated'), !pairedOk ? 'needs generation and grid export for the same intervals' : i.tariffs.confirmed ? 'minor currency units' : 'minor currency units; site tariffs are placeholders until confirmed');
+  add('avoided_emissions', i.emissionFactorKgPerKwh != null && G.length ? Math.round(gen * i.emissionFactorKgPerKwh) : null, weakest(G, 'estimated'));
   const anyData = ok.filter((x) => x.gen != null || x.cons != null || x.imp != null || x.exp != null || x.bch != null || x.bdis != null);
   add('data_completeness', i.days > 0 ? pct(Math.min(1, anyData.length / expectedIntervals)) : null, 'calculated');
   add('fault_history', i.alarms.length, i.alarmSource === 'simulated' ? 'simulated' : 'measured', (() => {

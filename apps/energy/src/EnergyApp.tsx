@@ -12,6 +12,7 @@ import { InspectionsCard, WarrantyCard } from './Inspections';
 import { OnboardingCard } from './Onboarding';
 import { formatMoney, type EnergySiteSummaryDto, experienceCentreUrl } from '@tropos/shared';
 import { SolarResourceCard } from './SolarResource';
+import { CopilotCard } from './Copilot';
 import { ReportingConsentCard } from './Reporting';
 import { Template } from './Template';
 
@@ -226,9 +227,10 @@ export function EnergyApp() {
   if (d) {
     siteTiles = [
       isPlanned ? tile(`GENERATION (${PERIOD_LABEL[bucket]})`, '—', 'unavailable', 'Planned facility — no telemetry until commissioning') : tile(`GENERATION (${PERIOD_LABEL[bucket]})`, fmtKwh(d.generationKwh), weakestSrc([d.provenance?.generation]), `Expected ${fmtKwh(d.expectedKwh)} (estimated)`),
-      d.performanceRatio == null ? tile('PERFORMANCE RATIO', '—', 'unavailable', isPlanned ? 'Not commissioned' : 'No irradiance sensor on site') : tile('PERFORMANCE RATIO', pct(d.performanceRatio), 'calculated', 'IEC 61724-1 simplified'),
-      tile('SELF-CONSUMPTION', pct(isPlanned ? null : d.selfConsumption), isPlanned || d.selfConsumption == null ? 'unavailable' : 'calculated', 'Share of generation used on site'),
-      tile('SELF-SUFFICIENCY', pct(isPlanned ? null : d.selfSufficiency), isPlanned || d.selfSufficiency == null ? 'unavailable' : 'calculated', 'Share of load met without the grid'),
+      d.performanceRatio == null ? tile('PERFORMANCE RATIO', '—', 'unavailable', isPlanned ? 'Not commissioned' : 'No irradiance sensor on site') : tile('PERFORMANCE RATIO', pct(d.performanceRatio), weakestSrc([d.provenance?.generation, 'calculated']), 'IEC 61724-1 simplified'),
+      // C.9.0 (KPI-01): a ratio is only as good as its weakest input; derived from simulated data it is simulated, not "calculated".
+      tile('SELF-CONSUMPTION', pct(isPlanned ? null : d.selfConsumption), isPlanned || d.selfConsumption == null ? 'unavailable' : weakestSrc([d.provenance?.generation, d.provenance?.gridExport, 'calculated']), 'Share of generation used on site'),
+      tile('SELF-SUFFICIENCY', pct(isPlanned ? null : d.selfSufficiency), isPlanned || d.selfSufficiency == null ? 'unavailable' : weakestSrc([d.provenance?.consumption, d.provenance?.gridImport, 'calculated']), 'Share of load met without the grid'),
       isPlanned ? tile('GRID IMPORT / EXPORT', '—', 'unavailable', 'No interface meter data yet', { size: '18px' }) : tile('GRID IMPORT / EXPORT', `${fmtKwh(d.gridImportKwh)} / ${fmtKwh(d.gridExportKwh)}`, weakestSrc([d.provenance?.gridImport, d.provenance?.gridExport]), d.gridImportKwh == null || d.gridExportKwh == null ? 'One direction has no meter data — shown as —' : 'Site interface meter', { size: '18px' }),
       tile('DATA COMPLETENESS', isPlanned ? '—' : pct(d.dataCompleteness), isPlanned ? 'unavailable' : 'calculated', 'Share of expected 15-min intervals'),
     ];
@@ -414,6 +416,7 @@ export function EnergyApp() {
       <Stack>
         {tab === 'overview' ? <OnboardingCard siteId={d.id} fetcher={fetcher} /> : null}
         {tab === 'resource' ? <SolarResourceCard client={client} kWp={d.dcKwp} siteName={d.name} /> : null}
+        {tab === 'performance' && !isPlanned ? <CopilotCard client={client} siteId={d.id} /> : null}
         {tab === 'data' ? <EnergyDataCard siteId={d.id} siteName={d.name} canWrite={writeEnergy} fetcher={fetcher} onImported={() => { site.reload(); portfolio.reload(); }} /> : null}
         {tab === 'reports' ? <ReportAcknowledgementCard siteId={d.id} fetcher={fetcher} canAcknowledge={!!me?.tenants.some((t) => t.role === 'energy_owner' || t.role === 'site_owner')} /> : null}
         {tab === 'documents' ? <DocumentsCard client={client} siteId={d.id} canWrite={writeEnergy || writeWo} act={act} download={downloadDoc} upload={(file, kind) => uploadFile('energy_site', d.id, file, kind)} /> : null}

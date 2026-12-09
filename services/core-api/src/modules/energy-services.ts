@@ -123,8 +123,13 @@ export function registerEnergyServices(app: Hono<Env>, deps: Deps) {
     const to = localEndOfToday(deps.now(), tz), from = new Date(to.getTime() - 30 * 86_400_000);
     const perf = await deps.db.tx(ctxFor(p, 'energy.read'), (q) => sitePerformance(q, s, from, to));
     const money = hasPerm(p, 'reports.tenant', s.tenant_id as string);
-    const evidence = perf.kpis.filter((k) => money || k.id !== 'estimated_savings')
-      .map((k) => ({ ref: `kpi:${k.id}`, label: KPI_METHODS.find((m) => m.id === k.id)?.name ?? k.id, value: k.value, unit: k.unit || null, quality: perf.dataBasis }));
+    // C.9.0 (COP-01): money is stored in minor units; evidence states it in the site's currency (major units), and is
+    // omitted when the currency is unknown, rather than a bare integer labelled "currency".
+    const siteCurrency = (s.currency as string | null) ?? null;
+    const evidence = perf.kpis.filter((k) => (money && siteCurrency) || k.id !== 'estimated_savings')
+      .map((k) => k.id === 'estimated_savings'
+        ? { ref: `kpi:${k.id}`, label: KPI_METHODS.find((m) => m.id === k.id)?.name ?? k.id, value: k.value == null ? null : Math.round(k.value) / 100, unit: siteCurrency, quality: perf.dataBasis }
+        : { ref: `kpi:${k.id}`, label: KPI_METHODS.find((m) => m.id === k.id)?.name ?? k.id, value: k.value, unit: k.unit || null, quality: perf.dataBasis });
     const r = perf.planned || !evidence.length
       ? { status: 'unavailable' as const, reason: 'no_indicators', detail: 'this site has no calculated indicators for the period (planned facility or no data)' }
       : await deps.ai.ask({ feature: 'energy.copilot', tenantId: s.tenant_id as string, userId: p.userId, dataClass: perf.dataBasis === 'synthetic' ? 'synthetic' : 'customer',

@@ -62,7 +62,8 @@ else console.log('• Driver web build is current');
 // check that the screens reflect the latest commit. Not a secret; never required (falls back to "dev").
 let revision = process.env.TROPOS_BUILD_SHA;
 if (!revision) { const g = spawnSync('git', ['rev-parse', '--short', 'HEAD'], { encoding: 'utf8' }); revision = g.status === 0 ? g.stdout.trim() : undefined; }
-const env = { ...process.env, TROPOS_ENV: 'development', AUTH_MODE: 'dev', SIMULATION: 'on', ...(revision ? { TROPOS_BUILD_SHA: revision } : {}) };
+// C.9.0: the demo enables the in-process MOCK AI model (free, no network) so the Energy Copilot can be demonstrated.
+const env = { ...process.env, TROPOS_ENV: 'development', AUTH_MODE: 'dev', SIMULATION: 'on', AI_PROVIDER: process.env.AI_PROVIDER ?? 'mock', ...(revision ? { TROPOS_BUILD_SHA: revision } : {}) };
 if (revision) console.log(`Tropos demonstration: code revision ${revision} (also shown at http://localhost:4000/v1/meta as "build")`);
 const cmds = {
   api: ['npm', ['run', 'start', '-w', '@tropos/core-api'], { PORT: '4000' }],

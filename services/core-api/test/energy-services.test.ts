@@ -140,7 +140,9 @@ describe('performance indicators with methodology and provenance', () => {
     expect(k.generation.provenance).toBe('simulated');
     expect(k.generation.value).toBeGreaterThan(0);
     expect(k.expected_generation.provenance).toBe('estimated');
-    expect(k.avoided_emissions.provenance).toBe('estimated');
+    // C.9.0 (KPI-01): avoided emissions are computed from simulated generation, so they are simulated (weakest input wins);
+    // this test previously asserted 'estimated', which hid the simulated input.
+    expect(k.avoided_emissions.provenance).toBe('simulated');
     expect(k.generation.method.unit).toBe('kWh');
     for (const x of r.json.kpis) expect(['simulated', 'calculated', 'estimated', 'unavailable']).toContain(x.provenance); // never 'measured' on synthetic data
     expect(Array.isArray(r.json.recommendations)).toBe(true);

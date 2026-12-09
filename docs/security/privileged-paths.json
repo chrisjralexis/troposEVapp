@@ -18,8 +18,8 @@
       "pattern": "CLI only: public-data ingestion (Phase 6.7) into the public_* tables, which the app role cannot write"
     },
     "src/db/seed.ts": {
-      "count": 1,
-      "pattern": "demo seed (refused outside demo)"
+      "count": 2,
+      "pattern": "C.9.0: demo-only AI budgets (demoAiBudgets, only with AI_PROVIDER=mock outside the test profile). demo seed (refused outside demo)"
     },
     "src/http/rate-limit.ts": {
       "count": 1,

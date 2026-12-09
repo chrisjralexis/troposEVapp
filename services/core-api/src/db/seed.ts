@@ -23,7 +23,11 @@ export interface SeedOptions { now?: Date; energyDays?: number;
   unconfirmedDemoPayment?: boolean;
   /** Also load approved public-data snapshots kept on this machine (data/public-local/worldbank, or PUBLIC_DATA_DIR).
    *  The demo server and the seed CLI set it; test harnesses leave it off so test runs match CI. */
-  localPublicData?: boolean }
+  localPublicData?: boolean;
+  /** C.9.0: demo only, when AI_PROVIDER=mock (the free in-process test model). Small SYNTHETIC budgets so the Energy
+   *  Copilot can be demonstrated. Never set by tests or real deployments, where nobody is entitled until a platform
+   *  administrator sets a budget. */
+  demoAiBudgets?: boolean }
 
 export async function seed(db: Db, opts: SeedOptions = {}) {
   const now = opts.now ?? new Date();
@@ -184,6 +188,13 @@ export async function seed(db: Db, opts: SeedOptions = {}) {
     await q.query(`INSERT INTO case_events (case_id, tenant_id, actor_user_id, kind, body, created_at) SELECT id, tenant_id, reporter_user_id, 'created', description, created_at FROM support_cases`);
     await seedTransition(q, now);
     await seedPublicData(q, !!opts.localPublicData);
+  });
+  if (opts.demoAiBudgets) await db.sys(async (q) => {
+    const t = now.toISOString();
+    const rows: [string, string, string | null, string | null, number][] = [['aib_demo_platform', 'platform', null, null, 50], ['aib_demo_energy', 'product', 'energy', null, 25],
+      ...TENANTS.filter((x) => x.products.includes('energy')).map((x) => [`aib_demo_${x.id}`, 'tenant', 'energy', x.id, 5] as [string, string, string | null, string | null, number])];
+    for (const [id, scope, product, tenant, usd] of rows)
+      await q.query(`INSERT INTO ai_budgets (id, scope, product, tenant_id, monthly_limit_micros, updated_at) VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT DO NOTHING`, [id, scope, product, tenant, usd * 1_000_000, t]);
   });
   return { energyIntervals: (await db.query<{ n: number }>('SELECT count(*)::int AS n FROM energy_intervals')).rows[0]!.n };
 }

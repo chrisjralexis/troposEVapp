@@ -47,19 +47,24 @@ export function Onboarding({ client, load }: { client: Client; load: <T>(path: s
   const refresh = () => { list.reload?.(); detail.reload?.(); invs.reload?.(); };
   const jur = useAction(client, refresh), ag = useAction(client, refresh), sy = useAction(client, refresh), mem = useAction(client, refresh), inv = useAction(client, refresh);
   const [vf, setVf] = useState({ email: '', agencyId: '', role: 'viewer' });
+  // C.9.0 (TRN-01): failures are shown on the page next to the invitations (they used to open a browser alert box).
+  const [invErr, setInvErr] = useState<string | null>(null);
   const revoke = async (id: string) => {
     if (!window.confirm('Revoke this invitation? The link stops working immediately.')) return;
-    try { await client.request('POST', `/v1/transition/admin/invitations/${id}/revoke`, {}); refresh(); } catch (e) { window.alert((e as Error).message); }
+    setInvErr(null);
+    try { await client.request('POST', `/v1/transition/admin/invitations/${id}/revoke`, {}); setRenewed('Invitation revoked. Its link no longer works.'); refresh(); }
+    catch (e) { setInvErr(`The invitation was not revoked: ${(e as Error).message}`); }
   };
   // C.7.2 (C7-04): a new link replaces a pending or expired invitation; the old one is kept as history and stops working.
   const [renewed, setRenewed] = useState<string | null>(null);
   const renew = async (id: string) => {
     if (!window.confirm('Send a new link? The current link stops working immediately; the new one is valid for 7 days.')) return;
+    setInvErr(null);
     try {
       const r = await client.request<{ token?: string; expiresAt: string }>('POST', `/v1/transition/admin/invitations/${id}/renew`, {});
       setRenewed(`New link issued, valid until ${r.expiresAt.slice(0, 10)}.${r.token ? ` Sandbox acceptance link (single use): ${location.origin}/?invite=${r.token}` : ' It is sent to the person by e-mail.'}`);
       refresh();
-    } catch (e) { window.alert((e as Error).message); }
+    } catch (e) { setInvErr(`No new link was issued: ${(e as Error).message}`); }
   };
   const [jf, setJf] = useState({ code: '', name: '', demonstration: '' as '' | 'yes' | 'no' });
   const [af, setAf] = useState({ id: '', name: '', kind: 'ministry' });
@@ -137,6 +142,7 @@ export function Onboarding({ client, load }: { client: Client; load: <T>(path: s
               </div>
               <Buttons busy={inv.busy} onRun={(d) => inv.run(`/v1/transition/admin/jurisdictions/${sel}/invitations`, vf, d)} /><Feedback r={inv.result} />
               {renewed ? <p className="banner" role="status" style={{ background: 'var(--ok-bg)', color: 'var(--ok-fg)' }}>{renewed}</p> : null}
+              {invErr ? <p className="banner" role="alert">{invErr}</p> : null}
               {invs.data?.data.length ? (
                 <div className="table-scroll" tabIndex={0} role="region" aria-label="Invitations"><table>
                   <thead><tr><th>E-mail</th><th>Role</th><th>Agency</th><th>State</th><th>Expires</th><th /></tr></thead>
