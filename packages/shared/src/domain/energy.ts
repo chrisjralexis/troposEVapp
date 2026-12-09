@@ -132,3 +132,12 @@ export const WORK_ORDER_TRANSITIONS: Record<WorkOrderState, readonly WorkOrderSt
   cancelled: [],
 };
 export const canMoveWorkOrder = (from: WorkOrderState, to: WorkOrderState) => WORK_ORDER_TRANSITIONS[from]?.includes(to) ?? false;
+
+/** C.9.1 (AI-09): the Energy Copilot's fixed questions. The server treats any other text as free text, which an external
+ *  AI provider refuses (a typed question can contain customer or personal details whatever the site's data class). */
+export const COPILOT_QUESTIONS = [
+  'How did this site perform over the last 30 days?',
+  'Which indicators have no data, and why does it matter?',
+  'What should an engineer check on the next site visit?',
+] as const;
+export const isCopilotQuestion = (q: string) => (COPILOT_QUESTIONS as readonly string[]).includes(q.trim());

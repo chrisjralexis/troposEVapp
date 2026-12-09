@@ -10,7 +10,7 @@
 // accepting a risk and warranty decisions need energy.write. Everything is tenant-isolated (RLS) and audited.
 import type { Hono } from 'hono';
 import { z } from 'zod';
-import { computePerformance, emissionFactor, KPI_METHODS, EMISSION_FACTORS, DEFAULT_TIMEZONE } from '@tropos/shared';
+import { computePerformance, emissionFactor, KPI_METHODS, EMISSION_FACTORS, DEFAULT_TIMEZONE, isCopilotQuestion } from '@tropos/shared';
 import type { Deps, Env } from './common';
 import { audit, body, iso, newId, num, queryParams, requireAuth, localStart, localEndOfToday } from './common';
 import { ctxFor, hasPerm, siteAllowed, type Principal } from '../auth/principal';
@@ -133,7 +133,7 @@ export function registerEnergyServices(app: Hono<Env>, deps: Deps) {
     const r = perf.planned || !evidence.length
       ? { status: 'unavailable' as const, reason: 'no_indicators', detail: 'this site has no calculated indicators for the period (planned facility or no data)' }
       : await deps.ai.ask({ feature: 'energy.copilot', tenantId: s.tenant_id as string, userId: p.userId, dataClass: perf.dataBasis === 'synthetic' ? 'synthetic' : 'customer',
-        question: req.question, evidence, idempotencyKey: req.idempotencyKey ? `copilot:${p.userId}:${req.idempotencyKey}` : undefined });
+        question: req.question, freeText: !isCopilotQuestion(req.question), evidence, idempotencyKey: req.idempotencyKey ? `copilot:${p.userId}:${req.idempotencyKey}` : undefined });
     return c.json({
       energySiteId: s.id, period: { from: from.toISOString(), to: to.toISOString() }, dataBasis: perf.dataBasis, evidence,
       answer: r.status === 'ok' ? r.output : null,

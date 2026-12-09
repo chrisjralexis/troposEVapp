@@ -27,7 +27,8 @@ import type { AlertSink } from '../obs/log';
 
 export type AiProduct = 'energy' | 'operations' | 'driver' | 'transition' | 'platform';
 export type DataClass = 'synthetic' | 'public' | 'customer' | 'institutional' | 'vehicle';
-export type Unavailable = 'ai_off' | 'emergency_off' | 'unknown_feature' | 'not_entitled' | 'budget_exhausted' | 'rate_limited' | 'no_price' | 'data_class_refused' | 'duplicate';
+export type Unavailable = 'ai_off' | 'emergency_off' | 'unknown_feature' | 'not_entitled' | 'budget_exhausted' | 'rate_limited' | 'no_price' | 'data_class_refused' | 'duplicate'
+  | 'free_text_refused' | 'token_count_unavailable';
 /** Evidence the model may cite. `quality` carries the data basis so answers can label it (measured, estimated, simulated…). */
 export interface Evidence { ref: string; label: string; value: number | string | null; unit?: string | null; quality: string }
 
@@ -49,8 +50,9 @@ export class AiProviderError extends Error { constructor(message: string, readon
 
 const EVIDENCE_START = '<<EVIDENCE>>', EVIDENCE_END = '<</EVIDENCE>>';
 const tokensOf = (s: string) => Math.ceil(s.length / 4);
-/** C.9.0 (AI-03): conservative input estimate for the RESERVATION when the provider cannot count tokens: one token per two
- *  characters over-estimates typical English and JSON, so the reservation is an upper bound. Settlement uses actual usage. */
+/** Input estimate for the RESERVATION with the in-process (free) model only: one token per two characters is generous for
+ *  English and JSON, but it is a heuristic, NOT a proven upper bound for every tokenizer and language. C.9.1 (AI-07): a
+ *  paid/external provider never relies on it; without the provider's own count the request is refused (fail closed). */
 export const reserveTokensOf = (s: string) => Math.ceil(s.length / 2) + 16;
 
 /** The in-process mock: deterministic, free, no network. It "answers" by restating the evidence it was given, and marks
@@ -108,6 +110,10 @@ const costMicros = (inTok: number, outTok: number, p: { input: number; output: n
 export interface AskInput {
   feature: Feature; tenantId: string | null; userId: string | null; dataClass: DataClass;
   question: string; evidence: Evidence[]; maxOutputTokens?: number; idempotencyKey?: string;
+  /** C.9.1 (AI-09): true when `question` is text the user typed (not one of the feature's fixed questions). The data class
+   *  describes the EVIDENCE; free text can contain anything (names, customer details), so an external provider refuses it.
+   *  Defaults to true: a caller that does not say is treated as sending free text. */
+  freeText?: boolean;
 }
 export type AskResult =
   | { status: 'ok'; output: z.infer<typeof CopilotAnswer>; usage: { id: string | null; provider: string; model: string; costUsd: number; inputTokens: number; outputTokens: number }; cached: boolean }
@@ -157,24 +163,37 @@ export function createGateway(d: GatewayDeps) {
     const ai = d.ai();
     if (!ai || d.cfg.AI_PROVIDER === 'off') return { status: 'unavailable', reason: 'ai_off', detail: 'AI is switched off in this environment; the calculated results are shown without an AI explanation' };
     if (ai.external && !['synthetic', 'public'].includes(r.dataClass)) return { status: 'unavailable', reason: 'data_class_refused', detail: `${r.dataClass} data may not be sent to an external AI provider (docs/84 §3)` };
+    if (ai.external && (r.freeText ?? true)) return { status: 'unavailable', reason: 'free_text_refused', detail: 'typed questions may not be sent to an external AI provider; choose one of the suggested questions (docs/84 §3)' };
 
     const evidence = r.evidence.map((e) => ({ ...e, label: redactForAi(e.label), value: typeof e.value === 'string' ? redactForAi(e.value) : e.value }));
     const prompt = `Question: ${redactForAi(r.question)}\n${EVIDENCE_START}${JSON.stringify(evidence)}${EVIDENCE_END}`;
     const hash = createHash('sha256').update(JSON.stringify([r.feature, ai.name, ai.model, prompt])).digest('hex');
     const cacheKey = `${r.tenantId ?? '-'}|${hash}`;
+    // ── Preflight (C.9.1, AI-07): emergency switch, entitlement and a recorded price are checked BEFORE anything leaves
+    //    Tropos, including a token-count call, which sends the request content to the provider. A user whose access was
+    //    revoked therefore causes no external processing. The same checks run again under the budget locks below.
+    const pre = await d.db.sys(async (q) => {
+      const ok = await admit(q, f.product, r.tenantId, false);
+      if ('refused' in ok) return ok;
+      if (!(await currentPrice(q, ai.name, ai.model))) return { refused: 'no_price' as const, detail: `no current price is recorded for ${ai.name}/${ai.model}; a platform administrator must enter one` };
+      return null;
+    });
+    if (pre) return { status: 'unavailable', reason: pre.refused, detail: pre.detail };
     const hit = cache.get(cacheKey);
-    if (hit && d.now().getTime() - hit.at < CACHE_TTL_MS) {
-      const ok = await d.db.sys((q) => admit(q, f.product, r.tenantId, false));
-      if ('refused' in ok) return { status: 'unavailable', reason: ok.refused, detail: ok.detail };
+    if (hit && d.now().getTime() - hit.at < CACHE_TTL_MS)
       return { status: 'ok', output: hit.output, usage: { id: null, provider: ai.name, model: ai.model, costUsd: 0, inputTokens: 0, outputTokens: 0 }, cached: true };
-    }
 
     // ── Reserve (one transaction, budget rows locked) ──
-    // C.9.0 (AI-02): the reservation uses the provider's exact count when it has one, otherwise a conservative estimate.
+    // C.9.0 (AI-02) / C.9.1 (AI-07): the reservation uses the provider's exact count. An external (paid) provider without a
+    // working count is refused rather than reserved on a heuristic; only the in-process model uses the estimate.
     let estIn = reserveTokensOf(f.system + prompt);
-    if (ai.countTokens) {
+    if (ai.external) {
+      if (!ai.countTokens) return { status: 'unavailable', reason: 'token_count_unavailable', detail: 'this AI provider cannot count tokens in advance, so the cost cannot be bounded; the request was not sent' };
       try { estIn = Math.max(1, await ai.countTokens({ system: f.system, prompt }, AbortSignal.timeout(d.cfg.AI_TIMEOUT_MS))); }
-      catch { /* keep the conservative estimate; counting is free and never billed */ }
+      catch { return { status: 'unavailable', reason: 'token_count_unavailable', detail: 'the AI provider could not count the request in advance, so the cost cannot be bounded; the request was not sent' }; }
+    } else if (ai.countTokens) {
+      try { estIn = Math.max(1, await ai.countTokens({ system: f.system, prompt }, AbortSignal.timeout(d.cfg.AI_TIMEOUT_MS))); }
+      catch { /* in-process model: keep the estimate */ }
     }
     const res = await d.db.sys(async (q) => {
       const ok = await admit(q, f.product, r.tenantId, true);
@@ -235,14 +254,20 @@ export function createGateway(d: GatewayDeps) {
       d.log.warn('ai provider call failed', { usageId: res.id, kind: e instanceof AiProviderError ? e.code : 'ambiguous' });
       if (e instanceof AiProviderError) { await settle('released', 'provider_error', { error: e.code.replace(/[^a-z0-9_]/g, '').slice(0, 40) || 'provider_error' }); return { status: 'failed', reason: 'provider_error', detail: 'the AI provider refused the request', usageId: res.id }; }
       await settle('unknown', 'timeout', { error: (e as Error)?.message === 'timeout' ? 'timeout' : 'ambiguous_failure' }); // may have been processed: stays counted
-      return { status: 'failed', reason: 'timeout', detail: 'the AI provider did not answer in time; the reserved amount stays counted', usageId: res.id };
+      return { status: 'failed', reason: 'timeout', detail: 'the AI request did not complete and its outcome is unknown; the reserved amount stays counted until an administrator resolves it', usageId: res.id };
     } finally { if (timer) clearTimeout(timer); }
 
     // ── Validate, then settle the actual cost ──
     // C.9.0 (AI-03): settle what the provider actually reports, never a capped figure. Usage above the reservation is
     // recorded as it is and alerted, so budgets reflect real spend.
     const outTok = Math.max(0, Math.round(out.outputTokens)), inTok = Math.max(0, Math.round(out.inputTokens));
-    if (costMicros(inTok, outTok, res.p) > costMicros(estIn, res.cap, res.p)) d.alerts.alert(`ai-overrun-${res.id}`, 'An AI request cost more than its reservation', { usageId: res.id });
+    if (costMicros(inTok, outTok, res.p) > costMicros(estIn, res.cap, res.p)) {
+      d.alerts.alert(`ai-overrun-${res.id}`, 'An AI request cost more than its reservation', { usageId: res.id });
+      // C.9.1 (AI-08): circuit breaker. With an exact input count and a capped output an overrun should be impossible; if one
+      // happens for a paid provider, pricing, caps or the provider's behaviour are not what the budgets assume. AI is switched
+      // off platform-wide (audited, alerted) until an administrator has reviewed it and switches it back on.
+      if (ai.external) await tripBreaker(res.id).catch((e) => d.log.error('ai circuit breaker failed to trip', { usageId: res.id, error: String(e) }));
+    }
     let parsed: z.infer<typeof CopilotAnswer> | null = null, why = '';
     try {
       const json = JSON.parse(out.text.replace(/^```(?:json)?\s*|\s*```$/g, ''));
@@ -259,6 +284,15 @@ export function createGateway(d: GatewayDeps) {
     cache.set(cacheKey, { at: d.now().getTime(), output: parsed });
     if (cache.size > 500) cache.delete(cache.keys().next().value!);
     return { status: 'ok', output: parsed, usage: { id: res.id, provider: ai.name, model: ai.model, costUsd: microsToUsd(cost), inputTokens: inTok, outputTokens: outTok }, cached: false };
+  }
+
+  async function tripBreaker(usageId: string) {
+    await d.db.sys(async (q) => {
+      await q.query(`UPDATE ai_controls SET emergency_off=true, reason=$1, updated_by=NULL, updated_at=$2 WHERE id=1`, [`automatic: cost overrun on ${usageId}; review before switching AI back on`, d.now().toISOString()]);
+      await q.query(`INSERT INTO audit_events (tenant_id, actor_user_id, actor_role, action, category, target_type, target_id, correlation_id, detail) VALUES (NULL,NULL,'ai_gateway','platform.ai.emergency_off','config','ai_controls','1',$1,$2)`,
+        [usageId, JSON.stringify({ reason: 'automatic circuit breaker: cost overrun', usageId })]);
+    });
+    d.alerts.alert('ai-emergency-off', 'Tropos Intelligence switched off automatically: a request cost more than its reservation', { usageId });
   }
 
   /** C.9.0 (AI-05b): a reservation whose request never settled (the process stopped mid-call) becomes `unknown` once it is

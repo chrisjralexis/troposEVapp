@@ -10,9 +10,11 @@
 //  • Token counting: `messages.countTokens` (free) gives the exact input count for the budget reservation.
 //  • Usage: settlement uses `usage` from the response. Cache creation and cache read tokens are added to input tokens
 //    (a conservative over-count, since cached reads are priced lower).
-//  • Errors: an API error response (4xx/5xx) means the request failed and is not billed → AiProviderError with a short
-//    code. A connection failure, timeout or abort may have reached the API → rethrown as ambiguous (the gateway records
-//    `unknown`, still counted, never retried automatically). The SDK's own automatic retries are disabled.
+//  • Errors (C.9.1, AI-10): a 4xx response means the API rejected the request before generating anything → definite,
+//    AiProviderError with a short code (released, not billed). A 5xx or 529 response, a connection failure, a timeout or
+//    an abort may have happened after processing began, and nothing in the response proves otherwise → rethrown as
+//    ambiguous (the gateway records `unknown`: still counted, never retried automatically, resolved by an administrator
+//    against the provider's usage records). The SDK's own automatic retries are disabled.
 //  • A refusal or a truncated answer returns the text and real usage; the gateway refuses the output (invalid_output)
 //    and records the actual cost.
 //  • Server-side model fallbacks are NOT enabled: a fallback model is billed at its own rate, which this ledger (one
@@ -34,7 +36,8 @@ export function createAnthropicProvider(o: { apiKey: string; model: AnthropicMod
   /** Definite API errors become AiProviderError; anything that may have reached the API stays ambiguous. */
   const classify = (e: unknown): never => {
     if (e instanceof Anthropic.APIConnectionError || e instanceof Anthropic.APIUserAbortError) throw new Error('ambiguous: connection');
-    if (e instanceof Anthropic.APIError && e.status != null) throw new AiProviderError(`anthropic ${e.status}`, codeOf(e));
+    if (e instanceof Anthropic.APIError && e.status != null && e.status < 500) throw new AiProviderError(`anthropic ${e.status}`, codeOf(e));
+    if (e instanceof Anthropic.APIError && e.status != null) throw new Error(`ambiguous: ${codeOf(e)}`);
     throw new Error('ambiguous: unexpected');
   };
   return {

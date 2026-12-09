@@ -7,6 +7,7 @@
 // With AI switched off, over budget or not entitled, the same evidence is shown without an AI answer; the rest of
 // Tropos Energy never depends on this card.
 import { useState } from 'react';
+import { COPILOT_QUESTIONS } from '@tropos/shared';
 import { btn, card, h2, input, lbl, meta, note, pill, row } from './EnergyExtras';
 
 type Client = { request: <T = any>(m: 'GET' | 'POST', p: string, b?: unknown) => Promise<T> };
@@ -27,9 +28,10 @@ const REASON: Record<string, string> = {
   not_entitled: 'Your organisation does not have the Energy Copilot enabled.', budget_exhausted: 'This month\'s AI allowance has been used.',
   rate_limited: 'Too many requests in the last minute. Try again shortly.', no_indicators: 'This site has no calculated indicators for the period yet.',
   duplicate: 'This question was already sent.', no_price: 'AI is not fully configured yet.', data_class_refused: 'This data may not be sent to the configured AI provider.',
-  provider_error: 'The AI service refused the request.', timeout: 'The AI service did not answer in time.', invalid_output: 'The AI answer did not meet Tropos\'s checks, so it is not shown.',
+  free_text_refused: 'Typed questions are not sent to the external AI provider. Choose one of the suggested questions.', token_count_unavailable: 'The AI provider could not confirm the cost in advance, so nothing was sent.',
+  provider_error: 'The AI service refused the request.', timeout: 'The AI request did not complete; whether it was processed is unknown and is being reconciled.', invalid_output: 'The AI answer did not meet Tropos\'s checks, so it is not shown.',
 };
-const SUGGESTED = ['How did this site perform over the last 30 days?', 'Which indicators have no data, and why does it matter?', 'What should an engineer check on the next site visit?'];
+const SUGGESTED = COPILOT_QUESTIONS; // shared with the server (C.9.1: only these may go to an external provider)
 const fmt = (e: Evidence) => (e.value == null ? '—' : `${typeof e.value === 'number' ? e.value.toLocaleString('en-GB', { maximumFractionDigits: 2 }) : e.value}${e.unit ? ` ${e.unit}` : ''}`);
 
 export function CopilotCard({ client, siteId }: { client: Client; siteId: string }) {

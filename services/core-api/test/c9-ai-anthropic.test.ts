@@ -48,12 +48,23 @@ describe('C.9.0.10A Anthropic adapter (mock HTTP)', () => {
     expect(m.calls[0]!.url).toMatch(/\/v1\/messages\/count_tokens$/);
   });
 
-  it.each([[400, 'invalid_request'], [401, 'authentication'], [403, 'permission'], [429, 'rate_limited'], [500, 'provider_server_error'], [529, 'overloaded']])(
-    'an API error %i is a definite, unbilled failure (%s), never retried automatically', async (status, code) => {
+  it.each([[400, 'invalid_request'], [401, 'authentication'], [403, 'permission'], [429, 'rate_limited']])(
+    'a 4xx API error %i is a definite, unbilled failure (%s), never retried automatically', async (status, code) => {
       const m = mockFetch(() => json(status, { type: 'error', error: { type: 'x', message: 'secret detail acct_ZZZ' } }));
       const e = await provider(m.f).complete(req, new AbortController().signal).catch((x) => x);
       expect(e).toBeInstanceOf(AiProviderError);
       expect((e as AiProviderError).code).toBe(code);
+      expect(m.calls).toHaveLength(1);
+    });
+
+  // C.9.1 (AI-10): a server-side error may come after processing began; nothing proves it was not billed.
+  it.each([[500, 'provider_server_error'], [503, 'provider_server_error'], [529, 'overloaded']])(
+    'a %i response is ambiguous (%s): not an AiProviderError, so the reservation stays counted; never retried', async (status, code) => {
+      const m = mockFetch(() => json(status, { type: 'error', error: { type: 'x', message: 'secret detail acct_ZZZ' } }));
+      const e = await provider(m.f).complete(req, new AbortController().signal).catch((x) => x);
+      expect(e).not.toBeInstanceOf(AiProviderError);
+      expect(String(e.message)).toBe(`ambiguous: ${code}`);
+      expect(String(e.message)).not.toMatch(/acct_ZZZ/);
       expect(m.calls).toHaveLength(1);
     });
 
@@ -91,7 +102,7 @@ describe('C.9.0.10A through the gateway (mock HTTP)', () => {
       expect((await h.req('POST', '/v1/platform/ai/budgets', { as: U.admin, body: b })).status).toBe(200);
   });
   afterAll(async () => { await h.close(); });
-  const ask = (dataClass: 'synthetic' | 'customer') => h.deps.ai.ask({ feature: 'energy.copilot', tenantId: 'ten_harbour', userId: null, dataClass, question: `q-${Math.random()}`,
+  const ask = (dataClass: 'synthetic' | 'customer') => h.deps.ai.ask({ feature: 'energy.copilot', tenantId: 'ten_harbour', userId: null, dataClass, question: `q-${Math.random()}`, freeText: false, // a fixed question: typed text is refused externally (C.9.1, c91-ai-assurance)
     evidence: [{ ref: 'kpi:generation', label: 'Generation', value: 10, unit: 'kWh', quality: 'synthetic' }] });
 
   it('customer data is refused before any HTTP request; no price means no request either', async () => {

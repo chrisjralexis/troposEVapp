@@ -109,7 +109,7 @@ describe('C.8.6–C.8.8 with the mock provider', () => {
       expect(called).toBe(false);
       expect((await sys(`SELECT count(*)::int n FROM ai_usage`))[0].n).toBe(before);
       // A model with no recorded price is never dispatched (fail closed).
-      expect(await h.deps.ai.ask({ feature: 'energy.copilot', tenantId: 'ten_harbour', userId: null, dataClass: 'synthetic', question: q(), evidence: [] })).toMatchObject({ status: 'unavailable', reason: 'no_price' });
+      expect(await h.deps.ai.ask({ feature: 'energy.copilot', tenantId: 'ten_harbour', userId: null, dataClass: 'synthetic', question: q(), freeText: false, evidence: [] })).toMatchObject({ status: 'unavailable', reason: 'no_price' });
       expect(called).toBe(false);
     } finally { h.deps.aiProvider = createMockProvider(); }
   });
