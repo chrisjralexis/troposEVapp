@@ -42,7 +42,7 @@ sequenceDiagram
 
 Model choice is a deployment setting recorded on every usage row (`provider`, `model`, `price_id`), so each answer can be traced to a model version and price.
 
-## 4. Controls (built in C.8, extended in C.9.0)
+## 4. Controls (built in C.8, extended in C.9.0–C.9.2)
 
 | Control | Implementation | Evidence (test) |
 |---|---|---|
@@ -61,6 +61,9 @@ Model choice is a deployment setting recorded on every usage row (`provider`, `m
 | Emergency shutoff | `ai_controls`; audited and alerted; a missing row fails closed | "the emergency switch" |
 | Rate limit, idempotency, cache | Per organisation per minute; idempotency key; 10-minute in-process cache (no storage) | "rate limits per organisation…" |
 | Metering without content | `ai_usage` and audit hold metadata only; provider errors stored as a short code (AI-04); actual usage settled uncapped with overrun alerts (AI-03) | "metadata only" assertions; `c9-ai-gateway` |
+| Rate limit before token counting (C.9.2, AI-C92-02) | The per-organisation limit is checked in the preflight, before `countTokens` (itself a provider call), and again under the budget locks | `c91-ai-assurance` "over its rate limit is refused before token counting" |
+| Evidence must support figures (C.9.2, AI-C92-01) | `unsupportedFigures`: every number in an observation must equal a value of the evidence it cites, at the precision written (fraction ⇄ percent allowed). Otherwise `invalid_output`; the cost is still recorded | `c91-ai-assurance` output evidence validation; `c8-intelligence` invented-figure provider |
+| In-flight revocation (C.9.2, AI-C92-03) | After the provider answers, the emergency switch and entitlement are re-checked. If either was withdrawn, the cost is settled (`outcome = withheld`), the answer is not returned and not cached | `c91-ai-assurance` "access withdrawn while a request is in flight" |
 
 Platform console: **Operations → Health → Tropos Intelligence**. It shows:
 - budgets with month-to-date use (UTC month), with a remove action;

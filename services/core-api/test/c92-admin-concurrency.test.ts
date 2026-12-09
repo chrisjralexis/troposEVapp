@@ -24,6 +24,17 @@ describe('privileged actions under repetition and concurrency (C.9.2)', () => {
     expect((await h.req('POST', `/v1/platform/users/${id}/reactivate`, { as: U.admin, body: { reason: 'C.9.2 test: restore after the check' } })).status).toBe(200);
   });
 
+  it('an erased account cannot be suspended (409), and an unknown one is 404', async () => {
+    const id = await uid(U.harbour);
+    await h.deps.db.sys((q) => q.query('UPDATE users SET erased_at=now() WHERE id=$1', [id]));
+    try {
+      const r = await h.req('POST', `/v1/platform/users/${id}/suspend`, { as: U.admin, body: { reason: 'C.9.2 test: erased account' } });
+      expect(r.status).toBe(409);
+      expect(r.json.error.message).toMatch(/erased/);
+    } finally { await h.deps.db.sys((q) => q.query('UPDATE users SET erased_at=NULL WHERE id=$1', [id])); }
+    expect((await h.req('POST', '/v1/platform/users/usr_does_not_exist/suspend', { as: U.admin, body: { reason: 'C.9.2 test: unknown account' } })).status).toBe(404);
+  });
+
   it('organisation administrators cannot suspend accounts', async () => {
     const id = await uid(U.harbour);
     expect((await h.req('POST', `/v1/platform/users/${id}/suspend`, { as: U.orgAdmin, body: { reason: 'C.9.2 test: not permitted here' } })).status).toBe(403);

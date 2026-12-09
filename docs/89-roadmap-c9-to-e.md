@@ -1,6 +1,48 @@
-# Roadmap: C.9, C.9A, C.10, C.11, D and E (updated C.9.0)
+# Roadmap: C.9, C.9A, C.10, C.11, D and E (updated C.9.2)
 
 Owner actions (OA-…) are in the [owner action register](qa/owner-action-register.md). All costs are illustrative, in USD per month unless stated.
+
+## C.9.2 update: phases, parallel workstreams and estimates
+
+C.9.2 closed the release-hardening work: a distroless image, promotion-based publication, CA delivery, a coordinated DR rehearsal, the schema-compatibility policy, graceful drain and the corporate website. **No further broad software phase is needed before the first deployment.** What follows is mostly deployment execution, owner decisions, and integration work with real accounts.
+
+**Estimates** are engineer-days. **Shared** work serves every product; **product** work serves one product. Owner and vendor lead time is excluded.
+
+| Phase | Goal | Starts after | Shared | Product-specific |
+|---|---|---|---|---|
+| **C.9.3** First private staging | The approved digest runs on REAP infrastructure; acceptance and recovery drill ([plan](qa/c9.3-deployment-execution-plan.md)) | Gate B (merge, tag, image) and Gate C (accounts) | 8–14 | — |
+| **C.9A** Live Energy pilot | 2–3 consenting sites with real data (read-only Huawei), parallel run, monthly reports | C.9.3 accepted; OA-15, OA-20 | 2–4 (identity and e-mail finishing) | Energy 6–10 |
+| **C.10** Intelligence pilot | Copilot on synthetic data, then on consenting sites, under budget | C.9A running; OA-16, OA-17, OA-31 | 1–2 (gateway settlement) | Intelligence 3–6 (evaluation set, per-model settlement) |
+| **C.11** Commercial readiness | First paid Energy customers: invoicing, terms, support | C.9A results; OA-18, OA-30 | 3–5 (billing, support process) | Energy 2–4 |
+| **D.1** Charging bench and CSMS staging | One real charger on a bench via CitrineOS; payment sandbox | C.9.3; payment provider; charger access | 2–3 | Operations 10–20 + payments 10–15 |
+| **D.2** Driver native beta | Internal and TestFlight builds, device tests, store readiness | D.1 for live charging (the beta can start against the simulator) | — | Driver 8–12 |
+| **D.3** Institutional Transition pilot | One jurisdiction under an institutional agreement; disclosure methodology | C.9.3; OA-22 | 2–4 (cross-product reporting policy) | Transition 6–11 (fiscal year, retirement, indicators) |
+| **E** Regional platform | Multi-territory production, data residency, partner APIs, UAV stages | D results; penetration test (OA-21) | 10–20 per territory set-up (plus legal) | Per product, as demanded |
+
+### Parallel workstreams
+
+* **Critical path:** OA-25 → OA-06 → review → OA-01 → OA-07 → image (A14 refresh) → C.9.3 → C.9A.
+* **Can run in parallel with C.9.3:**
+  * D.2 native builds against the simulator (needs EAS and store accounts);
+  * the manual accessibility review (OA-28);
+  * payment provider selection (for D.1);
+  * counsel review of the website and pilot agreements (OA-15);
+  * the AI governance decisions (OA-16, OA-17).
+* **After C.9.3 acceptance, in parallel:** C.9A (Energy), D.1 (charging bench), D.3 (Transition). Each needs only its own owner decisions and a separate engineer or a time-sliced one.
+* **AI is not on the critical path.** C.10 follows a running Energy pilot, so that Copilot evaluation uses consenting real data.
+
+### Commercial opportunities (no prices; pricing is an owner decision, OA-18)
+
+| Opportunity | Product | Earliest | Evidence needed first |
+|---|---|---|---|
+| Asset-monitoring subscriptions for C&I and hotel PV owners | Energy | After C.9A | Pilot reports accepted by the pilot clients |
+| O&M company tooling (work orders, inspections, client reports) | Energy | After C.9A | One O&M partner using it for a month |
+| Charge point operator software (network, tariffs, disputes) | Operations | After D.1 | A bench test with a real charger and a payment sandbox |
+| Fleet charging management | Operations + Driver | After D.1/D.2 | A fleet pilot with vehicles' consent |
+| Institutional energy-transition MRV | Transition | After D.3 | An institutional agreement and an approved methodology |
+| Analytics add-on (Copilot) | Intelligence | After C.10 | Evaluation thresholds met; budget controls proven in staging |
+
+## Phase table (C.9.0, kept for reference)
 
 | Phase | Goal | Deliverables | Decisions | Professional requirements | Accounts | Costs | Acceptance criteria | Security gate | Commercial goal |
 |---|---|---|---|---|---|---|---|---|---|

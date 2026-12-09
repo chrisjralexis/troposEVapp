@@ -8,9 +8,19 @@
 |---|---|
 | Branch | `release/1.0` (draft consolidation PR #26 → `main`), version 1.0.0-rc.1 |
 | Based on | `71a0f07` (C.8 head, PR #25) |
-| Last completed | **C.9.1**: see `phase-c9.1-report.md` and `phase-c9.1-checkpoint.md` (C.9.0: `phase-c9-report.md`) |
+| Last completed | **C.9.2**: see `phase-c9.2-report.md` and `phase-c9.2-checkpoint.md` (C.9.1: `phase-c9.1-report.md`) |
 | Authoritative current status | [`docs/00-current-status.md`](../00-current-status.md) |
-| Next action | Gate B in the order of [79 §10](../79-release-manifest-and-consolidation.md): OA-32 (vulnerability decision), OA-01 (merge), OA-06/OA-25, OA-07 (tag), OA-24 (publish); then Gate C staging (OA-09 … OA-14, OA-33). See the [prioritised owner register](owner-action-register.md#prioritised-checklist-c91) |
+| Next action | A14: refresh the distroless digest when glibc deb13u6 is in it. Gate B in the order of [79 §12](../79-release-manifest-and-consolidation.md#12-exact-merge-and-release-sequence-c92-supersedes-10): OA-25 → OA-06 → review → OA-01 → OA-07 → OA-24. Then the [C.9.3 plan](c9.3-deployment-execution-plan.md) once Gate C accounts exist. See the [prioritised owner register](owner-action-register.md#prioritised-checklist-c92) |
+
+## Checkpoint C.9.2 (9 December 2026)
+
+| Step | Result | Commit |
+|---|---|---|
+| Baseline | C.9.1 head `7889433` verified (CI run 48299993588, 6/6 jobs) | — |
+| C.9.2.1/.2 Image and supply chain | Distroless runtime, `verify-image`, check-identity gate, exceptions and SBOM checks, promotion workflow | `5acc9ed` |
+| C.9.2.3/.4 Deployment and DR | CA secret, edge-mode validation, 0053 `schema_compat`, DR and rollback rehearsals | `791e01d` |
+| C.9.2.5–.8 Product, website, AI, performance | Website redesign; ADM-C92-01/02; REL-C92-03 drain; AI-C92-01/02; mixed load | `a86d10a` |
+| C.9.2.5/.7/.9 and deliverables | AI-C92-03; Driver native validation; report, evidence, plans, registers | final C.9.2 commit |
 
 ## Checkpoint C.9.1 (9 December 2026)
 

@@ -33,7 +33,7 @@ Production and commercial readiness are **not** declared. Both need the real-wor
 | 5 | Integration register and API guide | [82](../82-api-guide-and-integration-register.md) |
 | 6 | Security and disclosure report | [c8-security-disclosure-assurance](c8-security-disclosure-assurance.md) |
 | 7 | Intelligence architecture | [83](../83-tropos-intelligence.md) |
-| 8 | AI gateway and budget evidence | [83 §4](../83-tropos-intelligence.md#4-controls-built-in-c8-extended-in-c90), `services/core-api/test/c8-intelligence.test.ts` |
+| 8 | AI gateway and budget evidence | [83 §4](../83-tropos-intelligence.md#4-controls-built-in-c8-extended-in-c90c92), `services/core-api/test/c8-intelligence.test.ts` |
 | 9 | AI governance framework | [84](../84-ai-governance.md) |
 | 10 | Copilot specification and demonstration | [85](../85-energy-copilot.md), `POST /v1/energy/sites/{id}/copilot` (mock) |
 | 11 | UAV and digital-twin roadmap | [86](../86-uav-and-digital-twin-roadmap.md) |

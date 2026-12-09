@@ -195,7 +195,7 @@ export function createGateway(d: GatewayDeps) {
       const ok = await admit(q, f.product, r.tenantId, false);
       if ('refused' in ok) return ok;
       if (!(await currentPrice(q, ai.name, ai.model))) return { refused: 'no_price' as const, detail: `no current price is recorded for ${ai.name}/${ai.model}; a platform administrator must enter one` };
-      // C.9.2.7 (AI-10): the per-organisation rate limit also applies BEFORE token counting, so a refused organisation
+      // C.9.2.7 (AI-C92-02): the per-organisation rate limit also applies BEFORE token counting, so a refused organisation
       // cannot keep calling the provider's counting endpoint (its own rate limits). Re-checked under lock below.
       const recent = Number((await q.query<{ n: number }>(`SELECT count(*)::int n FROM ai_usage WHERE tenant_id IS NOT DISTINCT FROM $1 AND created_at > $2`, [r.tenantId, new Date(d.now().getTime() - 60_000).toISOString()])).rows[0]!.n);
       if (recent >= d.cfg.AI_RATE_PER_TENANT_MIN) return { refused: 'rate_limited' as const, detail: `at most ${d.cfg.AI_RATE_PER_TENANT_MIN} AI requests per minute for this organisation` };
@@ -280,6 +280,13 @@ export function createGateway(d: GatewayDeps) {
       return { status: 'failed', reason: 'timeout', detail: 'the AI request did not complete and its outcome is unknown; the reserved amount stays counted until an administrator resolves it', usageId: res.id };
     } finally { if (timer) clearTimeout(timer); }
 
+    // C.9.2.7 (AI-C92-03): in-flight revocation. The emergency switch or the organisation's entitlement may have been
+    // withdrawn while the provider was working. The cost is real and is settled as usual, but the answer is withheld and
+    // never cached: nothing is released after access was withdrawn. Checked before the overrun breaker, so a breaker
+    // tripped by THIS request does not withhold the answer it has already paid for.
+    const still = await d.db.sys((q) => admit(q, f.product, r.tenantId, false));
+    const withdrawn = 'refused' in still ? still : null;
+
     // ── Validate, then settle the actual cost ──
     // C.9.0 (AI-03): settle what the provider actually reports, never a capped figure. Usage above the reservation is
     // recorded as it is and alerted, so budgets reflect real spend.
@@ -300,14 +307,18 @@ export function createGateway(d: GatewayDeps) {
         const refs = new Set(evidence.map((e) => e.ref));
         const bad = v.data.findings.flatMap((x) => x.evidence).filter((x) => !refs.has(x));
         if (bad.length) why = 'the answer cited evidence it was not given';
-        // C.9.2.7 (AI-09): a citation must SUPPORT the claim. Every figure an observation states must be a value of the
+        // C.9.2.7 (AI-C92-01): a citation must SUPPORT the claim. Every figure an observation states must be a value of the
         // evidence it cites (at the precision written); otherwise a model could cite a real indicator and invent a number.
         else if (v.data.findings.some((x) => x.kind === 'observation' && unsupportedFigures(x.statement, evidence.filter((e) => x.evidence.includes(e.ref))).length))
           why = 'an observation states a figure its cited evidence does not contain';
         else parsed = v.data;
       }
     } catch { why = 'the answer was not valid JSON'; }
-    const cost = await settle('settled', parsed ? 'ok' : 'invalid_output', { inTok, outTok });
+    const cost = await settle('settled', withdrawn ? 'withheld' : parsed ? 'ok' : 'invalid_output', { inTok, outTok });
+    if (withdrawn) {
+      d.log.info('ai answer withheld: access withdrawn in flight', { usageId: res.id, reason: withdrawn.refused });
+      return { status: 'unavailable', reason: withdrawn.refused, detail: `${withdrawn.detail}; the change happened while this request was in progress, so its answer was withheld (its cost is recorded)` };
+    }
     if (!parsed) return { status: 'failed', reason: 'invalid_output', detail: why, usageId: res.id };
     cache.set(cacheKey, { at: d.now().getTime(), output: parsed });
     if (cache.size > 500) cache.delete(cache.keys().next().value!);

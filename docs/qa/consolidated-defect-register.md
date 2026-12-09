@@ -83,12 +83,38 @@ classified: deferred until scale, Expo upgrade, by design, and blocked on accoun
 | RB-01 | High (operability) | `/readyz` required an exact schema match, so the documented rollback (previous image after an additive migration) was kept out of service | **Fixed** (`664c43a`) | `c91-readiness-rollback.test.ts`; rehearsal §7 |
 | CI-04 | Medium (CI) | Production profile smoke had no S3 credentials after DEP-04 (PostgreSQL CI job failed on `6b6d5d2`) | **Fixed** (`664c43a`) | CI PostgreSQL job |
 | A11Y-C91-01 | Medium | Energy dropped keyboard focus to the page body when opening a site or returning (WCAG 2.4.3) | **Fixed** (C.9.1 accessibility commit) | e2e `c91-keyboard-journeys.spec.ts` |
-| SEC-C91-01 | High (release gate) | 9 HIGH/CRITICAL Debian 12 OS findings with no fixed version block the release dry run | **Awaiting REAP decision** ([proposal](../security/c9.1-vulnerability-exception-proposal.md)) | CI report-only scan |
-| REL-C91-02 | Low | Runtime image contains Driver (mobile) workspace dependencies | Open (with base-image change) | Trivy file list |
+| SEC-C91-01 | High (release gate) | 9 HIGH/CRITICAL Debian 12 OS findings with no fixed version block the release dry run | **Resolved in C.9.2** by option B (distroless Debian 13): none of the 9 packages is in the image; **no exception approved or needed** | [C.9.2 image evidence](c9.2-runtime-image-and-release-evidence.md) |
+| REL-C91-02 | Low | Runtime image contains Driver (mobile) workspace dependencies | **Fixed in C.9.2**: only the server's 27-package closure is copied | `verify-image.mjs` forbidden-package check; SBOM accuracy check |
 | C91-REG-01 | Low | Energy site validation accepts Grenada coordinates and parishes only | Open (regional expansion, [47](../47-caribbean-expansion.md)) | — |
-| C91-DEP-06 | Medium | Other containers on the shared `dokploy-network` can reach the web servers directly (bypassing Traefik) and forge `X-Forwarded-For`, which affects per-IP rate limits | Open: the API is on the private `backend` network only; run Tropos on a dedicated Dokploy host (no other projects) and verify during staging acceptance | — |
+| C91-DEP-06 | Medium | Other containers on the shared `dokploy-network` can reach the web servers directly (bypassing Traefik) and forge `X-Forwarded-For`, which affects per-IP rate limits | **Mitigated by design in C.9.2:** a dedicated host is a C.9.3 entry criterion (OA-33); the edge mode and hop count are validated together (`tropos.edge` label). To verify on staging (C.9.3 step 10) | `check-deploy.test.mjs` (edge-mode cases) |
 | C91-DB-01 | Low | Separate owner and request roles may not be creatable on some managed PostgreSQL plans | Open: `db-tls-assurance.mjs` reports the role checks; choose a plan that allows it (OA-11) | CI role checks |
 | C91-DRV-02 | Low | Driver sign-in uses a custom URL scheme for PKCE; app links or universal links are stronger | Open (before public store release) | — |
+
+## C.9.2 defects and findings (release hardening)
+
+Review of the open C.9.1 items:
+* **SEC-C91-01** is resolved and **REL-C91-02** is fixed.
+* **RB-01** gained an explicit compatibility policy (below).
+* **C91-DEP-06** is mitigated by design.
+* **C91-REG-01**, **C91-DB-01** and **C91-DRV-02** are unchanged and correctly classified.
+
+| ID | Severity | Summary | Status | Regression evidence |
+|---|---|---|---|---|
+| RB-01 policy | High (operability) | C.9.1 readiness accepted **any** newer schema, so an incompatible migration would still pass readiness after a rollback | **Fixed**: migration 0053 `schema_compat`. A newer schema is accepted only if every newer migration declares the build compatible; otherwise 503 with `blocking`. There is no bypass | `c92-schema-compat.test.ts`, `c91-readiness-rollback.test.ts`; rollback rehearsal |
+| REL-C92-01 | High (release) | The publication workflow rebuilt the image after approval, so the published image was not the one tested | **Fixed**: promotion of the saved candidate, compared by image ID and SHA-256 | Workflow (inactive); [79 §11](../79-release-manifest-and-consolidation.md) |
+| REL-C92-02 | Medium (release) | The CI-check gate matched check names only: a lookalike workflow, a fork or an older attempt could satisfy it | **Fixed**: workflow id and path, repository, SHA, newest run and attempt, each job present once | `release-checks.test.mjs` (4); real run 48299993588 |
+| REL-C92-03 | Medium | SIGTERM closed the database pool under in-flight requests, which failed with 500 | **Fixed**: graceful drain; `stop_grace_period: 20s` | `c92-graceful-drain.test.ts` (3); rerun under load: 0 × 500 |
+| REL-C92-04 | Low (to investigate) | 65 responses with 401 during an API restart under load (run 1) | **Open**: reproduce on staging (A16) | [performance §2](c9.2-performance-results.md) |
+| DEP-C92-01 | Medium | Managed PostgreSQL CA had no delivery mechanism in the compose files | **Fixed**: compose secret `pg_ca` from `PG_CA_CERT` at `/run/secrets/pg-ca.crt`; an empty value fails start | `check-deploy.test.mjs`; TLS rehearsal (wrong CA refused) |
+| DEP-C92-02 | Medium (docs) | Docs 90 and 93 disagreed on Cloudflare proxied versus DNS-only for staging | **Fixed**: DNS-only for staging, proxied with an overlay and 3 hops for production; validated by label | `check-deploy.test.mjs` |
+| ADM-C92-01 | Medium | Concurrent suspensions all succeeded (duplicate audit events and session revocations); an erased account could be suspended | **Fixed**: row lock, 409 | `c92-admin-concurrency.test.ts` |
+| ADM-C92-02 | Low | Concurrent revocation of a support grant recorded more than one revocation | **Fixed**: guarded update; only the winner audits | `c92-admin-concurrency.test.ts` |
+| AI-C92-01 | Medium | A model could cite a real indicator but state an invented figure | **Fixed**: `unsupportedFigures` validation (`invalid_output`, cost recorded) | `c91-ai-assurance.test.ts`, `c8-intelligence.test.ts` |
+| AI-C92-02 | Low | The per-organisation rate limit was applied after token counting, which is a provider call | **Fixed**: rate limit in the preflight | `c91-ai-assurance.test.ts` |
+| AI-C92-03 | Medium | An answer was returned and cached even if the emergency switch or entitlement was withdrawn while the call was in flight | **Fixed**: post-call re-check; the answer is withheld, the cost settled, nothing cached | `c91-ai-assurance.test.ts` (2) |
+| SEC-C92-01 | High (release gate) | CVE-2026-136270 in glibc (distroless base) | **Fix available upstream** (deb13u6, 2026-12-08). Refresh the base digest (A14). **No exception** | Dry run blocks, as designed |
+| CI-C92-01 | Medium (CI) | After the distroless change (`5acc9ed`), both CI container jobs failed: their non-root check ran `id -u` inside the container, and the image has no such tool. CI runs for `5acc9ed`, `791e01d` and `a86d10a` were red on those two jobs. This was noticed late, at the end of the phase | **Fixed**: the check uses `node -e process.getuid()`. The image was not changed | CI container jobs on the final commit |
+| DRV-C92-01 | Low | Release-mode native configuration still contains placeholder API hosts and the App Store id | **Open (owner inputs)**: `validate-native-config.mjs --release` fails until they are supplied | `native-config.test.ts` |
 
 ## C.3 defects (detail in `phase-c3-defects.md`)
 
@@ -187,7 +213,8 @@ C.4 additions (detail in `phase-c4-transition-report.md` §11):
 | POLICY-01 / C2-POL-01 | After a trial ends, should new registrations be refused (and with what grace)? | Allowed; the daily job alerts REAP. No automatic suspension; active sessions untouched |
 | POLICY-02 (new) | Before REAP records a subscription, may an organisation add people beyond its first administrator? | **Refused** in enforce mode (first administrator allowed). Matches sites and assets, which already need a subscription. Change in `decideEntitlement` if the owner prefers otherwise |
 | WORKFLOW-01 | Restricted nameplate registration for planned Energy sites | Planned-site equipment guard kept |
-| C2-WF-02 | Host agreement and share provisioning as a customer workflow | Not implemented; statements are read and exported only |
+| C2-WF-02 / DEC-C92-01 | Host agreement and share provisioning as a customer workflow. **C.9.2:** first decide the revenue-share basis (gross or net of fees, refunds and disputes), the settlement period, disputed sessions and tax | Not implemented; statements are read and exported only |
+| DEC-C92-02 | Transition fiscal-year periods and the retirement of used systems: methodology and revision-policy approval (with OA-22) | Calendar periods; only unused systems can be removed |
 | Commercial | Transition catalogue entry, prices, contract terms | Not invented. Catalogue has `gov_reporting` (Operations) only; Transition has no sellable plan entry yet |
 
 ## Workflow gaps and limits (carried)

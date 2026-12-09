@@ -136,7 +136,7 @@ jobs:
       - name: Start database, migrations, API, worker, Operations, Energy and the mock IdP
         run: $COMPOSE up -d db idp migrate api worker operations energy
       - name: Containers run as a non-root user
-        run: test "$($COMPOSE exec -T api id -u)" = "10001"
+        run: test "$($COMPOSE exec -T api node -e "process.stdout.write(String(process.getuid()))")" = "10001"
       - name: Bootstrap the first admin and run the container smoke test
         run: |
           for i in $(seq 1 60); do curl -sf http://127.0.0.1:4000/readyz >/dev/null && break; sleep 2; done
@@ -167,7 +167,7 @@ jobs:
         run: $COMPOSE up -d db idp migrate api worker operations energy transition
       - name: Transition container runs as a non-root user and reports healthy
         run: |
-          test "$($COMPOSE exec -T transition id -u)" = "10001"
+          test "$($COMPOSE exec -T transition node -e "process.stdout.write(String(process.getuid()))")" = "10001"
           for i in $(seq 1 30); do curl -sf http://127.0.0.1:5176/healthz && break; sleep 2; done
       - name: Bootstrap the first admin and run the container smoke test (Transition phase)
         run: |

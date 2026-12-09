@@ -172,3 +172,65 @@ Recommendations (owner decision OA-03; **visibility is not changed by this phase
 8. **OA-02:** close the superseded PRs #1–#25. Their branches are kept.
 9. Staging (Gate C) deploys only that digest ([93](93-infrastructure-schedule-and-budget.md) §6).
 
+
+> **Superseded by §12 (C.9.2).** The sequence above is kept for the record. Its step 2 no longer applies: the runtime image was rebuilt on a distroless base (option B), and no exception is proposed. Its steps 3–4 are reordered, so that protection is in place **before** the merge.
+
+## 11. C.9.2 promotion model, retention and recovery
+
+**Promotion, not rebuild.** The workflow (still `deploy/publish-image-workflow.example.yml`, inactive) has three jobs:
+
+1. **verify** checks:
+   * the annotated tag and its commit;
+   * the required CI checks for that exact commit, using `scripts/release-checks.mjs`: workflow id and path, this repository rather than a fork, the newest run and attempt, and every required job present once with `success`.
+2. **candidate** builds the image **once**, then:
+   * verifies it (`scripts/verify-image.mjs`), scans it, and checks that the SBOM is accurate;
+   * smoke-tests and rehearses it;
+   * saves it with `docker save`, recording the image ID and the archive's SHA-256.
+3. **publish** runs in the `release` environment, after approval. It:
+   * loads the archive and refuses if the image ID or hash differs;
+   * re-resolves the tag;
+   * re-checks the exceptions (`scripts/check-exceptions.mjs`);
+   * treats any registry error other than `manifest unknown` as a refusal;
+   * pushes the image, pulls it back by digest, compares the image ID and attests provenance.
+
+**One concurrency group** serialises all publications, and none is cancelled. Detail and evidence: [c9.2 release evidence](qa/c9.2-runtime-image-and-release-evidence.md).
+
+**Retention.**
+
+| Item | Where | How long |
+|---|---|---|
+| Workflow evidence: scan, SBOMs, verification, smoke, record, uploaded `if: always()` | Actions artefact | 90 days |
+| Release record, both SBOMs, scan summary | Attached by REAP to the GitHub Release (a manual step in the sequence) | Life of the release |
+| Image | GHCR, private, by digest | Never deleted while any environment may roll back to it; at least the current and previous two releases |
+| Provenance attestation | GitHub attestations | With the image |
+
+**Recovery from a failed or partial publication.**
+
+| Failure | State | Recovery |
+|---|---|---|
+| verify or candidate fails | Nothing pushed | Fix the cause on a new commit and tag; tags are never moved |
+| The push succeeds but the pull-back or attestation fails | A digest exists without an attestation | Do **not** deploy it. Re-run only `publish`: it finds the tag present and refuses to overwrite. REAP then either attests that digest by hand, from the same run's evidence, or deletes the package version and re-runs. Record the decision |
+| The registry is unavailable | Refused (fails closed) | Re-run later; the candidate archive is still within its retention |
+| An exception expires between candidate and publish | `publish` refuses | Renew the exception with REAP approval, or rebuild on a patched base |
+| A wrong image is published | Digest exists | Never re-tag. Publish a new patch version; staging pins digests, so nothing moves on its own |
+
+## 12. Exact merge and release sequence (C.9.2; supersedes §10)
+
+Each step needs REAP's explicit approval. **None has been taken.**
+
+1. REAP names the commit on PR #26 to release. CI must be green for that exact commit on all six jobs (`node scripts/release-checks.mjs select …` then `verify …`).
+2. **OA-25:** approve CODEOWNERS with named reviewers, and commit it to `release/1.0`. CI must be re-run and green.
+3. **OA-06:** apply branch protection to `main`:
+   * the six required checks (§5);
+   * at least one CODEOWNERS approval;
+   * dismissal of stale approvals;
+   * no force-push;
+   * linear history **off**, so the merge commit is allowed.
+4. **Review:** a named reviewer approves PR #26 at that commit. Protection now enforces the checks and the review.
+5. **OA-01:** merge PR #26 into `main` with a merge commit. The merge commit's own CI must be green (`release-checks` against the merge SHA).
+6. **OA-07:** create the annotated tag `v1.0.0-rc.1` on the merge commit (signed, if adopted).
+7. **OA-24:** move the workflow into `.github/workflows/` and create the `release` environment with reviewers. Run the workflow with `dry_run=true`, then review the scan, SBOMs and record.
+   * Before this run, refresh `RUNTIME_IMAGE` to a distroless digest that contains glibc `2.41-12+deb13u6` (see the [vulnerability register](qa/c9.2-runtime-image-and-release-evidence.md#2-vulnerability-register-release-image)). Otherwise the dry run blocks, as it should.
+8. Run the workflow with `dry_run=false`. Record the digest, and attach the evidence to the GitHub Release (§11). The GHCR package stays **private**.
+9. **OA-02:** close the superseded PRs #1–#25. Their branches are kept.
+10. Staging (C.9.3) deploys only that digest ([C.9.3 plan](qa/c9.3-deployment-execution-plan.md)).

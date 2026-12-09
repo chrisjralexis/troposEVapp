@@ -52,7 +52,7 @@ describe('AI-07: no external call (not even token counting) before the emergency
     expect(await ask()).toMatchObject({ status: 'unavailable', reason: 'no_price' });
     expect(x.calls).toEqual({ count: 0, complete: 0 });
   });
-  it('C.9.2 (AI-10): an organisation over its rate limit is refused before token counting', async () => {
+  it('C.9.2 (AI-C92-02): an organisation over its rate limit is refused before token counting', async () => {
     const x = external(); h.deps.aiProvider = x.p;
     const before = h.deps.cfg.AI_RATE_PER_TENANT_MIN;
     (h.deps.cfg as { AI_RATE_PER_TENANT_MIN: number }).AI_RATE_PER_TENANT_MIN = 0; // a limit already reached
@@ -117,6 +117,34 @@ describe('AI-09: the data rule covers the whole request, not only the evidence',
   });
 });
 
+describe('C.9.2 (AI-C92-03): access withdrawn while a request is in flight', () => {
+  /** A provider that switches AI off (or removes the entitlement) while it is "working", then answers normally. */
+  const withdrawing = (withdraw: () => Promise<unknown>) => {
+    const m = createMockProvider();
+    return external({ async complete(r, s) { await withdraw(); return m.complete(r, s); } });
+  };
+  it('emergency switch thrown mid-call: the answer is withheld, its cost recorded, nothing cached', async () => {
+    const x = withdrawing(() => emergency(true)); h.deps.aiProvider = x.p;
+    const q = { question: 'withheld question' };
+    expect(await ask(q)).toMatchObject({ status: 'unavailable', reason: 'emergency_off', detail: expect.stringMatching(/withheld/) });
+    await emergency(false);
+    const rows = await sys(`SELECT state, cost_micros FROM ai_usage WHERE outcome='withheld'`);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].state).toBe('settled');
+    expect(Number(rows[0].cost_micros)).toBeGreaterThan(0);
+    // Not cached: the same question goes to the provider again rather than replaying the withheld answer.
+    const again = external(); h.deps.aiProvider = again.p;
+    expect(await ask(q)).toMatchObject({ status: 'ok', cached: false });
+    expect(again.calls.complete).toBe(1);
+  });
+  it('entitlement removed mid-call: the answer is withheld', async () => {
+    const [b] = await sys(`SELECT id FROM ai_budgets WHERE scope='tenant' AND tenant_id='ten_harbour'`);
+    const x = withdrawing(() => h.req('POST', `/v1/platform/ai/budgets/${b.id}/remove`, { as: U.admin, body: { reason: 'C.9.2 in-flight test' } })); h.deps.aiProvider = x.p;
+    expect(await ask()).toMatchObject({ status: 'unavailable', reason: 'not_entitled' });
+    expect((await h.req('POST', '/v1/platform/ai/budgets', { as: U.admin, body: { scope: 'tenant', product: 'energy', tenantId: 'ten_harbour', monthlyLimitUsd: 5 } })).status).toBe(200);
+  });
+});
+
 describe('AI-08: cost-overrun circuit breaker', () => {
   it('a paid request that costs more than its reservation is billed in full and switches AI off (audited)', async () => {
     const m = createMockProvider();
@@ -142,7 +170,7 @@ describe('AI-08: cost-overrun circuit breaker', () => {
   });
 });
 
-// C.9.2.7 (AI-09): a citation must support the figure it is attached to.
+// C.9.2.7 (AI-C92-01): a citation must support the figure it is attached to.
 describe('C.9.2 output evidence validation: cited figures must match the evidence', () => {
   const gen = { ref: 'kpi:generation', label: 'Generation (30 d)', value: 23639.1, unit: 'kWh', quality: 'synthetic' };
   const pr = { ref: 'kpi:pr', label: 'Performance ratio', value: 0.8, unit: null, quality: 'calculated' };

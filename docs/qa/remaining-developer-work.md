@@ -22,10 +22,13 @@ Work a professional team still needs to do before controlled production, with in
 | A5 | Trial-expiry and pre-subscription seat policy (POLICY-01/02) | Decision pending | Owner decision; then about 1 day to apply in `decideEntitlement`, plus tests | 1–2 after the decision |
 | A6 | Hosting, staging and production | Partial: Docker image and two container smokes in CI; **C.7.6** staging setup guide (`78-staging-setup-guide.md`), Caddy and Dokploy notes, local disposable rehearsal | Provision staging (REAP accounts), run the guide end to end, backup drill in the target environment | 6–10 |
 | A7 | Security review and penetration test | Partial: internal reviews, RLS tests, secret scanning | Independent penetration test; fix findings | 5–10, plus vendor |
-| A8 | Native apps (Driver) | Partial: web export tested at 5 widths and with Pixel 7 emulation; EAS configuration checked; **no device testing** | Review against the Expo v57 docs; Apple and Google developer accounts, signing, store listings; an iOS development profile (the current one targets the Android emulator); real-device tests of camera QR, push, secure storage, map WebView and deep links (C.3 report §7) | 8–12 |
-| A10 | Image publication (C9-DEP-04) | **C.9.1:** workflow pinned (SHAs and scanner digest), CI-check and tag verification, dry run rehearsed; inactive | Owner approval (OA-24) and the vulnerability decision (OA-32); first dry run on the tag | 0.5 |
-| A12 | Smaller runtime image (SEC-C91-01 option B, REL-C91-02) | 9 unfixed Debian OS findings; Driver dependencies in the image | Distroless or slim base, server-only production dependencies; re-run smoke, rehearsal and dry run | 2–3 |
-| A13 | Staging acceptance on the real VM | **C.9.1:** full local rehearsal ([evidence](c9.1-deployment-rehearsal.md)) | Run the same checks against staging; re-measure capacity; rollback by digest | 1–2 after Gate C |
+| A8 | Native apps (Driver) | Partial: web export tested at 5 widths and with Pixel 7 emulation; EAS configuration checked; **C.9.2:** Android and iOS prebuild clean, static native-config validator with a `--release` mode; **no device testing** | Review against the Expo v57 docs; Apple and Google developer accounts, signing, store listings; an iOS development profile (the current one targets the Android emulator); real-device tests of camera QR, push, secure storage, map WebView and deep links (C.3 report §7) | 8–12 |
+| A10 | Image publication (C9-DEP-04) | **C.9.2:** promotion model: built once, verified, scanned, SBOM-checked, smoke-tested and rehearsed, then the same archive is published after approval. Check identity is verified (workflow id, repository, SHA, attempt). Inactive | Owner approval (OA-24); refresh the distroless digest (A14); first dry run on the tag | 0.5 |
+| A12 | Smaller runtime image (SEC-C91-01 option B, REL-C91-02) | **Done in C.9.2:** distroless Debian 13, server-only closure of 27 packages, 1.05 GB → 320 MB, 9 → 1 HIGH ([evidence](c9.2-runtime-image-and-release-evidence.md)) | — | — |
+| A14 | Refresh the runtime base digest for glibc deb13u6 (CVE-2026-136270) | Fixed upstream 2026-12-08; distroless not yet rebuilt on 9 Dec | Update `RUNTIME_IMAGE` digest when published; dry run must show 0 HIGH/CRITICAL | 0.25 |
+| A15 | Two API replicas with a rolling update (C.9.2 performance §4) | One replica: about 12 s of refused connections per restart (no 500s since REL-C92-03) | Second replica in compose, health-checked rolling update in Dokploy, re-run the restart test (target 0 failed requests) | 1–2 |
+| A16 | REL-C92-04: 65 responses with 401 while the API restarted under load | Observed once (run 1); cause not established | Reproduce on staging with request logging; a valid token must never be refused while the API is up | 0.5–1 |
+| A13 | Staging acceptance on the real VM | **C.9.1:** full local rehearsal ([evidence](c9.1-deployment-rehearsal.md)); **C.9.2:** CA as a secret, edge-mode consistency, coordinated DR rehearsal, schema-compatibility policy ([evidence](c9.2-deployment-and-recovery-evidence.md)); execution plan [C.9.3](c9.3-deployment-execution-plan.md) | Run the same checks against staging; re-measure capacity; rollback by digest | 1–2 after Gate C |
 | A11 | Manual accessibility review (C9-A11Y-01) | Automated sweep at 9 widths, 0 findings; **C.9.1** keyboard task journeys (A11Y-C91-01 fixed) and a manual script ([package](c9.1-accessibility-test-package.md)) | Screen-reader and keyboard walkthrough of pilot screens; fix findings | 3–5, plus reviewer |
 | A9 | Identity-provider e-mail claims | Core requires the invited, verified e-mail at acceptance (C.3 INV-02) | Confirm the chosen IdP sends `email` and `email_verified` (or issues only verified addresses) | 0.5 (part of A1) |
 
@@ -33,7 +36,7 @@ Work a professional team still needs to do before controlled production, with in
 
 | # | Item | Today | Estimate |
 |---|---|---|---|
-| B1 | Host agreement and revenue-share onboarding (C2-WF-02) | Not built (statements exist) | 4–6 |
+| B1 | Host agreement and revenue-share onboarding (C2-WF-02) | Not built (statements exist). **C.9.2: needs a policy decision first** (DEC-C92-01: basis, period, disputes, tax) | 4–6 after the decision |
 | B2 | Planned-site nameplate registration (WORKFLOW-01) | Decision pending; guard kept | 2–3 after the decision |
 | B3 | Transition commercial catalogue entry | Not in catalogue (owner decision; no prices) | 1–2 after the decision |
 | B4 | Live public data: NASA POWER, Open Charge Map | Blocked: hosts unreachable, no OCM key; adapters fixture-tested | 3–5 once reachable, plus licence reviews |
@@ -50,13 +53,13 @@ Work a professional team still needs to do before controlled production, with in
 | B15 | Retiring a used electricity system (Transition) | Not built: only unused systems can be removed | 1–2 |
 | B16 | Cross-product reporting: approved disclosure policy, revision policy, more indicators, Energy-app consent screen | Tested slice, disabled (C.6.0, C.6.3); see docs/75 | 2–4 software after the decisions |
 | B18 | Energy integrations beyond Huawei and CSV: SolarEdge, Victron, Fronius/SunSpec live; Solis, Sungrow, Growatt, Sigenergy | Specification-reviewed, simulated or planned (C.9.0 register §3) | 5–10 per brand after documentation and an account |
-| B19 | AI: per-model settlement and approved fallbacks (C9-AI-01); evaluation set for the Copilot | Single model, no fallback | 3–5 |
+| B19 | AI: per-model settlement and approved fallbacks (C9-AI-01); evaluation set for the Copilot | Single model, no fallback. C.9.2 added evidence-figure validation, rate preflight and in-flight revocation | 3–5 |
 | B20 | Indexes for fleet vehicles and AI usage at larger scale (C9-PERF-01) | Sequential scans, fast at tier X | 0.5 when needed |
 | B17 | Resumed OCPP transaction after a communications gap (DEC-C5-02) | Interrupted until the transaction ends | 1–2 after the decision |
 
 ## C · Programme phases
 
-C.5 to C.9.0 are complete (see `development-progress.md`). The order of the remaining work, with its dependencies, is in the [roadmap](../89-roadmap-c9-to-e.md#dependency-graph-c90).
+C.5 to C.9.2 are complete (see `development-progress.md`). The order of the remaining work, with its dependencies, is in the [roadmap](../89-roadmap-c9-to-e.md#dependency-graph-c90).
 
 ## Totals (C.9.0)
 
@@ -68,11 +71,26 @@ C.5 to C.9.0 are complete (see `development-progress.md`). The order of the rema
 
 These are planning ranges, not quotes. Most of the elapsed time will be owner and vendor lead time, not engineering.
 
+## Totals and split (C.9.2)
+
+**Shared** work serves every product: Core, deployment, identity, e-mail, security, release. **Product-specific** work serves one product.
+
+| Group | Shared (engineer-days) | Product-specific (engineer-days) |
+|---|---|---|
+| A, required before controlled production | **About 22–41:**<br>• A1 identity 3–5<br>• A4 e-mail 1–3<br>• A6/A13 hosting and acceptance 7–12<br>• A7 penetration-test fixes 5–10<br>• A10/A14 release 0.75<br>• A15 replicas 1–2<br>• A16 0.5–1<br>• A11 accessibility 3–5<br>• A5 policy 1–2 | **About 28–47:**<br>• A2 payments 10–15 (Operations/Driver)<br>• A3 chargers 10–20 (Operations)<br>• A8 native apps 8–12 (Driver) |
+| B, product completion | **About 4–7:**<br>• B16 cross-product reporting 2–4<br>• B20 indexes 0.5<br>• B19 AI part, shared gateway 1–2 | **About 28–48**, plus 5–10 per extra energy brand and 10+ per OEM programme:<br>• Energy: B18 per brand 5–10; B2 2–3<br>• Operations: B1 4–6; B17 1–2<br>• Driver: B7 6–10; B8 0.5; B5 per OEM 10+<br>• Transition: B12 2–4; B13 3–5; B15 1–2; B3 1–2<br>• Intelligence: B19 Copilot evaluation 2–3 |
+
+The critical path to the **first live Energy pilot** needs only:
+* the shared A items for staging (A1, A4, A6/A13, A10/A14);
+* Energy start-up work ([91](../91-pilot-packages.md)).
+
+That is about **15–30 engineer-days**: 12–21 shared, plus the Energy start-up. The product-specific Operations and Driver items (payments, chargers, native) can run **in parallel** after staging acceptance.
+
 ## D · Technical debt (known)
 
 | Item | Note |
 |---|---|
 | Operations views are design ports with inline styles | Kept on purpose (design fidelity). A shared token layer exists for Energy and Transition; Operations adoption would be incremental |
 | `services/core-api/src/modules/*` route modules are large | Split by sub-domain when next touched; routes are covered by the OpenAPI contract test |
-| Three moderate dependency advisories (C9-SEC-01) | **Reviewed in C.6.5, unchanged in C.9.0**: a single `minimatch` 10.2.6 chain under `@expo/fingerprint` (Expo build tooling, not shipped in any server or app bundle; patterns come from project config). npm's only fix is a semver-major Expo change. Re-check on the next Expo upgrade |
+| Three moderate dependency advisories (C9-SEC-01) | **Reviewed in C.6.5, unchanged in C.9.0 and C.9.2** (Expo 57.0.34 still pins it): a single `minimatch` 10.2.6 chain under `@expo/fingerprint` (Expo build tooling, not shipped in any server or app bundle; patterns come from project config). npm's only fix is a semver-major Expo change. Re-check on the next Expo upgrade |
 | Entitlement enforcement defaults to report mode outside production | Intended; staging should run `ENTITLEMENT_MODE=enforce` for acceptance |

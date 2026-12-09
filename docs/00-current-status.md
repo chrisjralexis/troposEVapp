@@ -2,7 +2,7 @@
 
 **This is the one place that states where the ecosystem stands.** Phase reports and older readiness documents record history; where they disagree with this page, this page wins.
 
-**Last updated:** Phase C.9.1, 9 December 2026 ([report](qa/phase-c9.1-report.md)).
+**Last updated:** Phase C.9.2, 9 December 2026 ([report](qa/phase-c9.2-report.md)).
 **Branch:** `release/1.0`, version **1.0.0-rc.1** (release candidate). Draft consolidation PR **#26** targets `main` and contains every phase. The earlier stacked PRs (#1–#25) end at C.8. **Nothing is merged into `main`, tagged, published or deployed**: those steps wait for the owner ([owner action register](qa/owner-action-register.md)).
 
 **Which code a demonstration is running:** `npm run demo` prints the git revision. The API reports it at `http://localhost:4000/v1/meta` as `"build"`. Compare it with `git log -1 --format=%h` on the branch you expect.
@@ -17,8 +17,29 @@
 | **Tropos Driver** (Expo; web build tested) | Charging journeys, wallet, map, garage, notifications, interruption messaging | Payments, OEM telematics | Native device testing and store builds; per-person analytics, home charging |
 | **Tropos Transition** | Submissions with validation; review, approval and publication by different people; MRV indicators with a verification matrix; NDC tracker; regional comparison; jurisdiction onboarding; institutional invitations **with an identity provider for brand-new users, renewal and e-mail (C.7.2–C.7.3)**; commercial contributions (disabled by default) | Synthetic demonstration jurisdictions only | Fiscal-year periods; retiring a used electricity system |
 | **Tropos Intelligence** | AI gateway: budgets, reservations, alerts, emergency switch, metadata-only metering; **C.9.0 fixes AI-01–AI-06**; **Anthropic adapter (off)** tested against a mock server | In-process mock model (demo only) | Any approved external AI use (OA-16, OA-17, OA-31); per-model settlement for fallbacks |
-| **Corporate website** | Static 11-page site with honest status labels (C.9.0) | — | Publication (built `noindex`; OA-26) |
+| **Corporate website** | **Redesigned in C.9.2:** 11 pages (homepage, 5 products, 7 industry solutions, about, pilot, contact, privacy), real screenshots of the synthetic demonstration with recorded provenance, self-hosted typeface, honest status labels ([preview](qa/c9.2-website-preview.md)) | — | Publication (built `noindex`, no enquiries, no live links; OA-26) |
 | **Cross-product reporting** | Consent, aggregation with disclosure control (C.6.0; revisions frozen by default, consent revalidation and response metadata controls in C.7.1), review, interfaces (C.6.3, Energy C.7.4) | **Disabled by default; production refuses it** | An approved disclosure policy; a revision policy; legal agreements |
+
+## C.9.2 in one paragraph
+
+* **Release candidate, approval-ready:**
+  * the runtime image is **distroless** (1.05 GB → 320 MB, server-only dependencies, digest-pinned);
+  * the nine OS findings that needed an exception decision are **gone**, so OA-32 is superseded and **no exception was approved**;
+  * one HIGH (glibc) remains, with an upstream fix: the base-digest refresh is engineering task A14;
+  * publication now **promotes the tested image**;
+  * the release gate verifies the exact workflow, repository, commit and attempt.
+* **Deployment:**
+  * the managed-database CA is delivered as a secret;
+  * Cloudflare and proxy trust are validated together;
+  * a schema-compatibility policy (migration 0053) replaces "any newer schema is fine";
+  * graceful drain removes 500s on restart;
+  * a coordinated DR rehearsal (database + objects + configuration) restored a destroyed stack, with every hash and the audit chain verified.
+* **Product:**
+  * admin concurrency fixes;
+  * Driver native-configuration validation;
+  * three AI controls (evidence figures, rate preflight, in-flight revocation).
+* **Website:** rebuilt around real synthetic-demo screenshots.
+* **Next:** Gate B in the [79 §12](79-release-manifest-and-consolidation.md#12-exact-merge-and-release-sequence-c92-supersedes-10) order, then the [C.9.3 deployment plan](qa/c9.3-deployment-execution-plan.md).
 
 ## C.9.1 in one paragraph
 
@@ -29,13 +50,13 @@
 * **Owner package:** infrastructure budgets ([93](93-infrastructure-schedule-and-budget.md)), identity and e-mail activation ([94](94-identity-and-email-activation.md)), integration activation ([95](95-integration-activation-register.md)), and a prioritised owner register.
 * **Live staging:** not started. It needs REAP's approval and accounts (Gate C).
 
-## Readiness gates (C.9.0 assessment, updated in C.9.1)
+## Readiness gates (C.9.0 assessment, updated in C.9.2)
 
 | Gate | State | Why |
 |---|---|---|
 | Internal demonstration | **Ready** | All four apps and the API run from `npm run demo` with synthetic data and labelled personas. Every journey in the demo guide has a browser test |
-| Release candidate | **Prepared, not approved** | `release/1.0` at 1.0.0-rc.1, manifest, SBOM, licences, pinned inactive image workflow and exact release sequence ([79 §10](79-release-manifest-and-consolidation.md)). Needs OA-32 (vulnerability decision), OA-01 (merge), OA-07 (tag) and OA-24 |
-| Software implementation completeness | **Substantially complete for a controlled pilot** | Remaining software work is in `qa/remaining-developer-work.md` (about 50–85 engineer-days before controlled production); most items depend on external decisions or providers |
+| Release candidate | **Approval-ready, not approved** | `release/1.0` at 1.0.0-rc.1, manifest, SBOMs, licences, distroless image, promotion workflow (inactive) and exact release sequence ([79 §12](79-release-manifest-and-consolidation.md#12-exact-merge-and-release-sequence-c92-supersedes-10)). Needs OA-25 → OA-06 → review → OA-01 → OA-07 → OA-24, plus the A14 digest refresh |
+| Software implementation completeness | **Substantially complete for a controlled pilot** | Remaining software work is in `qa/remaining-developer-work.md` (C.9.2 split: about 22–41 shared and 28–47 product-specific engineer-days before controlled production); most items depend on external decisions or providers |
 | Developer handover | **Ready for a professional team** | Handbook; current status (this page); generated API, schema and client references; checkpoint and resume notes; staging setup guide; pilot acceptance packages; tests run locally and in CI |
 | Controlled closed beta | **Not yet** | Software for sign-in, invitations and e-mail is in place and tested against mocks. Still blocked by: choosing and configuring a production identity provider, an e-mail provider (OA-19), owner-controlled hosting with a verified backup drill there ([90](90-owner-domain-and-hosting-guide.md)), an independent penetration test (OA-21), a manual accessibility review (OA-28), and named incident ownership (OA-27) |
 | Operational deployment | **Not yet** | No owner-controlled hosting, monitoring, on-call or incident ownership |
@@ -65,7 +86,9 @@ Passing CI does not change any of these gates.
 | Open defects and their history | [qa/consolidated-defect-register.md](qa/consolidated-defect-register.md) |
 | Remaining work with estimates | [qa/remaining-developer-work.md](qa/remaining-developer-work.md) |
 | Progress by phase and how to resume | [qa/development-progress.md](qa/development-progress.md) |
-| Latest phase report | [qa/phase-c9.1-report.md](qa/phase-c9.1-report.md) (previous: [C.9.0](qa/phase-c9-report.md)) |
+| Latest phase report | [qa/phase-c9.2-report.md](qa/phase-c9.2-report.md) (previous: [C.9.1](qa/phase-c9.1-report.md), [C.9.0](qa/phase-c9-report.md)) |
+| First deployment plan (C.9.3) | [qa/c9.3-deployment-execution-plan.md](qa/c9.3-deployment-execution-plan.md) |
+| Release, deployment and recovery evidence (C.9.2) | [image and release](qa/c9.2-runtime-image-and-release-evidence.md), [deployment and recovery](qa/c9.2-deployment-and-recovery-evidence.md), [performance](qa/c9.2-performance-results.md), [security](qa/c9.2-security-assessment.md) |
 | Staging budget, identity and e-mail, integration activation | [93](93-infrastructure-schedule-and-budget.md), [94](94-identity-and-email-activation.md), [95](95-integration-activation-register.md) |
 | Release candidate, manifest and release notes | [79](79-release-manifest-and-consolidation.md), [92](92-release-notes-1.0.0-rc.1.md) |
 | Owner actions (single register) | [qa/owner-action-register.md](qa/owner-action-register.md) |

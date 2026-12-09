@@ -1,6 +1,6 @@
 # Owner action register
 
-Actions that only the owner (REAP) can take or approve. This is the single register: OA-01 to OA-23 were raised in C.8, OA-24 to OA-31 in C.9.0, and OA-32 onwards in C.9.1. **None of them has been done**: the software work never takes these steps on the owner's behalf.
+Actions that only the owner (REAP) can take or approve. This is the single register: OA-01 to OA-23 were raised in C.8, OA-24 to OA-31 in C.9.0, OA-32 to OA-34 in C.9.1, and OA-35 onwards in C.9.2. **None of them has been done**: the software work never takes these steps on the owner's behalf.
 
 The order to take them in is in the [dependency-based roadmap](../89-roadmap-c9-to-e.md). The plain-language hosting steps are in the [owner's guide](../90-owner-domain-and-hosting-guide.md).
 
@@ -37,18 +37,21 @@ The order to take them in is in the [dependency-based roadmap](../89-roadmap-c9-
 | OA-29 | If the pilot portfolio includes Solis, Sungrow, Growatt or Sigenergy equipment, obtain the vendor's official API documentation and account terms | These integrations are only planned | Those sites in a live pilot | C.9A |
 | OA-30 | Validate the commercial scenario assumptions ([88](../88-commercial-guide-and-cost-model.md)) with REAP's own cost data, kept **outside** the public repository | Planning figures only | Pricing decision (OA-18) | Before OA-18 |
 | OA-31 | Record approval (or refusal) to switch on the Anthropic adapter for a named pilot: model, monthly budget, data classes; then set `AI_EXTERNAL_APPROVED=yes` only in that environment | Adapter built, off | AI pilot | With OA-16, OA-17 |
-| OA-32 | Decide on the 9 unfixed OS findings: approve time-limited exceptions (option A) or require the base-image change first (option B) ([proposal](../security/c9.1-vulnerability-exception-proposal.md)) | The release dry run blocks on them (SEC-C91-01) | Publishing any release image | With OA-07, OA-24 |
+| ~~OA-32~~ | **Superseded in C.9.2.** Option B was implemented (a distroless base), and none of the 9 findings remains. No exception decision is needed. The one remaining HIGH (glibc) has an upstream fix; the digest refresh is engineering work (A14), not an exception | — | — | — |
 | OA-33 | Run Tropos on a **dedicated** Dokploy host (no other projects on its Docker network) | Forged forwarding headers from neighbouring containers (C91-DEP-06) | Staging acceptance | With OA-10 |
 | OA-34 | Approve the e-mail DNS records (SPF, DKIM, DMARC) and the single test invitation to a REAP mailbox ([94 §5](../94-identity-and-email-activation.md)) | No live e-mail without approval | E-mail invitations | With OA-19 |
+| OA-35 | Supply the Driver build inputs: the Expo (EAS) account, Apple Developer and Google Play accounts, the App Store Connect app id, and the staging API host for `eas.json` (`validate-native-config.mjs --release` must pass) | No native build or device test yet (DRV-C92-01) | Driver beta (D.2) | Parallel with C.9.3 |
+| OA-36 | Decide the host revenue-share policy (DEC-C92-01): basis, settlement period, disputed sessions, tax, agreement template | Settlement must not encode a guess | Host revenue-share onboarding (B1) | Before D.1 commercial use |
+| OA-37 | Sign off staging acceptance (S1–S12, recovery and rollback drills, open findings) ([C.9.3 plan](c9.3-deployment-execution-plan.md)) | Evidence-based acceptance | Pilot onboarding (C.9A) | End of C.9.3 |
 
-## Prioritised checklist (C.9.1)
+## Prioritised checklist (C.9.2)
 
-The checklist gives no prices: the costs are in [93](../93-infrastructure-schedule-and-budget.md). The step-by-step execution guide is in [phase-c9.1-report.md §6](phase-c9.1-report.md).
+The checklist gives no prices: the costs are in [93](../93-infrastructure-schedule-and-budget.md). The merge and release sequence is in [79 §12](../79-release-manifest-and-consolidation.md#12-exact-merge-and-release-sequence-c92-supersedes-10), and the deployment steps are in the [C.9.3 plan](c9.3-deployment-execution-plan.md).
 
 | Priority | Actions | Unblocks |
 |---|---|---|
-| **1. Immediate (Gate B)** | OA-01 approve the exact merge of PR #26 · OA-07 tag `v1.0.0-rc.1` · OA-32 vulnerability decision · OA-24 image publication · OA-03 repository visibility and scanning · OA-06, OA-25 branch protection and CODEOWNERS · OA-02 close superseded PRs | An immutable, scanned image that staging can run |
-| **2. Before staging (Gate C)** | OA-09 domain and DNS · OA-10, OA-33 VM provider and a dedicated Dokploy host · OA-11 managed PostgreSQL · OA-12 bucket · OA-13 identity provider · OA-14 budget · OA-27 incident owner · OA-08 GitHub environments | Staging deployment and acceptance |
-| **3. Before any pilot** | OA-15 counsel review · OA-19, OA-34 e-mail · OA-20 pilot clients and Huawei access · OA-28 manual accessibility review · OA-29 other vendors' documentation (if needed) | Live Energy pilot (C.9A) |
-| **4. Before commercial use** | OA-04 licence · OA-05 trade mark · OA-18, OA-30 pricing · OA-21 penetration test · OA-26 website publication | Paid customers and production |
+| **1. Immediate (Gate B)** | In this order:<br>1. OA-25 CODEOWNERS and OA-06 branch protection;<br>2. review of PR #26;<br>3. OA-01 merge;<br>4. OA-07 tag `v1.0.0-rc.1`;<br>5. OA-24 image publication (after the A14 digest refresh);<br>6. OA-02 close superseded PRs.<br><br>Also: OA-03 repository visibility and scanning | An immutable, scanned image that staging can run |
+| **2. Before staging (Gate C)** | OA-09 domain and DNS · OA-10, OA-33 VM provider and a dedicated Dokploy host · OA-11 managed PostgreSQL (with its CA certificate) · OA-12 bucket · OA-13 identity provider · OA-14 budget · OA-27 incident owner · OA-08 GitHub environments · then OA-37 acceptance sign-off | Staging deployment and acceptance |
+| **3. Before any pilot** | OA-35 Driver build inputs (parallel) · OA-15 counsel review · OA-19, OA-34 e-mail · OA-20 pilot clients and Huawei access · OA-28 manual accessibility review · OA-29 other vendors' documentation (if needed) | Live Energy pilot (C.9A) |
+| **4. Before commercial use** | OA-36 host revenue-share policy · OA-04 licence · OA-05 trade mark · OA-18, OA-30 pricing · OA-21 penetration test · OA-26 website publication | Paid customers and production |
 | **5. Can wait** | OA-16, OA-17, OA-31 AI pilot · OA-22 disclosure methodology · OA-23 drones | C.10, Phase D |
