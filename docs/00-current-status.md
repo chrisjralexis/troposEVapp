@@ -2,7 +2,7 @@
 
 **This is the one place that states where the ecosystem stands.** Phase reports and older readiness documents record history; where they disagree with this page, this page wins.
 
-**Last updated:** Phase C.9.0, 9 December 2026.
+**Last updated:** Phase C.9.1, 9 December 2026 ([report](qa/phase-c9.1-report.md)).
 **Branch:** `release/1.0`, version **1.0.0-rc.1** (release candidate). Draft consolidation PR **#26** targets `main` and contains every phase. The earlier stacked PRs (#1–#25) end at C.8. **Nothing is merged into `main`, tagged, published or deployed**: those steps wait for the owner ([owner action register](qa/owner-action-register.md)).
 
 **Which code a demonstration is running:** `npm run demo` prints the git revision. The API reports it at `http://localhost:4000/v1/meta` as `"build"`. Compare it with `git log -1 --format=%h` on the branch you expect.
@@ -20,12 +20,21 @@
 | **Corporate website** | Static 11-page site with honest status labels (C.9.0) | — | Publication (built `noindex`; OA-26) |
 | **Cross-product reporting** | Consent, aggregation with disclosure control (C.6.0; revisions frozen by default, consent revalidation and response metadata controls in C.7.1), review, interfaces (C.6.3, Energy C.7.4) | **Disabled by default; production refuses it** | An approved disclosure policy; a revision policy; legal agreements |
 
-## Readiness gates (C.9.0 assessment)
+## C.9.1 in one paragraph
+
+* **Release engineering (prepared, not approved):** the release workflow is pinned and verifies CI for the exact commit, and the dry run has been rehearsed. It currently **blocks** on 9 unfixed Debian OS findings, which await REAP's decision (OA-32).
+* **Security and deployment:** the staging security settings can no longer be overridden from the environment, and database TLS is proven by negative tests.
+* **Local rehearsal:** the full hardened stack was rehearsed locally: onboarding under enforced entitlements, real ClamAV scanning, tenant isolation, backup and restore, restart, and rollback. The rehearsal found and fixed a rollback defect (RB-01).
+* **Capacity:** measured locally: 4 vCPU / 8 GB is enough for closed beta.
+* **Owner package:** infrastructure budgets ([93](93-infrastructure-schedule-and-budget.md)), identity and e-mail activation ([94](94-identity-and-email-activation.md)), integration activation ([95](95-integration-activation-register.md)), and a prioritised owner register.
+* **Live staging:** not started. It needs REAP's approval and accounts (Gate C).
+
+## Readiness gates (C.9.0 assessment, updated in C.9.1)
 
 | Gate | State | Why |
 |---|---|---|
 | Internal demonstration | **Ready** | All four apps and the API run from `npm run demo` with synthetic data and labelled personas. Every journey in the demo guide has a browser test |
-| Release candidate | **Prepared, not approved** | `release/1.0` at 1.0.0-rc.1, manifest, SBOM, licences, inactive image workflow ([79](79-release-manifest-and-consolidation.md)). Merge and tag need OA-01 and OA-07 |
+| Release candidate | **Prepared, not approved** | `release/1.0` at 1.0.0-rc.1, manifest, SBOM, licences, pinned inactive image workflow and exact release sequence ([79 §10](79-release-manifest-and-consolidation.md)). Needs OA-32 (vulnerability decision), OA-01 (merge), OA-07 (tag) and OA-24 |
 | Software implementation completeness | **Substantially complete for a controlled pilot** | Remaining software work is in `qa/remaining-developer-work.md` (about 50–85 engineer-days before controlled production); most items depend on external decisions or providers |
 | Developer handover | **Ready for a professional team** | Handbook; current status (this page); generated API, schema and client references; checkpoint and resume notes; staging setup guide; pilot acceptance packages; tests run locally and in CI |
 | Controlled closed beta | **Not yet** | Software for sign-in, invitations and e-mail is in place and tested against mocks. Still blocked by: choosing and configuring a production identity provider, an e-mail provider (OA-19), owner-controlled hosting with a verified backup drill there ([90](90-owner-domain-and-hosting-guide.md)), an independent penetration test (OA-21), a manual accessibility review (OA-28), and named incident ownership (OA-27) |
@@ -56,7 +65,8 @@ Passing CI does not change any of these gates.
 | Open defects and their history | [qa/consolidated-defect-register.md](qa/consolidated-defect-register.md) |
 | Remaining work with estimates | [qa/remaining-developer-work.md](qa/remaining-developer-work.md) |
 | Progress by phase and how to resume | [qa/development-progress.md](qa/development-progress.md) |
-| Latest phase report | [qa/phase-c9-report.md](qa/phase-c9-report.md) |
+| Latest phase report | [qa/phase-c9.1-report.md](qa/phase-c9.1-report.md) (previous: [C.9.0](qa/phase-c9-report.md)) |
+| Staging budget, identity and e-mail, integration activation | [93](93-infrastructure-schedule-and-budget.md), [94](94-identity-and-email-activation.md), [95](95-integration-activation-register.md) |
 | Release candidate, manifest and release notes | [79](79-release-manifest-and-consolidation.md), [92](92-release-notes-1.0.0-rc.1.md) |
 | Owner actions (single register) | [qa/owner-action-register.md](qa/owner-action-register.md) |
 | Owner's domain and hosting guide | [90-owner-domain-and-hosting-guide.md](90-owner-domain-and-hosting-guide.md) |

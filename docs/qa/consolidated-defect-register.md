@@ -58,12 +58,37 @@ Detail, acceptance criteria and evidence: [c9-refinement-register.md](c9-refinem
 | PORT-01 | Low | Undefined portfolio column abbreviations | **Fixed** (`306335b`) |
 | CI-01..03 | Medium/Low | Validator dependency order; non-TLS CI smoke; website licence flag | **Fixed** |
 | C9-PERF-01 | Low | Two tables scanned sequentially (fast at tier X) | Open (deferred until scale) |
-| C9-DEP-04 | Medium | Image publication workflow inactive; two actions unpinned | Blocked (OA-24) |
+| C9-DEP-04 | Medium | Image publication workflow inactive; two actions unpinned | **Actions pinned to reviewed SHAs and the scanner to a digest (C.9.1, `94223bd`)**; activation blocked (OA-24) |
 | C9-SEC-01 | Low | Moderate `minimatch` advisories via Expo build tooling | Open (Expo upgrade) |
 | C9-AI-01 | Low | No AI fallback model (per-model settlement not built) | Open (by design) |
-| C9-MAIL-01 | Low | SMTP cannot distinguish some send failures; treated as `unknown` | Open (provider choice, OA-19) |
-| C9-A11Y-01 | Medium | No manual accessibility review | Blocked (OA-28) |
+| C9-MAIL-01 | Low | SMTP cannot distinguish some send failures; treated as `unknown` | Open: evaluated in C.9.1 ([94 §5](../94-identity-and-email-activation.md)); an HTTP adapter only with a provider that de-duplicates (OA-19) |
+| C9-A11Y-01 | Medium | No manual accessibility review | Blocked (OA-28); keyboard task journeys automated and manual script written in C.9.1 ([package](c9.1-accessibility-test-package.md)) |
 | C9-DRV-01 | Medium | No native Driver builds or device tests | Blocked (Expo v57 docs, accounts) |
+
+## C.9.1 defects and findings (release engineering, deployment, pilot enablement)
+
+Review of the seven open C.9.0 findings (C9-PERF-01, C9-DEP-04, C9-SEC-01, C9-AI-01, C9-MAIL-01, C9-A11Y-01,
+C9-DRV-01): C9-DEP-04, C9-MAIL-01 and C9-A11Y-01 progressed (above). The other four are unchanged and still correctly
+classified: deferred until scale, Expo upgrade, by design, and blocked on accounts.
+
+| ID | Severity | Summary | Status | Regression evidence |
+|---|---|---|---|---|
+| AI-07 | High | Token counting (a provider call) ran before admission and pricing; an external provider without a token count failed open | **Fixed** (`f8b506c`) | `c91-ai-assurance.test.ts` |
+| AI-08 | Medium | Anthropic 5xx/529 treated as definite failures (may have been billed); no circuit breaker on overrun | **Fixed** (`f8b506c`) | `c9-ai-anthropic.test.ts`, `c91-ai-assurance.test.ts` |
+| DEP-04 | High | Staging could start with the scanner, S3 storage or entitlement enforcement overridden from the environment | **Fixed** (`94223bd`) | `config.test.ts` (DEP-04), `check-deploy.test.mjs` |
+| DEP-05 | High | `sslmode=require`/`verify-ca` accepted; node-postgres aliases them to verify-full only until v9, and `uselibpqcompat` weakens them | **Fixed**: `verify-full` only (`94223bd`) | `config.test.ts`; `db-tls-assurance.mjs` negative tests in CI |
+| REL-C91-01 | High (release) | `apt-get update` failed silently during the image build, so "patched" images were not patched | **Fixed** (`6b6d5d2`): `--error-on=any`, `/etc/tropos-os-patch` asserted in CI and the dry run | CI container job |
+| C91-ENG-02 | Medium | Energy-only organisation administrator saw permission jargon and a pointless Retry | **Fixed** (`0490418`) | `c91-energy-journey.test.ts`, e2e `c91-energy-access.spec.ts` |
+| C91-OPS-01 | Medium | A suspended account could not be reactivated from the console | **Fixed** (`4ffe3c3`) | `c91-platform-accounts.test.ts`, e2e `c91-console-accounts.spec.ts` |
+| RB-01 | High (operability) | `/readyz` required an exact schema match, so the documented rollback (previous image after an additive migration) was kept out of service | **Fixed** (`664c43a`) | `c91-readiness-rollback.test.ts`; rehearsal §7 |
+| CI-04 | Medium (CI) | Production profile smoke had no S3 credentials after DEP-04 (PostgreSQL CI job failed on `6b6d5d2`) | **Fixed** (`664c43a`) | CI PostgreSQL job |
+| A11Y-C91-01 | Medium | Energy dropped keyboard focus to the page body when opening a site or returning (WCAG 2.4.3) | **Fixed** (C.9.1 accessibility commit) | e2e `c91-keyboard-journeys.spec.ts` |
+| SEC-C91-01 | High (release gate) | 9 HIGH/CRITICAL Debian 12 OS findings with no fixed version block the release dry run | **Awaiting REAP decision** ([proposal](../security/c9.1-vulnerability-exception-proposal.md)) | CI report-only scan |
+| REL-C91-02 | Low | Runtime image contains Driver (mobile) workspace dependencies | Open (with base-image change) | Trivy file list |
+| C91-REG-01 | Low | Energy site validation accepts Grenada coordinates and parishes only | Open (regional expansion, [47](../47-caribbean-expansion.md)) | — |
+| C91-DEP-06 | Medium | Other containers on the shared `dokploy-network` can reach the web servers directly (bypassing Traefik) and forge `X-Forwarded-For`, which affects per-IP rate limits | Open: the API is on the private `backend` network only; run Tropos on a dedicated Dokploy host (no other projects) and verify during staging acceptance | — |
+| C91-DB-01 | Low | Separate owner and request roles may not be creatable on some managed PostgreSQL plans | Open: `db-tls-assurance.mjs` reports the role checks; choose a plan that allows it (OA-11) | CI role checks |
+| C91-DRV-02 | Low | Driver sign-in uses a custom URL scheme for PKCE; app links or universal links are stronger | Open (before public store release) | — |
 
 ## C.3 defects (detail in `phase-c3-defects.md`)
 

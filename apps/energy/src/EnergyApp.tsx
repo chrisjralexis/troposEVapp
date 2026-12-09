@@ -4,7 +4,7 @@
 // from Tropos Core (`/v1/energy/...`), keeping the design's labels, provenance badges and layout.
 // Phase 2 additions (asset register edits, work orders, client report, simulated ingestion)
 // use the same card, pill and type styles as the design. See docs/14-energy.md.
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLoad } from './load';
 import { beginBffSignIn, completeBffSignIn, createBffSessionHolder, createTroposClient, TroposApiError, type EnergySiteDetail, type KeyValueStore, type OidcSettings, type Recommendations } from '@tropos/api-client';
 import { AlarmActions, DocumentsCard, EnergyDataCard, ReportAcknowledgementCard, HistoryCard, MaintenanceCard, PeriodChips, ScheduleReport, SiteForm, Stack } from './EnergyExtras';
@@ -219,6 +219,20 @@ export function EnergyApp() {
 
   // ── site detail ──
   const d = site.data;
+  // C.9.1 (A11Y-C91-01, WCAG 2.4.3): when the view changes (portfolio ⇄ site), move keyboard focus to the new page heading
+  // once it is rendered, so keyboard and screen-reader users continue from the new content instead of the page top.
+  // Not on first load: the browser's initial focus is left alone.
+  const viewKey = !token ? null : siteId ? (d ? `site:${siteId}` : null) : 'portfolio';
+  const lastView = useRef<string | null>(null);
+  useEffect(() => {
+    if (!viewKey) return;
+    const first = lastView.current === null;
+    if (viewKey === lastView.current) return;
+    lastView.current = viewKey;
+    if (first) return;
+    const h = document.querySelector<HTMLElement>('h1');
+    if (h) { h.tabIndex = -1; h.focus(); }
+  }, [viewKey]);
   // Phase 6.5: a mutation for "this site" runs only if the data on screen belongs to the site in the address bar
   // (useLoad already hides other sites' data; this is the second line of defence). The API re-checks permissions.
   const onSite = (fn: () => unknown) => () => { if (!d || d.id !== siteId) { toast('The site changed while you were working. Nothing was sent; check the form and try again.', 'warn'); return; } void fn(); };

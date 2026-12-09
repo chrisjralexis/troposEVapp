@@ -78,7 +78,7 @@ The integration could not read the current protection (HTTP 403). The owner appl
 | Database | Migrations are forward-only. The default is roll-forward with a fix migration. If a migration damaged data, restore the pre-deploy backup taken by the deploy procedure. |
 | Feature switches | AI (`AI_PROVIDER`, the emergency switch), cross-product reporting, Transition and connectors can each be turned off without a deploy. |
 
-0051 and 0052 are backward-compatible for the previous image: the old code ignores the new columns and tables. A C.8 → C.7 image rollback works without a database restore. One exception: a C.7 worker would not recover messages left in the new `sending` or `unknown` states. An administrator reviews those in the console.
+0051 and 0052 are backward-compatible for the previous image: the old code ignores the new columns and tables. **C.9.1 rehearsal (RB-01):** this was confirmed by running the C.8 image against the 0052 schema, but its `/readyz` reported 503 (exact schema match), so a health-routed proxy would keep it out of service. Images from C.9.1 onwards report `ready` with `schemaAhead: true`; for an older image, use the backup-restore path ([42](42-deployment.md)). A C.8 → C.7 image rollback works without a database restore. One exception: a C.7 worker would not recover messages left in the new `sending` or `unknown` states. An administrator reviews those in the console.
 
 ## 7. Licensing and IP review
 
@@ -128,8 +128,47 @@ Recommendations (owner decision OA-03; **visibility is not changed by this phase
 |---|---|
 | Trigger | Manual dispatch only, with an existing annotated release tag (`v1.0.0-rc.1` …) whose commit is on `main` or `release/1.0`; runs in the `release` environment (required reviewers = manual approval) |
 | Immutable tags | `ghcr.io/<owner>/tropos:<full SHA>` plus the release tag; the digest is recorded in the run summary; never `latest` |
-| Vulnerability scan | Trivy on the built image before push; HIGH or CRITICAL fixable findings block the push |
+| Vulnerability scan | Trivy on the built image before push. **C.9.1:** every HIGH or CRITICAL finding blocks the push, fixable or not, unless REAP has approved a time-limited exception in `deploy/trivyignore.yaml` (§10) |
 | SBOM | `npm sbom` CycloneDX attached as an artifact |
 | Provenance | `actions/attest-build-provenance` on the pushed digest |
 | Rollback | Redeploy the previous digest recorded in the earlier run (no rebuild) |
 | Least privilege | `contents: read`, `packages: write`, `id-token: write`, `attestations: write` only in that job |
+
+## 10. C.9.1 release assurance and the exact merge and release sequence
+
+### What changed in the (still inactive) workflow
+* **Pinned:**
+  * every action by commit SHA (checkout v7.0.1, upload-artifact v7.0.2, attest-build-provenance v4.2.2);
+  * the scanner by image digest (Trivy 0.76.2).
+* **The verify job runs before anything is built.** It checks that:
+  * the tag matches `v<semver>`, is **annotated**, and its commit is on `main` or `release/1.0`;
+  * if REAP adopts signed tags, the signature is valid;
+  * the six required CI jobs (§5) **completed successfully for that exact commit** (`scripts/release-checks.mjs`, unit tested).
+* **The publish job:**
+  * runs in the `release` environment, which needs reviewers;
+  * defaults to `dry_run=true`;
+  * never overwrites an existing tag;
+  * runs `scripts/release-dry-run.sh`, which:
+    * builds the image;
+    * asserts the build SHA, the OS-patch marker and the non-root user;
+    * runs Trivy (**all** HIGH and CRITICAL findings block, with exceptions only via approved `deploy/trivyignore.yaml`);
+    * produces the **image SBOM** (CycloneDX from the image: the source of truth for shipped software) and the lockfile SBOM;
+    * writes `release-out/release-record.json`;
+  * then pushes, records the digest, attests provenance and uploads the evidence.
+* **Staging runs only a digest:** `TROPOS_IMAGE` must be `…@sha256:…`, enforced by `scripts/check-deploy.mjs`. The local-build path is the separate `compose.staging.local.yml` override, and a rehearsal can never pass as staging.
+
+### Dry-run evidence (independent, nothing published)
+* **Local dry run** (clean worktree of `94223bd`): the build and SBOMs succeeded, and the scan **blocked** with 25 HIGH/CRITICAL findings. The sandbox cannot reach Debian security, so OS patches could not be applied. The dry run now **refuses** an image whose `/etc/tropos-os-patch` is not `applied`.
+* **CI** (run 48291625224, `6b6d5d2`, OS patches applied): **9** HIGH/CRITICAL findings remain, all Debian OS packages with no fixed version, and **0** in application dependencies. A real dry run will therefore **block** until REAP decides OA-32 ([proposal](security/c9.1-vulnerability-exception-proposal.md)). That is the intended behaviour: nothing is waived silently.
+
+### Exact sequence (each step needs REAP's explicit approval; none has been taken)
+1. REAP reviews PR #26 at a named commit, and CI is green on that commit for all six jobs.
+2. **OA-32:** decide on the vulnerability exceptions or the base-image change. If exceptions are approved, they are committed to `deploy/trivyignore.yaml` and CI is re-run.
+3. **OA-01:** merge PR #26 into `main` at that commit, using a merge commit (not a squash) so the history is kept.
+4. **OA-06 and OA-25:** apply branch protection and CODEOWNERS to `main`.
+5. **OA-07:** create the **annotated** tag `v1.0.0-rc.1` on the merge commit (signed, if adopted).
+6. **OA-24:** move the workflow into `.github/workflows/`, create the `release` environment with reviewers, and run it with `dry_run=true` on the tag. Review the scan, the SBOM and the record.
+7. Run it again with `dry_run=false`. The digest is recorded and the GHCR package stays **private**.
+8. **OA-02:** close the superseded PRs #1–#25. Their branches are kept.
+9. Staging (Gate C) deploys only that digest ([93](93-infrastructure-schedule-and-budget.md) §6).
+

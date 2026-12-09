@@ -39,6 +39,16 @@ No real customer, institutional or vehicle data is sent to external AI providers
 - customer contract terms;
 - per-organisation opt-in.
 
+**C.9.1 additions (enforced in code, tested in `c91-ai-assurance.test.ts`):**
+
+* **Whole request, not only the data class.** An external provider is refused any **typed (free-text) question**, because free text can contain names or customer details whatever the data class says (`free_text_refused`). Only the fixed suggested questions (`COPILOT_QUESTIONS` in `packages/shared`) may go to an external provider.
+* **Nothing leaves before admission.** The emergency switch, entitlement and a recorded price are checked **before** any provider call, including token counting, which is itself a call to the provider.
+* **Fail closed on cost.** If an external provider cannot count tokens, the request is refused (`token_count_unavailable`); it is not estimated optimistically.
+* **Ambiguous provider failures.** A 5xx or overload answer from Anthropic may still have been billed, so it is recorded as an unknown outcome rather than as a definite failure.
+* **Circuit breaker.** If an external call costs more than its reservation, the AI emergency switch is turned on automatically (`ai_controls.emergency_off`) until an administrator reviews it.
+
+External AI remains **off by default**, and no paid AI service is connected.
+
 ## 4. Lifecycle of an AI feature
 
 1. Proposal: purpose, users, evidence, output schema, prohibited-use check.

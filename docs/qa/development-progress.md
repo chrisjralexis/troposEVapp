@@ -8,9 +8,20 @@
 |---|---|
 | Branch | `release/1.0` (draft consolidation PR #26 → `main`), version 1.0.0-rc.1 |
 | Based on | `71a0f07` (C.8 head, PR #25) |
-| Last completed | **C.9.0**: see `phase-c9-report.md` and `phase-c9-checkpoint.md` |
+| Last completed | **C.9.1**: see `phase-c9.1-report.md` and `phase-c9.1-checkpoint.md` (C.9.0: `phase-c9-report.md`) |
 | Authoritative current status | [`docs/00-current-status.md`](../00-current-status.md) |
-| Next action | Owner decisions OA-01 (merge), OA-06/OA-25 (protection, CODEOWNERS), OA-07 (tag), then staging (OA-09 … OA-14). See the [roadmap dependency graph](../89-roadmap-c9-to-e.md#dependency-graph-c90) |
+| Next action | Gate B in the order of [79 §10](../79-release-manifest-and-consolidation.md): OA-32 (vulnerability decision), OA-01 (merge), OA-06/OA-25, OA-07 (tag), OA-24 (publish); then Gate C staging (OA-09 … OA-14, OA-33). See the [prioritised owner register](owner-action-register.md#prioritised-checklist-c91) |
+
+## Checkpoint C.9.1 (9 December 2026)
+
+| Step | Result | Commit |
+|---|---|---|
+| Baseline | C.9.0 head `e9a5723` verified (CI run 48249626695, 6/6 jobs) | — |
+| C.9.1.10 AI assurance | AI-07, AI-08 fixed; free-text rule | `f8b506c` |
+| C.9.1.2/.3 Release and deployment security | DEP-04, DEP-05; pinned workflow, CI gate, dry run; DB TLS negative tests | `94223bd`, `6b6d5d2` |
+| C.9.1.7 Refinement | Energy journey (C91-ENG-02); console reactivation (C91-OPS-01) | `0490418`, `4ffe3c3` |
+| C.9.1.11 Rehearsal | Full local rehearsal; RB-01 fixed; CI-04 fixed | `664c43a` |
+| C.9.1.8 Accessibility and docs | Keyboard journeys, A11Y-C91-01; documents 93–95; registers; report | final C.9.1 commit |
 
 ## Checkpoint C.9.0 (9 December 2026)
 
