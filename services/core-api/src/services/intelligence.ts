@@ -27,7 +27,7 @@ import type { AlertSink } from '../obs/log';
 
 export type AiProduct = 'energy' | 'operations' | 'driver' | 'transition' | 'platform';
 export type DataClass = 'synthetic' | 'public' | 'customer' | 'institutional' | 'vehicle';
-export type Unavailable = 'ai_off' | 'emergency_off' | 'unknown_feature' | 'not_entitled' | 'budget_exhausted' | 'rate_limited' | 'no_price' | 'data_class_refused' | 'duplicate'
+export type Unavailable = 'ai_off' | 'emergency_off' | 'unknown_feature' | 'not_entitled' | 'access_revoked' | 'budget_exhausted' | 'rate_limited' | 'no_price' | 'data_class_refused' | 'duplicate'
   | 'free_text_refused' | 'token_count_unavailable';
 /** Evidence the model may cite. `quality` carries the data basis so answers can label it (measured, estimated, simulated…). */
 export interface Evidence { ref: string; label: string; value: number | string | null; unit?: string | null; quality: string }
@@ -133,6 +133,9 @@ export interface AskInput {
    *  describes the EVIDENCE; free text can contain anything (names, customer details), so an external provider refuses it.
    *  Defaults to true: a caller that does not say is treated as sending free text. */
   freeText?: boolean;
+  /** C.9.3.11: re-checked after the provider answers. The CALLER's own access (account not suspended, membership and
+   *  site access, support grant) may have been withdrawn during the call; false ⇒ the answer is withheld (cost recorded). */
+  stillAuthorised?: () => Promise<boolean>;
 }
 export type AskResult =
   | { status: 'ok'; output: z.infer<typeof CopilotAnswer>; usage: { id: string | null; provider: string; model: string; costUsd: number; inputTokens: number; outputTokens: number }; cached: boolean }
@@ -285,7 +288,11 @@ export function createGateway(d: GatewayDeps) {
     // never cached: nothing is released after access was withdrawn. Checked before the overrun breaker, so a breaker
     // tripped by THIS request does not withhold the answer it has already paid for.
     const still = await d.db.sys((q) => admit(q, f.product, r.tenantId, false));
-    const withdrawn = 'refused' in still ? still : null;
+    let withdrawn: { refused: Unavailable; detail: string } | null = 'refused' in still ? still : null;
+    // C.9.3.11: the requester's own access (not only the platform switch and the organisation's entitlement). A failing
+    // check is treated as withdrawn: fail closed.
+    if (!withdrawn && r.stillAuthorised && !(await r.stillAuthorised().catch(() => false)))
+      withdrawn = { refused: 'access_revoked', detail: 'your access to this data was withdrawn' };
 
     // ── Validate, then settle the actual cost ──
     // C.9.0 (AI-03): settle what the provider actually reports, never a capped figure. Usage above the reservation is

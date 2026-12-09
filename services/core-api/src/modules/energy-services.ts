@@ -14,6 +14,7 @@ import { computePerformance, emissionFactor, KPI_METHODS, EMISSION_FACTORS, DEFA
 import type { Deps, Env } from './common';
 import { audit, body, iso, newId, num, queryParams, requireAuth, localStart, localEndOfToday } from './common';
 import { ctxFor, hasPerm, siteAllowed, type Principal } from '../auth/principal';
+import { permissionsFor, type Role } from '@tropos/shared';
 import type { Queryable } from '../db/db';
 import { deriveRecommendations } from '../services/energy-report';
 import { ApiError, notFound } from '../http/errors';
@@ -114,6 +115,20 @@ export function registerEnergyServices(app: Hono<Env>, deps: Deps) {
   // The indicators are the validated calculations above (sitePerformance, last 30 days); the model only EXPLAINS them,
   // citing evidence refs, labelling inferences as hypotheses. It cannot act. With AI off, over budget or not entitled, the
   // same evidence is returned without an answer, so the Energy product never depends on AI.
+  /** C.9.3.11: fresh check (not the request's cached principal) that the requester may still read this site's Energy
+   *  data: account active, organisation active, and a membership granting energy.read whose site restriction includes
+   *  the site, or an active support grant with energy.read. */
+  async function copilotStillAuthorised(userId: string, tenantId: string, siteId: string): Promise<boolean> {
+    return deps.db.sys(async (q) => {
+      const u = (await q.query<{ disabled_at: unknown }>('SELECT disabled_at FROM users WHERE id=$1', [userId])).rows[0];
+      if (!u || u.disabled_at) return false;
+      const ms = (await q.query<{ role: Role; site_ids: string[] | null }>(
+        "SELECT m.role, m.site_ids FROM memberships m JOIN tenants t ON t.id=m.tenant_id WHERE m.user_id=$1 AND m.tenant_id=$2 AND t.status='active'", [userId, tenantId])).rows;
+      if (ms.some((m) => permissionsFor([m.role]).has('energy.read') && (!m.site_ids || m.site_ids.includes(siteId)))) return true;
+      const g = (await q.query<{ permissions: string[] }>('SELECT permissions FROM support_access_grants WHERE grantee_user_id=$1 AND tenant_id=$2 AND revoked_at IS NULL AND starts_at <= $3 AND expires_at > $3', [userId, tenantId, deps.now().toISOString()])).rows;
+      return g.some((x) => x.permissions.includes('energy.read'));
+    });
+  }
   const CopilotIn = z.object({ question: z.string().min(3).max(500), idempotencyKey: z.string().min(8).max(100).optional() });
   app.post('/v1/energy/sites/:id/copilot', async (c) => {
     const p = requireAuth(c);
@@ -133,7 +148,8 @@ export function registerEnergyServices(app: Hono<Env>, deps: Deps) {
     const r = perf.planned || !evidence.length
       ? { status: 'unavailable' as const, reason: 'no_indicators', detail: 'this site has no calculated indicators for the period (planned facility or no data)' }
       : await deps.ai.ask({ feature: 'energy.copilot', tenantId: s.tenant_id as string, userId: p.userId, dataClass: perf.dataBasis === 'synthetic' ? 'synthetic' : 'customer',
-        question: req.question, freeText: !isCopilotQuestion(req.question), evidence, idempotencyKey: req.idempotencyKey ? `copilot:${p.userId}:${req.idempotencyKey}` : undefined });
+        question: req.question, freeText: !isCopilotQuestion(req.question), evidence, idempotencyKey: req.idempotencyKey ? `copilot:${p.userId}:${req.idempotencyKey}` : undefined,
+        stillAuthorised: () => copilotStillAuthorised(p.userId, s.tenant_id as string, s.id as string) });
     return c.json({
       energySiteId: s.id, period: { from: from.toISOString(), to: to.toISOString() }, dataBasis: perf.dataBasis, evidence,
       answer: r.status === 'ok' ? r.output : null,

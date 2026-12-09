@@ -53,6 +53,10 @@
       "count": 7,
       "pattern": "notifications after commit (recipient = target user); public charger code resolution; receipt after payer/operator check; push tokens of the caller"
     },
+    "src/modules/ecosystem-reporting.ts": {
+      "count": 11,
+      "pattern": "Phase C.5.5 cross-product reporting, revised C.6.0; off unless CROSS_PRODUCT_REPORTING=on (production refuses on). The tables (0046, 0047) have no grant to the application role. Consents: read and written only after checking the caller is org_admin of that organisation (never platform admins); concurrent grants are idempotent. Institutional routes: Transition membership is read through RLS first (non-members 404; contributor to prepare; contributor/reviewer/publisher to read and decide). A release (preview or submission) runs in ONE transaction: advisory lock on the (jurisdiction, indicator, year) grid, active consents locked FOR SHARE (a revocation waits, then withdraws what was stored), aggregation of PUBLIC-site sessions or energy intervals by month, organisation and record key, disclosure control against the grid's append-only release ledger (services/disclosure.ts), and the ledger append. Only counts and sums leave; organisation ids stay in the ledger. Separation of duties is also enforced by CHECK constraints and immutability triggers. C.6.3 own-preview: the organisation administrator sees only their own organisation's monthly figures (rows filtered to that tenant after the org_admin check); nothing is written to the ledger. C.7.1: the release ledger also stores a per-organisation snapshot (never returned) for revision assessment; list, detail and decision re-check relied-on consents FOR SHARE and withdraw contributions whose consent expired or was revoked (C7-05)."
+    },
     "src/modules/energy-import.ts": {
       "count": 1,
       "pattern": "audit record of an interval export, after the site was read through RLS and siteAllowed(energy.read)"
@@ -61,9 +65,9 @@
       "count": 1,
       "pattern": "count of owner memberships of the organisation that owns a site the caller was just allowed to read (siteAllowed energy.read); returns a number only (Phase 6)"
     },
-    "src/modules/ecosystem-reporting.ts": {
-      "count": 11,
-      "pattern": "Phase C.5.5 cross-product reporting, revised C.6.0; off unless CROSS_PRODUCT_REPORTING=on (production refuses on). The tables (0046, 0047) have no grant to the application role. Consents: read and written only after checking the caller is org_admin of that organisation (never platform admins); concurrent grants are idempotent. Institutional routes: Transition membership is read through RLS first (non-members 404; contributor to prepare; contributor/reviewer/publisher to read and decide). A release (preview or submission) runs in ONE transaction: advisory lock on the (jurisdiction, indicator, year) grid, active consents locked FOR SHARE (a revocation waits, then withdraws what was stored), aggregation of PUBLIC-site sessions or energy intervals by month, organisation and record key, disclosure control against the grid's append-only release ledger (services/disclosure.ts), and the ledger append. Only counts and sums leave; organisation ids stay in the ledger. Separation of duties is also enforced by CHECK constraints and immutability triggers. C.6.3 own-preview: the organisation administrator sees only their own organisation's monthly figures (rows filtered to that tenant after the org_admin check); nothing is written to the ledger. C.7.1: the release ledger also stores a per-organisation snapshot (never returned) for revision assessment; list, detail and decision re-check relied-on consents FOR SHARE and withdraw contributions whose consent expired or was revoked (C7-05)."
+    "src/modules/energy-services.ts": {
+      "count": 1,
+      "pattern": "C.9.3.11 (AI-C93-01): copilotStillAuthorised() — read-only, after the AI provider answers: users.disabled_at, the requester's memberships in ONE tenant (with tenant status) and active support grants for that tenant, for ONE user (the caller). Returns only a boolean; withholds the answer if the requester's own access was withdrawn during the call."
     },
     "src/modules/energy.ts": {
       "count": 4,
@@ -84,6 +88,10 @@
     "src/modules/integrations.ts": {
       "count": 8,
       "pattern": "connection lookup → siteAllowed(energy.read/write) before use; backfill reads the site's time zone and moves the cursor only after siteAllowed(energy.write) (Phase 6)"
+    },
+    "src/modules/intelligence.ts": {
+      "count": 5,
+      "pattern": "Phase C.8.7 platform AI controls: platform administrators only (requirePlatform). Budget upsert and removal, versioned price insert, the emergency switch and resolution of unknown usage, each audited."
     },
     "src/modules/maintenance.ts": {
       "count": 12,
@@ -169,9 +177,17 @@
       "count": 5,
       "pattern": "engine (system actor): vendor polling for enabled connections; site capacity for plausibility checks"
     },
+    "src/services/intelligence.ts": {
+      "count": 7,
+      "pattern": "Phase C.8.6 Tropos Intelligence gateway (0052; no app-role grant). ask() reserves the worst-case cost in one transaction with the budget rows locked FOR UPDATE (platform → product → organisation), settles, releases or marks unknown afterwards with an audit record (metadata only), overview() reads budgets, prices, usage metadata and alerts for the platform console; admit() checks the emergency switch and entitlements before any answer, cached or not (C.9.0); sweepAbandoned() marks unsettled reservations unknown. C.9.1: a read-only preflight (emergency switch, entitlement, price) runs before ANY provider call, replacing the cache-path check; tripBreaker() sets the emergency switch and writes an audit record when a paid request overruns its reservation. Never stores prompts or answers. C.9.2 (AI-C92-03): a read-only admit() re-check after the provider call (emergency switch, entitlement; no lock, no write). If access was withdrawn in flight the answer is withheld and not cached; cost is still settled by the existing settle() call."
+    },
     "src/services/jobs.ts": {
       "count": 7,
       "pattern": "job queue (revoked from app role)"
+    },
+    "src/services/messages.ts": {
+      "count": 3,
+      "pattern": "Phase C.7.3 transactional message outbox (0050; no app-role grant), fenced in C.8.2B (0051). queueMessage runs in the caller's transaction (no db.sys of its own; advisory locks serialise rate limits). deliverMessage locks one message FOR UPDATE, claims it under a lease token, decrypts its secret (AES-256-GCM, key from SESSION_SECRET) only to render it; record() writes the outcome only while the lease token matches and erases the ciphertext on every final outcome; purgeExpiredSecrets erases secrets of expired messages; the job carries only the message id."
     },
     "src/services/monitor.ts": {
       "count": 2,
@@ -184,18 +200,6 @@
     "src/services/security.ts": {
       "count": 4,
       "pattern": "security events and audit seals (revoked from app role)"
-    },
-    "src/services/messages.ts": {
-      "count": 3,
-      "pattern": "Phase C.7.3 transactional message outbox (0050; no app-role grant), fenced in C.8.2B (0051). queueMessage runs in the caller's transaction (no db.sys of its own; advisory locks serialise rate limits). deliverMessage locks one message FOR UPDATE, claims it under a lease token, decrypts its secret (AES-256-GCM, key from SESSION_SECRET) only to render it; record() writes the outcome only while the lease token matches and erases the ciphertext on every final outcome; purgeExpiredSecrets erases secrets of expired messages; the job carries only the message id."
-    },
-    "src/services/intelligence.ts": {
-      "count": 7,
-      "pattern": "Phase C.8.6 Tropos Intelligence gateway (0052; no app-role grant). ask() reserves the worst-case cost in one transaction with the budget rows locked FOR UPDATE (platform → product → organisation), settles, releases or marks unknown afterwards with an audit record (metadata only), overview() reads budgets, prices, usage metadata and alerts for the platform console; admit() checks the emergency switch and entitlements before any answer, cached or not (C.9.0); sweepAbandoned() marks unsettled reservations unknown. C.9.1: a read-only preflight (emergency switch, entitlement, price) runs before ANY provider call, replacing the cache-path check; tripBreaker() sets the emergency switch and writes an audit record when a paid request overruns its reservation. Never stores prompts or answers. C.9.2 (AI-C92-03): a read-only admit() re-check after the provider call (emergency switch, entitlement; no lock, no write). If access was withdrawn in flight the answer is withheld and not cached; cost is still settled by the existing settle() call."
-    },
-    "src/modules/intelligence.ts": {
-      "count": 5,
-      "pattern": "Phase C.8.7 platform AI controls: platform administrators only (requirePlatform). Budget upsert and removal, versioned price insert, the emergency switch and resolution of unknown usage, each audited."
     }
   }
 }
