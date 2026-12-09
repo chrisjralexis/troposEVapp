@@ -1,6 +1,7 @@
 import { serve } from '@hono/node-server';
 import { createMessageProvider } from './services/messages';
 import { createAiProvider, createGateway } from './services/intelligence';
+import { createAnthropicProvider } from './services/ai-anthropic';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadConfig } from './config';
@@ -52,7 +53,7 @@ export async function buildDeps(env: NodeJS.ProcessEnv = process.env, overrides:
     sessions: createSessionService(cfg, db, now), log, errors: createErrorReporter(cfg, log), alerts,
     jobs: createJobQueue(db, now, (j) => alerts.alert(`job.dead.${j.kind}`, `Background job ${j.kind} #${j.id} failed permanently`, { error: j.error })),
     objects: createObjectStore(cfg), mail: createMessageProvider(cfg, log), scanner: cfg.UPLOAD_SCANNER === 'clamav' ? createClamAvScanner(cfg.CLAMAV_HOST, cfg.CLAMAV_PORT) : createNoScanner(), heartbeat: { engineAt: null },
-    aiProvider: createAiProvider(cfg), ai: null as never, ...overrides,
+    aiProvider: createAiProvider(cfg, (c) => createAnthropicProvider({ apiKey: c.ANTHROPIC_API_KEY!, model: c.AI_MODEL, timeoutMs: c.AI_TIMEOUT_MS })), ai: null as never, ...overrides,
   };
   // C.8.6: the gateway reads the provider at each request, so tests (and an emergency) can replace it.
   if (!overrides.ai) deps.ai = createGateway({ db, cfg, now, log, alerts, ai: () => deps.aiProvider });

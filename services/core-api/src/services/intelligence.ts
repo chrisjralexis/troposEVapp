@@ -32,7 +32,7 @@ export type Unavailable = 'ai_off' | 'emergency_off' | 'unknown_feature' | 'not_
 export interface Evidence { ref: string; label: string; value: number | string | null; unit?: string | null; quality: string }
 
 // ── Providers ──
-export interface CompletionRequest { system: string; prompt: string; maxOutputTokens: number }
+export interface CompletionRequest { system: string; prompt: string; maxOutputTokens: number; /** The feature's output schema, for providers with structured outputs. */ schema?: z.ZodType }
 export interface CompletionResult { text: string; inputTokens: number; outputTokens: number }
 export interface AiProvider {
   readonly name: string;
@@ -74,8 +74,11 @@ export function createMockProvider(): AiProvider {
     },
   };
 }
-export function createAiProvider(cfg: Pick<Config, 'AI_PROVIDER'>): AiProvider | null {
-  return cfg.AI_PROVIDER === 'mock' ? createMockProvider() : null;
+export function createAiProvider(cfg: Pick<Config, 'AI_PROVIDER' | 'AI_EXTERNAL_APPROVED' | 'ANTHROPIC_API_KEY' | 'AI_MODEL' | 'AI_TIMEOUT_MS'>, external?: (c: typeof cfg) => AiProvider): AiProvider | null {
+  if (cfg.AI_PROVIDER === 'mock') return createMockProvider();
+  // C.9.0.10A: an external provider exists only with the recorded approval and a key (config validation enforces both).
+  if (cfg.AI_PROVIDER === 'anthropic' && cfg.AI_EXTERNAL_APPROVED === 'yes' && cfg.ANTHROPIC_API_KEY && external) return external(cfg);
+  return null;
 }
 
 // ── Features (each with its output schema) ──
@@ -224,7 +227,7 @@ export function createGateway(d: GatewayDeps) {
     let out: CompletionResult;
     try {
       out = await Promise.race([
-        ai.complete({ system: f.system, prompt, maxOutputTokens: res.cap }, ctl.signal),
+        ai.complete({ system: f.system, prompt, maxOutputTokens: res.cap, schema: f.schema }, ctl.signal),
         new Promise<never>((_, no) => { timer = setTimeout(() => { ctl.abort(); no(new Error('timeout')); }, d.cfg.AI_TIMEOUT_MS); }),
       ]);
     } catch (e) {

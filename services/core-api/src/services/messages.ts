@@ -24,6 +24,7 @@
 //    real e-mail or SMS provider is an adapter behind the same interface, added only when chosen (DEC-C6-01).
 //  • Redaction. Errors are stored and logged without addresses, links or tokens.
 import { createCipheriv, createDecipheriv, createHash, hkdfSync, randomBytes } from 'node:crypto';
+import nodemailer from 'nodemailer';
 import type { Config } from '../config';
 import type { Db, Queryable } from '../db/db';
 import type { Logger } from '../obs/log';
@@ -54,7 +55,45 @@ export const SEND_TIMEOUT_MS = 30_000;
 /** How long a delivery claim is held. Must exceed SEND_TIMEOUT_MS plus the time to record the outcome. */
 export const SEND_LEASE_MS = 120_000;
 
+/** C.9.0.13: SMTP reference adapter (provider-neutral). SMTP has no idempotency key, so the provider is NOT idempotent: a
+ *  message whose outcome is unknown is never resent automatically (C.8.2B). Classification:
+ *    5xx reply                         → PermanentSendError (refused, not retried)
+ *    4xx reply, or the server was never reached (refused, DNS) → definite failure, retried with backoff
+ *    any other failure without a reply (dropped connection, timeout) → AmbiguousSendError (it may have been accepted;
+ *      nodemailer does not say how far the exchange got, so this is the conservative reading)
+ *  The idempotency key becomes the Message-ID, so a duplicate can be recognised by the recipient's system. */
+export function createSmtpProvider(o: { host: string; port: number; security: 'starttls' | 'tls' | 'none'; user?: string; password?: string; timeoutMs?: number }, log: Logger): MessageProvider {
+  const transport = nodemailer.createTransport({
+    host: o.host, port: o.port, secure: o.security === 'tls', requireTLS: o.security === 'starttls', ignoreTLS: o.security === 'none',
+    auth: o.user ? { user: o.user, pass: o.password ?? '' } : undefined,
+    connectionTimeout: o.timeoutMs ?? 10_000, greetingTimeout: o.timeoutMs ?? 10_000, socketTimeout: o.timeoutMs ?? 20_000,
+  });
+  return {
+    name: 'smtp', idempotent: false,
+    async send(m) {
+      const domain = (m.from.match(/@([^>\s]+)/)?.[1] ?? 'tropos.invalid').toLowerCase();
+      try {
+        const r = await transport.sendMail({ from: m.from, to: m.to, subject: m.subject, text: m.text, html: m.html,
+          messageId: `<${createHash('sha256').update(m.idempotencyKey).digest('hex').slice(0, 32)}@${domain}>` });
+        log.info('message accepted by SMTP server', { to: redactAddress(m.to) });
+        return { providerMessageId: String(r.messageId ?? '') };
+      } catch (e) {
+        const err = e as { responseCode?: number; command?: string; code?: string; message?: string };
+        // Only codes are kept: server text can quote the recipient address.
+        const what = `SMTP ${err.responseCode ?? err.code ?? 'error'}${err.command ? ` at ${err.command}` : ''}`;
+        if (err.responseCode && err.responseCode >= 500) throw new PermanentSendError(what);
+        if (err.responseCode && err.responseCode >= 400) throw new Error(what);
+        // No reply code. Only a server that was never reached is a definite failure; anything else (a dropped connection,
+        // a timeout) may have happened after the message was accepted, so the outcome is unknown and it is not resent.
+        if (/ECONNREFUSED|ENOTFOUND|EAI_AGAIN|EHOSTUNREACH|ENETUNREACH/.test(String(err.message ?? ''))) throw new Error(what);
+        throw new AmbiguousSendError(what);
+      }
+    },
+  };
+}
+
 export function createMessageProvider(cfg: Config, log: Logger): MessageProvider {
+  if (cfg.MAIL_PROVIDER === 'smtp') return createSmtpProvider({ host: cfg.SMTP_HOST!, port: cfg.SMTP_PORT, security: cfg.SMTP_SECURITY, user: cfg.SMTP_USER, password: cfg.SMTP_PASSWORD }, log);
   if (cfg.MAIL_PROVIDER === 'log') {
     const outbox: OutgoingMessage[] | undefined = cfg.TROPOS_ENV === 'test' ? [] : undefined;
     return {

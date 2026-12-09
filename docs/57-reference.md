@@ -109,7 +109,12 @@ From the configuration schema (`services/core-api/src/config.ts`). Production re
 | `S3_REGION` | `z.string().optional()` |
 | `PAYMENT_WEBHOOK_SECRET` | `z.string().default(<development only>)` |
 | `UPLOAD_SCANNER` | `z.enum(['none', 'clamav']).default('none')` |
-| `MAIL_PROVIDER` | `z.enum(['off', 'log']).optional()` |
+| `MAIL_PROVIDER` | `z.enum(['off', 'log', 'smtp']).optional()` |
+| `SMTP_HOST` | `z.string().optional()` |
+| `SMTP_PORT` | `z.coerce.number().int().min(1).max(65535).default(587)` |
+| `SMTP_SECURITY` | `z.enum(['starttls', 'tls', 'none']).default('starttls')` |
+| `SMTP_USER` | `z.string().optional()` |
+| `SMTP_PASSWORD` | `z.string().optional()` |
 | `MAIL_FROM` | `z.string().default('Tropos Systems <no-reply@tropos.example.invalid>')` |
 | `MAIL_RATE_PER_RECIPIENT_HOUR` | `z.coerce.number().int().min(1).max(100).default(5)` |
 | `MAIL_RATE_PER_SCOPE_HOUR` | `z.coerce.number().int().min(1).max(10_000).default(200)` |
@@ -120,7 +125,10 @@ From the configuration schema (`services/core-api/src/config.ts`). Production re
 | `CROSS_PRODUCT_REPORTING` | `z.enum(['off', 'on']).default('off')` |
 | `CONTRIBUTION_REVISIONS` | `z.enum(['frozen', 'assessed']).default('frozen')` |
 | `TROPOS_REHEARSAL` | `z.enum(['local']).optional()` |
-| `AI_PROVIDER` | `z.enum(['off', 'mock']).default('off')` |
+| `AI_PROVIDER` | `z.enum(['off', 'mock', 'anthropic']).default('off')` |
+| `AI_EXTERNAL_APPROVED` | `z.enum(['no', 'yes']).default('no')` |
+| `ANTHROPIC_API_KEY` | `z.string().optional()` |
+| `AI_MODEL` | `z.enum(['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5']).default('claude-opus-5-5')` |
 | `AI_TIMEOUT_MS` | `z.coerce.number().int().min(1000).max(120_000).default(30_000)` |
 | `AI_RATE_PER_TENANT_MIN` | `z.coerce.number().int().min(1).max(600).default(10)` |
 | `CLAMAV_HOST` | `z.string().default('127.0.0.1')` |

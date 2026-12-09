@@ -66,6 +66,12 @@ x-api-env: &api-env
   # C.7.3 transactional e-mail: OFF until REAP chooses a provider (DEC-C6-01).
   MAIL_PROVIDER: ${MAIL_PROVIDER:-off}
   MAIL_FROM: ${MAIL_FROM:-Tropos Systems <no-reply@tropos.example.invalid>}
+  # C.9.0.13 SMTP reference adapter (MAIL_PROVIDER=smtp, once a provider and sending domain are approved). TLS required.
+  SMTP_HOST: ${SMTP_HOST:-}
+  SMTP_PORT: ${SMTP_PORT:-587}
+  SMTP_SECURITY: ${SMTP_SECURITY:-starttls}
+  SMTP_USER: ${SMTP_USER:-}
+  SMTP_PASSWORD: ${SMTP_PASSWORD:-}
   WEB_URL_OPERATIONS: ${WEB_URL_OPERATIONS:-https://operations.staging.example.invalid}
   WEB_URL_ENERGY: ${WEB_URL_ENERGY:-https://energy.staging.example.invalid}
   WEB_URL_TRANSITION: ${WEB_URL_TRANSITION:-https://transition.staging.example.invalid}

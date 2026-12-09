@@ -70,7 +70,14 @@ const Env = z.object({
   UPLOAD_SCANNER: z.enum(['none', 'clamav']).default('none'),
   // C.7.3 transactional messages. `log` (development and test only) records redacted metadata and never sends; `off`
   // sends nothing and marks messages not_configured. A real provider adapter is added when one is chosen (DEC-C6-01).
-  MAIL_PROVIDER: z.enum(['off', 'log']).optional(),
+  MAIL_PROVIDER: z.enum(['off', 'log', 'smtp']).optional(),
+  // C.9.0.13: provider-neutral SMTP (any transactional e-mail provider). Credentials are secrets; TLS is mandatory outside
+  // development. Not enabled anywhere until REAP chooses a provider and sending domain (DEC-C6-01).
+  SMTP_HOST: z.string().optional(),
+  SMTP_PORT: z.coerce.number().int().min(1).max(65535).default(587),
+  SMTP_SECURITY: z.enum(['starttls', 'tls', 'none']).default('starttls'),
+  SMTP_USER: z.string().optional(),
+  SMTP_PASSWORD: z.string().optional(),
   MAIL_FROM: z.string().default('Tropos Systems <no-reply@tropos.example.invalid>'),
   MAIL_RATE_PER_RECIPIENT_HOUR: z.coerce.number().int().min(1).max(100).default(5),
   MAIL_RATE_PER_SCOPE_HOUR: z.coerce.number().int().min(1).max(10_000).default(200),
@@ -92,7 +99,11 @@ const Env = z.object({
   // C.8.6 Tropos Intelligence (docs/83). `off` everywhere by default; `mock` is the in-process test provider (no network,
   // no cost) for development and staging rehearsal. External providers are NOT implemented in this phase: adding one
   // needs REAP approval, a data-processing review and a budget (docs/84 AI governance).
-  AI_PROVIDER: z.enum(['off', 'mock']).default('off'),
+  AI_PROVIDER: z.enum(['off', 'mock', 'anthropic']).default('off'),
+  // C.9.0.10A: an external provider also needs the owner's recorded approval (docs/84), a key and an approved model.
+  AI_EXTERNAL_APPROVED: z.enum(['no', 'yes']).default('no'),
+  ANTHROPIC_API_KEY: z.string().optional(),
+  AI_MODEL: z.enum(['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5']).default('claude-opus-5-5'),
   AI_TIMEOUT_MS: z.coerce.number().int().min(1000).max(120_000).default(30_000),
   AI_RATE_PER_TENANT_MIN: z.coerce.number().int().min(1).max(600).default(10),
   CLAMAV_HOST: z.string().default('127.0.0.1'),
@@ -188,6 +199,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     if (c.RATE_LIMIT_STORE !== 'postgres') throw new Error(`RATE_LIMIT_STORE=postgres is required in ${c.TROPOS_ENV} (shared across instances)`);
     if (c.OBJECT_STORAGE === 's3' && !c.S3_BUCKET) throw new Error('S3_BUCKET is required when OBJECT_STORAGE=s3');
     if (c.MAIL_PROVIDER === 'log') throw new Error(`MAIL_PROVIDER=log is for development and test only, not ${c.TROPOS_ENV}`);
+    if (c.MAIL_PROVIDER === 'smtp' && c.SMTP_SECURITY === 'none') throw new Error(`SMTP_SECURITY=none is not allowed in ${c.TROPOS_ENV}: use starttls or tls`);
     // Links in sent messages must be https outside the demo (checked whenever a sending provider is configured).
     if (c.MAIL_PROVIDER !== 'off') for (const k of ['WEB_URL_TRANSITION', 'WEB_URL_OPERATIONS', 'WEB_URL_ENERGY'] as const)
       if (!c[k].startsWith('https://')) throw new Error(`${k} must be an https:// address in ${c.TROPOS_ENV} (links in messages)`);
@@ -207,6 +219,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   if (c.AUTH_MODE === 'oidc' && (!c.OIDC_ISSUER || !c.OIDC_JWKS_URL)) throw new Error('OIDC_ISSUER and OIDC_JWKS_URL required for AUTH_MODE=oidc');
   // C.9.0.9B: staging and production talk to managed PostgreSQL over TLS. Only an explicit local rehearsal may skip it, so the
   // rehearsal override (a local database container) cannot be deployed as real staging by accident.
+  if (c.MAIL_PROVIDER === 'smtp' && (!c.SMTP_HOST || !c.SMTP_USER || !c.SMTP_PASSWORD)) throw new Error('MAIL_PROVIDER=smtp needs SMTP_HOST, SMTP_USER and SMTP_PASSWORD');
+  if (c.AI_PROVIDER === 'anthropic') {
+    if (c.AI_EXTERNAL_APPROVED !== 'yes') throw new Error('AI_PROVIDER=anthropic needs AI_EXTERNAL_APPROVED=yes, recorded only after REAP approves the provider, budget and data rules (docs/84)');
+    if (!c.ANTHROPIC_API_KEY || c.ANTHROPIC_API_KEY.length < 20) throw new Error('AI_PROVIDER=anthropic needs ANTHROPIC_API_KEY (server-side secret)');
+  }
   if (c.TROPOS_REHEARSAL && profile === 'production') throw new Error('TROPOS_REHEARSAL is for local rehearsals and CI only, never production');
   if ((profile === 'staging' || profile === 'production') && c.DATABASE_URL && !c.TROPOS_REHEARSAL) {
     const mode = (() => { try { return new URL(c.DATABASE_URL!).searchParams.get('sslmode'); } catch { return null; } })();
