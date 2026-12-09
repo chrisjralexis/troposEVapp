@@ -15,20 +15,34 @@ async function latestMigration(): Promise<string | null> {
   return latest;
 }
 
+/** Applied migrations newer than `expected` that do not declare compatibility with a build expecting `expected`. */
+async function incompatibleNewer(deps: Deps, expected: string): Promise<string[]> {
+  const newer = (await deps.db.query<{ name: string }>('SELECT name FROM schema_migrations WHERE name > $1 ORDER BY name', [expected])).rows.map((r) => r.name);
+  let compat = new Map<string, string>();
+  try {
+    compat = new Map((await deps.db.query<{ name: string; min_app_schema: string }>('SELECT name, min_app_schema FROM schema_compat WHERE name > $1', [expected])).rows.map((r) => [r.name, r.min_app_schema]));
+  } catch { /* no compatibility table: nothing is declared, so everything newer blocks */ }
+  return newer.filter((n) => { const min = compat.get(n); return !min || min > expected; });
+}
+
 export function registerSystem(app: Hono<Env>, deps: Deps) {
   app.get('/healthz', (c) => c.json({ status: 'ok' }));
   app.get('/readyz', async (c) => {
     if (deps.heartbeat.draining) return c.json({ status: 'not_ready', reason: 'shutting down' }, 503);
     try {
       await deps.db.query('SELECT 1');
-      // Ready when the schema is at, or AHEAD of, the version this build expects (deploy order: migrate, then roll
-      // out). Behind ⇒ not ready: this build needs tables the database does not have yet. Ahead ⇒ ready, reported as
-      // schemaAhead: migrations are forward-only and additive (docs/42-deployment.md), so redeploying the previous
-      // image after a migration is the documented rollback, and its health check must pass (C.9.1 rehearsal RB-01).
+      // Ready when the schema is exactly the version this build expects. A database AHEAD of the build (the previous image
+      // redeployed after a migration) is ready only if EVERY newer applied migration declares, in schema_compat, that
+      // this build's schema may run against it (C.9.2.4; replaces C.9.1 RB-01's "newer is fine"). Undeclared or
+      // incompatible ⇒ not ready, fail closed: that rollback needs the backup-restore path (docs/42). Behind ⇒ not ready.
       const applied = (await deps.db.query<{ name: string }>('SELECT max(name) AS name FROM schema_migrations')).rows[0]?.name ?? null;
       const expected = await latestMigration();
       if (expected && (applied === null || applied < expected)) return c.json({ status: 'not_ready', reason: 'database not migrated', applied, expected }, 503);
       const schemaAhead = Boolean(expected && applied && applied > expected);
+      if (schemaAhead) {
+        const blocking = await incompatibleNewer(deps, expected!);
+        if (blocking.length) return c.json({ status: 'not_ready', reason: 'database schema is newer than this build and not declared compatible with it', applied, expected, blocking }, 503);
+      }
       return c.json({ status: 'ready', db: deps.db.kind, schema: applied, build: BUILD, ...(schemaAhead ? { schemaAhead, expected } : {}) });
     }
     catch { return c.json({ status: 'not_ready' }, 503); }

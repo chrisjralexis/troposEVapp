@@ -20,16 +20,33 @@ describe('readiness and rollback across an additive migration (RB-01)', () => {
     expect(r.json.schemaAhead).toBeUndefined();
   });
 
-  it('is ready, and says so, when the schema is ahead of the build (previous image after a migration)', async () => {
+  it('is ready, and says so, when the schema is ahead of the build AND every newer migration declares compatibility (C.9.2.4)', async () => {
+    const mine = await latest();
     await h.deps.db.query(`INSERT INTO schema_migrations (name) VALUES ('9999_future_additive.sql')`);
+    await h.deps.db.query(`INSERT INTO schema_compat (name, min_app_schema, kind, evidence) VALUES ('9999_future_additive.sql', $1, 'additive', 'test')`, [mine]);
     try {
       const r = await h.req('GET', '/readyz');
       expect(r.status).toBe(200);
-      expect(r.json).toMatchObject({ status: 'ready', schema: '9999_future_additive.sql', schemaAhead: true });
-      expect(r.json.expected).toMatch(/^\d{4}_.+\.sql$/);
+      expect(r.json).toMatchObject({ status: 'ready', schema: '9999_future_additive.sql', schemaAhead: true, expected: mine });
     } finally {
+      await h.deps.db.query(`DELETE FROM schema_compat WHERE name='9999_future_additive.sql'`);
       await h.deps.db.query(`DELETE FROM schema_migrations WHERE name='9999_future_additive.sql'`);
     }
+  });
+
+  it('a newer migration with no compatibility declaration, or one requiring a newer build, is NOT ready (fail closed)', async () => {
+    await h.deps.db.query(`INSERT INTO schema_migrations (name) VALUES ('9998_undeclared.sql'), ('9999_breaking.sql')`);
+    await h.deps.db.query(`INSERT INTO schema_compat (name, min_app_schema, kind, evidence) VALUES ('9999_breaking.sql', '9999_breaking.sql', 'breaking', 'test')`);
+    try {
+      const r = await h.req('GET', '/readyz');
+      expect(r.status).toBe(503);
+      expect(r.json).toMatchObject({ status: 'not_ready', blocking: ['9998_undeclared.sql', '9999_breaking.sql'] });
+      expect(r.json.reason).toMatch(/not declared compatible/);
+    } finally {
+      await h.deps.db.query(`DELETE FROM schema_compat WHERE name='9999_breaking.sql'`);
+      await h.deps.db.query(`DELETE FROM schema_migrations WHERE name IN ('9998_undeclared.sql','9999_breaking.sql')`);
+    }
+    expect((await h.req('GET', '/readyz')).status).toBe(200);
   });
 
   it('is NOT ready when the schema is behind the build (deploy order: migrate first)', async () => {

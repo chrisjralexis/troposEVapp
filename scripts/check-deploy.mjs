@@ -30,6 +30,19 @@ const REHEARSAL_MAY_RELAX = ['AUTH_MODE', 'OBJECT_STORAGE'];
 /** Tropos's own containers (built from deploy/Dockerfile). */
 const TROPOS = ['migrate', 'api', 'worker', 'operations', 'energy', 'transition'];
 const DIGEST = /@sha256:[0-9a-f]{64}$/;
+/** C.9.2.3: where the managed database's CA appears inside the API, worker and migration containers. */
+export const CA_PATH = '/run/secrets/pg-ca.crt';
+/** C.9.2.3: X-Forwarded-For hops the API must trust, from the edge mode recorded on the API service (label tropos.edge).
+ *  dns-only (staging reference): Traefik + web server = 2. cloudflare-proxied (production overlay): Cloudflare-trusting
+ *  Traefik + web server, with Cloudflare's own entry = 3. A directly routed API: 1. */
+export function expectedHops(svcs) {
+  const labels = svcs.api?.labels ?? {};
+  if (/traefik\.http\.routers/.test(JSON.stringify(labels))) return { hops: '1', why: 'a directly routed API' };
+  const edge = labels['tropos.edge'];
+  if (edge === 'dns-only') return { hops: '2', why: 'Cloudflare DNS only (Traefik + web server)' };
+  if (edge === 'cloudflare-proxied') return { hops: '3', why: 'Cloudflare proxied (Cloudflare + Traefik + web server)' };
+  return { error: `api: label tropos.edge is ${JSON.stringify(edge ?? null)}; expected dns-only or cloudflare-proxied` };
+}
 /** Variables read outside config.ts's schema (by libraries or capability parsing). */
 const EXTRA_KNOWN = ['AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY', 'CAP_TRANSITION_MRV'];
 
@@ -113,13 +126,23 @@ export function checkResolved(cfg, target = 'staging', keys = configKeys()) {
         let q = null; try { q = new URL(String(env.DATABASE_URL)).searchParams; } catch { /* reported below */ }
         if (q?.get('sslmode') !== 'verify-full') out.push(`resolved: ${name}: DATABASE_URL must use sslmode=verify-full (with sslrootcert= for the provider's CA)`);
         if ((q?.get('uselibpqcompat') ?? '').toLowerCase() === 'true') out.push(`resolved: ${name}: DATABASE_URL must not set uselibpqcompat=true`);
+        // C.9.2.3: the provider CA arrives as the env-sourced secret pg_ca at /run/secrets/pg-ca.crt (no host file).
+        if (q && q.get('sslrootcert') !== CA_PATH) out.push(`resolved: ${name}: DATABASE_URL must use sslrootcert=${CA_PATH} (the provider CA secret)`);
+        if (!(s.secrets ?? []).some((x) => x.source === 'pg_ca' && x.target === 'pg-ca.crt')) out.push(`resolved: ${name}: does not mount the pg_ca secret as pg-ca.crt`);
         const hops = String(env.TRUSTED_PROXY_HOPS ?? '');
-        const apiRouted = /traefik\.http\.routers/.test(JSON.stringify(svcs.api?.labels ?? {}));
-        if (hops !== (apiRouted ? '1' : '2')) out.push(`resolved: ${name}: TRUSTED_PROXY_HOPS is ${hops || 'unset'}; expected ${apiRouted ? 1 : 2} for this routing`);
+        const want = expectedHops(svcs);
+        if (want.error) out.push(`resolved: ${want.error}`);
+        else if (hops !== want.hops) out.push(`resolved: ${name}: TRUSTED_PROXY_HOPS is ${hops || 'unset'}; expected ${want.hops} for ${want.why}`);
       }
     }
   }
   if (target === 'staging' && !svcs.clamav) out.push('resolved: ClamAV is not running (uploads must be scanned)');
+  if (target === 'staging') {
+    const ca = cfg.secrets?.pg_ca;
+    if (!ca) out.push('resolved: the pg_ca secret (provider CA) is not defined');
+    else if (ca.file) out.push('resolved: the pg_ca secret comes from a host file; supply the PEM as PG_CA_CERT (environment source)');
+    else if (ca.environment !== 'PG_CA_CERT') out.push('resolved: the pg_ca secret must be sourced from PG_CA_CERT');
+  }
   return out;
 }
 
@@ -148,8 +171,11 @@ export function checkEnv(env) {
       if (['localhost', '127.0.0.1', '::1', 'db'].includes(u.hostname)) out.push('DATABASE_URL: points at a local database; staging uses managed PostgreSQL');
       if (u.searchParams.get('sslmode') !== 'verify-full') out.push('DATABASE_URL: must set sslmode=verify-full (and sslrootcert= for the provider\'s CA)');
       if ((u.searchParams.get('uselibpqcompat') ?? '').toLowerCase() === 'true') out.push('DATABASE_URL: must not set uselibpqcompat=true');
+      if (u.searchParams.get('sslrootcert') !== CA_PATH) out.push(`DATABASE_URL: must set sslrootcert=${CA_PATH} (the provider CA, supplied as PG_CA_CERT)`);
     }
   }
+  const pem = env.PG_CA_CERT ?? '';
+  if (!/-----BEGIN CERTIFICATE-----[\s\S]+-----END CERTIFICATE-----/.test(pem.replace(/\\n/g, '\n'))) out.push('PG_CA_CERT: must contain the managed database provider\'s CA certificate (PEM)');
   for (const k of ['SESSION_SECRET', 'PAYMENT_WEBHOOK_SECRET']) if (!env[k] || isPlaceholder(env[k]) || env[k].length < 32) out.push(`${k}: missing or shorter than 32 characters`);
   if ((env.AUTH_MODE ?? 'oidc') !== 'oidc') out.push('AUTH_MODE: must be oidc');
   for (const k of ['OIDC_ISSUER', 'OIDC_JWKS_URL']) if (env[k] && !isPlaceholder(env[k]) && !env[k].startsWith('https://')) out.push(`${k}: must be https`);

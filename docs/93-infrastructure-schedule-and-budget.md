@@ -10,7 +10,7 @@ and must be checked before any approval. This document supersedes the price anch
 
 | Component | Reference choice | Alternative | Notes |
 |---|---|---|---|
-| DNS, TLS at the edge, WAF | Cloudflare (DNS proxied, Full (strict) TLS) | Registrar DNS + Caddy/Let's Encrypt only | DNS changes need REAP's approval ([81](81-domains-dns-and-website.md)) |
+| DNS, TLS at the edge, WAF | Cloudflare: **DNS only** for private staging; **proxied** with Full (strict) TLS only for production, using `compose.edge-cloudflare.yml` ([C.9.2 §1](qa/c9.2-deployment-and-recovery-evidence.md)) | Registrar DNS + Caddy/Let's Encrypt only | DNS changes need REAP's approval ([81](81-domains-dns-and-website.md)) |
 | Application host | One VM running **Dokploy** ([80](80-dokploy-staging-package.md)) | DigitalOcean App Platform, Render | Runs api, worker, three web servers, ClamAV. Never the database |
 | Database | **Managed PostgreSQL 16** with point-in-time recovery, TLS `verify-full` | Lightsail PostgreSQL, RDS | Non-superuser roles per `deploy/managed-db-setup.sql`; `scripts/db-tls-assurance.mjs` must pass |
 | Object storage | S3-compatible private bucket with versioning (e.g. DigitalOcean Spaces) | AWS S3, Cloudflare R2 | `OBJECT_STORAGE=s3` is mandatory outside rehearsal |
