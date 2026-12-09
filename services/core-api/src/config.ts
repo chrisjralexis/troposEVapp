@@ -132,6 +132,9 @@ const Env = z.object({
   DB_STATEMENT_TIMEOUT_MS: z.coerce.number().int().min(1000).max(600_000).default(30_000),
   /** Graceful shutdown: time allowed for in-flight requests after readiness turns 503. */
   SHUTDOWN_GRACE_MS: z.coerce.number().int().min(0).max(120_000).default(10_000),
+  // C.9.3.3: behind a health-checking load balancer (two API replicas), readiness turns 503 first and the process keeps
+  // serving for this long, so the balancer removes it before it starts refusing requests. 0 = single replica (no wait).
+  SHUTDOWN_DELAY_MS: z.coerce.number().int().min(0).max(60_000).default(0),
   /** Run migrations when the API starts (demo convenience). In staging/production the migrate job does it. */
   MIGRATE_ON_START: z.enum(['on', 'off']).optional(),
 });

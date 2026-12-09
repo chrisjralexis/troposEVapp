@@ -91,6 +91,9 @@ async function main() {
     deps.heartbeat.draining = true;
     deps.log.info('shutting down', { signal, graceMs: deps.cfg.SHUTDOWN_GRACE_MS });
     stopEngine();
+    // C.9.3.3: with replicas behind a health-checking balancer, keep serving while readiness reports 503, so the balancer
+    // stops routing here BEFORE requests are refused (no 503 reaches a user during a planned rolling restart).
+    if (deps.cfg.SHUTDOWN_DELAY_MS > 0) await new Promise((r) => setTimeout(r, deps.cfg.SHUTDOWN_DELAY_MS));
     // C.9.2.8: refuse new requests (503, Connection: close), stop accepting connections, close idle keep-alive ones, then
     // wait for in-flight requests to finish before the pool closes (a request must never see a closed pool).
     drain.startDraining();

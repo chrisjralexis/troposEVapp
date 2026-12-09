@@ -1,11 +1,23 @@
 // Staging/production bootstrap helpers (no synthetic shortcuts).
 import { createHash, randomBytes } from 'node:crypto';
 import type { Db } from './db';
+import { TRANSITION_USERS, USERS } from '@tropos/shared/fixtures';
 
-/** Synthetic fixture accounts (@example.invalid) can never sign in outside the demo profile. */
+/** Every seeded synthetic account (demo personas). Locked outside the demo profile even if linked to an IdP subject. */
+const FIXTURE_IDS = [...USERS, ...TRANSITION_USERS].map((u) => u.id);
+
+/**
+ * Synthetic fixture accounts can never sign in outside the demo profile.
+ * Locked: (a) every seeded fixture account, by id, whether or not it has been linked to an identity-provider subject;
+ * (b) any other @example.invalid account that has never linked an IdP subject (it could only sign in with a demo token).
+ * C.9.3.4 (REL-C92-04): NOT locked: a non-fixture @example.invalid account that IS linked. It was created through
+ * invitation acceptance with a verified e-mail, which only the rehearsal's mock IdP can provide for a .invalid address.
+ * Locking those on every API start disabled live rehearsal sessions whenever any API process restarted; the C.9.2 load
+ * test recorded that as 65 unexpected 401s. Accounts already locked are not touched again (idempotent across replicas).
+ */
 export async function lockSyntheticAccounts(db: Db, now = new Date()): Promise<number> {
-  const r = await db.sys((q) => q.query(`UPDATE users SET disabled_at=coalesce(disabled_at,$1), disabled_reason=coalesce(disabled_reason,'synthetic fixture (not usable outside demo)')
-    WHERE email LIKE '%@example.invalid' RETURNING id`, [now.toISOString()]));
+  const r = await db.sys((q) => q.query(`UPDATE users SET disabled_at=$1, disabled_reason='synthetic fixture (not usable outside demo)'
+    WHERE disabled_at IS NULL AND (id = ANY($2::text[]) OR (email LIKE '%@example.invalid' AND auth_subject IS NULL)) RETURNING id`, [now.toISOString(), FIXTURE_IDS]));
   return r.rows.length;
 }
 
