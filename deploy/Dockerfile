@@ -9,6 +9,19 @@
 # Without a shell: health checks and the CLI run `node` directly (exec form); diagnostics use `node -e`.
 ARG BUILD_IMAGE=node:22-bookworm-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb
 ARG RUNTIME_IMAGE=gcr.io/distroless/nodejs22-debian13:nonroot@sha256:df9874dc88ade797f8d64afe03815591fc71eb3d8d4a86bf2bda04275b21dab1
+# C.9.3.1 (A14): Debian 13 image used ONLY to fetch Debian security updates for the packages the distroless base ships
+# (deploy/os-patch.sh). Same Debian release as the runtime; pinned by digest. OS_PATCH=skip only where the Debian archive
+# is unreachable (sandboxed development); such an image is marked "skipped" and the release dry run refuses it.
+ARG PATCH_IMAGE=debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+ARG OS_PATCH=apply
+
+FROM ${RUNTIME_IMAGE} AS runtime-base
+
+FROM ${PATCH_IMAGE} AS ospatch
+ARG OS_PATCH
+COPY --from=runtime-base /var/lib/dpkg/status.d /base-status
+COPY deploy/os-patch.sh /os-patch.sh
+RUN OS_PATCH=${OS_PATCH} sh /os-patch.sh
 
 FROM ${BUILD_IMAGE} AS build
 WORKDIR /app
@@ -34,13 +47,15 @@ RUN --mount=type=secret,id=extra_ca,required=false \
  && xargs -a /out/runtime-deps.txt cp -a --parents -t /out \
  && test -d /out/node_modules/pg && test ! -e /out/node_modules/vitest && test ! -e /out/node_modules/react-native
 
-FROM ${RUNTIME_IMAGE}
+FROM runtime-base
 ARG GIT_SHA=dev
 ARG RUNTIME_IMAGE
 LABEL org.opencontainers.image.title="tropos" org.opencontainers.image.revision="${GIT_SHA}" \
       org.opencontainers.image.base.name="${RUNTIME_IMAGE}"
 ENV NODE_ENV=production TROPOS_ENV=staging TROPOS_BUILD_SHA=$GIT_SHA MIGRATIONS_DIR=/app/database/migrations \
     PATH=/nodejs/bin:/usr/local/bin:/usr/bin:/bin
+# Debian security updates for the base's own packages (or the "skipped" marker); see deploy/os-patch.sh.
+COPY --from=ospatch /patch/ /
 WORKDIR /app
 COPY --from=build /out/node_modules ./node_modules
 COPY --from=build /out/runtime-deps.txt ./runtime-deps.txt

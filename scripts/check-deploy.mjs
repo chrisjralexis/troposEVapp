@@ -115,6 +115,9 @@ export function checkResolved(cfg, target = 'staging', keys = configKeys()) {
       if (target === 'staging' && !DIGEST.test(String(s.image ?? ''))) out.push(`resolved: ${name} image is ${JSON.stringify(s.image ?? null)}; staging runs an approved image by digest (…@sha256:<64 hex>)`);
       if (target === 'staging' && s.build) out.push(`resolved: ${name} would be built on the server; staging runs an approved image only`);
     }
+    // C.9.3.1: third-party containers (ClamAV, the internal API load balancer) are pinned by digest too, so a base update
+    // is a reviewed change and the scanned image is the one that runs.
+    else if (target === 'staging' && !DIGEST.test(String(s.image ?? ''))) out.push(`resolved: ${name} image is ${JSON.stringify(s.image ?? null)}; staging pins third-party images by digest (set ${name.toUpperCase().replace(/-/g, '_')}_IMAGE to a reviewed …@sha256:<64 hex>)`);
     if (target === 'staging') for (const v of s.volumes ?? []) if (v.type === 'bind') out.push(`resolved: ${name} mounts a host path (${v.source ?? '?'}); staging uses no host mounts`);
     if (target === 'staging' && env.TROPOS_REHEARSAL) out.push(`resolved: ${name} sets TROPOS_REHEARSAL (compose.staging.local.yml is for local rehearsals and CI only)`);
     if (target === 'staging' && /^postgres(:|$)/.test(String(s.image ?? ''))) out.push(`resolved: ${name} runs a PostgreSQL container; staging uses managed PostgreSQL`);

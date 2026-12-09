@@ -34,7 +34,7 @@ built=$(docker image inspect --format '{{range .Config.Env}}{{println .}}{{end}}
 [ "$built" = "${SHA::12}" ] || { echo "image $IMAGE:$SHA was built from ${built:-unknown}, not ${SHA::12}: refusing"; exit 1; }
 # C.9.2.1: the runtime is distroless (no shell): verify the image with node (user, base digest pin, no tools, server-only
 # dependencies). The record keeps the verification output as evidence.
-node scripts/verify-image.mjs "$IMAGE:$SHA" "${SHA::12}" | tee "$OUT/image-verification.txt" || { echo 'image verification failed: not releasable'; exit 1; }
+node scripts/verify-image.mjs --release "$IMAGE:$SHA" "${SHA::12}" | tee "$OUT/image-verification.txt" || { echo 'image verification failed: not releasable'; exit 1; }
 
 # C.9.2.2: exceptions must be complete, REAP-approved and unexpired before they may apply to the scan.
 node scripts/check-exceptions.mjs deploy/trivyignore.yaml

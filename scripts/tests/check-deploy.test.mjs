@@ -75,7 +75,7 @@ const resolved = () => ({
     api: { ...hard, secrets: CA, labels: { 'tropos.edge': 'dns-only' }, environment: { ...okEnv, ENGINE: 'off', PORT: '4000' }, networks: { backend: null } },
     worker: { ...hard, secrets: CA, environment: { ...okEnv, ENGINE: 'on' }, networks: { backend: null } },
     migrate: { ...hard, secrets: CA, environment: { ...okEnv }, networks: { backend: null } },
-    clamav: { image: 'clamav/clamav:stable', security_opt: ['no-new-privileges:true'], mem_limit: '3221225472', networks: { backend: null } },
+    clamav: { image: 'clamav/clamav:stable@sha256:cc5dfc094ba3afcec914ce00a860e9263d24ac6625131fc69c943cdd2bae5f56', security_opt: ['no-new-privileges:true'], mem_limit: '3221225472', networks: { backend: null } },
     operations: { ...hard, networks: { backend: null, edge: null }, labels: { 'traefik.http.routers.tropos-ops.rule': 'Host(`o.example.invalid`)' } },
   },
 });
@@ -196,4 +196,11 @@ test('env file (C.9.2): the CA PEM and the sslrootcert path are required', () =>
   const p = checkEnv({ DATABASE_URL: `postgres://tropos_owner:${secret}@pg.provider.example.invalid:5432/tropos?sslmode=verify-full&sslrootcert=/tmp/ca.pem`, SESSION_SECRET: secret, PAYMENT_WEBHOOK_SECRET: secret, PG_CA_CERT: 'not a pem' }).join('\n');
   assert.match(p, /sslrootcert=\/run\/secrets\/pg-ca.crt/); assert.match(p, /PG_CA_CERT: must contain/);
   assert.ok(!p.includes(secret));
+});
+
+test('resolved (C.9.3): a third-party image on a mutable tag is refused in staging, allowed in a rehearsal', () => {
+  const c = resolved();
+  c.services.clamav.image = 'clamav/clamav:stable';
+  assert.match(checkResolved(c, 'staging').join('\n'), /clamav image is "clamav\/clamav:stable"; staging pins third-party images by digest/);
+  assert.doesNotMatch(checkResolved(c, 'rehearsal').join('\n'), /pins third-party images/);
 });

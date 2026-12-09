@@ -8,7 +8,9 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 
-const [image, expectSha] = process.argv.slice(2);
+// --release (release dry run and publication): the OS-patch stage must have run (/etc/tropos-os-patch "applied: …").
+const release = process.argv.includes('--release');
+const [image, expectSha] = process.argv.slice(2).filter((a) => a !== '--release');
 if (!image) { console.error('usage: verify-image.mjs <image> [expected build sha]'); process.exit(2); }
 const failures = [];
 const check = (ok, msg) => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${msg}`); if (!ok) failures.push(msg); };
@@ -32,14 +34,20 @@ const forbidden=['vitest','vite','typescript','react','react-native','expo','@ba
 const top=fs.readdirSync('node_modules').flatMap(d=>d.startsWith('@')?fs.readdirSync(path.join('node_modules',d)).map(x=>d+'/'+x):[d]);
 let codeWritable=true; try{fs.accessSync('/app/services/core-api/dist',fs.constants.W_OK)}catch{codeWritable=false}
 let dataWritable=false; try{fs.accessSync('/data/objects',fs.constants.W_OK);dataWritable=true}catch{}
-console.log(JSON.stringify({present:absent,forbidden,packages:top.length,codeWritable,dataWritable,node:process.version,uid:process.getuid()}));`;
+let osPatch='missing'; try{osPatch=fs.readFileSync('/etc/tropos-os-patch','utf8').trim()}catch{}
+const ver=(p)=>{try{return /^Version: (.+)$/m.exec(fs.readFileSync('/var/lib/dpkg/status.d/'+p,'utf8'))[1]}catch{return null}};
+console.log(JSON.stringify({osPatch,libc6:ver('libc6'),libssl:ver('libssl3t64'),present:absent,forbidden,packages:top.length,codeWritable,dataWritable,node:process.version,uid:process.getuid()}));`;
 const r = JSON.parse(execFileSync('docker', ['run', '--rm', '--network', 'none', image, 'node', '-e', probe], { encoding: 'utf8' }).trim());
 check(r.present.length === 0, `no shell, package manager or OS tools (${r.present.join(', ') || 'none present'})`);
 check(r.forbidden.length === 0, `only server production dependencies (${r.packages} packages; forbidden present: ${r.forbidden.join(', ') || 'none'})`);
 check(r.uid === 10001, `processes run as uid ${r.uid}`);
 check(!r.codeWritable, 'application code is not writable by the runtime user');
 check(r.dataWritable, 'local object directory is writable (demo/rehearsal only; staging uses S3)');
+// C.9.3.1 (A14): Debian security updates applied to the base's packages at build time (deploy/os-patch.sh).
+check(/^(applied|skipped):/.test(r.osPatch), `OS-patch marker present (${r.osPatch})`);
+if (release) check(r.osPatch.startsWith('applied:'), 'release build: Debian security updates were applied (a "skipped" development build is not releasable)');
+console.log(`INFO  shipped glibc ${r.libc6}, OpenSSL ${r.libssl}`);
 
-const summary = { image, id: cfg.Id, sizeBytes: cfg.Size, base: labels['org.opencontainers.image.base.name'] ?? null, build: env.TROPOS_BUILD_SHA ?? null, node: r.node, runtimePackages: r.packages, failures };
+const summary = { image, id: cfg.Id, sizeBytes: cfg.Size, base: labels['org.opencontainers.image.base.name'] ?? null, build: env.TROPOS_BUILD_SHA ?? null, osPatch: r.osPatch, libc6: r.libc6, node: r.node, runtimePackages: r.packages, failures };
 console.log(JSON.stringify(summary));
 process.exit(failures.length ? 1 : 0);
