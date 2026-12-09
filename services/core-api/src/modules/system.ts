@@ -1,4 +1,6 @@
-import { readdir } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import path from 'node:path';
 import { MIGRATIONS_DIR } from '../db/migrate';
 import type { Hono } from 'hono';
 import { VENDORS, PLANS, EMISSION_FACTORS, ENERGY_CONTROL_ENABLED, CAPABILITIES, CAPABILITY_LABELS, INTEGRATION_CAPABILITIES } from '@tropos/shared';
@@ -8,11 +10,18 @@ import { profileOf } from '../config';
 /** Version of this build: package version + image/commit id (TROPOS_BUILD_SHA, set by the Docker build). */
 export const VERSION = '1.0.0-rc.1';
 export const BUILD = process.env.TROPOS_BUILD_SHA ?? 'dev';
-let latest: string | null | undefined;
+/** C.9.3.5: the migrations this build ships, with the same SHA-256 the migrator records (read once). */
+let shipped: { name: string; sum: string }[] | null | undefined;
+async function buildMigrations(): Promise<{ name: string; sum: string }[] | null> {
+  if (shipped !== undefined) return shipped;
+  try {
+    const files = (await readdir(MIGRATIONS_DIR)).filter((f) => /^\d{4}_.+\.sql$/.test(f)).sort();
+    shipped = await Promise.all(files.map(async (name) => ({ name, sum: createHash('sha256').update(await readFile(path.join(MIGRATIONS_DIR, name), 'utf8')).digest('hex') })));
+  } catch { shipped = null; }
+  return shipped;
+}
 async function latestMigration(): Promise<string | null> {
-  if (latest !== undefined) return latest;
-  try { latest = (await readdir(MIGRATIONS_DIR)).filter((f) => /^\d{4}_.+\.sql$/.test(f)).sort().at(-1) ?? null; } catch { latest = null; }
-  return latest;
+  return (await buildMigrations())?.at(-1)?.name ?? null;
 }
 
 /** Applied migrations newer than `expected` that do not declare compatibility with a build expecting `expected`. */
@@ -35,9 +44,18 @@ export function registerSystem(app: Hono<Env>, deps: Deps) {
       // redeployed after a migration) is ready only if EVERY newer applied migration declares, in schema_compat, that
       // this build's schema may run against it (C.9.2.4; replaces C.9.1 RB-01's "newer is fine"). Undeclared or
       // incompatible ⇒ not ready, fail closed: that rollback needs the backup-restore path (docs/42). Behind ⇒ not ready.
-      const applied = (await deps.db.query<{ name: string }>('SELECT max(name) AS name FROM schema_migrations')).rows[0]?.name ?? null;
+      const rows = (await deps.db.query<{ name: string; checksum: string | null }>('SELECT name, checksum FROM schema_migrations ORDER BY name')).rows;
+      const applied = rows.at(-1)?.name ?? null;
       const expected = await latestMigration();
-      if (expected && (applied === null || applied < expected)) return c.json({ status: 'not_ready', reason: 'database not migrated', applied, expected }, 503);
+      // C.9.3.5: EVERY migration this build ships must be applied (not only the newest), with the content this build
+      // ships (same SHA-256). A gap (a skipped or removed earlier migration) or an edited migration is not ready.
+      const have = new Map(rows.map((r) => [r.name, r.checksum]));
+      const files = (await buildMigrations()) ?? [];
+      const missing = files.filter((f) => !have.has(f.name)).map((f) => f.name);
+      if (expected && (applied === null || applied < expected)) return c.json({ status: 'not_ready', reason: 'database not migrated', applied, expected, missing }, 503);
+      if (missing.length) return c.json({ status: 'not_ready', reason: 'database is missing migrations this build requires', applied, expected, missing }, 503);
+      const altered = files.filter((f) => have.get(f.name) != null && have.get(f.name) !== f.sum).map((f) => f.name);
+      if (altered.length) return c.json({ status: 'not_ready', reason: 'applied migrations differ from the ones this build ships (checksum mismatch)', altered }, 503);
       const schemaAhead = Boolean(expected && applied && applied > expected);
       if (schemaAhead) {
         const blocking = await incompatibleNewer(deps, expected!);
