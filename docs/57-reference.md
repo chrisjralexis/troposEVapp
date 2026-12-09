@@ -119,6 +119,7 @@ From the configuration schema (`services/core-api/src/config.ts`). Production re
 | `REPORTS_INCLUDE_SYNTHETIC` | `z.enum(['on', 'off']).optional()` |
 | `CROSS_PRODUCT_REPORTING` | `z.enum(['off', 'on']).default('off')` |
 | `CONTRIBUTION_REVISIONS` | `z.enum(['frozen', 'assessed']).default('frozen')` |
+| `TROPOS_REHEARSAL` | `z.enum(['local']).optional()` |
 | `AI_PROVIDER` | `z.enum(['off', 'mock']).default('off')` |
 | `AI_TIMEOUT_MS` | `z.coerce.number().int().min(1000).max(120_000).default(30_000)` |
 | `AI_RATE_PER_TENANT_MIN` | `z.coerce.number().int().min(1).max(600).default(10)` |

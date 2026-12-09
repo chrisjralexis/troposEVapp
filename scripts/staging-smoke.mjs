@@ -34,7 +34,7 @@ const idp = createServer((rq, rs) => {
 const idToken = (sub, amr) => new SignJWT({ amr, email: 'smoke.admin@example.invalid', email_verified: true }).setProtectedHeader({ alg: 'RS256', kid: 'smoke-1' }).setIssuer(IDP).setAudience(AUD).setSubject(sub).setIssuedAt().setExpirationTime('10m').sign(privateKey);
 
 const env = { ...process.env, TROPOS_ENV: 'staging', AUTH_MODE: 'oidc', OIDC_ISSUER: IDP, OIDC_JWKS_URL: `${IDP}/jwks`, OIDC_AUDIENCE: AUD, OIDC_CLIENT_ID: 'tropos-ops',
-  DATABASE_URL: DB, SESSION_SECRET: randomBytes(32).toString('hex'), RATE_LIMIT_STORE: 'postgres', AUTO_SEED: 'off', PORT: '4200', OBJECT_STORAGE_DIR: path.join(root, '.data/smoke-objects') };
+  DATABASE_URL: DB, TROPOS_REHEARSAL: 'local', SESSION_SECRET: randomBytes(32).toString('hex'), RATE_LIMIT_STORE: 'postgres', AUTO_SEED: 'off', PORT: '4200', OBJECT_STORAGE_DIR: path.join(root, '.data/smoke-objects') };
 const procs = [];
 // Each child runs in its own process group: killing only `npx` left the tsx server running, holding the port and the
 // database for the next run (found in C.4.6).

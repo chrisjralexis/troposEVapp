@@ -86,6 +86,9 @@ const Env = z.object({
   CROSS_PRODUCT_REPORTING: z.enum(['off', 'on']).default('off'),
   // C.7.1: how revised releases of an already released year are treated (docs/75 §4). `frozen` until DEC-C5-01 approves a method.
   CONTRIBUTION_REVISIONS: z.enum(['frozen', 'assessed']).default('frozen'),
+  // C.9.0.9B: set ONLY by deploy/compose.staging.local.yml and the CI smoke (a disposable local database without TLS).
+  // A real staging deployment must not set it; production refuses it.
+  TROPOS_REHEARSAL: z.enum(['local']).optional(),
   // C.8.6 Tropos Intelligence (docs/83). `off` everywhere by default; `mock` is the in-process test provider (no network,
   // no cost) for development and staging rehearsal. External providers are NOT implemented in this phase: adding one
   // needs REAP approval, a data-processing review and a budget (docs/84 AI governance).
@@ -202,5 +205,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     if (c.CAPS.payments !== 'off' && weak(c.PAYMENT_WEBHOOK_SECRET)) throw new Error('Set PAYMENT_WEBHOOK_SECRET in production');
   }
   if (c.AUTH_MODE === 'oidc' && (!c.OIDC_ISSUER || !c.OIDC_JWKS_URL)) throw new Error('OIDC_ISSUER and OIDC_JWKS_URL required for AUTH_MODE=oidc');
+  // C.9.0.9B: staging and production talk to managed PostgreSQL over TLS. Only an explicit local rehearsal may skip it, so the
+  // rehearsal override (a local database container) cannot be deployed as real staging by accident.
+  if (c.TROPOS_REHEARSAL && profile === 'production') throw new Error('TROPOS_REHEARSAL is for local rehearsals and CI only, never production');
+  if ((profile === 'staging' || profile === 'production') && c.DATABASE_URL && !c.TROPOS_REHEARSAL) {
+    const mode = (() => { try { return new URL(c.DATABASE_URL!).searchParams.get('sslmode'); } catch { return null; } })();
+    if (!['require', 'verify-ca', 'verify-full'].includes(mode ?? '')) throw new Error(`DATABASE_URL must use TLS in ${c.TROPOS_ENV} (?sslmode=require or verify-full); a local rehearsal sets TROPOS_REHEARSAL=local`);
+  }
   return c;
 }

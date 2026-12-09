@@ -40,7 +40,7 @@ describe('C.8.6–C.8.8 with the mock provider', () => {
 
   it('production refuses the mock provider; external providers are not configurable at all', () => {
     const prod = { TROPOS_ENV: 'production', AUTH_MODE: 'oidc', OIDC_ISSUER: 'https://idp.example.invalid', OIDC_JWKS_URL: 'https://idp.example.invalid/jwks', OIDC_AUDIENCE: 'tropos',
-      DATABASE_URL: 'postgres://db', SESSION_SECRET: 'x'.repeat(48), RATE_LIMIT_STORE: 'postgres', UPLOAD_SCANNER: 'clamav', AUTO_SEED: 'off', DEPLOYMENT_PROFILE: 'energy_production' };
+      DATABASE_URL: 'postgres://db/tropos?sslmode=require', SESSION_SECRET: 'x'.repeat(48), RATE_LIMIT_STORE: 'postgres', UPLOAD_SCANNER: 'clamav', AUTO_SEED: 'off', DEPLOYMENT_PROFILE: 'energy_production' };
     expect(loadConfig(prod as never).AI_PROVIDER).toBe('off');
     expect(() => loadConfig({ ...prod, AI_PROVIDER: 'mock' } as never)).toThrow(/AI_PROVIDER=mock/);
     expect(() => loadConfig({ TROPOS_ENV: 'test', AI_PROVIDER: 'anthropic' } as NodeJS.ProcessEnv)).toThrow();

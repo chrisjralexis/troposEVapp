@@ -174,7 +174,7 @@ describe('C.7.3 transactional messages', () => {
 
   it('configuration: off outside the demo by default; the log provider is refused in staging and production', () => {
     const prod = { TROPOS_ENV: 'production', AUTH_MODE: 'oidc', OIDC_ISSUER: 'https://idp.example.invalid', OIDC_JWKS_URL: 'https://idp.example.invalid/jwks', OIDC_AUDIENCE: 'tropos',
-      DATABASE_URL: 'postgres://db', SESSION_SECRET: 'x'.repeat(48), RATE_LIMIT_STORE: 'postgres', UPLOAD_SCANNER: 'clamav', AUTO_SEED: 'off', DEPLOYMENT_PROFILE: 'energy_production' };
+      DATABASE_URL: 'postgres://db/tropos?sslmode=require', SESSION_SECRET: 'x'.repeat(48), RATE_LIMIT_STORE: 'postgres', UPLOAD_SCANNER: 'clamav', AUTO_SEED: 'off', DEPLOYMENT_PROFILE: 'energy_production' };
     expect(loadConfig(prod as never).MAIL_PROVIDER).toBe('off');
     expect(() => loadConfig({ ...prod, MAIL_PROVIDER: 'log' } as never)).toThrow(/development and test only/);
     expect(loadConfig({ TROPOS_ENV: 'test' } as never).MAIL_PROVIDER).toBe('log');

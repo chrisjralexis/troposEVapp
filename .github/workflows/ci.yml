@@ -105,6 +105,18 @@ jobs:
         with: { persist-credentials: false }
       - name: Build the production image
         run: docker build -f deploy/Dockerfile --build-arg GIT_SHA=${GITHUB_SHA::12} -t tropos:ci . && docker image ls tropos:ci
+      - name: Resolved deployment configuration (staging with Dokploy routing; the CI rehearsal itself)
+        # C.9.0.9B: validate what Docker would actually run after merging the files. Placeholder values only (no secrets).
+        run: |
+          printf '%s\n' "DATABASE_URL=postgres://tropos_owner:$(openssl rand -hex 12)@pg.example.invalid:5432/tropos?sslmode=require" \
+            'OIDC_ISSUER=https://idp.example.invalid/' 'OIDC_JWKS_URL=https://idp.example.invalid/jwks' 'OIDC_AUDIENCE=tropos' 'OIDC_CLIENT_ID=tropos-web' \
+            "SESSION_SECRET=$(openssl rand -hex 24)" "PAYMENT_WEBHOOK_SECRET=$(openssl rand -hex 24)" \
+            'HOST_OPERATIONS=operations.staging.example.invalid' 'HOST_ENERGY=energy.staging.example.invalid' > "$RUNNER_TEMP/staging.env"
+          docker compose --env-file "$RUNNER_TEMP/staging.env" -f deploy/compose.staging.yml -f deploy/compose.dokploy.yml config --format json > "$RUNNER_TEMP/staging.json"
+          node scripts/check-deploy.mjs --resolved "$RUNNER_TEMP/staging.json"
+          $COMPOSE config --format json > "$RUNNER_TEMP/rehearsal.json"
+          node scripts/check-deploy.mjs --resolved "$RUNNER_TEMP/rehearsal.json" --rehearsal
+          ! node scripts/check-deploy.mjs --resolved "$RUNNER_TEMP/rehearsal.json" > /dev/null 2>&1  # a rehearsal must never pass as staging
       - name: Start database, migrations, API, worker, Operations, Energy and the mock IdP
         run: $COMPOSE up -d db idp migrate api worker operations energy
       - name: Containers run as a non-root user

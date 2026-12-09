@@ -10,9 +10,15 @@ services:
     volumes: [pgdata:/var/lib/postgresql/data, ./db-init.sh:/docker-entrypoint-initdb.d/10-tropos.sh:ro]
     healthcheck: { test: ["CMD-SHELL", "pg_isready -U postgres -d tropos"], interval: 5s, retries: 30 }
     networks: [backend]
+  # TROPOS_REHEARSAL=local lets the API use this container's database without TLS. The API refuses that in any other case,
+  # so this file cannot turn into a real staging deployment by accident (check-deploy also refuses it for staging).
   migrate:
     depends_on: { db: { condition: service_healthy } }
+    environment: { TROPOS_REHEARSAL: local }
+  worker:
+    environment: { TROPOS_REHEARSAL: local }
   api:
+    environment: { TROPOS_REHEARSAL: local }
     ports: ["127.0.0.1:4000:4000"]
   operations:
     ports: ["127.0.0.1:3000:3000"]

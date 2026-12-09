@@ -3,6 +3,8 @@
 //
 //   node scripts/check-deploy.mjs                       # the staging compose files in this repository
 //   node scripts/check-deploy.mjs --env staging.env     # also an operator's env file (values are never printed)
+//   docker compose -f deploy/compose.staging.yml -f deploy/compose.dokploy.yml config --format json > resolved.json
+//   node scripts/check-deploy.mjs --resolved resolved.json [--rehearsal]   # what Docker would actually run (C.9.0.9B)
 //
 // Topology rules (deploy/compose.staging.yml + compose.dokploy.yml):
 //   • no service in the base staging file publishes a host port; no database container in it;
@@ -55,6 +57,43 @@ export function checkCompose(base, routing, keys = configKeys()) {
   return out;
 }
 
+/** C.9.0.9B: check a RESOLVED configuration (`docker compose … config --format json`), i.e. what Docker would actually run
+ *  after merging every file. This catches an override that publishes ports or adds a database, which the per-file check
+ *  cannot see. `target` is 'staging' (a real deployment) or 'rehearsal' (local / CI, where loopback ports are allowed). */
+export function checkResolved(cfg, target = 'staging', keys = configKeys()) {
+  const out = [];
+  const svcs = cfg.services ?? {};
+  const netName = (n) => cfg.networks?.[n]?.name ?? n;
+  for (const [name, s] of Object.entries(svcs)) {
+    const ports = s.ports ?? [];
+    for (const p of ports) {
+      const ip = p.host_ip ?? '';
+      if (target === 'staging') out.push(`resolved: ${name} publishes port ${p.published ?? '?'}→${p.target} on ${ip || 'all interfaces'}; staging publishes nothing (the reverse proxy reaches services over the edge network)`);
+      else if (!['127.0.0.1', '::1'].includes(ip)) out.push(`resolved: ${name} publishes port ${p.published ?? '?'} on ${ip || 'all interfaces'}; rehearsals bind to 127.0.0.1 only`);
+    }
+    const nets = Object.keys(s.networks ?? {}).map(netName);
+    const edge = netName('edge');
+    if (PRIVATE.includes(name) && nets.includes(edge)) out.push(`resolved: ${name} is on the reverse-proxy network (${edge}); it must be private`);
+    if (PRIVATE.includes(name) && /traefik\.http\.routers/.test(JSON.stringify(s.labels ?? {}))) out.push(`resolved: ${name} has a public router`);
+    const env = s.environment ?? {};
+    if (target === 'staging' && env.TROPOS_REHEARSAL) out.push(`resolved: ${name} sets TROPOS_REHEARSAL (compose.staging.local.yml is for local rehearsals and CI only)`);
+    if (target === 'staging' && /^postgres(:|$)/.test(String(s.image ?? ''))) out.push(`resolved: ${name} runs a PostgreSQL container; staging uses managed PostgreSQL`);
+    if (['api', 'worker', 'migrate'].includes(name)) {
+      for (const k of Object.keys(env)) if (!keys.has(k) && !['ENGINE', 'PORT', 'TROPOS_REHEARSAL'].includes(k)) out.push(`resolved: ${name}: ${k} is not read by the API`);
+      for (const [k, v] of Object.entries(PINNED_OFF)) if (k !== 'TROPOS_ENV' && String(env[k] ?? '') !== v && !(target === 'rehearsal' && ['AUTH_MODE'].includes(k))) out.push(`resolved: ${name}: ${k} is ${JSON.stringify(env[k] ?? null)}, expected "${v}"`);
+      if (target === 'staging') {
+        let mode = null; try { mode = new URL(String(env.DATABASE_URL)).searchParams.get('sslmode'); } catch { /* reported below */ }
+        if (!['require', 'verify-ca', 'verify-full'].includes(mode ?? '')) out.push(`resolved: ${name}: DATABASE_URL must use sslmode=require or verify-full`);
+        const hops = String(env.TRUSTED_PROXY_HOPS ?? '');
+        const apiRouted = /traefik\.http\.routers/.test(JSON.stringify(svcs.api?.labels ?? {}));
+        if (hops !== (apiRouted ? '1' : '2')) out.push(`resolved: ${name}: TRUSTED_PROXY_HOPS is ${hops || 'unset'}; expected ${apiRouted ? 1 : 2} for this routing`);
+      }
+    }
+  }
+  if (target === 'staging' && !svcs.clamav) out.push('resolved: ClamAV is not running (uploads must be scanned)');
+  return out;
+}
+
 /** Parse KEY=VALUE lines (comments and blanks ignored). */
 export function parseEnv(text) {
   const env = {};
@@ -92,7 +131,10 @@ export function checkEnv(env) {
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const read = (f) => parse(readFileSync(path.join(ROOT, f), 'utf8'), { merge: true });
-  const problems = checkCompose(read('deploy/compose.staging.yml'), read('deploy/compose.dokploy.yml'));
+  const r = process.argv.indexOf('--resolved');
+  const problems = r > 0
+    ? checkResolved(JSON.parse(readFileSync(process.argv[r + 1], 'utf8')), process.argv.includes('--rehearsal') ? 'rehearsal' : 'staging')
+    : checkCompose(read('deploy/compose.staging.yml'), read('deploy/compose.dokploy.yml'));
   const i = process.argv.indexOf('--env');
   if (i > 0) problems.push(...checkEnv(parseEnv(readFileSync(process.argv[i + 1], 'utf8'))).map((p) => `env: ${p}`));
   if (problems.length) { console.error(`deployment configuration: ${problems.length} problem(s)\n  - ${problems.join('\n  - ')}`); process.exit(1); }

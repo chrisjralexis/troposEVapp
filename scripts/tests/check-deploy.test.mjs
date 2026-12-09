@@ -60,3 +60,41 @@ test('the env template parses and only its placeholders are reported', () => {
   assert.match(p, /DATABASE_URL: missing/); // a placeholder, not a value
   assert.doesNotMatch(p, /MAIL_PROVIDER|CROSS_PRODUCT/);
 });
+
+// C.9.0.9B: the resolved configuration (all files merged) is what is actually deployed.
+import { checkResolved } from '../check-deploy.mjs';
+const okEnv = { TROPOS_ENV: 'staging', DATABASE_URL: 'postgres://o@pg.example.invalid/t?sslmode=require', TRUSTED_PROXY_HOPS: '2', ENERGY_CONNECTORS: 'off', ALLOW_UNVERIFIED_CONNECTORS: 'off', ALLOW_UNVERIFIED_CSMS: 'off', CHARGING_ADAPTER: 'sim', CROSS_PRODUCT_REPORTING: 'off', AI_PROVIDER: 'off', AUTO_SEED: 'off', REPORTS_INCLUDE_SYNTHETIC: 'off', AUTH_MODE: 'oidc', RATE_LIMIT_STORE: 'postgres' };
+const resolved = () => ({
+  networks: { backend: { name: 'x_backend' }, edge: { name: 'dokploy-network', external: true } },
+  services: {
+    api: { environment: { ...okEnv, ENGINE: 'off', PORT: '4000' }, networks: { backend: null } },
+    worker: { environment: { ...okEnv, ENGINE: 'on' }, networks: { backend: null } },
+    migrate: { environment: { ...okEnv }, networks: { backend: null } },
+    clamav: { image: 'clamav/clamav:stable', networks: { backend: null } },
+    operations: { networks: { backend: null, edge: null }, labels: { 'traefik.http.routers.tropos-ops.rule': 'Host(`o.example.invalid`)' } },
+  },
+});
+
+test('resolved: a clean staging configuration passes', () => {
+  assert.deepEqual(checkResolved(resolved()), []);
+});
+
+test('resolved: an override that publishes ports, adds a database, the rehearsal marker or TLS-less DB is refused for staging', () => {
+  const c = resolved();
+  c.services.api.ports = [{ target: 4000, published: '4000', host_ip: '' }];
+  c.services.db = { image: 'postgres:16', networks: { backend: null } };
+  c.services.api.environment = { ...c.services.api.environment, TROPOS_REHEARSAL: 'local', DATABASE_URL: 'postgres://o@db/t' };
+  c.services.worker.networks = { backend: null, edge: null };
+  delete c.services.clamav;
+  const p = checkResolved(c).join('\n');
+  for (const re of [/api publishes port 4000/, /PostgreSQL container/, /TROPOS_REHEARSAL/, /sslmode/, /worker is on the reverse-proxy network/, /ClamAV/]) assert.match(p, re);
+});
+
+test('resolved: a rehearsal may bind to loopback only', () => {
+  const c = resolved();
+  c.services.api.ports = [{ target: 4000, published: '4000', host_ip: '127.0.0.1' }];
+  c.services.api.environment.TROPOS_REHEARSAL = 'local';
+  assert.deepEqual(checkResolved(c, 'rehearsal'), []);
+  c.services.operations.ports = [{ target: 3000, published: '3000', host_ip: '' }];
+  assert.match(checkResolved(c, 'rehearsal').join('\n'), /operations publishes port 3000 on all interfaces/);
+});

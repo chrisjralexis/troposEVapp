@@ -41,7 +41,7 @@ describe('cross-product reporting (C.5.5, revised C.6.0)', () => {
   it('is disabled by default and refused in production; disabled routes answer 503 before doing anything', async () => {
     expect(loadConfig({ TROPOS_ENV: 'test' } as NodeJS.ProcessEnv).CROSS_PRODUCT_REPORTING).toBe('off');
     const prod = { TROPOS_ENV: 'production', AUTH_MODE: 'oidc', OIDC_ISSUER: 'https://idp.example.invalid', OIDC_JWKS_URL: 'https://idp.example.invalid/jwks', OIDC_AUDIENCE: 'tropos',
-      DATABASE_URL: 'postgres://db', SESSION_SECRET: 'x'.repeat(48), RATE_LIMIT_STORE: 'postgres', UPLOAD_SCANNER: 'clamav', AUTO_SEED: 'off', DEPLOYMENT_PROFILE: 'energy_production' };
+      DATABASE_URL: 'postgres://db/tropos?sslmode=require', SESSION_SECRET: 'x'.repeat(48), RATE_LIMIT_STORE: 'postgres', UPLOAD_SCANNER: 'clamav', AUTO_SEED: 'off', DEPLOYMENT_PROFILE: 'energy_production' };
     expect(loadConfig(prod as never).CROSS_PRODUCT_REPORTING).toBe('off');
     expect(() => loadConfig({ ...prod, CROSS_PRODUCT_REPORTING: 'on' } as never)).toThrow(/CROSS_PRODUCT_REPORTING=on is not allowed in production/);
     h.deps.cfg.CROSS_PRODUCT_REPORTING = 'off';
