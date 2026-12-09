@@ -146,4 +146,22 @@ AI is a supporting workstream, and **no provider was activated**.
 
 ## 8. Final verification
 
-To be completed with the final commit's results.
+**Code verified at `3aa3477`.** The commit that follows changes only this report.
+
+* **CI run 48355867036 passed all six jobs:**
+  * PGlite unit and API tests;
+  * PostgreSQL 16 with RLS as non-superuser;
+  * container smoke with `verify-image`;
+  * the Transition container smoke;
+  * browser end to end;
+  * cross-browser.
+* **The new release gate run against that real run:**
+  ```
+  node scripts/release-checks.mjs select|verify …
+  ```
+  Output: *"release gate: .github/workflows/ci.yml run 48355867036 attempt 1 on 3aa3477…: all 6 required jobs passed"*.
+* **`npm run check` locally:**
+  * core API 832 passed and 8 skipped. One more test failed in that run: the privileged-path inventory needed the new reviewed AI `db.sys` call recorded. It was fixed in `3aa3477`, passes when re-run, and CI confirms it as part of the full suite;
+  * shared 143, scripts 67, Operations 61, Driver 56, website 12, API client 10, Transition 7, Energy 6;
+  * secret scan, typecheck, generated references and documentation links (231 files) pass.
+* **Intermediate CI failures** (CI-C92-01, §3) are fixed and recorded.
