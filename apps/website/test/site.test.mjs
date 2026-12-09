@@ -57,3 +57,18 @@ test('a publication build needs an https site URL, then adds canonical links and
   // Rebuild the default (unpublished) site for the remaining checks and for anyone previewing locally.
   execFileSync('node', ['build.mjs'], { cwd: root, env: { ...process.env, SITE_PUBLISH: '', SITE_URL: '' }, stdio: 'pipe' });
 });
+
+test('C.9.1: a privacy statement is linked from every footer and makes no claim about the products it cannot support', () => {
+  for (const [f, s] of html()) assert.match(s, /<footer>[\s\S]*href="privacy(\.html)?"/, f);
+  const p = html().find(([f]) => f === 'privacy.html')?.[1] ?? '';
+  assert.match(p, /no cookies, runs no scripts, has no forms/);
+  assert.match(p, /reviewed by counsel before the website is published/);
+  assert.doesNotMatch(p, /<nav aria-label="Main">[\s\S]*privacy[\s\S]*<\/nav>/); // footer only, not main navigation
+});
+
+test('C.9.1: the static hosting configuration sends the security headers a meta tag cannot', () => {
+  const caddy = readFileSync(path.join(import.meta.dirname, '..', 'deploy', 'Caddyfile'), 'utf8');
+  for (const h of ['Content-Security-Policy', "frame-ancestors 'none'", 'Strict-Transport-Security', 'X-Content-Type-Options', 'Referrer-Policy', 'Permissions-Policy'])
+    assert.ok(caddy.includes(h), h);
+  assert.match(caddy, /X-Robots-Tag "noindex, nofollow"/); // not for publication unless deliberately changed
+});

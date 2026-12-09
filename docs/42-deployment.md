@@ -71,7 +71,11 @@ GitHub Actions (`.github/workflows/ci.yml`) runs on every push:
 * **Migrations are forward-only and additive:** every migration since 0001 only adds tables, columns, policies or triggers.
 * **Rollback when the schema is unchanged:** redeploy the previous image tag.
 * **Rollback after a migration:**
-  1. Redeploy the previous image. Additive changes stay compatible with older code.
+  1. Redeploy the previous image. Additive changes stay compatible with older code, and `/readyz` reports
+     `ready` with `schemaAhead: true` when the schema is newer than the image (C.9.1 RB-01; rehearsed in
+     docs/qa/c9.1-deployment-rehearsal.md). **Images built before C.9.1** required an exact schema match and
+     report 503 against a newer schema even though they serve requests correctly (verified in the rehearsal);
+     for those, roll back by restoring the pre-deploy backup (step 2) or route on `/healthz` for the rollback window.
   2. If a migration must be reverted, restore the pre-deploy backup (`scripts/db-restore.sh` → `db-verify.sh`) into a new database and switch `DATABASE_URL`.
   3. Never hand-edit production schemas.
 * **Before every production migration:** take a backup, and record the backup id with the release.

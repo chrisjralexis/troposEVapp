@@ -159,4 +159,20 @@ export const PAGES = [
       { h: 'Sign in', p: ['Product sign-in links appear here when the products are available to customers.'], signin: true },
     ],
   },
+  {
+    // C.9.1.5: linked from the footer, not the main navigation. Accurate for this static site only; the products have
+    // their own privacy notice (Driver: tropos-privacy-2026-11-draft), and counsel approves both before publication.
+    slug: 'privacy', nav: 'Privacy', footer: true, title: 'Privacy',
+    lede: 'This website collects no personal information through cookies, scripts or forms.',
+    sections: [
+      { h: 'This website', p: [
+        'This website sets no cookies, runs no scripts, has no forms and contacts no other website when you read it.',
+        'The organisation hosting it may keep standard server logs (such as the address that requested a page and the time) to keep the service secure. Those logs are not used to identify or profile visitors.',
+      ] },
+      { h: 'The Tropos products', p: [
+        'The Tropos applications are separate from this website and have their own privacy notice, shown before an account is used.',
+        'This statement is a draft and will be reviewed by counsel before the website is published.',
+      ] },
+    ],
+  },
 ];

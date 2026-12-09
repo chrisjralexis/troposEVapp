@@ -21,11 +21,15 @@ export function registerSystem(app: Hono<Env>, deps: Deps) {
     if (deps.heartbeat.draining) return c.json({ status: 'not_ready', reason: 'shutting down' }, 503);
     try {
       await deps.db.query('SELECT 1');
-      // Ready only when the schema is at the version this build expects (deploy order: migrate, then roll out).
+      // Ready when the schema is at, or AHEAD of, the version this build expects (deploy order: migrate, then roll
+      // out). Behind ⇒ not ready: this build needs tables the database does not have yet. Ahead ⇒ ready, reported as
+      // schemaAhead: migrations are forward-only and additive (docs/42-deployment.md), so redeploying the previous
+      // image after a migration is the documented rollback, and its health check must pass (C.9.1 rehearsal RB-01).
       const applied = (await deps.db.query<{ name: string }>('SELECT max(name) AS name FROM schema_migrations')).rows[0]?.name ?? null;
       const expected = await latestMigration();
-      if (expected && applied !== expected) return c.json({ status: 'not_ready', reason: 'database not migrated', applied, expected }, 503);
-      return c.json({ status: 'ready', db: deps.db.kind, schema: applied, build: BUILD });
+      if (expected && (applied === null || applied < expected)) return c.json({ status: 'not_ready', reason: 'database not migrated', applied, expected }, 503);
+      const schemaAhead = Boolean(expected && applied && applied > expected);
+      return c.json({ status: 'ready', db: deps.db.kind, schema: applied, build: BUILD, ...(schemaAhead ? { schemaAhead, expected } : {}) });
     }
     catch { return c.json({ status: 'not_ready' }, 503); }
   });

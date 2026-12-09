@@ -15,6 +15,11 @@
       "path": "services/core-api/test/object-store.test.ts",
       "rule": "secret-assignment",
       "reason": "Fake S3 credentials for an in-process object-store test; no network."
+    },
+    {
+      "path": "scripts/profile-smoke.mjs",
+      "rule": "secret-assignment",
+      "reason": "Placeholder S3 credentials ('profile-smoke-placeholder') for the production-profile start-up smoke: the endpoint is s3.example.invalid and S3 is never contacted at start-up."
     }
   ],
   "historyAccepted": [

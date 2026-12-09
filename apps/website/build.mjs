@@ -20,7 +20,7 @@ const appLinks = Object.entries({ energy: 'Tropos Energy', operations: 'Tropos O
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const href = (slug) => (slug === 'index' ? 'index.html' : `${slug}.html`);
-const NAV = PAGES.filter((p) => p.slug !== 'index');
+const NAV = PAGES.filter((p) => p.slug !== 'index' && !p.footer);
 
 const CSS = `:root{--surface:#F6F5F2;--card:#FFFFFF;--line:#E4E2DD;--text:#14151A;--text2:#54576A;--muted:#5F6270;--brand:#174C4F;--deep:#0E2E30;--accent:#2A6467;--lime:#E3E52C;--onDark:#F6F5F2;--onDarkMuted:#A9C6C5;
 --ok:#0A6E55;--okBg:#E6F4F0;--warn:#7A5510;--warnBg:#FCF3E2;--info:#2B4171;--infoBg:#EAEEF7;--plan:#54576A;--planBg:#F3F1EC}
@@ -93,7 +93,7 @@ ${body}
 </main>
 <footer><div class="wrap">
 <p>${esc(SITE.operator)} ${esc(SITE.nameNote)}</p>
-<p>This site uses no cookies and no tracking.</p>
+<p>This site uses no cookies and no tracking. <a href="${href('privacy')}"${p.slug === 'privacy' ? ' aria-current="page"' : ''}>Privacy</a></p>
 </div></footer>
 </body>
 </html>
