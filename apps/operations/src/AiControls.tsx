@@ -33,9 +33,11 @@ export function AiControls({ client, toast }: ConsoleProps) {
             {ai.emergencyOff ? 'Clear emergency switch' : 'Switch AI off now'}</button>
           <button type="button" style={btn} disabled={busy} onClick={() => void run(() => client.request('POST', '/v1/platform/ai/self-test', {}), 'Self-test finished; see usage below.')}>Run self-test (synthetic)</button>
         </div>
-        <Table label="AI budgets" cols={['Scope', 'Product', 'Organisation', 'Monthly limit', 'Used', '%', 'Output cap']} empty="No budgets: nobody is entitled to AI."
+        <Table label="AI budgets" cols={['Scope', 'Product', 'Organisation', 'Monthly limit (UTC month)', 'Used', '%', 'Output cap', '']} empty="No budgets: nobody is entitled to AI."
           rows={ai.budgets.map((b) => [b.scope, b.product ?? '—', b.tenantName ?? '—', usd(b.monthlyLimitUsd), usd(b.usedUsd),
-            b.percent == null ? '—' : <Pill k={b.percent >= 100 ? 'failed' : b.percent >= 80 ? 'queued' : 'done'}>{`${b.percent}%`}</Pill>, String(b.maxOutputTokens)])} />
+            b.percent == null ? '—' : <Pill k={b.percent >= 100 ? 'failed' : b.percent >= 80 ? 'queued' : 'done'}>{`${b.percent}%`}</Pill>, String(b.maxOutputTokens),
+            <button type="button" style={btn} disabled={busy} aria-label={`Remove the ${b.scope} budget${b.tenantName ? ` for ${b.tenantName}` : ''}`}
+              onClick={() => { if (window.confirm('Remove this budget? AI stops at once for everything it covers.')) void run(() => client.request('POST', `/v1/platform/ai/budgets/${b.id}/remove`, {}), 'Budget removed; AI access it covered is revoked.'); }}>Remove</button>])} />
         <div style={{ display: 'flex', gap: '8px', alignItems: 'end', flexWrap: 'wrap', margin: '10px 0' }}>
           <label style={lbl}>Scope<select style={input} value={limit.scope} onChange={(e) => setLimit({ ...limit, scope: e.target.value })}><option value="platform">Platform</option><option value="product">Product</option><option value="tenant">Organisation</option></select></label>
           {limit.scope !== 'platform' ? <label style={lbl}>Product<select style={input} value={limit.product} onChange={(e) => setLimit({ ...limit, product: e.target.value })}>{PRODUCTS.map((p) => <option key={p} value={p}>{p}</option>)}</select></label> : null}
@@ -44,9 +46,12 @@ export function AiControls({ client, toast }: ConsoleProps) {
           <button type="button" style={dark} disabled={busy || limit.usd === '' || !(Number(limit.usd) >= 0)}
             onClick={() => void run(() => client.request('POST', '/v1/platform/ai/budgets', { scope: limit.scope, ...(limit.scope !== 'platform' ? { product: limit.product } : {}), ...(limit.scope === 'tenant' ? { tenantId: limit.tenantId } : {}), monthlyLimitUsd: Number(limit.usd) }), 'Budget saved.')}>Save budget</button>
         </div>
-        <Table label="AI usage" cols={['When', 'Product', 'Feature', 'Model', 'State', 'Cost', 'Outcome']} empty="No AI requests yet."
+        <div style={sub}>An <b>unknown</b> outcome (a timeout or an interrupted request) stays counted until it is checked against the provider's usage records.</div>
+        <Table label="AI usage" cols={['When', 'Product', 'Feature', 'Model', 'State', 'Cost', 'Outcome', '']} empty="No AI requests yet."
           rows={ai.usage.map((u) => [<span style={mono}>{t16(u.createdAt)}</span>, u.product, u.feature, u.model,
-            <Pill k={u.state === 'settled' ? 'done' : u.state === 'reserved' ? 'queued' : 'failed'}>{u.state.toUpperCase()}</Pill>, u.state === 'settled' ? usd(u.costUsd) : `${usd(u.reservedUsd)} reserved`, u.outcome ?? '—'])} />
+            <Pill k={u.state === 'settled' ? 'done' : u.state === 'reserved' ? 'queued' : 'failed'}>{u.state.toUpperCase()}</Pill>, u.state === 'settled' ? usd(u.costUsd) : u.state === 'released' ? '$0' : `${usd(u.reservedUsd)} reserved`, u.outcome ?? '—',
+            u.state === 'unknown' ? <button type="button" style={btn} disabled={busy}
+              onClick={() => { if (window.confirm('Mark as not billed? Only do this after checking the provider\'s usage records.')) void run(() => client.request('POST', `/v1/platform/ai/usage/${u.id}/resolve`, { state: 'released', note: 'Checked against provider usage records: not billed' }), 'Marked as not billed.'); }}>Not billed</button> : ''])} />
       </>)}
     </section>
   );

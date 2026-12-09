@@ -33,6 +33,8 @@ export function jobHandlers(deps: Deps, extra: Record<string, JobHandler> = {}):
     'documents.scan': async (payload) => { const r = await scanDocument(deps, String((payload as { id: string }).id)); if (r.state === 'quarantined') throw new Error('scanner still unavailable'); },
     'notify.push': async (payload) => { await deliverPush(deps, payload); },
     // C.7.3: transactional messages (outbox); payload is only the message id.
+    // C.9.0: AI reservations that never settled become `unknown` (still counted) for an administrator to resolve.
+    'ai.sweep': async () => { const n = await deps.ai.sweepAbandoned(); if (n) deps.alerts.alert('ai.sweep', `${n} AI request(s) never settled; review them in the platform console`, { count: n }); },
     'message.send': async (payload) => { await deliverMessage(deps, String((payload as { messageId: string }).messageId)); },
     ...extra,
   };

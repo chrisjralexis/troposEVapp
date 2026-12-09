@@ -82,6 +82,37 @@ export function registerIntelligence(app: Hono<Env>, deps: Deps) {
     return c.json({ emergencyOff: e.off });
   });
 
+  // C.9.0 (AI-06): removing a budget revokes the entitlement at once (a request already dispatched still settles).
+  app.post('/v1/platform/ai/budgets/:id/remove', async (c) => {
+    requirePlatform(c);
+    const id = c.req.param('id');
+    await deps.db.sys(async (q) => {
+      const row = (await q.query<Row>('DELETE FROM ai_budgets WHERE id=$1 RETURNING scope, product, tenant_id', [id])).rows[0];
+      if (!row) throw new ApiError('not_found', 'budget not found');
+      await audit(q, c, { tenantId: (row.tenant_id as string) ?? null, action: 'platform.ai.budget_removed', category: 'config', targetType: 'ai_budget', targetId: id, detail: { scope: row.scope, product: row.product ?? null } });
+    });
+    return c.json({ id, removed: true });
+  });
+
+  // C.9.0 (AI-05b): resolve an unknown outcome from the provider's own usage records.
+  const ResolveIn = z.discriminatedUnion('state', [
+    z.object({ state: z.literal('released'), note: z.string().min(5).max(300) }),
+    z.object({ state: z.literal('settled'), inputTokens: z.number().int().min(0).max(10_000_000), outputTokens: z.number().int().min(0).max(10_000_000), note: z.string().min(5).max(300) }),
+  ]);
+  app.post('/v1/platform/ai/usage/:id/resolve', async (c) => {
+    requirePlatform(c);
+    const b = await body(c, ResolveIn);
+    const id = c.req.param('id');
+    const out = await deps.db.sys(async (q) => {
+      const r = await deps.ai.resolveUnknown(q, id, b.state === 'released' ? { state: 'released' } : { state: 'settled', inputTokens: b.inputTokens, outputTokens: b.outputTokens });
+      if (r === 'missing') throw new ApiError('not_found', 'usage record not found');
+      if (r === 'not_unknown') throw new ApiError('conflict', 'only an unknown outcome can be resolved');
+      await audit(q, c, { tenantId: null, action: 'platform.ai.usage_resolved', category: 'config', targetType: 'ai_usage', targetId: id, detail: b });
+      return r;
+    });
+    return c.json({ id, state: out });
+  });
+
   /** Exercise the whole path (budgets, reservation, provider, validation, metering) with SYNTHETIC evidence only. */
   app.post('/v1/platform/ai/self-test', async (c) => {
     const p = requirePlatform(c);

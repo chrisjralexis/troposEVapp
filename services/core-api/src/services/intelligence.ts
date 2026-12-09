@@ -27,7 +27,7 @@ import type { AlertSink } from '../obs/log';
 
 export type AiProduct = 'energy' | 'operations' | 'driver' | 'transition' | 'platform';
 export type DataClass = 'synthetic' | 'public' | 'customer' | 'institutional' | 'vehicle';
-export type Unavailable = 'ai_off' | 'emergency_off' | 'unknown_feature' | 'not_entitled' | 'budget_exhausted' | 'rate_limited' | 'no_price' | 'data_class_refused';
+export type Unavailable = 'ai_off' | 'emergency_off' | 'unknown_feature' | 'not_entitled' | 'budget_exhausted' | 'rate_limited' | 'no_price' | 'data_class_refused' | 'duplicate';
 /** Evidence the model may cite. `quality` carries the data basis so answers can label it (measured, estimated, simulated…). */
 export interface Evidence { ref: string; label: string; value: number | string | null; unit?: string | null; quality: string }
 
@@ -40,12 +40,18 @@ export interface AiProvider {
   /** True for a provider outside Tropos's own infrastructure (real data must never reach it in this phase). */
   readonly external: boolean;
   complete(r: CompletionRequest, signal: AbortSignal): Promise<CompletionResult>;
+  /** Exact input-token count from the provider, when it offers one (used for the reservation). */
+  countTokens?(r: Omit<CompletionRequest, 'maxOutputTokens'>, signal: AbortSignal): Promise<number>;
 }
-/** The provider definitely did not process the request (nothing to pay for). */
-export class AiProviderError extends Error {}
+/** The provider definitely did not process the request (nothing to pay for). `code` is a short classification that is safe
+ *  to store; the message may contain provider detail and is never stored or returned. */
+export class AiProviderError extends Error { constructor(message: string, readonly code = 'provider_error') { super(message); } }
 
 const EVIDENCE_START = '<<EVIDENCE>>', EVIDENCE_END = '<</EVIDENCE>>';
 const tokensOf = (s: string) => Math.ceil(s.length / 4);
+/** C.9.0 (AI-03): conservative input estimate for the RESERVATION when the provider cannot count tokens: one token per two
+ *  characters over-estimates typical English and JSON, so the reservation is an upper bound. Settlement uses actual usage. */
+export const reserveTokensOf = (s: string) => Math.ceil(s.length / 2) + 16;
 
 /** The in-process mock: deterministic, free, no network. It "answers" by restating the evidence it was given, and marks
  *  any inference as a hypothesis, so the full gateway path can be exercised without an external model. */
@@ -126,6 +132,22 @@ export function createGateway(d: GatewayDeps) {
       FROM ai_usage WHERE period=$1 ${where}`, args)).rows[0]!.n);
   }
 
+  /** Policy that every answer, cached or not, must pass: the emergency switch and an entitlement (non-zero budgets) at every
+   *  applicable scope. C.9.0 (AI-01): the cache used to be consulted before this, so a cached answer bypassed both. */
+  type BudgetRow = { id: string; scope: string; product: string | null; tenant_id: string | null; monthly_limit_micros: string; max_output_tokens: number };
+  async function admit(q: Queryable, product: AiProduct, tenantId: string | null, lock: boolean): Promise<{ refused: 'emergency_off' | 'not_entitled'; detail: string } | { budgets: BudgetRow[] }> {
+    const ctl = (await q.query<{ off: boolean }>(`SELECT emergency_off AS off FROM ai_controls WHERE id=1${lock ? ' FOR SHARE' : ''}`)).rows[0];
+    if (!ctl || ctl.off) return { refused: 'emergency_off' as const, detail: 'AI is switched off by the platform emergency control' };
+    const budgets = (await q.query<BudgetRow>(
+      `SELECT * FROM ai_budgets WHERE scope='platform' OR (scope='product' AND product=$1) OR (scope='tenant' AND product=$1 AND tenant_id=$2)
+       ORDER BY CASE scope WHEN 'platform' THEN 0 WHEN 'product' THEN 1 ELSE 2 END${lock ? ' FOR UPDATE' : ''}`, [product, tenantId])).rows;
+    const need = ['platform', 'product', ...(tenantId ? ['tenant'] : [])];
+    // C.9.0 (AI-06): a zero limit means "not entitled" (a free model would otherwise pass `used + 0 > 0`).
+    const missing = need.filter((sc) => !budgets.some((b) => b.scope === sc && Number(b.monthly_limit_micros) > 0));
+    if (missing.length) return { refused: 'not_entitled' as const, detail: `no AI budget is set at ${missing.join(' and ')} level for ${product}` };
+    return { budgets };
+  }
+
   async function ask(r: AskInput): Promise<AskResult> {
     const f = FEATURES[r.feature];
     if (!f) return { status: 'unavailable', reason: 'unknown_feature', detail: 'this feature is not registered' };
@@ -138,22 +160,27 @@ export function createGateway(d: GatewayDeps) {
     const hash = createHash('sha256').update(JSON.stringify([r.feature, ai.name, ai.model, prompt])).digest('hex');
     const cacheKey = `${r.tenantId ?? '-'}|${hash}`;
     const hit = cache.get(cacheKey);
-    if (hit && d.now().getTime() - hit.at < CACHE_TTL_MS) return { status: 'ok', output: hit.output, usage: { id: null, provider: ai.name, model: ai.model, costUsd: 0, inputTokens: 0, outputTokens: 0 }, cached: true };
+    if (hit && d.now().getTime() - hit.at < CACHE_TTL_MS) {
+      const ok = await d.db.sys((q) => admit(q, f.product, r.tenantId, false));
+      if ('refused' in ok) return { status: 'unavailable', reason: ok.refused, detail: ok.detail };
+      return { status: 'ok', output: hit.output, usage: { id: null, provider: ai.name, model: ai.model, costUsd: 0, inputTokens: 0, outputTokens: 0 }, cached: true };
+    }
 
     // ── Reserve (one transaction, budget rows locked) ──
-    const estIn = tokensOf(f.system + prompt);
+    // C.9.0 (AI-02): the reservation uses the provider's exact count when it has one, otherwise a conservative estimate.
+    let estIn = reserveTokensOf(f.system + prompt);
+    if (ai.countTokens) {
+      try { estIn = Math.max(1, await ai.countTokens({ system: f.system, prompt }, AbortSignal.timeout(d.cfg.AI_TIMEOUT_MS))); }
+      catch { /* keep the conservative estimate; counting is free and never billed */ }
+    }
     const res = await d.db.sys(async (q) => {
-      const ctl = (await q.query<{ off: boolean }>('SELECT emergency_off AS off FROM ai_controls WHERE id=1 FOR SHARE')).rows[0];
-      if (!ctl || ctl.off) return { refused: 'emergency_off' as const, detail: 'AI is switched off by the platform emergency control' };
+      const ok = await admit(q, f.product, r.tenantId, true);
+      if ('refused' in ok) return { refused: ok.refused, detail: ok.detail };
+      const budgets = ok.budgets;
       const key = r.idempotencyKey ?? `ai:${randomUUID()}`;
-      const prior = (await q.query<{ id: string }>('SELECT id FROM ai_usage WHERE idempotency_key=$1', [key])).rows[0];
-      if (prior) return { refused: 'rate_limited' as const, detail: 'this request was already made (same idempotency key)' };
-      const budgets = (await q.query<{ id: string; scope: string; product: string | null; tenant_id: string | null; monthly_limit_micros: string; max_output_tokens: number }>(
-        `SELECT * FROM ai_budgets WHERE scope='platform' OR (scope='product' AND product=$1) OR (scope='tenant' AND product=$1 AND tenant_id=$2)
-         ORDER BY CASE scope WHEN 'platform' THEN 0 WHEN 'product' THEN 1 ELSE 2 END FOR UPDATE`, [f.product, r.tenantId])).rows;
-      const need = ['platform', 'product', ...(r.tenantId ? ['tenant'] : [])];
-      const missing = need.filter((s) => !budgets.some((b) => b.scope === s));
-      if (missing.length) return { refused: 'not_entitled' as const, detail: `no AI budget is set at ${missing.join(' and ')} level for ${f.product}` };
+      // C.9.0 (AI-05): checked after the budget rows are locked (requests for one organisation are serialised there), and
+      // the insert below also ignores a conflicting key, so concurrent duplicates never become a server error.
+      if ((await q.query<{ id: string }>('SELECT id FROM ai_usage WHERE idempotency_key=$1', [key])).rows[0]) return { refused: 'duplicate' as const, detail: 'this request was already made (same idempotency key)' };
       const price = await currentPrice(q, ai.name, ai.model);
       if (!price) return { refused: 'no_price' as const, detail: `no current price is recorded for ${ai.name}/${ai.model}; a platform administrator must enter one` };
       const recent = Number((await q.query<{ n: number }>(`SELECT count(*)::int n FROM ai_usage WHERE tenant_id IS NOT DISTINCT FROM $1 AND created_at > $2`, [r.tenantId, new Date(d.now().getTime() - 60_000).toISOString()])).rows[0]!.n);
@@ -172,8 +199,9 @@ export function createGateway(d: GatewayDeps) {
         }
       }
       const id = `aiu_${randomUUID().replace(/-/g, '').slice(0, 20)}`;
-      await q.query(`INSERT INTO ai_usage (id, idempotency_key, period, tenant_id, product, feature, user_id, provider, model, price_id, data_class, state, reserved_micros, request_hash, created_at)
-        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'reserved',$12,$13,$14)`, [id, key, per, r.tenantId, f.product, r.feature, r.userId, ai.name, ai.model, price.id, r.dataClass, reserve, hash, d.now().toISOString()]);
+      const ins = await q.query(`INSERT INTO ai_usage (id, idempotency_key, period, tenant_id, product, feature, user_id, provider, model, price_id, data_class, state, reserved_micros, request_hash, created_at)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'reserved',$12,$13,$14) ON CONFLICT (idempotency_key) DO NOTHING RETURNING id`, [id, key, per, r.tenantId, f.product, r.feature, r.userId, ai.name, ai.model, price.id, r.dataClass, reserve, hash, d.now().toISOString()]);
+      if (!ins.rows.length) return { refused: 'duplicate' as const, detail: 'this request was already made (same idempotency key)' };
       return { id, cap, p, alerts };
     });
     if ('refused' in res) {
@@ -200,13 +228,18 @@ export function createGateway(d: GatewayDeps) {
         new Promise<never>((_, no) => { timer = setTimeout(() => { ctl.abort(); no(new Error('timeout')); }, d.cfg.AI_TIMEOUT_MS); }),
       ]);
     } catch (e) {
-      if (e instanceof AiProviderError) { await settle('released', 'provider_error', { error: String(e.message).slice(0, 200) }); return { status: 'failed', reason: 'provider_error', detail: 'the AI provider refused the request', usageId: res.id }; }
-      await settle('unknown', 'timeout', { error: String((e as Error).message).slice(0, 200) }); // may have been processed: stays counted
+      // C.9.0 (AI-04): only a short classification is stored; provider text may echo request content or account detail.
+      d.log.warn('ai provider call failed', { usageId: res.id, kind: e instanceof AiProviderError ? e.code : 'ambiguous' });
+      if (e instanceof AiProviderError) { await settle('released', 'provider_error', { error: e.code.replace(/[^a-z0-9_]/g, '').slice(0, 40) || 'provider_error' }); return { status: 'failed', reason: 'provider_error', detail: 'the AI provider refused the request', usageId: res.id }; }
+      await settle('unknown', 'timeout', { error: (e as Error)?.message === 'timeout' ? 'timeout' : 'ambiguous_failure' }); // may have been processed: stays counted
       return { status: 'failed', reason: 'timeout', detail: 'the AI provider did not answer in time; the reserved amount stays counted', usageId: res.id };
     } finally { if (timer) clearTimeout(timer); }
 
     // ── Validate, then settle the actual cost ──
-    const outTok = Math.min(out.outputTokens, res.cap);
+    // C.9.0 (AI-03): settle what the provider actually reports, never a capped figure. Usage above the reservation is
+    // recorded as it is and alerted, so budgets reflect real spend.
+    const outTok = Math.max(0, Math.round(out.outputTokens)), inTok = Math.max(0, Math.round(out.inputTokens));
+    if (costMicros(inTok, outTok, res.p) > costMicros(estIn, res.cap, res.p)) d.alerts.alert(`ai-overrun-${res.id}`, 'An AI request cost more than its reservation', { usageId: res.id });
     let parsed: z.infer<typeof CopilotAnswer> | null = null, why = '';
     try {
       const json = JSON.parse(out.text.replace(/^```(?:json)?\s*|\s*```$/g, ''));
@@ -218,11 +251,36 @@ export function createGateway(d: GatewayDeps) {
         if (bad.length) why = 'the answer cited evidence it was not given'; else parsed = v.data;
       }
     } catch { why = 'the answer was not valid JSON'; }
-    const cost = await settle('settled', parsed ? 'ok' : 'invalid_output', { inTok: out.inputTokens, outTok });
+    const cost = await settle('settled', parsed ? 'ok' : 'invalid_output', { inTok, outTok });
     if (!parsed) return { status: 'failed', reason: 'invalid_output', detail: why, usageId: res.id };
     cache.set(cacheKey, { at: d.now().getTime(), output: parsed });
     if (cache.size > 500) cache.delete(cache.keys().next().value!);
-    return { status: 'ok', output: parsed, usage: { id: res.id, provider: ai.name, model: ai.model, costUsd: microsToUsd(cost), inputTokens: out.inputTokens, outputTokens: outTok }, cached: false };
+    return { status: 'ok', output: parsed, usage: { id: res.id, provider: ai.name, model: ai.model, costUsd: microsToUsd(cost), inputTokens: inTok, outputTokens: outTok }, cached: false };
+  }
+
+  /** C.9.0 (AI-05b): a reservation whose request never settled (the process stopped mid-call) becomes `unknown` once it is
+   *  well past the timeout. It stays counted against the budget (the provider may have billed it) and shows in the console,
+   *  where a platform administrator resolves it against the provider's usage records. */
+  async function sweepAbandoned(): Promise<number> {
+    const cutoff = new Date(d.now().getTime() - (2 * d.cfg.AI_TIMEOUT_MS + 60_000)).toISOString();
+    return (await d.db.sys((q) => q.query(`UPDATE ai_usage SET state='unknown', outcome='abandoned', error='abandoned', settled_at=$2
+      WHERE state='reserved' AND created_at < $1 RETURNING id`, [cutoff, d.now().toISOString()]))).rows.length;
+  }
+
+  /** Resolve an `unknown` outcome from the provider's own usage records (platform administrators; audited by the caller). */
+  async function resolveUnknown(q: Queryable, id: string, to: { state: 'released' } | { state: 'settled'; inputTokens: number; outputTokens: number }) {
+    const row = (await q.query<{ price_id: string; state: string }>('SELECT price_id, state FROM ai_usage WHERE id=$1 FOR UPDATE', [id])).rows[0];
+    if (!row) return 'missing' as const;
+    if (row.state !== 'unknown') return 'not_unknown' as const;
+    if (to.state === 'released') {
+      await q.query(`UPDATE ai_usage SET state='released', outcome='resolved_not_billed', settled_at=$2 WHERE id=$1`, [id, d.now().toISOString()]);
+      return 'released' as const;
+    }
+    const price = (await q.query<{ input: string; output: string }>('SELECT input_usd_per_mtok AS input, output_usd_per_mtok AS output FROM ai_prices WHERE id=$1', [row.price_id])).rows[0]!;
+    const cost = costMicros(to.inputTokens, to.outputTokens, { input: Number(price.input), output: Number(price.output) });
+    await q.query(`UPDATE ai_usage SET state='settled', cost_micros=$2, input_tokens=$3, output_tokens=$4, outcome='resolved_billed', settled_at=$5 WHERE id=$1`,
+      [id, cost, to.inputTokens, to.outputTokens, d.now().toISOString()]);
+    return 'settled' as const;
   }
 
   /** Budgets with month-to-date use, for the platform console. */
@@ -243,6 +301,6 @@ export function createGateway(d: GatewayDeps) {
       return { period: per, ctl, budgets: withUse, prices, usage, alerts };
     });
   }
-  return { ask, overview };
+  return { ask, overview, sweepAbandoned, resolveUnknown };
 }
 export type Gateway = ReturnType<typeof createGateway>;

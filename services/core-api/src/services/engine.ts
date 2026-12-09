@@ -28,6 +28,7 @@ export function startEngine(deps: Deps, svc: ChargingService, opts: { sessionMs?
     if (handlers['commands.timeout'] && deps.cfg.CAPS.charging !== 'off') await deps.jobs.enqueue('commands.timeout', {}, { dedupeKey: `cmd-timeout:${minute}`, maxAttempts: 1 });
     if (handlers['csms.stale'] && deps.cfg.CAPS.charging !== 'off') await deps.jobs.enqueue('csms.stale', {}, { dedupeKey: `csms-stale:${t.toISOString().slice(0, 13)}` });
     if (handlers['payments.reconcile'] && deps.cfg.CAPS.payments !== 'off') await deps.jobs.enqueue('payments.reconcile', {}, { dedupeKey: `reconcile:${day}` });
+    if (handlers['ai.sweep'] && deps.cfg.AI_PROVIDER !== 'off') await deps.jobs.enqueue('ai.sweep', {}, { dedupeKey: `ai-sweep:${t.toISOString().slice(0, 15)}`, maxAttempts: 1 });
     if (handlers['saas.usage'] && deps.cfg.CAPS.subscriptions !== 'off') await deps.jobs.enqueue('saas.usage', {}, { dedupeKey: `saas-usage:${day}` });
     if (handlers['reports.scheduled'] && deps.cfg.CAPS.reporting !== 'off') await deps.jobs.enqueue('reports.scheduled', {}, { dedupeKey: `reports:${day}` });
   };

@@ -23,7 +23,7 @@ TOKEN=$(curl -s -X POST localhost:4000/v1/auth/dev-login -H "content-type: appli
 curl -s localhost:4000/v1/sites -H "authorization: Bearer $TOKEN" | jq '.[0] | {id, name}'
 ```
 
-**Operations:** 270.
+**Operations:** 272.
 
 ## System and identity (20)
 
@@ -224,7 +224,7 @@ curl -s localhost:4000/v1/sites -H "authorization: Bearer $TOKEN" | jq '.[0] | {
 | POST | `/v1/work-orders/{id}/customer-acknowledgement` | Customer accepts or disputes completed maintenance (once). A dispute needs a note, alerts REAP and does not alter the technician record |  | 200 409 | [assets.ts](../../../services/core-api/src/modules/assets.ts) |
 | POST | `/v1/work-orders/{id}/state` | Work order lifecycle; closing requires findings; closing clears the linked alarm and returns the device to service |  | 200 422 | [assets.ts](../../../services/core-api/src/modules/assets.ts) |
 
-## Platform, organisations and reporting (96)
+## Platform, organisations and reporting (98)
 
 | Method | Path | Purpose | Query | Responses | Implemented in |
 |---|---|---|---|---|---|
@@ -261,9 +261,11 @@ curl -s localhost:4000/v1/sites -H "authorization: Bearer $TOKEN" | jq '.[0] | {
 | POST | `/v1/platform/access-grants/{id}/revoke` | End a support-access grant early |  | 200 | [platform.ts](../../../services/core-api/src/modules/platform.ts) |
 | GET | `/v1/platform/ai` | C.8.7 Tropos Intelligence (platform admin): provider, emergency switch, budgets with month-to-date use, versioned prices, latest 50 usage records (metadata only, never prompts or answers) and this month's 50/80/100 % alerts |  | 200 401 403 | [intelligence.ts](../../../services/core-api/src/modules/intelligence.ts) |
 | POST | `/v1/platform/ai/budgets` | C.8.7: set (create or replace) a monthly AI budget (hard limit, USD) at platform, product or organisation scope, with an output-token cap. An organisation without a budget for a product is not entitled. Audited |  | 200 400 403 404 | [intelligence.ts](../../../services/core-api/src/modules/intelligence.ts) |
+| POST | `/v1/platform/ai/budgets/{id}/remove` | C.9.0: remove an AI budget; the entitlement is revoked at once (cached answers are refused too). Audited |  | 200 403 404 | [intelligence.ts](../../../services/core-api/src/modules/intelligence.ts) |
 | POST | `/v1/platform/ai/emergency` | C.8.7: platform emergency switch for all AI requests (off true/false, with a reason). Audited and alerted |  | 200 403 | [intelligence.ts](../../../services/core-api/src/modules/intelligence.ts) |
 | POST | `/v1/platform/ai/prices` | C.8.7: add a VERSIONED model price (USD per million tokens) with its source. Never edited in place; a model without a current price cannot be used. Audited |  | 201 403 409 | [intelligence.ts](../../../services/core-api/src/modules/intelligence.ts) |
 | POST | `/v1/platform/ai/self-test` | C.8.7: run one gateway request with SYNTHETIC evidence (budgets, reservation, provider, validation, metering). Returns ok, unavailable (with reason) or failed |  | 200 403 | [intelligence.ts](../../../services/core-api/src/modules/intelligence.ts) |
+| POST | `/v1/platform/ai/usage/{id}/resolve` | C.9.0: resolve an unknown AI outcome from the provider's usage records (released = not billed; settled = billed tokens at the reserved price version). Audited |  | 200 403 404 409 | [intelligence.ts](../../../services/core-api/src/modules/intelligence.ts) |
 | GET | `/v1/platform/approvals` | Approval requests (platform admins; organisation admins see support-access requests for their organisation) |  | 200 | [platform.ts](../../../services/core-api/src/modules/platform.ts) |
 | POST | `/v1/platform/approvals` | Request a sensitive operation: support_access (scoped, ≤ 8 h), tenant_suspend, tenant_reactivate, retention_shorten |  | 201 | [platform.ts](../../../services/core-api/src/modules/platform.ts) |
 | POST | `/v1/platform/approvals/{id}/decide` | Approve or reject. Two-person rule enforced by the API and the database; support access may be approved by the customer's organisation admin |  | 200 403 409 | [platform.ts](../../../services/core-api/src/modules/platform.ts) |
