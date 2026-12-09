@@ -32,11 +32,12 @@ fi
 # A pre-built image (SKIP_BUILD=1) must carry this commit's build SHA: never label an older image as this release.
 built=$(docker image inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$IMAGE:$SHA" | sed -n 's/^TROPOS_BUILD_SHA=//p')
 [ "$built" = "${SHA::12}" ] || { echo "image $IMAGE:$SHA was built from ${built:-unknown}, not ${SHA::12}: refusing"; exit 1; }
-patch=$(docker run --rm --entrypoint cat "$IMAGE:$SHA" /etc/tropos-os-patch 2>/dev/null || echo unknown)
-[ "$patch" = applied ] || { echo "image OS security updates: $patch (built with OS_PATCH=skip-local-rehearsal?): not releasable"; exit 1; }
-uid=$(docker run --rm --entrypoint id "$IMAGE:$SHA" -u)
-[ "$uid" = 10001 ] || { echo "image runs as uid $uid, expected 10001"; exit 1; }
-echo "image user: uid $uid (unprivileged)"
+# C.9.2.1: the runtime is distroless (no shell): verify the image with node (user, base digest pin, no tools, server-only
+# dependencies). The record keeps the verification output as evidence.
+node scripts/verify-image.mjs "$IMAGE:$SHA" "${SHA::12}" | tee "$OUT/image-verification.txt" || { echo 'image verification failed: not releasable'; exit 1; }
+
+# C.9.2.2: exceptions must be complete, REAP-approved and unexpired before they may apply to the scan.
+node scripts/check-exceptions.mjs deploy/trivyignore.yaml
 
 # Scan: report everything HIGH/CRITICAL (fixed AND unfixed) to a file, then fail if any remain after approved exceptions.
 set +e
@@ -52,8 +53,19 @@ node -e "
   process.exit(v.length?1:0);" || { echo 'BLOCKED: HIGH/CRITICAL findings (see release-out/scan-summary.json). Fix, or record an approved, expiring exception in deploy/trivyignore.yaml.'; SCAN_BLOCKED=1; }
 
 trivy image --format cyclonedx --quiet "$IMAGE:$SHA" > "$OUT/sbom-image.cdx.json"
-# From the lockfile that `npm ci` installs (no node_modules needed; a clean checkout has none).
-npm sbom --sbom-format cyclonedx --omit dev --package-lock-only > "$OUT/sbom-lockfile.cdx.json"
+# Declared dependencies of the shipped server workspace, from the lockfile (no node_modules needed). C.9.2.2: scoped to
+# @tropos/core-api, the only workspace whose npm packages ship (the old whole-repo SBOM listed Driver packages too).
+npm sbom --sbom-format cyclonedx --omit dev --package-lock-only --workspace @tropos/core-api > "$OUT/sbom-lockfile.cdx.json"
+# SBOM accuracy: every npm package actually in the image (runtime-deps.txt, written at build time from `npm ls`) must
+# appear in the image SBOM. The image SBOM is the record of what ships.
+docker run --rm --network none "$IMAGE:$SHA" node -e "process.stdout.write(require('fs').readFileSync('runtime-deps.txt','utf8'))" > "$OUT/runtime-deps.txt"
+node -e "
+  const f=require('fs'); const sb=JSON.parse(f.readFileSync('$OUT/sbom-image.cdx.json','utf8'));
+  const inSbom=new Set((sb.components||[]).filter(c=>(c.purl||'').startsWith('pkg:npm/')).map(c=>(c.group?c.group+'/':'')+c.name));
+  const shipped=[...new Set(f.readFileSync('$OUT/runtime-deps.txt','utf8').split('\\n').filter(Boolean).map(p=>p.split('node_modules/').pop()))];
+  const missing=shipped.filter(n=>!inSbom.has(n));
+  console.log('SBOM accuracy: '+shipped.length+' shipped npm packages, '+inSbom.size+' npm components in the image SBOM, missing: '+(missing.join(', ')||'none'));
+  process.exit(missing.length?1:0);" || { echo 'image SBOM does not list every shipped package: not releasable'; exit 1; }
 node -e "
   const f=require('fs'),c=require('crypto'),h=(p)=>c.createHash('sha256').update(f.readFileSync(p)).digest('hex');
   const n=(p)=>(JSON.parse(f.readFileSync(p,'utf8')).components||[]).length;

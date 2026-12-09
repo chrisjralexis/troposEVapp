@@ -1,24 +1,45 @@
-// C.9.1.2: the release gate refuses anything but a completed, successful run of every required job for the exact commit.
+// C.9.2.2: the release gate trusts only the expected CI workflow, run in this repository for the exact commit, and the
+// required jobs of that run's latest attempt. Similarly named checks from elsewhere cannot satisfy it.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { evaluate, requiredFrom } from '../release-checks.mjs';
+import { selectRun, verifyJobs, requiredFrom, EXPECTED_WORKFLOW_PATH } from '../release-checks.mjs';
 
+const REPO = 'reap/tropos', SHA = 'a'.repeat(40), OTHER = 'b'.repeat(40);
+const workflow = { id: 77, path: EXPECTED_WORKFLOW_PATH };
+const run = (o = {}) => ({ id: 1000, workflow_id: 77, path: EXPECTED_WORKFLOW_PATH, head_sha: SHA, status: 'completed', conclusion: 'success', run_attempt: 1,
+  repository: { full_name: REPO }, head_repository: { full_name: REPO }, ...o });
+const job = (name, o = {}) => ({ name, run_id: 1000, run_attempt: 1, head_sha: SHA, status: 'completed', conclusion: 'success', ...o });
 const REQ = requiredFrom('Job A\nJob B\n');
-const row = (n, s, c, t) => [n, s, c, t].join('\t');
 
-test('all required jobs completed successfully: passes', () => {
-  assert.deepEqual(evaluate([row('Job A', 'completed', 'success', '2026-12-09T10:00:00Z'), row('Job B', 'completed', 'success', '2026-12-09T10:00:00Z'), row('Other', 'completed', 'failure', '')].join('\n'), REQ), []);
+test('the expected workflow run with every required job successful passes', () => {
+  const { run: r, problems } = selectRun({ repo: REPO, sha: SHA, workflow, runs: { workflow_runs: [run()] } });
+  assert.deepEqual(problems, []);
+  assert.deepEqual(verifyJobs({ sha: SHA, run: r, jobs: { jobs: [job('Job A'), job('Job B'), job('Extra', { conclusion: 'failure' })] }, required: REQ }), []);
 });
-test('a missing, pending, cancelled, skipped, neutral or failed required job refuses', () => {
-  for (const [s, c, re] of [['in_progress', 'none', /not finished/], ['queued', 'none', /not finished/], ['completed', 'cancelled', /cancelled/], ['completed', 'skipped', /skipped/],
-    ['completed', 'neutral', /neutral/], ['completed', 'failure', /failure/], ['completed', 'timed_out', /timed_out/], ['completed', 'action_required', /action_required/]]) {
-    const p = evaluate([row('Job A', 'completed', 'success', 't1'), row('Job B', s, c, 't1')].join('\n'), REQ);
-    assert.equal(p.length, 1); assert.match(p[0], re);
+
+test('runs of another workflow, another commit, or a fork never count, even with matching job names', () => {
+  for (const r of [run({ workflow_id: 99, path: '.github/workflows/lookalike.yml' }), run({ head_sha: OTHER }),
+    run({ head_repository: { full_name: 'attacker/tropos' } }), run({ repository: { full_name: 'attacker/tropos' } })]) {
+    const { run: sel, problems } = selectRun({ repo: REPO, sha: SHA, workflow, runs: { workflow_runs: [r] } });
+    assert.equal(sel, null); assert.match(problems[0], /no .* run/);
   }
-  assert.match(evaluate(row('Job A', 'completed', 'success', 't1'), REQ)[0], /Job B: no run/);
+  assert.match(selectRun({ repo: REPO, sha: SHA, workflow: { id: 1, path: '.github/workflows/other.yml' }, runs: { workflow_runs: [run()] } }).problems[0], /expected workflow/);
 });
-test('the most recent run decides: a later failure is not hidden by an earlier success, and a re-run success counts', () => {
-  const t = (h) => `2026-12-09T${h}:00:00Z`;
-  assert.match(evaluate([row('Job A', 'completed', 'success', t('09')), row('Job A', 'completed', 'failure', t('10')), row('Job B', 'completed', 'success', t('09'))].join('\n'), REQ)[0], /Job A: failure/);
-  assert.deepEqual(evaluate([row('Job A', 'completed', 'failure', t('09')), row('Job A', 'completed', 'success', t('10')), row('Job B', 'completed', 'success', t('09'))].join('\n'), REQ), []);
+
+test('the newest run decides: a later failure is not hidden by an earlier success; a newer success counts', () => {
+  assert.match(selectRun({ repo: REPO, sha: SHA, workflow, runs: { workflow_runs: [run({ id: 1 }), run({ id: 2, conclusion: 'failure' })] } }).problems[0], /failure/);
+  assert.deepEqual(selectRun({ repo: REPO, sha: SHA, workflow, runs: { workflow_runs: [run({ id: 1, conclusion: 'failure' }), run({ id: 2 })] } }).problems, []);
+  for (const [s, c, re] of [['in_progress', null, /not finished/], ['completed', 'cancelled', /cancelled/], ['completed', 'skipped', /skipped/]])
+    assert.match(selectRun({ repo: REPO, sha: SHA, workflow, runs: { workflow_runs: [run({ status: s, conclusion: c })] } }).problems[0], re);
+});
+
+test('jobs must be in the selected attempt, for this commit, unique, completed and successful', () => {
+  const r = run({ run_attempt: 2 });
+  const ok = (n) => job(n, { run_attempt: 2 });
+  assert.match(verifyJobs({ sha: SHA, run: r, jobs: { jobs: [ok('Job A')] }, required: REQ })[0], /Job B: not in run/);
+  assert.match(verifyJobs({ sha: SHA, run: r, jobs: { jobs: [ok('Job A'), ok('Job B'), ok('Job B')] }, required: REQ })[0], /ambiguous/);
+  assert.match(verifyJobs({ sha: SHA, run: r, jobs: { jobs: [ok('Job A'), job('Job B', { run_attempt: 1 })] }, required: REQ }).join(), /not the selected run/);
+  assert.match(verifyJobs({ sha: SHA, run: r, jobs: { jobs: [ok('Job A'), ok('Job B'), job('X', { run_id: 5, run_attempt: 2 })] }, required: REQ }).join(), /not the selected run/);
+  for (const [s, c, re] of [['in_progress', null, /not finished/], ['completed', 'failure', /failure/], ['completed', 'skipped', /skipped/], ['completed', 'cancelled', /cancelled/]])
+    assert.match(verifyJobs({ sha: SHA, run: r, jobs: { jobs: [ok('Job A'), job('Job B', { run_attempt: 2, status: s, conclusion: c })] }, required: REQ })[0], re);
 });

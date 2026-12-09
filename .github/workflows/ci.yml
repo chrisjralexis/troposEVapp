@@ -111,10 +111,8 @@ jobs:
         with: { persist-credentials: false }
       - name: Build the production image
         run: docker build -f deploy/Dockerfile --build-arg GIT_SHA=${GITHUB_SHA::12} -t tropos:ci . && docker image ls tropos:ci
-      - name: Runtime image carries no package manager and has OS security updates applied (C.9.1)
-        run: |
-          ! docker run --rm --entrypoint sh tropos:ci -c 'command -v npm || command -v npx || command -v corepack'
-          test "$(docker run --rm --entrypoint cat tropos:ci /etc/tropos-os-patch)" = applied
+      - name: Runtime image is minimal, pinned and unprivileged (C.9.2.1; distroless, no shell)
+        run: node scripts/verify-image.mjs tropos:ci ${GITHUB_SHA::12}
       - name: Vulnerability report for the built image (report only here; the release workflow BLOCKS HIGH/CRITICAL)
         # C.9.1.2: evidence from a runner with full network access (Debian security updates applied in the build).
         run: |
