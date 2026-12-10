@@ -66,7 +66,8 @@ describe('owner onboarding checklist', () => {
 
   it('progresses as the owner records real data, and synthetic assets say so', async () => {
     await h.req('POST', '/v1/energy/sites/esite_pilot_shop/devices', { as: U.energyMgr, body: { kind: 'inverter', manufacturer: 'Fronius', model: 'Symo 25.0-3-M', serial: 'FR-25-000123', ratedKw: 25 } });
-    await h.req('POST', '/v1/energy/sites/esite_pilot_shop/update', { as: U.energyMgr, body: { commissionedOn: '2026-10-01' } });
+    // C.9.5 F1: an existing facility is recorded by an audited legacy attestation, never by typing a date.
+    expect((await h.req('POST', `/v1/energy/sites/esite_pilot_shop/legacy-commissioning`, { as: U.energyMgr, body: { inServiceOn: '2026-10-01', statement: 'SYNTHETIC test facility in service before Tropos; installer certificate held by the owner.' } })).status).toBe(201);
     const r = (await h.req('GET', '/v1/energy/sites/esite_pilot_shop/onboarding', { as: U.energyMgr })).json;
     const st = (k: string) => r.items.find((x: any) => x.key === k).status;
     expect(st('equipment')).toBe('done');

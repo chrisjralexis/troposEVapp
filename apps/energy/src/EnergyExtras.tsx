@@ -69,7 +69,7 @@ export function SiteForm({ mode, initial, onSave, onCancel, tenants }: { mode: '
         <label style={lbl}>Parish<select value={f.parish} onChange={set('parish')} style={input}>{parishes.map((p) => <option key={p}>{p}</option>)}</select></label>
         <label style={lbl}>Latitude<input required type="number" min="11.9" max="12.6" step="any" inputMode="decimal" value={f.lat ?? ''} onChange={set('lat')} style={input} /></label>
         <label style={lbl}>Longitude<input required type="number" min="-61.85" max="-61.3" step="any" inputMode="decimal" value={f.lng ?? ''} onChange={set('lng')} style={input} /></label>
-        <label style={lbl}>Commissioned on (blank = planned)<input type="date" value={f.commissionedOn ?? ''} onChange={set('commissionedOn')} style={input} /></label>
+        <label style={lbl}>Target commissioning date (plan only)<input type="date" value={f.targetCommissioningOn ?? ''} onChange={set('targetCommissioningOn')} style={input} /></label>
       </>) : null}
       <label style={lbl}>Site name<input required minLength={3} value={f.name ?? ''} onChange={set('name')} style={input} /></label>
       <label style={lbl}>DC capacity (kWp)<input required type="number" min="0.000001" max="100000" step="any" inputMode="decimal" value={f.dcKwp ?? ''} onChange={set('dcKwp')} style={input} /></label>

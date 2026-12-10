@@ -47,8 +47,10 @@ describe('CSV parsing rules', () => {
 
 describe('import API → data appears in client reports (workflow 5)', () => {
   it('dry run validates without writing; import writes; reports and performance use it', async () => {
-    const site = await h.req('POST', '/v1/energy/sites', { as: U.energyMgr, body: { tenantId: 'ten_harbour', portfolio: 'Harbour Foods', id: 'esite_harbour_csv', name: 'Harbour Foods — CSV-onboarded roof', segment: 'industrial', parish: 'St. George', lat: 12.05, lng: -61.75, dcKwp: 50, commissionedOn: '2026-01-01' } });
+    const site = await h.req('POST', '/v1/energy/sites', { as: U.energyMgr, body: { tenantId: 'ten_harbour', portfolio: 'Harbour Foods', id: 'esite_harbour_csv', name: 'Harbour Foods — CSV-onboarded roof', segment: 'industrial', parish: 'St. George', lat: 12.05, lng: -61.75, dcKwp: 50 } });
     expect(site.status).toBe(201);
+    // C.9.5 F1: historical data means the roof was in service before Tropos: recorded by an audited attestation.
+    expect((await h.req('POST', '/v1/energy/sites/esite_harbour_csv/legacy-commissioning', { as: U.energyMgr, body: { inServiceOn: '2026-01-01', statement: 'SYNTHETIC roof in service before onboarding; installer certificate held by Harbour Foods.' } })).status).toBe(201);
     const lines = ['timestamp,generation_kwh,consumption_kwh,grid_import_kwh,grid_export_kwh'];
     for (let hh = 6; hh < 18; hh++) for (const mm of ['00', '15', '30', '45']) lines.push(`2026-11-10 ${String(hh).padStart(2, '0')}:${mm},${hh === 12 && mm === '30' ? '' : '3.25'},2,0.5,1.75`);
     const csv = lines.join('\n') + '\n';

@@ -56,16 +56,55 @@ const dto = (r: Row) => {
 
 export function registerEnergyCommissioning(app: Hono<Env>, deps: Deps) {
   const ctx = (tenantId: string, p: Principal) => ({ tenantIds: [tenantId], userId: p.userId });
-  const siteOf = async (id: string) => (await deps.db.sys((q) => q.query<Row>('SELECT id, tenant_id, commissioned_on FROM energy_sites WHERE id=$1', [id]))).rows[0];
+  const siteOf = async (id: string) => (await deps.db.sys((q) => q.query<Row>('SELECT id, tenant_id, commissioned_on::text AS commissioned_on, target_commissioning_on::text AS target_commissioning_on, commissioning_basis FROM energy_sites WHERE id=$1', [id]))).rows[0];
+  const canDecide = (p: Principal, s: Row) => p.memberships.some((m) => m.tenantId === s.tenant_id && ACCEPTOR_ROLES.has(m.role));
   const canPrepare = (p: Principal, s: Row) => siteAllowed(p, 'energy.write', s.tenant_id as string, s.id as string) || siteAllowed(p, 'workorders.write', s.tenant_id as string, s.id as string);
 
   app.get('/v1/energy/sites/:id/commissioning', async (c) => {
     const p = requireAuth(c);
     const s = await siteOf(c.req.param('id'));
     if (!s || !siteAllowed(p, 'energy.read', s.tenant_id as string, s.id as string)) throw notFound('energy site');
-    const rows = (await deps.db.tx(ctx(s.tenant_id as string, p), (q) => q.query<Row>('SELECT * FROM energy_commissioning_records WHERE energy_site_id=$1 ORDER BY prepared_at DESC', [s.id]))).rows;
-    return c.json({ siteId: s.id, commissionedOn: s.commissioned_on ? String(s.commissioned_on instanceof Date ? (s.commissioned_on as Date).toISOString() : s.commissioned_on).slice(0, 10) : null,
-      template: COMMISSIONING_ITEMS, standardReference: STANDARD_REFERENCE, canPrepare: canPrepare(p, s), data: rows.map(dto) });
+    const { rows, legacy } = await deps.db.tx(ctx(s.tenant_id as string, p), async (q) => ({
+      rows: (await q.query<Row>('SELECT * FROM energy_commissioning_records WHERE energy_site_id=$1 ORDER BY prepared_at DESC', [s.id])).rows,
+      legacy: (await q.query<Row>('SELECT in_service_on::text AS in_service_on, statement, evidence_document_id, attested_by, attested_at FROM energy_legacy_commissioning WHERE energy_site_id=$1', [s.id])).rows[0],
+    }));
+    return c.json({ siteId: s.id, commissionedOn: (s.commissioned_on as string | null) ?? null, targetCommissioningOn: (s.target_commissioning_on as string | null) ?? null,
+      commissioningBasis: (s.commissioning_basis as string | null) ?? null,
+      legacy: legacy ? { inServiceOn: legacy.in_service_on, statement: legacy.statement, evidenceDocumentId: legacy.evidence_document_id ?? null, attestedBy: legacy.attested_by, attestedAt: iso(legacy.attested_at) } : null,
+      template: COMMISSIONING_ITEMS, standardReference: STANDARD_REFERENCE, canPrepare: canPrepare(p, s), canDecide: canDecide(p, s), data: rows.map(dto) });
+  });
+
+  // C.9.5 F1: a facility commissioned before Tropos is recorded by attestation, never by a fabricated checklist.
+  // Only an acceptor role (owner representative, energy manager, organisation administrator) attests; the date is
+  // past, set once, never moved, and refused while a commissioning record is open or after one was accepted.
+  const Legacy = z.object({ inServiceOn: z.iso.date(), statement: z.string().trim().min(20).max(2000), evidenceDocumentId: z.string().max(80).optional() }).strict();
+  app.post('/v1/energy/sites/:id/legacy-commissioning', async (c) => {
+    const p = requireAuth(c);
+    const s = await siteOf(c.req.param('id'));
+    if (!s || !siteAllowed(p, 'energy.read', s.tenant_id as string, s.id as string)) throw notFound('energy site');
+    if (!canDecide(p, s)) throw new ApiError('forbidden', 'the facility owner\'s representative, its energy manager or the organisation administrator attests a legacy commissioning date');
+    const req = await body(c, Legacy);
+    if (req.inServiceOn > deps.now().toISOString().slice(0, 10)) throw new ApiError('bad_request', 'the in-service date cannot be in the future');
+    const out = await deps.db.tx(ctx(s.tenant_id as string, p), async (q) => {
+      const cur = (await q.query<Row>('SELECT commissioned_on FROM energy_sites WHERE id=$1 FOR UPDATE', [s.id])).rows[0]!;
+      if (cur.commissioned_on) throw new ApiError('conflict', 'this facility already has a commissioning date; it is never moved');
+      if ((await q.query<Row>(`SELECT 1 FROM energy_commissioning_records WHERE energy_site_id=$1 AND status IN ('draft','submitted','accepted')`, [s.id])).rows[0]) {
+        throw new ApiError('conflict', 'this facility has a commissioning record in progress or accepted; use that workflow');
+      }
+      if (req.evidenceDocumentId && !(await q.query<Row>(`SELECT 1 FROM documents WHERE id=$1 AND owner_type='energy_site' AND owner_id=$2 AND deleted_at IS NULL`, [req.evidenceDocumentId, s.id])).rows[0]) {
+        throw new ApiError('unprocessable', 'evidence must be a document of this facility');
+      }
+      const id = newId('elc');
+      const at = deps.now().toISOString();
+      await q.query(`INSERT INTO energy_legacy_commissioning (id, tenant_id, energy_site_id, in_service_on, statement, evidence_document_id, attested_by, attested_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+        [id, s.tenant_id, s.id, req.inServiceOn, req.statement, req.evidenceDocumentId ?? null, p.userId, at]);
+      await q.query(`UPDATE energy_sites SET commissioned_on=$2, commissioning_basis='legacy_attested' WHERE id=$1`, [s.id, req.inServiceOn]);
+      await audit(q, c, { tenantId: s.tenant_id as string, action: 'energy.commissioning.legacy_attested', category: 'energy', targetType: 'energy_site', targetId: s.id as string,
+        detail: { attestationId: id, inServiceOn: req.inServiceOn, evidenceDocumentId: req.evidenceDocumentId ?? null } });
+      return { id, at };
+    });
+    return c.json({ id: out.id, siteId: s.id, inServiceOn: req.inServiceOn, basis: 'legacy_attested', attestedAt: out.at,
+      note: 'Recorded as a legacy in-service date. No commissioning checklist was created; the facility page shows the attestation, not a commissioning record.' }, 201);
   });
 
   app.post('/v1/energy/sites/:id/commissioning', async (c) => {
@@ -106,19 +145,24 @@ export function registerEnergyCommissioning(app: Hono<Env>, deps: Deps) {
     return r;
   };
 
+  // C.9.5 F1: validation runs on the row locked FOR UPDATE inside the transaction that changes its status, so a
+  // concurrent draft save or decision cannot slip between the check and the transition.
+  const lockOpen = async (q: { query: <T>(sql: string, args?: unknown[]) => Promise<{ rows: T[] }> }, id: string) =>
+    (await q.query<Row>('SELECT * FROM energy_commissioning_records WHERE id=$1 FOR UPDATE', [id])).rows[0]!;
+
   app.post('/v1/energy/commissioning/:id/submit', async (c) => {
     const p = requireAuth(c);
-    const r = await recordFor(p, c.req.param('id'));
-    if (r.prepared_by !== p.userId) throw new ApiError('forbidden', 'only the person preparing the record can submit it');
-    const items = merged(r.checklist);
-    const untested = items.filter((i) => i.result === 'not_tested').map((i) => i.key);
-    if (untested.length) throw new ApiError('unprocessable', `every item needs a result before submission (pass, fail or not applicable): ${untested.join(', ')}`);
-    await deps.db.tx(ctx(r.tenant_id as string, p), async (q) => {
-      const u = await q.query(`UPDATE energy_commissioning_records SET status='submitted', submitted_at=$2 WHERE id=$1 AND status='draft' RETURNING id`, [r.id, deps.now().toISOString()]);
-      if (!u.rows.length) throw new ApiError('conflict', `this record is ${r.status}; only a draft can be submitted`);
+    const r0 = await recordFor(p, c.req.param('id'));
+    if (r0.prepared_by !== p.userId) throw new ApiError('forbidden', 'only the person preparing the record can submit it');
+    await deps.db.tx(ctx(r0.tenant_id as string, p), async (q) => {
+      const r = await lockOpen(q, r0.id as string);
+      if (r.status !== 'draft') throw new ApiError('conflict', `this record is ${r.status}; only a draft can be submitted`);
+      const untested = merged(r.checklist).filter((i) => i.result === 'not_tested').map((i) => i.key);
+      if (untested.length) throw new ApiError('unprocessable', `every item needs a result before submission (pass, fail or not applicable): ${untested.join(', ')}`);
+      await q.query(`UPDATE energy_commissioning_records SET status='submitted', submitted_at=$2 WHERE id=$1`, [r.id, deps.now().toISOString()]);
       await audit(q, c, { tenantId: r.tenant_id as string, action: 'energy.commissioning.submitted', category: 'energy', targetType: 'energy_site', targetId: r.energy_site_id as string, detail: { recordId: r.id } });
     });
-    return c.json(dto({ ...(await recordFor(p, r.id as string)) }));
+    return c.json(dto({ ...(await recordFor(p, r0.id as string)) }));
   });
 
   app.post('/v1/energy/commissioning/:id/decision', async (c) => {
@@ -129,18 +173,21 @@ export function registerEnergyCommissioning(app: Hono<Env>, deps: Deps) {
     if (!role) throw new ApiError('forbidden', 'the facility owner\'s representative, its energy manager or the organisation administrator decides');
     if (r.prepared_by === p.userId) throw new ApiError('forbidden', 'the person who prepared the record cannot accept or reject it');
     if (d.decision === 'accepted') {
-      if (merged(r.checklist).some((i) => i.result === 'fail')) throw new ApiError('unprocessable', 'a record with a failed item cannot be accepted; reject it with the corrective action needed');
       if (!d.operationalAcceptanceDate) throw new ApiError('bad_request', 'operationalAcceptanceDate is required to accept');
       if (d.operationalAcceptanceDate > deps.now().toISOString().slice(0, 10)) throw new ApiError('bad_request', 'the operational-acceptance date cannot be in the future');
     } else if (!d.note || d.note.trim().length < 5) throw new ApiError('bad_request', 'a rejection needs the reason (note)');
     const out = await deps.db.tx(ctx(r.tenant_id as string, p), async (q) => {
-      const u = await q.query(`UPDATE energy_commissioning_records SET status=$2, decided_by=$3, decided_at=$4, decision_note=$5, operational_acceptance_date=$6 WHERE id=$1 AND status='submitted' RETURNING id`,
+      const locked = await lockOpen(q, r.id as string);
+      if (locked.status !== 'submitted') throw new ApiError('conflict', `this record is ${locked.status}; only a submitted record can be decided`);
+      if (d.decision === 'accepted' && merged(locked.checklist).some((i) => i.result === 'fail' || i.result === 'not_tested')) {
+        throw new ApiError('unprocessable', 'a record with a failed or untested item cannot be accepted; reject it with the corrective action needed');
+      }
+      await q.query(`UPDATE energy_commissioning_records SET status=$2, decided_by=$3, decided_at=$4, decision_note=$5, operational_acceptance_date=$6 WHERE id=$1`,
         [r.id, d.decision, p.userId, deps.now().toISOString(), d.note ?? null, d.decision === 'accepted' ? d.operationalAcceptanceDate : null]);
-      if (!u.rows.length) throw new ApiError('conflict', `this record is ${r.status}; only a submitted record can be decided`);
       let setDate = false;
       if (d.decision === 'accepted') {
-        // Never moves an existing commissioning date.
-        setDate = (await q.query(`UPDATE energy_sites SET commissioned_on=$2 WHERE id=$1 AND commissioned_on IS NULL RETURNING id`, [r.energy_site_id, d.operationalAcceptanceDate])).rows.length > 0;
+        // Never moves an existing commissioning date; the basis lets the database verify the acceptance (0059).
+        setDate = (await q.query(`UPDATE energy_sites SET commissioned_on=$2, commissioning_basis='commissioning_record' WHERE id=$1 AND commissioned_on IS NULL RETURNING id`, [r.energy_site_id, d.operationalAcceptanceDate])).rows.length > 0;
       }
       await audit(q, c, { tenantId: r.tenant_id as string, action: `energy.commissioning.${d.decision}`, category: 'energy', targetType: 'energy_site', targetId: r.energy_site_id as string,
         detail: { recordId: r.id, role: role.role, operationalAcceptanceDate: d.operationalAcceptanceDate ?? null, commissioningDateSet: setDate } });

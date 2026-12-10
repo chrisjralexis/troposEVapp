@@ -12,7 +12,7 @@ const ALL_PASS = ['documentation', 'visual_inspection', 'earthing_bonding', 'pol
 beforeAll(async () => {
   h = await harness();
   // Treat the facility as planned for this test (no commissioning date yet).
-  await sys(`UPDATE energy_sites SET commissioned_on=NULL WHERE id=$1`, [SITE]);
+  await sys(`UPDATE energy_sites SET commissioned_on=NULL, commissioning_basis=NULL WHERE id=$1`, [SITE]);
 });
 afterAll(async () => { await h.close(); });
 const post = (path: string, as: string, body: object) => h.req('POST', path, { as, body });

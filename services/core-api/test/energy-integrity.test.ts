@@ -187,7 +187,8 @@ describe('dashboard summary: no invented values, real provenance, planned sites 
   it('import-only metering gives no export, no self-consumption and no savings; imported data is "reported"', async () => {
     const t = await h.token(U.energyMgr);
     const req = (m: string, p: string, body?: unknown) => fetchApp(p, { method: m, headers: { authorization: `Bearer ${t}`, 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
-    expect((await req('POST', '/v1/energy/sites', { tenantId: 'ten_harbour', portfolio: 'Harbour Foods', id: 'esite_integrity_a', name: 'Integrity test roof (fictional)', segment: 'industrial', parish: 'St. George', lat: 12.05, lng: -61.75, dcKwp: 20, commissionedOn: '2026-01-01' })).status).toBe(201);
+    expect((await req('POST', '/v1/energy/sites', { tenantId: 'ten_harbour', portfolio: 'Harbour Foods', id: 'esite_integrity_a', name: 'Integrity test roof (fictional)', segment: 'industrial', parish: 'St. George', lat: 12.05, lng: -61.75, dcKwp: 20 })).status).toBe(201);
+    expect((await req('POST', '/v1/energy/sites/esite_integrity_a/legacy-commissioning', { inServiceOn: '2026-01-01', statement: 'SYNTHETIC roof in service before onboarding (C.9.5 F1 legacy attestation).' })).status).toBe(201);
     const lines = ['timestamp,generation_kwh,grid_import_kwh'];
     for (let k = 0; k < 96; k++) lines.push(`${new Date(Date.parse('2026-11-12T04:00:00Z') + k * 900_000).toISOString()},0.5,0.25`);
     expect((await post('esite_integrity_a', lines.join('\n') + '\n')).status).toBe(200);

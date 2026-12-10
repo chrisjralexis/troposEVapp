@@ -362,7 +362,7 @@ paths:
   /v1/consents/{id}/revoke:
     post: { summary: 'Revoke consent; erases telemetry collected under it', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: revoked } } }
   /v1/energy/sites:
-    post: { summary: 'Create an energy site (energy.write); portfolio created if new', responses: { '201': { description: created } } }
+    post: { summary: 'Create an energy site (energy.write); portfolio created if new. C.9.5 F1: a new site is planned; targetCommissioningOn records the planned date only. commissionedOn is refused (400): the actual date comes from an accepted commissioning record or a legacy attestation.', responses: { '201': { description: created }, '400': { $ref: '#/components/responses/Error' } } }
     get: { summary: 'Energy portfolio KPIs for visible sites (energy.read; site grants honoured)', parameters: [{ name: from, in: query, schema: { type: string, format: date } }, { name: to, in: query, schema: { type: string, format: date } }], responses: { '200': { description: ok } } }
   /v1/energy/sites/{id}:
     get: { summary: 'Site KPIs, time series (bucket=day|hour, America/Grenada), alarms, work orders, integration status', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: ok }, '404': { description: not found or not shared } } }
@@ -479,7 +479,13 @@ paths:
   /v1/reports/host-statement:
     get: { summary: 'Site-owner statement — hosted-site revenue and host share under the site agreement (json or csv)', parameters: [{ name: format, in: query, schema: { type: string, enum: [json, csv] } }], responses: { '200': { description: ok } } }
   /v1/energy/sites/{id}/update:
-    post: { summary: 'Update an energy site (energy.write)', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: ok } } }
+    post: { summary: 'Update an energy site (energy.write). C.9.5 F1: targetCommissioningOn may change; commissionedOn is refused (400).', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: ok }, '400': { $ref: '#/components/responses/Error' } } }
+  /v1/energy/sites/{id}/legacy-commissioning:
+    post:
+      summary: 'C.9.5 F1: record the in-service date of a facility commissioned before Tropos, by attestation (inServiceOn, a statement of at least 20 characters, optional evidence document of the facility). Only the owner''s representative, energy manager or organisation administrator; once only; refused while a commissioning record is open or after one was accepted, and when a date exists. Creates no commissioning record; the basis is legacy_attested. Audited. Others 404.'
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, additionalProperties: false, required: [inServiceOn, statement], properties: { inServiceOn: { type: string, format: date }, statement: { type: string }, evidenceDocumentId: { type: string } } } } } }
+      responses: { '201': { description: attested }, '400': { $ref: '#/components/responses/Error' }, '401': { description: unauthenticated }, '403': { description: not an acceptor role }, '404': { description: unknown or not permitted }, '409': { description: 'date exists, or a commissioning record is open or accepted' }, '422': { description: evidence is not a document of this facility } }
   /v1/energy/sites/{id}/devices:
     post: { summary: 'Add a device (unique manufacturer + serial; adapter key must exist in the register)', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '201': { description: created } } }
   /v1/energy/devices:

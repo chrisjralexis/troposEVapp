@@ -8,7 +8,8 @@ type Fetcher = (path: string, init?: RequestInit) => Promise<Response>;
 type Item = { key: string; label: string; result: 'pass' | 'fail' | 'not_applicable' | 'not_tested'; note: string | null };
 type Rec = { id: string; status: 'draft' | 'submitted' | 'accepted' | 'rejected'; items: Item[]; summary: { pass: number; fail: number; notApplicable: number; notTested: number };
   preparedAt: string | null; submittedAt: string | null; decidedAt: string | null; decisionNote: string | null; operationalAcceptanceDate: string | null };
-type Data = { commissionedOn: string | null; standardReference: string; canPrepare: boolean; template: { key: string; label: string }[]; data: Rec[] };
+type Legacy = { inServiceOn: string; statement: string; attestedAt: string | null };
+type Data = { commissionedOn: string | null; targetCommissioningOn: string | null; commissioningBasis: 'commissioning_record' | 'legacy_attested' | 'legacy_unverified' | null; legacy: Legacy | null; standardReference: string; canPrepare: boolean; template: { key: string; label: string }[]; data: Rec[] };
 
 const RESULT: Record<Item['result'], { text: string; fg: string; bg: string }> = {
   pass: { text: 'Pass', fg: '#14532D', bg: '#DCFCE7' }, fail: { text: 'Fail', fg: '#7F1D1D', bg: '#FEE2E2' },
@@ -16,6 +17,7 @@ const RESULT: Record<Item['result'], { text: string; fg: string; bg: string }> =
 };
 const btn = { minHeight: 32, padding: '0 12px', border: '1px solid #D8D5CF', borderRadius: 8, background: '#fff', font: '600 12px Archivo,sans-serif', cursor: 'pointer' } as const;
 const primary = { ...btn, background: '#174C4F', borderColor: '#174C4F', color: '#fff' } as const;
+const BASIS = { commissioning_record: 'accepted commissioning record', legacy_attested: 'legacy attestation (commissioned before Tropos)', legacy_unverified: 'date recorded before commissioning records (not verified)' } as const;
 const when = (s: string | null) => (s ? new Date(s).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '—');
 
 export function CommissioningCard({ siteId, fetcher, canDecide, toast }: { siteId: string; fetcher: Fetcher; canDecide: boolean; toast: (m: string, t?: 'warn') => void }) {
@@ -23,6 +25,7 @@ export function CommissioningCard({ siteId, fetcher, canDecide, toast }: { siteI
   const [err, setErr] = useState('');
   const [draft, setDraft] = useState<Record<string, Item['result']>>({});
   const [decision, setDecision] = useState({ date: '', note: '' });
+  const [legacy, setLegacy] = useState({ open: false, date: '', statement: '' });
   const load = () => fetcher(`/v1/energy/sites/${siteId}/commissioning`).then(async (r) => { if (r.ok) { const x = await r.json() as Data; setD(x); setDraft({}); } else setErr(`Commissioning records are unavailable (${r.status}).`); })
     .catch(() => setErr('Commissioning records are unavailable right now.'));
   useEffect(() => { setD(null); setErr(''); void load(); }, [siteId]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -41,7 +44,7 @@ export function CommissioningCard({ siteId, fetcher, canDecide, toast }: { siteI
     <section style={card} aria-labelledby="com-h">
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 12, flexWrap: 'wrap' }}>
         <h3 id="com-h" style={{ margin: 0, fontSize: 15 }}>Commissioning and acceptance</h3>
-        <span style={{ fontSize: 12, color: '#5F6270' }}>{d.commissionedOn ? `Operating since ${when(d.commissionedOn)}` : 'Not yet accepted: shown as planned'}</span>
+        <span style={{ fontSize: 12, color: '#5F6270' }}>{d.commissionedOn ? `Operating since ${when(d.commissionedOn)} · ${BASIS[d.commissioningBasis ?? 'legacy_unverified']}` : `Planned${d.targetCommissioningOn ? ` · target ${when(d.targetCommissioningOn)}` : ''} · not yet accepted`}</span>
       </div>
       <p style={{ margin: '6px 0 0', fontSize: 12, color: '#5F6270' }}>{d.standardReference}</p>
       {last ? <p style={{ margin: '8px 0 0', fontSize: 12 }}>Last decision: <strong>{last.status}</strong> on {when(last.decidedAt)}{last.operationalAcceptanceDate ? ` (operational acceptance ${when(last.operationalAcceptanceDate)})` : ''}{last.decisionNote ? ` · “${last.decisionNote}”` : ''}</p> : null}
@@ -76,6 +79,14 @@ export function CommissioningCard({ siteId, fetcher, canDecide, toast }: { siteI
             </div>) : null}
         </>
       ) : <p style={{ margin: '10px 0 0', fontSize: 13, color: '#5F6270' }}>No commissioning record yet.</p>}
+      {d.legacy ? <p style={{ margin: '10px 0 0', fontSize: 12 }}>Legacy attestation: in service since {when(d.legacy.inServiceOn)}, recorded {when(d.legacy.attestedAt)} · “{d.legacy.statement}”. No commissioning checklist exists in Tropos for this facility.</p> : null}
+      {canDecide && !d.commissionedOn && !open && !d.data.some((r) => r.status === 'accepted') ? (legacy.open ? (
+        <form style={{ marginTop: 12, display: 'grid', gap: 8 }} onSubmit={(e) => { e.preventDefault(); void post(`/v1/energy/sites/${siteId}/legacy-commissioning`, { inServiceOn: legacy.date, statement: legacy.statement }, 'Legacy in-service date recorded.'); }}>
+          <p style={{ margin: 0, fontSize: 12, color: '#5F6270' }}>Only for a facility commissioned before it was registered in Tropos. Record what you hold (installer certificate, utility interconnection letter); Tropos does not create a commissioning checklist for it. The date cannot be changed afterwards.</p>
+          <label style={{ fontSize: 12 }}>In-service date<br /><input type="date" required value={legacy.date} onChange={(e) => setLegacy({ ...legacy, date: e.target.value })} /></label>
+          <label style={{ fontSize: 12 }}>Statement (at least 20 characters)<br /><textarea required minLength={20} rows={3} style={{ width: '100%' }} value={legacy.statement} onChange={(e) => setLegacy({ ...legacy, statement: e.target.value })} /></label>
+          <span style={{ display: 'flex', gap: 8 }}><button type="submit" style={primary} disabled={!legacy.date || legacy.statement.trim().length < 20}>Record legacy date</button><button type="button" style={btn} onClick={() => setLegacy({ open: false, date: '', statement: '' })}>Cancel</button></span>
+        </form>) : <button style={{ ...btn, marginTop: 12 }} onClick={() => setLegacy({ ...legacy, open: true })}>Commissioned before Tropos? Record a legacy date</button>) : null}
     </section>
   );
 }

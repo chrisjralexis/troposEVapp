@@ -47,8 +47,8 @@ await q(`INSERT INTO charging_sessions (id, tenant_id, driver_tenant_id, user_id
 await q(`INSERT INTO payments (id, tenant_id, session_id, user_id, provider, provider_ref, amount_minor, currency, status, created_at)
   SELECT 'pay_perf_' || substr(id, 10), tenant_id, id, user_id, 'pay.sandbox', 'ref_perf_' || substr(id, 10), gross_minor, 'XCD', 'captured', ended_at FROM charging_sessions WHERE id LIKE 'ses_perf_%' ON CONFLICT DO NOTHING`);
 await q(`INSERT INTO portfolios (id, tenant_id, name) SELECT 'pf_perf_' || g, 'ten_p' || g, 'Perf portfolio ' || g FROM generate_series(1, ${T.tenants}) g ON CONFLICT DO NOTHING`);
-await q(`INSERT INTO energy_sites (id, tenant_id, portfolio_id, name, segment, parish, lat, lng, dc_kwp, commissioned_on, ref_yield_kwh_per_kwp_day)
-  SELECT 'esite_perf_' || g, 'ten_p' || (1 + g % ${T.tenants}), 'pf_perf_' || (1 + g % ${T.tenants}), 'Perf PV ' || g, 'commercial', 'St. George', 12.05, -61.75, 100, '2025-01-01', 4.4 FROM generate_series(1, ${T.energySites}) g ON CONFLICT DO NOTHING`);
+await q(`INSERT INTO energy_sites (id, tenant_id, portfolio_id, name, segment, parish, lat, lng, dc_kwp, commissioned_on, commissioning_basis, record_kind, ref_yield_kwh_per_kwp_day)
+  SELECT 'esite_perf_' || g, 'ten_p' || (1 + g % ${T.tenants}), 'pf_perf_' || (1 + g % ${T.tenants}), 'Perf PV ' || g, 'commercial', 'St. George', 12.05, -61.75, 100, '2025-01-01', 'legacy_unverified', 'synthetic', 4.4 FROM generate_series(1, ${T.energySites}) g ON CONFLICT DO NOTHING`);
 await q(`INSERT INTO energy_intervals (tenant_id, energy_site_id, interval_start, generation_kwh, consumption_kwh, source, quality, provider)
   SELECT e.tenant_id, e.id, date_trunc('day', now()) - (i * interval '15 minutes'), greatest(0, 20 * sin(pi() * ((i % 96) / 96.0))), 8, 'measured', 'simulated', 'perf'
   FROM energy_sites e CROSS JOIN generate_series(1, ${T.days * 96}) i WHERE e.id LIKE 'esite_perf_%' ON CONFLICT DO NOTHING`);

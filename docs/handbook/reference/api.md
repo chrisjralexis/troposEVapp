@@ -23,7 +23,7 @@ TOKEN=$(curl -s -X POST localhost:4000/v1/auth/dev-login -H "content-type: appli
 curl -s localhost:4000/v1/sites -H "authorization: Bearer $TOKEN" | jq '.[0] | {id, name}'
 ```
 
-**Operations:** 291.
+**Operations:** 292.
 
 ## System and identity (20)
 
@@ -183,7 +183,7 @@ curl -s localhost:4000/v1/sites -H "authorization: Bearer $TOKEN" | jq '.[0] | {
 | POST | `/v1/vehicles` | The caller registers their own vehicle (personal, no telematics). Fleet vehicles are created in Operations |  | 201 400 409 | [vehicles.ts](../../../services/core-api/src/modules/vehicles.ts) |
 | POST | `/v1/vehicles/{id}/archive` | Remove one of the caller's own vehicles (archived; receipts keep it). Refused while charging or while its data sharing is active |  | 200 404 409 | [vehicles.ts](../../../services/core-api/src/modules/vehicles.ts) |
 
-## Energy, assets and maintenance (54)
+## Energy, assets and maintenance (55)
 
 | Method | Path | Purpose | Query | Responses | Implemented in |
 |---|---|---|---|---|---|
@@ -206,7 +206,7 @@ curl -s localhost:4000/v1/sites -H "authorization: Bearer $TOKEN" | jq '.[0] | {
 | POST | `/v1/energy/devices/{id}/update` | Update device status, warranty, model or adapter |  | 200 | [assets.ts](../../../services/core-api/src/modules/assets.ts) |
 | GET | `/v1/energy/kpi-methods` | Energy KPI methodology registry (unit, formula, period, provenance) and versioned emission factors |  | 200 | [energy-services.ts](../../../services/core-api/src/modules/energy-services.ts) |
 | GET | `/v1/energy/sites` | Energy portfolio KPIs for visible sites (energy.read; site grants honoured) | from?, to? | 200 | [energy.ts](../../../services/core-api/src/modules/energy.ts) |
-| POST | `/v1/energy/sites` | Create an energy site (energy.write); portfolio created if new |  | 201 | [assets.ts](../../../services/core-api/src/modules/assets.ts) |
+| POST | `/v1/energy/sites` | Create an energy site (energy.write); portfolio created if new. C.9.5 F1: a new site is planned; targetCommissioningOn records the planned date only. commissionedOn is refused (400): the actual date comes from an accepted commissioning record or a legacy attestation. |  | 201 400 | [assets.ts](../../../services/core-api/src/modules/assets.ts) |
 | GET | `/v1/energy/sites/{id}` | Site KPIs, time series (bucket=day\|hour, America/Grenada), alarms, work orders, integration status |  | 200 404 | [energy.ts](../../../services/core-api/src/modules/energy.ts) |
 | GET | `/v1/energy/sites/{id}/commissioning` | C.9.4.4: the facility's commissioning records (latest first; accepted and rejected ones are kept), the checklist template structured on IEC 62446-1 (edition to be confirmed by the engineer), the commissioning date and whether the caller may prepare a record. Auth: energy.read on the facility; others 404. |  | 200 401 404 | [energy-commissioning.ts](../../../services/core-api/src/modules/energy-commissioning.ts) |
 | POST | `/v1/energy/sites/{id}/commissioning` | C.9.4.4: create or update the open draft (items with result pass, fail, not_applicable or not_tested, an optional note and an optional evidenceDocumentId that must be a document of this facility). One open record per facility; only its preparer edits it; a submitted record is frozen. Auth: energy.write or workorders.write on the facility. Audited. |  | 201 403 404 409 422 | [energy-commissioning.ts](../../../services/core-api/src/modules/energy-commissioning.ts) |
@@ -216,13 +216,14 @@ curl -s localhost:4000/v1/sites -H "authorization: Bearer $TOKEN" | jq '.[0] | {
 | GET | `/v1/energy/sites/{id}/ev-balance` | EV charging energy at the linked charging site vs site generation and demand. EV energy measured; solar share calculated; grid import unavailable without a utility feed. Advisory only | from?, to? | 200 404 | [energy.ts](../../../services/core-api/src/modules/energy.ts) |
 | POST | `/v1/energy/sites/{id}/import` | Validated CSV import of interval energy (text/csv): ISO or site-local timestamps, interval or cumulative registers (resets → missing), hourly rows split and labelled calculated, empty cells missing (never zero); dryRun returns the report; measured connector data never overwritten; energy.write | interval?, mode?, dryRun? | 200 422 | [energy-import.ts](../../../services/core-api/src/modules/energy-import.ts) |
 | GET | `/v1/energy/sites/{id}/intervals.csv` | Interval export with provenance (source, quality, provider); missing values stay empty | from?, to? | 200 | [energy-import.ts](../../../services/core-api/src/modules/energy-import.ts) |
+| POST | `/v1/energy/sites/{id}/legacy-commissioning` | C.9.5 F1: record the in-service date of a facility commissioned before Tropos, by attestation (inServiceOn, a statement of at least 20 characters, optional evidence document of the facility). Only the owner's representative, energy manager or organisation administrator; once only; refused while a commissioning record is open or after one was accepted, and when a date exists. Creates no commissioning record; the basis is legacy_attested. Audited. Others 404. |  | 201 400 401 403 404 409 422 | [energy-commissioning.ts](../../../services/core-api/src/modules/energy-commissioning.ts) |
 | GET | `/v1/energy/sites/{id}/onboarding` | Owner onboarding checklist derived from existing records (owner account, location, capacity, equipment serials, warranty, documents, commissioning, data source, first data, freshness, tariffs, maintenance). Read-only, RLS-scoped |  | 200 404 | [energy-onboarding.ts](../../../services/core-api/src/modules/energy-onboarding.ts) |
 | GET | `/v1/energy/sites/{id}/performance` | Energy performance indicators with provenance (measured/calculated/estimated/unavailable); territory currency; savings only with reports.tenant | from?, to? | 200 400 404 | [energy-services.ts](../../../services/core-api/src/modules/energy-services.ts) |
 | GET | `/v1/energy/sites/{id}/recommendations` | Advisory solar→EV charging windows (controlEnabled is always false) |  | 200 | [energy.ts](../../../services/core-api/src/modules/energy.ts) |
 | GET | `/v1/energy/sites/{id}/report` | Branded client report (performance, annual, maintenance, inspection) — format=html (print to PDF) or csv; KPI provenance, data basis, advisory recommendations; financial lines withheld for roles without reporting rights | format?, kind?, from?, to? | 200 400 | [assets.ts](../../../services/core-api/src/modules/assets.ts) |
 | GET | `/v1/energy/sites/{id}/report/acknowledgements` | Customer acknowledgements of this site's reports (accepted or disputed) with the report digest |  | 200 404 | [assets.ts](../../../services/core-api/src/modules/assets.ts) |
 | POST | `/v1/energy/sites/{id}/report/acknowledgements` | Customer accepts or disputes a report. reportSha256 (the x-report-sha256 header of the report viewed) must match the current content; a dispute needs a note and alerts REAP |  | 201 409 422 | [assets.ts](../../../services/core-api/src/modules/assets.ts) |
-| POST | `/v1/energy/sites/{id}/update` | Update an energy site (energy.write) |  | 200 | [assets.ts](../../../services/core-api/src/modules/assets.ts) |
+| POST | `/v1/energy/sites/{id}/update` | Update an energy site (energy.write). C.9.5 F1: targetCommissioningOn may change; commissionedOn is refused (400). |  | 200 400 | [assets.ts](../../../services/core-api/src/modules/assets.ts) |
 | GET | `/v1/inspections` | Inspections for an energy site | energySiteId? | 200 | [energy-services.ts](../../../services/core-api/src/modules/energy-services.ts) |
 | POST | `/v1/inspections` | Record a structured inspection (thermal drone, electrical, power quality, commissioning, diagnostic, preventive, warranty assessment); thermography below 600 W/m² carries a validity note |  | 201 | [energy-services.ts](../../../services/core-api/src/modules/energy-services.ts) |
 | GET | `/v1/inspections/{id}` | Inspection with findings |  | 200 | [energy-services.ts](../../../services/core-api/src/modules/energy-services.ts) |

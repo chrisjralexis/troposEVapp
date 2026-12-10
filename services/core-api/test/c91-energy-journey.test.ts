@@ -54,8 +54,21 @@ describe('C.9.1 Energy journey: new customer to first acknowledged report', () =
     // The same serial again is refused (no duplicate assets).
     expect((await h.req('POST', `/v1/energy/sites/${SITE}/devices`, { as: MGR, body: { kind: 'inverter', manufacturer: 'SYNTHETIC Inverter Co', model: 'SYN-25K', serial: 'C91-INV-0001' } })).status).toBe(409);
 
-    // 4. Commissioning: the site becomes operational from its commissioning date.
-    expect((await h.req('POST', `/v1/energy/sites/${SITE}/update`, { as: MGR, body: { commissionedOn: '2026-06-15', importTariffMinorPerKwh: 95, exportCreditMinorPerKwh: 45 } })).status).toBe(200);
+    // 4. Commissioning: the manager records the checklist; a different person (the owner's representative) accepts it, and the
+    //    site becomes operational from the operational-acceptance date (C.9.5 F1: never by typing a date).
+    expect((await h.req('POST', `/v1/energy/sites/${SITE}/update`, { as: MGR, body: { commissionedOn: '2026-06-15' } })).status).toBe(400);
+    expect((await h.req('POST', `/v1/energy/sites/${SITE}/update`, { as: MGR, body: { importTariffMinorPerKwh: 95, exportCreditMinorPerKwh: 45 } })).status).toBe(200);
+    const checks = ['documentation', 'visual_inspection', 'earthing_bonding', 'polarity', 'string_voc', 'string_current', 'insulation_resistance', 'inverter_function', 'labelling', 'monitoring', 'handover']
+      .map((key) => ({ key, result: 'pass' })).concat([{ key: 'battery_safety', result: 'not_applicable' }]);
+    const rec = await h.req('POST', `/v1/energy/sites/${SITE}/commissioning`, { as: MGR, body: { items: checks } });
+    expect(rec.status, JSON.stringify(rec.json)).toBe(201);
+    expect((await h.req('POST', `/v1/energy/commissioning/${rec.json.id}/submit`, { as: MGR, body: {} })).status).toBe(200);
+    expect((await h.req('POST', `/v1/energy/commissioning/${rec.json.id}/decision`, { as: MGR, body: { decision: 'accepted', operationalAcceptanceDate: '2026-06-15' } })).status).toBe(403);
+    const oi = await h.req('POST', '/v1/invitations', { as: ADMIN, body: { tenantId: T, email: OWNER, role: 'energy_owner' } });
+    expect(oi.status).toBe(201);
+    expect((await h.req('POST', '/v1/invitations/accept', { body: { token: oi.json.token, displayName: 'SYNTHETIC site owner' } })).status).toBe(201);
+    const acc = await h.req('POST', `/v1/energy/commissioning/${rec.json.id}/decision`, { as: OWNER, body: { decision: 'accepted', operationalAcceptanceDate: '2026-06-15' } });
+    expect(acc.json).toMatchObject({ status: 'accepted', commissioningDateSet: true });
 
     // 5. Historical CSV: a dry run validates and returns a token bound to the bytes; the import is confirmed with it.
     const lines = ['timestamp,generation_kwh,consumption_kwh,grid_import_kwh,grid_export_kwh'];
@@ -99,9 +112,6 @@ describe('C.9.1 Energy journey: new customer to first acknowledged report', () =
     //    Separation of duties: the organisation administrator manages people and sees no energy data by role alone.
     const q = 'from=2026-11-01&to=2026-12-01&kind=performance';
     expect((await raw(ADMIN, 'GET', `/v1/energy/sites/${SITE}/report?${q}&format=csv`, '', 'application/json')).status).toBe(403);
-    const oi = await h.req('POST', '/v1/invitations', { as: ADMIN, body: { tenantId: T, email: OWNER, role: 'energy_owner' } });
-    expect(oi.status).toBe(201);
-    expect((await h.req('POST', '/v1/invitations/accept', { body: { token: oi.json.token, displayName: 'SYNTHETIC site owner' } })).status).toBe(201);
     // The owner reads but cannot change the site.
     expect((await h.req('POST', `/v1/energy/sites/${SITE}/update`, { as: OWNER, body: { name: 'renamed by owner' } })).status).toBe(404);
     const rep = await raw(OWNER, 'GET', `/v1/energy/sites/${SITE}/report?${q}&format=csv`, '', 'application/json');
