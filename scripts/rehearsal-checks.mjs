@@ -63,6 +63,14 @@ const upload = (name, type, bytes) => call('POST', `/v1/documents/upload?ownerTy
 const clean = await upload('commissioning.pdf', 'application/pdf', new TextEncoder().encode('%PDF-1.4\n% SYNTHETIC rehearsal document\n%%EOF\n'));
 const cj = await j(clean);
 check(clean.status === 201 && cj.state === 'stored' && cj.scanStatus === 'clean', `clean upload scanned by ClamAV and stored (${clean.status} ${cj.state}/${cj.scanStatus})`);
+// C.9.4.8: an upload retried with the same Idempotency-Key returns the original document; nothing is stored twice.
+{
+  const body = new TextEncoder().encode('%PDF-1.4\n% SYNTHETIC idempotent rehearsal document\n%%EOF\n');
+  const key = `rehearsal-${Date.now().toString(36)}`;
+  const send = () => call('POST', `/v1/documents/upload?ownerType=energy_site&ownerId=${SITE}&kind=commissioning_report`, body, mgr, { 'content-type': 'application/pdf', 'x-filename': 'idempotent.pdf', 'idempotency-key': key });
+  const a = await send(), aj = await j(a), b = await send(), bj = await j(b);
+  check(a.status === 201 && b.status === 200 && aj.id && aj.id === bj.id && b.headers.get('idempotent-replayed') === 'true', `upload retried with the same Idempotency-Key returns the original document (${a.status}/${b.status})`);
+}
 if (cj.id) {
   const dl = await call('GET', `/v1/documents/${cj.id}/content`, undefined, mgr);
   check(dl.status === 200, `clean document downloadable (${dl.status})`);

@@ -7,7 +7,7 @@
 
 **Row-level security (RLS):** every request transaction switches to the non-owner role `tropos_app` (`SET LOCAL ROLE`) with the caller's tenant list and user id set (services/core-api/src/db/db.ts); the owner role is used for migrations and the reviewed `db.sys()` paths. "RLS" below lists each table's policies; tables without RLS hold no customer data or are reachable only through reviewed privileged paths (docs/security/privileged-paths.json).
 
-**Tables:** 108. **Migrations:** 54.
+**Tables:** 108. **Migrations:** 55.
 
 ## Contents
 
@@ -1182,10 +1182,11 @@ Created in `0003_energy` · RLS: tenant_isolation (ALL)
 | `scan_status` | text |  | `'not_scanned'::text` |  |
 | `scanned_at` | timestamp with time zone | yes |  |  |
 | `scan_detail` | text | yes |  |  |
+| `upload_idempotency_key` | text | yes |  | C.9.4.8: client Idempotency-Key for the upload, unique per organisation and uploader. |
 
-**Keys:** FK FOREIGN KEY (tenant_id) REFERENCES tenants(id); PK PRIMARY KEY (id)
+**Keys:** FK FOREIGN KEY (tenant_id) REFERENCES tenants(id); PK PRIMARY KEY (id); unique index documents_upload_idempotency (partial: (upload_idempotency_key IS NOT NULL))
 
-**Checks:** ((scan_status = ANY (ARRAY['not_scanned'::text, 'pending'::text, 'clean'::text, 'infected'::text, 'error'::text])))
+**Checks:** ((scan_status = ANY (ARRAY['not_scanned'::text, 'pending'::text, 'clean'::text, 'infected'::text, 'error'::text]))); (((upload_idempotency_key IS NULL) OR (upload_idempotency_key ~ '^[A-Za-z0-9_.:-]{8,128}$'::text)))
 
 ### energy_devices
 

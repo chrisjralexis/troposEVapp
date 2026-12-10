@@ -256,16 +256,50 @@ export function registerAssets(app: Hono<Env>, deps: Deps) {
     const bytes = new Uint8Array(await c.req.arrayBuffer());
     const err = validateUpload(filename, contentType, bytes);
     if (err) throw new ApiError('unprocessable', err);
+    const sha = createHash('sha256').update(bytes).digest('hex');
+    // C.9.4.8 (CORE-C93-01): optional Idempotency-Key, scoped to the organisation and the uploading user.
+    const idemKey = c.req.header('idempotency-key')?.trim() || null;
+    if (idemKey !== null && !/^[A-Za-z0-9_.:-]{8,128}$/.test(idemKey)) throw new ApiError('bad_request', 'Idempotency-Key must be 8–128 characters: letters, digits, _ . : -');
+    const findByKey = () => deps.db.tx({ tenantIds: [o.tenantId], userId: p.userId }, (qq) => qq.query<Row>(
+      'SELECT * FROM documents WHERE tenant_id=$1 AND uploaded_by=$2 AND upload_idempotency_key=$3', [o.tenantId, p.userId, idemKey])).then((r) => r.rows[0]);
+    /** The same key must mean the same upload: same file, same owner, same kind, same name. Anything else is a conflict. */
+    const replay = async (d: Row) => {
+      const same = d.sha256 === sha && d.owner_type === q.ownerType && d.owner_id === q.ownerId && d.kind === q.kind && d.filename === filename && d.content_type === contentType;
+      if (!same) throw new ApiError('conflict', 'this Idempotency-Key was already used for a different upload; use a new key for a new file');
+      if (d.deleted_at) throw new ApiError('conflict', 'the document created with this Idempotency-Key has since been deleted; use a new key to upload it again');
+      // Same answer as the original request: a file rejected by the malware scan stays rejected.
+      if (d.state === 'rejected') throw new ApiError('unprocessable', 'file rejected: malware detected');
+      await deps.db.tx({ tenantIds: [o.tenantId], userId: p.userId }, (qq) => audit(qq, c, { tenantId: o.tenantId, action: 'document.upload.replayed', category: 'energy', targetType: q.ownerType, targetId: q.ownerId, detail: { documentId: d.id } }));
+      c.header('idempotent-replayed', 'true');
+      return c.json(docDto(d), 200);
+    };
+    if (idemKey) { const prior = await findByKey(); if (prior) return replay(prior); }
     const id = newId('doc');
     const key = `${o.tenantId.replace(/[^a-z0-9_]/g, '')}/${id}`;
-    const sha = createHash('sha256').update(bytes).digest('hex');
     // Quarantine first: the object is written, but nobody can download it until the scan decides.
     await deps.objects.put(key, bytes, contentType);
-    await deps.db.tx({ tenantIds: [o.tenantId], userId: p.userId }, async (qq) => {
-      await qq.query(`INSERT INTO documents (id,tenant_id,owner_type,owner_id,kind,storage_ref,sha256,filename,content_type,size_bytes,uploaded_by,state,scan_status,created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'quarantined','pending',$12)`,
-        [id, o.tenantId, q.ownerType, q.ownerId, q.kind, `${deps.objects.kind}://${key}`, sha, filename, contentType, bytes.length, p.userId, deps.now().toISOString()]);
-      await audit(qq, c, { tenantId: o.tenantId, action: 'document.uploaded', category: 'energy', targetType: q.ownerType, targetId: q.ownerId, detail: { documentId: id, kind: q.kind, sizeBytes: bytes.length, contentType } });
-    });
+    let inserted = false;
+    try {
+      inserted = await deps.db.tx({ tenantIds: [o.tenantId], userId: p.userId }, async (qq) => {
+        const r = await qq.query(`INSERT INTO documents (id,tenant_id,owner_type,owner_id,kind,storage_ref,sha256,filename,content_type,size_bytes,uploaded_by,state,scan_status,created_at,upload_idempotency_key) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'quarantined','pending',$12,$13)
+          ON CONFLICT (tenant_id, uploaded_by, upload_idempotency_key) WHERE upload_idempotency_key IS NOT NULL DO NOTHING RETURNING id`,
+          [id, o.tenantId, q.ownerType, q.ownerId, q.kind, `${deps.objects.kind}://${key}`, sha, filename, contentType, bytes.length, p.userId, deps.now().toISOString(), idemKey]);
+        if (!r.rows.length) return false;
+        await audit(qq, c, { tenantId: o.tenantId, action: 'document.uploaded', category: 'energy', targetType: q.ownerType, targetId: q.ownerId, detail: { documentId: id, kind: q.kind, sizeBytes: bytes.length, contentType, idempotent: !!idemKey } });
+        return true;
+      });
+    } catch (e) {
+      // The database did not record the document: the quarantined object would be an orphan nobody can reach.
+      await deps.objects.delete(key).catch((err) => deps.alerts.alert('documents.orphan', 'a stored upload could not be removed after its database record failed; remove it from object storage', { key, error: String((err as Error)?.message ?? err) }));
+      throw e;
+    }
+    if (!inserted) {
+      // A concurrent request with the same key won the race: drop our copy and answer with theirs.
+      await deps.objects.delete(key).catch((err) => deps.alerts.alert('documents.orphan', 'a stored upload could not be removed after its database record failed; remove it from object storage', { key, error: String((err as Error)?.message ?? err) }));
+      const winner = await findByKey();
+      if (!winner) throw new ApiError('conflict', 'a concurrent upload with this Idempotency-Key did not complete; retry with the same key');
+      return replay(winner);
+    }
     const outcome = await scanDocument(deps, id, bytes);
     if (outcome.state === 'rejected') throw new ApiError('unprocessable', 'file rejected: malware detected');
     return c.json(docDto({ id, kind: q.kind, filename, content_type: contentType, size_bytes: bytes.length, sha256: sha, state: outcome.state, scan_status: outcome.scanStatus, uploaded_by: p.userId, created_at: deps.now() }), 201);

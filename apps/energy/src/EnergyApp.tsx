@@ -91,6 +91,9 @@ const parseRoute = (): Route => {
 const errText = (e: unknown) => (e instanceof TroposApiError ? `${e.status === 404 ? 'Not found or not shared with your account.' : e.message}${e.correlationId ? ` (ref ${e.correlationId.slice(0, 8)})` : ''}` : 'Tropos Core could not be reached.');
 
 
+/** C.9.4.8: the Idempotency-Key for each file the user chose, so a retry of the same file reuses it. */
+const uploadKeys = new WeakMap<File, string>();
+
 export function EnergyApp() {
   const [token, setToken] = useState<string | null>(store.get());
   const [me, setMe] = useState<{ name: string; roles: string; permissions: string[]; tenants: { id: string; name: string; role: string }[] } | null>(null);
@@ -177,7 +180,12 @@ export function EnergyApp() {
   const uploadFile = async (ownerType: string, ownerId: string, file: File, kind: string) => {
     setUi((u) => ({ ...u, busy: 'upload' }));
     try {
-      const r = await fetch(`${API}/v1/documents/upload?ownerType=${ownerType}&ownerId=${encodeURIComponent(ownerId)}&kind=${kind}`, { method: 'POST', headers: { ...(await authHeader()), 'content-type': file.type || 'application/octet-stream', 'x-filename': encodeURIComponent(file.name) }, body: file });
+      // C.9.4.8: one Idempotency-Key per chosen file. If the network drops before the answer arrives, the same request is
+      // sent once more with the same key: Tropos returns the original document instead of storing a second copy.
+      const idem = uploadKeys.get(file) ?? `up-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+      uploadKeys.set(file, idem);
+      const send = async () => fetch(`${API}/v1/documents/upload?ownerType=${ownerType}&ownerId=${encodeURIComponent(ownerId)}&kind=${kind}`, { method: 'POST', headers: { ...(await authHeader()), 'content-type': file.type || 'application/octet-stream', 'x-filename': encodeURIComponent(file.name), 'idempotency-key': idem }, body: file });
+      const r = await send().catch(async () => { await new Promise((res) => setTimeout(res, 1000)); return send(); });
       if (!r.ok) throw new TroposApiError(r.status, 'unprocessable', ((await r.json().catch(() => null)) as any)?.error?.message ?? `Upload failed (${r.status})`);
       toast(`${file.name} uploaded.`);
       return ((await r.json()) as { id: string }).id;

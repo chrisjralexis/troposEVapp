@@ -65,7 +65,7 @@ export async function proxyApi(req, res, pathname, apiBase) {
     return res.end(JSON.stringify({ error: { code: 'payload_too_large', message: IMPORT_PATH.test(pathname) ? 'CSV file larger than 8 MB; split it by period' : TRANSITION_PATH.test(pathname) ? 'CSV file larger than 2 MB; split it by period or agency' : 'request body too large', correlationId: 'proxy' } }));
   }
   const fwd = { 'content-type': req.headers['content-type'] || 'application/json', 'x-forwarded-for': forwardedFor(req) };
-  for (const h of ['authorization', 'x-tropos-tenant', 'x-correlation-id', 'accept', 'x-filename']) if (req.headers[h]) fwd[h] = req.headers[h];
+  for (const h of ['authorization', 'x-tropos-tenant', 'x-correlation-id', 'accept', 'x-filename', 'idempotency-key']) if (req.headers[h]) fwd[h] = req.headers[h];
   try {
     // No redirect may carry a bearer token or request body to another destination.
     const r = await fetch(target, { method: req.method, headers: fwd, body: ['GET', 'HEAD'].includes(req.method) ? undefined : body, redirect: 'error' });
