@@ -11,6 +11,7 @@ import { z } from 'zod';
 import { assessComparability, computeIndicators, generationMix, type RegionalEntry, parseSystemSelection, CURRENT_METHODS, DATASET_KINDS, deriveAnnual, monthRange, GENERATION_TECH, granularityOf, METHOD_REGISTER_VERSION, ndcProgress, PERIOD_RE, RENEWABLE_TECH, methodFor,
   TRANSITION_FACTORS, TRANSITION_METHODS, validateSubmission, CSV_HEADERS, INSTALLED_STAGES, PIPELINE_STAGES, PROJECT_STAGES, type CoverageDecl, type DataStatus, type IndicatorValue, type Observation } from '@tropos/shared';
 import { createHash } from 'node:crypto';
+import { CALENDAR, FLOW_METRICS, fiscalYears, type Convention } from '../services/fiscal-years';
 import { approvalFor, insertObservation, methodApprovals, observations, OBS_KINDS, periodInputs, periodsOf, rangeInputs, reproduce, writeManifest, yearInputs } from '../services/transition-data';
 import type { Deps, Env } from './common';
 import { audit, body, iso, newId, num, requireAuth } from './common';
@@ -32,6 +33,30 @@ const CODE = z.string().regex(/^[A-Z]{2}$/);
 const PERIOD = z.string().regex(PERIOD_RE, 'period must be YYYY or YYYY-MM with a month from 01 to 12');
 const DISCLAIMER = 'Tropos Transition presents data submitted and approved through this platform. It does not by itself satisfy any UNFCCC reporting obligation, '
   + 'and energy-sector indicators are not economy-wide emissions progress.';
+
+/** C.9.4.7: when each electricity system was in service (null = not recorded). */
+type Lifecycle = Map<string, { commissioned: string | null; retired: string | null }>;
+async function lifecycleOf(q: Queryable, code?: string): Promise<Lifecycle> {
+  const rows = (await q.query<Row>(`SELECT id, commissioned_on::text AS c, retired_on::text AS r FROM transition_systems${code ? ' WHERE jurisdiction=$1' : ''}`, code ? [code] : [])).rows;
+  return new Map(rows.map((x) => [x.id as string, { commissioned: (x.c as string | null) ?? null, retired: (x.r as string | null) ?? null }]));
+}
+/** First and last day of a period label (YYYY or YYYY-MM). */
+export function periodBounds(period: string): [string, string] {
+  if (period.length === 4) return [`${period}-01-01`, `${period}-12-31`];
+  const [y, m] = period.split('-').map(Number) as [number, number];
+  const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  return [`${period}-01`, `${period}-${String(last).padStart(2, '0')}`];
+}
+/**
+ * C.9.4.7: the systems that were in service at some point in the period. A system retired before the period starts (or
+ * commissioned after it ends) is not part of that period's boundary, so its absence never makes a later period
+ * "partial"; its own earlier data is unaffected.
+ */
+export function activeIn(lc: Lifecycle, ids: string[], period: string | null): string[] {
+  if (!period) return ids;
+  const [a, b] = periodBounds(period);
+  return ids.filter((id) => { const l = lc.get(id); return !l || (!(l.retired && a > l.retired) && !(l.commissioned && b < l.commissioned)); });
+}
 
 export function registerTransition(app: Hono<Env>, deps: Deps) {
   const ctx = (p: Principal) => ({ tenantIds: [] as string[], userId: p.userId });
@@ -113,7 +138,8 @@ export function registerTransition(app: Hono<Env>, deps: Deps) {
     await rolesIn(p, code);
     const periodQ = c.req.query('period');
     const r = await tx(p, async (q) => {
-      const systems = (await q.query<Row>('SELECT id, name, boundary_note FROM transition_systems WHERE jurisdiction=$1 ORDER BY id', [code])).rows;
+      const systems = (await q.query<Row>('SELECT id, name, boundary_note, commissioned_on::text AS commissioned_on, retired_on::text AS retired_on, retirement_note FROM transition_systems WHERE jurisdiction=$1 ORDER BY id', [code])).rows;
+      const lc = await lifecycleOf(q, code);
       const pub = await published(q, code);
       const avail = periodsOf(pub.used);
       const periods = avail.annual;
@@ -127,14 +153,14 @@ export function registerTransition(app: Hono<Env>, deps: Deps) {
       const sel = pick.systems;
       const inputs = period ? await periodInputs(q, pub.used, period) : { obs: [], notes: [], datasets: [] };
       const periodObs = inputs.obs;
-      const indicators = period ? computeIndicators(periodObs, sel as string[], { allSystems: all }) : [];
+      const indicators = period ? computeIndicators(periodObs, activeIn(lc, sel as string[], period), { allSystems: activeIn(lc, all, period) }) : [];
       // Generation by technology over the selected systems (battery excluded; a missing input makes that technology null).
-      const mix = generationMix(periodObs, sel, all); // MRV-02: coverage, missing systems and subtotal basis per technology
+      const mix = generationMix(periodObs, activeIn(lc, sel, period), activeIn(lc, all, period)); // MRV-02: coverage, missing systems and subtotal basis per technology
       const trend = [];
       for (const per of periods) {
-        const yi = await yearInputs(q, pub.used, per, sel as string[]);
+        const yi = await yearInputs(q, pub.used, per, activeIn(lc, sel as string[], per));
         // A year-to-date figure is never plotted as a year: the annual trend shows complete years only.
-        const ind = yi.basis === 'year_to_date' ? null : computeIndicators(yi.obs, sel as string[], { allSystems: all });
+        const ind = yi.basis === 'year_to_date' ? null : computeIndicators(yi.obs, activeIn(lc, sel as string[], per), { allSystems: activeIn(lc, all, per) });
         const g = ind?.find((x) => x.indicator === 're_generation_share'), k = ind?.find((x) => x.indicator === 're_capacity_share');
         trend.push({ period: per, basis: yi.basis, through: yi.through, reGenerationShare: g?.value ?? null, reCapacityShare: k?.value ?? null,
           coverage: { generation: g?.coverage.level ?? 'unavailable', capacity: k?.coverage.level ?? 'unavailable' } });
@@ -165,6 +191,7 @@ export function registerTransition(app: Hono<Env>, deps: Deps) {
     const M = /^\d{4}-(0[1-9]|1[0-2])$/, Y = /^\d{4}$/;
     const r = await tx(p, async (q) => {
       const systems = (await q.query<Row>('SELECT id, name FROM transition_systems WHERE jurisdiction=$1 ORDER BY id', [code])).rows;
+      const lc = await lifecycleOf(q, code);
       const all = systems.map((x) => x.id as string);
       const pick = parseSystemSelection(rq.systems, all); // MRV-01
       if (!pick.ok) throw new ApiError('bad_request', pick.error);
@@ -187,12 +214,12 @@ export function registerTransition(app: Hono<Env>, deps: Deps) {
         for (const m of monthRange(from, to)) {
           const has = pub.used.some((d) => d.period_label === m && OBS_KINDS.includes(d.kind as string));
           const inp = has ? await periodInputs(q, pub.used, m) : { obs: [], notes: [], datasets: [] };
-          const ind = has ? computeIndicators(inp.obs, sel, { allSystems: all }) : [];
+          const ind = has ? computeIndicators(inp.obs, activeIn(lc, sel, m), { allSystems: activeIn(lc, all, m) }) : [];
           const prev = `${Number(m.slice(0, 4)) - 1}-${m.slice(5)}`;
           const prevHas = pub.used.some((d) => d.period_label === prev && d.kind === 'generation');
-          const prevInd = prevHas ? computeIndicators((await periodInputs(q, pub.used, prev)).obs, sel, { allSystems: all }) : [];
+          const prevInd = prevHas ? computeIndicators((await periodInputs(q, pub.used, prev)).obs, activeIn(lc, sel, prev), { allSystems: activeIn(lc, all, prev) }) : [];
           const pv = (k: string) => prevInd.find((x) => x.indicator === k);
-          const bySys = rq.bySystem === '1' && has ? Object.fromEntries(sel.map((s) => { const x = computeIndicators(inp.obs, [s], { allSystems: all }).find((i) => i.indicator === 're_generation_share')!; return [s, { value: x.value, coverage: x.coverage.level, reason: x.reason }]; })) : null;
+          const bySys = rq.bySystem === '1' && has ? Object.fromEntries(activeIn(lc, sel, m).map((s) => { const x = computeIndicators(inp.obs, [s], { allSystems: activeIn(lc, all, m) }).find((i) => i.indicator === 're_generation_share')!; return [s, { value: x.value, coverage: x.coverage.level, reason: x.reason }]; })) : null;
           points.push(point(m, ind, inp.obs, { hasData: has, reason: has ? null : 'no published dataset for this month', datasets: inp.datasets.map(dsRef), notes: inp.notes, bySystem: bySys,
             previousYear: { period: prev, reGenerationShare: pv('re_generation_share')?.status === 'calculated' ? pv('re_generation_share')!.value : null,
               electricitySupplied: pv('electricity_supplied')?.status === 'calculated' ? pv('electricity_supplied')!.value : null } }));
@@ -203,13 +230,14 @@ export function registerTransition(app: Hono<Env>, deps: Deps) {
       const fromY = rq.from && Y.test(rq.from) ? rq.from : years[0], toY = rq.to && Y.test(rq.to) ? rq.to : years.at(-1);
       const points = [];
       for (const y of years.filter((x) => (!fromY || x >= fromY) && (!toY || x <= toY))) {
-        const yi = await yearInputs(q, pub.used, y, sel);
-        const ind = computeIndicators(yi.obs, sel, { allSystems: all });
+        const yi = await yearInputs(q, pub.used, y, activeIn(lc, sel, y));
+        const ind = computeIndicators(yi.obs, activeIn(lc, sel, y), { allSystems: activeIn(lc, all, y) });
         let ytdComparison = null;
         if (yi.basis === 'year_to_date' && yi.through) {
           // Same months of the previous year, from its monthly datasets only (comparable year-to-date).
           const prev = await rangeInputs(q, pub.used, String(Number(y) - 1), Number(yi.through.slice(5)));
-          const pind = prev.datasets.length ? computeIndicators(prev.obs, sel, { allSystems: all }) : [];
+          const py = String(Number(y) - 1);
+          const pind = prev.datasets.length ? computeIndicators(prev.obs, activeIn(lc, sel, py), { allSystems: activeIn(lc, all, py) }) : [];
           ytdComparison = { period: `${Number(y) - 1} January–${yi.through.slice(5)}`, indicators: Object.fromEntries(SERIES_KEYS.map((k) => { const i = pind.find((x) => x.indicator === k); return [k, i ? { value: i.value, status: i.status, coverage: i.coverage.level } : null]; })), notes: prev.notes };
         }
         points.push(point(y, ind, yi.obs, { basis: yi.basis, through: yi.through, notes: yi.notes, datasets: yi.datasets.map(dsRef), ytdComparison }));
@@ -232,6 +260,84 @@ export function registerTransition(app: Hono<Env>, deps: Deps) {
       rules: ['Missing months are gaps, never zero or interpolated.', 'Capacity, storage and vehicles are end-of-period levels and are never summed across months.', 'A year-to-date figure covers January to the stated month and is not a full year.',
         'Annual figures come from the annual dataset, or from twelve monthly datasets only when every month is present.'],
       dataBasis, disclaimer: DISCLAIMER,
+    });
+  });
+
+  // ── C.9.4.7: reporting conventions (fiscal year) and fiscal-year views ──
+  // Tropos never chooses a convention. The default is the calendar year; a publisher of the jurisdiction may record
+  // the institution's own convention with its authority reference. Every change is a new version; fiscal-year figures
+  // are derived from published monthly data and never stored, so published releases are never edited.
+  const conventionDto = (r: Row | undefined): Convention & { authorityReference: string | null; decidedAt: string | null; note: string | null } => r
+    ? { fiscalYearStartMonth: num(r.fiscal_year_start_month), labelRule: r.label_rule as Convention['labelRule'], version: num(r.version), source: 'recorded', authorityReference: r.authority_reference as string, decidedAt: iso(r.decided_at), note: (r.note as string | null) ?? null }
+    : { ...CALENDAR, authorityReference: null, decidedAt: null, note: null };
+  app.get('/v1/transition/jurisdictions/:code/reporting-convention', async (c) => {
+    const p = requireAuth(c);
+    const code = CODE.parse(c.req.param('code'));
+    await rolesIn(p, code);
+    const rows = (await tx(p, (q) => q.query<Row>('SELECT * FROM transition_reporting_conventions WHERE jurisdiction=$1 ORDER BY version DESC', [code]))).rows;
+    return c.json({ jurisdiction: code, current: conventionDto(rows.find((r) => r.status === 'active')), history: rows.map((r) => ({ ...conventionDto(r), status: r.status })),
+      rule: 'Monthly observations are the stored record. Fiscal-year figures are derived from them under the convention in force and are never stored; changing the convention never edits a published release.' });
+  });
+  const ConventionIn = z.object({
+    fiscalYearStartMonth: z.number().int().min(1).max(12),
+    labelRule: z.enum(['start_year', 'end_year', 'span']),
+    authorityReference: z.string().trim().min(5).max(300),
+    note: z.string().max(1000).optional(),
+    confirm: z.literal(true),
+  }).strict();
+  app.post('/v1/transition/jurisdictions/:code/reporting-convention', async (c) => {
+    const p = requireAuth(c);
+    const code = CODE.parse(c.req.param('code'));
+    const roles = await rolesIn(p, code);
+    need(roles, 'publisher');
+    const req = await body(c, ConventionIn);
+    if (req.fiscalYearStartMonth === 1 && req.labelRule !== 'start_year') throw new ApiError('bad_request', 'a January start is the calendar year; use labelRule start_year');
+    const out = await tx(p, async (q) => {
+      const cur = (await q.query<Row>(`SELECT * FROM transition_reporting_conventions WHERE jurisdiction=$1 AND status='active' FOR UPDATE`, [code])).rows[0];
+      const curStart = cur ? num(cur.fiscal_year_start_month) : 1, curRule = cur ? (cur.label_rule as string) : 'start_year';
+      if (curStart === req.fiscalYearStartMonth && curRule === req.labelRule) return { unchanged: true as const, version: cur ? num(cur.version) : null };
+      const max = num((await q.query<Row>('SELECT max(version) v FROM transition_reporting_conventions WHERE jurisdiction=$1', [code])).rows[0]?.v);
+      if (cur) await q.query(`UPDATE transition_reporting_conventions SET status='superseded' WHERE id=$1`, [cur.id]);
+      const id = newId('trc');
+      await q.query(`INSERT INTO transition_reporting_conventions (id, jurisdiction, version, fiscal_year_start_month, label_rule, status, authority_reference, note, decided_by, decided_at) VALUES ($1,$2,$3,$4,$5,'active',$6,$7,$8,$9)`,
+        [id, code, max + 1, req.fiscalYearStartMonth, req.labelRule, req.authorityReference, req.note ?? null, p.userId, deps.now().toISOString()]);
+      return { unchanged: false as const, version: max + 1 };
+    });
+    if (!out.unchanged) await deps.db.sys((q) => audit(q, c, { tenantId: null, action: 'transition.reporting_convention.recorded', category: 'config', targetType: 'jurisdiction', targetId: code,
+      detail: { version: out.version, fiscalYearStartMonth: req.fiscalYearStartMonth, labelRule: req.labelRule, authorityReference: req.authorityReference } }));
+    return c.json({ jurisdiction: code, unchanged: out.unchanged, version: out.version,
+      note: 'Published releases are unchanged. Fiscal-year views are recomputed from the published monthly data under this convention.' }, out.unchanged ? 200 : 201);
+  });
+  const FiscalQ = z.object({ metric: z.enum(FLOW_METRICS).default('generation_mwh'), systems: z.string().optional() });
+  app.get('/v1/transition/jurisdictions/:code/fiscal-years', async (c) => {
+    const p = requireAuth(c);
+    const code = CODE.parse(c.req.param('code'));
+    await rolesIn(p, code);
+    const level = c.req.query('metric');
+    if (level && !(FLOW_METRICS as readonly string[]).includes(level)) throw new ApiError('bad_request', `fiscal-year totals are given for flow metrics only (${FLOW_METRICS.join(', ')}); capacity, storage and vehicle stock are levels and are never summed across months`);
+    const rq = FiscalQ.parse(Object.fromEntries(new URL(c.req.url).searchParams));
+    const today = await jurisdictionToday(deps.db, code, deps.now());
+    const r = await tx(p, async (q) => {
+      const conv = conventionDto((await q.query<Row>(`SELECT * FROM transition_reporting_conventions WHERE jurisdiction=$1 AND status='active'`, [code])).rows[0]);
+      const systems = (await q.query<Row>('SELECT id, name, retired_on::text AS retired_on FROM transition_systems WHERE jurisdiction=$1 ORDER BY id', [code])).rows;
+      const lc = await lifecycleOf(q, code);
+      const pick = parseSystemSelection(rq.systems, systems.map((x) => x.id as string));
+      if (!pick.ok) throw new ApiError('bad_request', pick.error);
+      const pub = await published(q, code);
+      const monthly = pub.used.filter((d) => /^\d{4}-\d{2}$/.test(d.period_label as string) && OBS_KINDS.includes(d.kind as string));
+      const obs = monthly.length ? (await q.query<Row>(`SELECT period_label, system_id, technology, value FROM transition_observations WHERE dataset_id = ANY($1) AND metric=$2`, [monthly.map((d) => d.id), rq.metric])).rows : [];
+      const values = obs.map((o) => ({ period: o.period_label as string, systemId: o.system_id as string, technology: o.technology as string, value: o.value == null ? null : Number(o.value) }));
+      // Each month counts only the systems in service that month (a retired system never makes later years partial).
+      const years = fiscalYears(values, pick.systems, conv, today.slice(0, 7), (m) => activeIn(lc, pick.systems, m));
+      return { conv, years, systems, sel: pick.systems, datasets: monthly.length, excluded: pub.excludedSynthetic, pub };
+    });
+    return c.json({
+      jurisdiction: code, metric: rq.metric, convention: r.conv,
+      systems: r.systems.map((s) => ({ id: s.id, name: s.name, selected: r.sel.includes(s.id as string), retiredOn: s.retired_on ?? null })),
+      fiscalYears: r.years,
+      rules: ['Derived from published MONTHLY datasets under the convention shown; never stored, so published releases are unchanged.', 'A total is given only when all twelve months have a value for every selected system in service; otherwise it is null and the year is labelled partial or in progress.',
+        'Missing months are never zero or interpolated.', 'A change from the previous fiscal year is given only when both years are complete.', 'Capacity, storage and vehicle stock are levels and are never summed across months.'],
+      dataBasis: basis(r.pub.used, r.excluded), disclaimer: DISCLAIMER,
     });
   });
 
@@ -312,6 +418,7 @@ export function registerTransition(app: Hono<Env>, deps: Deps) {
       const visible = (await q.query<Row>('SELECT * FROM transition_datasets WHERE jurisdiction=$1 ORDER BY period_label, kind, version', [code])).rows;
       const pub = await published(q, code);
       const systems = (await q.query<Row>('SELECT id FROM transition_systems WHERE jurisdiction=$1', [code])).rows.map((x) => x.id as string);
+      const lc = await lifecycleOf(q, code);
       const avail = periodsOf(pub.used);
       const years = avail.annual.length ? Array.from({ length: Number(avail.annual.at(-1)) - Number(avail.annual[0]) + 1 }, (_, i) => String(Number(avail.annual[0]) + i)) : [];
       const expected: { kind: string; period: string; dueBy: string }[] = [];
@@ -326,14 +433,15 @@ export function registerTransition(app: Hono<Env>, deps: Deps) {
       });
       const coverage = [];
       for (const per of [...years, ...avail.monthly.slice(-12)]) {
-        const inp = per.length === 4 ? await yearInputs(q, pub.used, per, systems) : await periodInputs(q, pub.used, per);
+        const act = activeIn(lc, systems, per);
+        const inp = per.length === 4 ? await yearInputs(q, pub.used, per, act) : await periodInputs(q, pub.used, per);
         if (!inp.datasets.length) continue;
-        const ind = computeIndicators(inp.obs, systems, { allSystems: systems });
+        const ind = computeIndicators(inp.obs, act, { allSystems: act });
         for (const i of ind) if (i.coverage.level !== 'complete' && ['re_generation_share', 're_capacity_share', 'storage_capacity', 'ev_stock'].includes(i.indicator))
           coverage.push({ period: (inp as { basis?: string }).basis === 'year_to_date' ? `${per} (year to date)` : per, indicator: i.indicator, level: i.coverage.level, reason: i.reason });
       }
       const latest = years.filter((y) => DUE.annual(y, 'generation') <= today).at(-1) ?? null;
-      const latestInd = latest ? computeIndicators((await yearInputs(q, pub.used, latest, systems)).obs, systems, { allSystems: systems }) : [];
+      const latestInd = latest ? computeIndicators((await yearInputs(q, pub.used, latest, activeIn(lc, systems, latest))).obs, activeIn(lc, systems, latest), { allSystems: activeIn(lc, systems, latest) }) : [];
       const obsLatest = avail.monthly.length ? await observations(q, pub.used.filter((d) => d.period_label === avail.monthly.at(-1)).map((d) => d.id as string)) : [];
       const valued = obsLatest.filter((o) => o.value != null);
       return {
@@ -382,10 +490,12 @@ export function registerTransition(app: Hono<Env>, deps: Deps) {
       // Baseline for the pipeline scenario: the latest complete year's operational capacity (published, coverage-checked).
       const systems = (await q.query<Row>('SELECT id FROM transition_systems WHERE jurisdiction=$1', [code])).rows.map((x) => x.id as string);
       let baseline: { period: string; reMw: number; totalMw: number; share: number } | null = null;
+      const lc = await lifecycleOf(q, code);
       for (const y of [...periodsOf(pub.used).annual].reverse()) {
-        const yi = await yearInputs(q, pub.used, y, systems);
+        const act = activeIn(lc, systems, y);
+        const yi = await yearInputs(q, pub.used, y, act);
         if (yi.basis === 'year_to_date' || yi.basis === 'none') continue;
-        const k = computeIndicators(yi.obs, systems, { allSystems: systems }).find((i) => i.indicator === 're_capacity_share')!;
+        const k = computeIndicators(yi.obs, act, { allSystems: act }).find((i) => i.indicator === 're_capacity_share')!;
         if (k.status === 'calculated') { baseline = { period: y, reMw: k.numerator!, totalMw: k.denominator!, share: k.value! }; break; }
       }
       const capTarget = (await q.query<Row>(`SELECT t.code, t.target_value, t.target_year, t.unit FROM transition_ndc_targets t JOIN transition_datasets d ON d.id=t.dataset_id WHERE d.jurisdiction=$1 AND d.state='published' AND t.indicator='re_capacity_share' ORDER BY d.period_label DESC LIMIT 1`, [code])).rows[0] ?? null;
@@ -440,9 +550,11 @@ export function registerTransition(app: Hono<Env>, deps: Deps) {
       // Complete years only are comparable with an annual target; a year to date is shown in the trajectory, labelled.
       const byYear = new Map<string, { ind: IndicatorValue[]; datasets: Row[] }>();
       const ytd = new Map<string, { ind: IndicatorValue[]; through: string | null }>();
+      const lc = await lifecycleOf(q, code);
       for (const y of periodsOf(pub.used).annual) {
-        const inp = await yearInputs(q, pub.used, y, systems);
-        const ind = computeIndicators(inp.obs, systems, { allSystems: systems });
+        const act = activeIn(lc, systems, y);
+        const inp = await yearInputs(q, pub.used, y, act);
+        const ind = computeIndicators(inp.obs, act, { allSystems: act });
         if (inp.basis === 'year_to_date') ytd.set(y, { ind, through: inp.through }); else if (inp.basis !== 'none') byYear.set(y, { ind, datasets: inp.datasets });
       }
       const pol = pub.used.filter((d) => d.kind === 'policy').at(-1);
@@ -520,7 +632,8 @@ export function registerTransition(app: Hono<Env>, deps: Deps) {
       if (!!j.demonstration !== req.synthetic) throw new ApiError('conflict', j.demonstration
         ? 'this is a demonstration jurisdiction: it holds only synthetic data, so the submission must be marked synthetic'
         : 'synthetic data cannot be submitted to a real jurisdiction (demonstration jurisdictions only)');
-      const systems = (await q.query<Row>('SELECT id FROM transition_systems WHERE jurisdiction=$1', [req.jurisdiction])).rows.map((x) => x.id as string);
+      // C.9.4.7: a system retired before this period (or not yet in service) is not offered and is refused.
+      const systems = activeIn(await lifecycleOf(q, req.jurisdiction), (await q.query<Row>('SELECT id FROM transition_systems WHERE jurisdiction=$1', [req.jurisdiction])).rows.map((x) => x.id as string), req.period);
       const v = validateSubmission(req.kind, req.csv, { systems, period: req.period, synthetic: req.synthetic, targets: req.kind === 'policy' ? await ndcTargets(q, req.jurisdiction) : undefined });
       if (!v.ok || !v.parsed) return { invalid: v };
       const series = `${req.jurisdiction}|${req.kind}|${req.period}`;
@@ -567,7 +680,8 @@ export function registerTransition(app: Hono<Env>, deps: Deps) {
     const scope = z.enum(TEMPLATE_SCOPES).parse(c.req.param('scope'));
     const period = PERIOD.parse(c.req.query('period') ?? String(deps.now().getUTCFullYear() - 1));
     const r = await tx(p, async (q) => {
-      const systems = (await q.query<Row>('SELECT id, name FROM transition_systems WHERE jurisdiction=$1 ORDER BY id', [code])).rows;
+      const lc = await lifecycleOf(q, code);
+      const systems = (await q.query<Row>('SELECT id, name FROM transition_systems WHERE jurisdiction=$1 ORDER BY id', [code])).rows.filter((x) => activeIn(lc, [x.id as string], period).length);
       const pub = await published(q, code);
       const kind = scope === 'imports_exports' ? 'generation' : scope;
       const last = pub.used.filter((d) => d.kind === kind && String(d.period_label).length === period.length).at(-1);
@@ -601,7 +715,7 @@ export function registerTransition(app: Hono<Env>, deps: Deps) {
     const req = await body(c, Preview);
     need(await rolesIn(p, req.jurisdiction), 'contributor');
     const r = await tx(p, async (q) => ({
-      systems: (await q.query<Row>('SELECT id FROM transition_systems WHERE jurisdiction=$1 ORDER BY id', [req.jurisdiction])).rows.map((x) => x.id as string),
+      systems: activeIn(await lifecycleOf(q, req.jurisdiction), (await q.query<Row>('SELECT id FROM transition_systems WHERE jurisdiction=$1 ORDER BY id', [req.jurisdiction])).rows.map((x) => x.id as string), req.period),
       prev: (await q.query<Row>('SELECT max(version) v FROM transition_datasets WHERE series_key=$1', [`${req.jurisdiction}|${req.kind}|${req.period}`])).rows[0],
       publishedPrev: (await q.query<Row>(`SELECT id, version FROM transition_datasets WHERE series_key=$1 AND state='published'`, [`${req.jurisdiction}|${req.kind}|${req.period}`])).rows[0] ?? null,
       demo: !!(await q.query<Row>('SELECT demonstration FROM transition_jurisdictions WHERE code=$1', [req.jurisdiction])).rows[0]?.demonstration,
@@ -762,7 +876,7 @@ export function registerTransition(app: Hono<Env>, deps: Deps) {
     const r = await deps.db.sys(async (q) => ({
       js: (await q.query<Row>('SELECT code, name, regional_opt_in FROM transition_jurisdictions ORDER BY code')).rows,
       ds: (await q.query<Row>(`SELECT d.* FROM transition_datasets d JOIN transition_jurisdictions j ON j.code=d.jurisdiction WHERE j.regional_opt_in AND d.state='published' AND (d.period_label=$1 OR d.period_label LIKE $1 || '-%') AND d.kind IN ('generation','capacity','ev')`, [period])).rows,
-      sys: (await q.query<Row>(`SELECT s.id, s.jurisdiction FROM transition_systems s JOIN transition_jurisdictions j ON j.code=s.jurisdiction WHERE j.regional_opt_in`)).rows,
+      sys: (await q.query<Row>(`SELECT s.id, s.jurisdiction, s.commissioned_on::text AS commissioned_on, s.retired_on::text AS retired_on FROM transition_systems s JOIN transition_jurisdictions j ON j.code=s.jurisdiction WHERE j.regional_opt_in`)).rows,
     }));
     const ds = includeSynthetic() ? r.ds : r.ds.filter((d) => !d.synthetic);
     const perJ = new Map<string, Awaited<ReturnType<typeof periodInputs>>>();
@@ -772,7 +886,8 @@ export function registerTransition(app: Hono<Env>, deps: Deps) {
       if (!j.regional_opt_in) return { jurisdiction: j.code, name: j.name, included: false, reason: 'Not shared: the country has not opted in to regional sharing.' };
       const mine = ds.filter((d) => d.jurisdiction === j.code);
       if (!mine.length) return { jurisdiction: j.code, name: j.name, included: false, reason: `No published data for ${period}.` };
-      const systems = r.sys.filter((s) => s.jurisdiction === j.code).map((s) => s.id as string);
+      const jsys = r.sys.filter((s) => s.jurisdiction === j.code);
+      const systems = activeIn(new Map(jsys.map((s) => [s.id as string, { commissioned: (s.commissioned_on as string | null) ?? null, retired: (s.retired_on as string | null) ?? null }])), jsys.map((s) => s.id as string), period);
       const ind = computeIndicators(perJ.get(j.code as string)!.obs, systems, { allSystems: systems });
       const pick = (k: string) => { const x = ind.find((i) => i.indicator === k)!; return { value: x.value, unit: x.unit, inputStatus: x.inputStatus, reason: x.reason, coverage: x.coverage.level, method: x.method }; };
       const periods = [...new Set(mine.filter((d) => OBS_KINDS.includes(d.kind as string)).map((d) => d.period_label as string))].sort();
@@ -811,7 +926,7 @@ export function registerTransition(app: Hono<Env>, deps: Deps) {
       const others = all.used.filter((d) => !OBS_KINDS.includes(d.kind as string) && d.period_label === period);
       const used = [...inputs.datasets, ...others];
       const pub = { used, excludedSynthetic: all.excludedSynthetic };
-      const systems = (await q.query<Row>('SELECT id FROM transition_systems WHERE jurisdiction=$1', [code])).rows.map((x) => x.id as string);
+      const systems = activeIn(await lifecycleOf(q, code), (await q.query<Row>('SELECT id FROM transition_systems WHERE jurisdiction=$1', [code])).rows.map((x) => x.id as string), period);
       const ind = computeIndicators(inputs.obs, systems, { allSystems: systems });
       const ids = used.map((d) => d.id);
       const approvals = used.length ? (await q.query<Row>(`SELECT dataset_id, to_state, actor_role, at FROM transition_reviews WHERE dataset_id = ANY($1) AND to_state IN ('reviewed','approved','published') ORDER BY at`, [ids])).rows : [];

@@ -418,3 +418,23 @@ test('C.9 invitation revocation is confirmed, and a failed revocation is reporte
   await expect(row).toContainText('revoked');
   expect(dialogs).toEqual(['confirm', 'confirm', 'confirm']); // confirmations only; never an alert box
 });
+
+test('reporting periods: calendar default, a publisher records the institution\'s fiscal year, views derive from monthly data (C.9.4.7)', async ({ page }) => {
+  await as(page, 'transition.viewer@example.invalid', '#/methodology/GD');
+  const panel = page.getByRole('region', { name: 'Reporting periods' });
+  await expect(panel.getByRole('heading', { name: 'Reporting periods' })).toBeVisible();
+  await expect(panel.getByText('Record this institution\'s reporting convention')).toHaveCount(0); // viewers cannot record one
+  await as(page, 'transition.publisher@example.invalid', '#/methodology/GD');
+  await panel.getByText('Record this institution\'s reporting convention').click();
+  await panel.getByLabel('Year starts in').selectOption('4');
+  await panel.getByLabel('Authority reference').fill('Synthetic e2e decision E2E-FY-01');
+  const record = panel.getByRole('button', { name: 'Record convention' });
+  await expect(record).toBeDisabled(); // explicit confirmation required
+  await panel.getByLabel('The institution has adopted this convention').check();
+  await record.click();
+  await expect(page.getByText(/Recorded as version \d+\. Published releases are unchanged\.|already the convention in force/)).toBeVisible();
+  await expect(panel.getByText(/Fiscal year starting in April/)).toBeVisible();
+  await expect(panel.getByText(/^FY\d{4}\/\d{2}/).first()).toBeVisible();
+  const r = await new AxeBuilder({ page }).include('[aria-label="Reporting periods"]').withTags(['wcag2a', 'wcag2aa']).analyze();
+  expect(r.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical').map((v) => v.id)).toEqual([]);
+});

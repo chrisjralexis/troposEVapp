@@ -7,11 +7,11 @@
 
 **Row-level security (RLS):** every request transaction switches to the non-owner role `tropos_app` (`SET LOCAL ROLE`) with the caller's tenant list and user id set (services/core-api/src/db/db.ts); the owner role is used for migrations and the reviewed `db.sys()` paths. "RLS" below lists each table's policies; tables without RLS hold no customer data or are reachable only through reviewed privileged paths (docs/security/privileged-paths.json).
 
-**Tables:** 110. **Migrations:** 56.
+**Tables:** 111. **Migrations:** 57.
 
 ## Contents
 
-- **Tropos Transition:** [`transition_agencies`](#transition_agencies), [`transition_datasets`](#transition_datasets), [`transition_invitations`](#transition_invitations), [`transition_jurisdictions`](#transition_jurisdictions), [`transition_legacy_releases`](#transition_legacy_releases), [`transition_members`](#transition_members), [`transition_method_confirmations`](#transition_method_confirmations), [`transition_method_decisions`](#transition_method_decisions), [`transition_ndc_targets`](#transition_ndc_targets), [`transition_observations`](#transition_observations), [`transition_policy_items`](#transition_policy_items), [`transition_projects`](#transition_projects), [`transition_regional_members`](#transition_regional_members), [`transition_releases`](#transition_releases), [`transition_reviews`](#transition_reviews), [`transition_systems`](#transition_systems)
+- **Tropos Transition:** [`transition_agencies`](#transition_agencies), [`transition_datasets`](#transition_datasets), [`transition_invitations`](#transition_invitations), [`transition_jurisdictions`](#transition_jurisdictions), [`transition_legacy_releases`](#transition_legacy_releases), [`transition_members`](#transition_members), [`transition_method_confirmations`](#transition_method_confirmations), [`transition_method_decisions`](#transition_method_decisions), [`transition_ndc_targets`](#transition_ndc_targets), [`transition_observations`](#transition_observations), [`transition_policy_items`](#transition_policy_items), [`transition_projects`](#transition_projects), [`transition_regional_members`](#transition_regional_members), [`transition_releases`](#transition_releases), [`transition_reporting_conventions`](#transition_reporting_conventions), [`transition_reviews`](#transition_reviews), [`transition_systems`](#transition_systems)
 - **Payments, wallet and money:** [`ledger_entries`](#ledger_entries), [`payment_disputes`](#payment_disputes), [`payment_operations`](#payment_operations), [`payment_recon_cases`](#payment_recon_cases), [`payment_recon_events`](#payment_recon_events), [`payment_webhooks`](#payment_webhooks), [`payments`](#payments), [`receipt_sequences`](#receipt_sequences), [`refunds`](#refunds), [`site_agreements`](#site_agreements), [`subscription_limits`](#subscription_limits), [`subscriptions`](#subscriptions), [`tariff_versions`](#tariff_versions), [`usage_snapshots`](#usage_snapshots), [`wallets`](#wallets)
 - **Charging and vehicles:** [`charger_commands`](#charger_commands), [`chargers`](#chargers), [`charging_plans`](#charging_plans), [`charging_sessions`](#charging_sessions), [`connectors`](#connectors), [`consents`](#consents), [`csms_messages`](#csms_messages), [`csms_transactions`](#csms_transactions), [`depots`](#depots), [`driver_favourites`](#driver_favourites), [`session_meter_values`](#session_meter_values), [`sites`](#sites), [`vehicle_assignments`](#vehicle_assignments), [`vehicle_telemetry`](#vehicle_telemetry), [`vehicles`](#vehicles)
 - **Energy and maintenance:** [`alarms`](#alarms), [`device_readings`](#device_readings), [`documents`](#documents), [`energy_devices`](#energy_devices), [`energy_intervals`](#energy_intervals), [`energy_sites`](#energy_sites), [`inspection_findings`](#inspection_findings), [`inspections`](#inspections), [`integration_connections`](#integration_connections), [`maintenance_plans`](#maintenance_plans), [`portfolios`](#portfolios), [`report_acknowledgements`](#report_acknowledgements), [`report_schedules`](#report_schedules), [`telemetry_raw`](#telemetry_raw), [`warranty_claims`](#warranty_claims), [`work_orders`](#work_orders)
@@ -235,7 +235,7 @@ Created in `0027_transition` · RLS: transition_ndc_targets_insert (INSERT), tra
 
 Generation, capacity and EV observations: one row per system, period, metric and technology, with coverage declaration and optional stated uncertainty. value NULL = unknown, never zero.
 
-Created in `0027_transition` · RLS: transition_observations_insert (INSERT), transition_observations_read (SELECT) · Triggers: transition_observations_guard → transition_row_guard()
+Created in `0027_transition` · RLS: transition_observations_insert (INSERT), transition_observations_read (SELECT) · Triggers: transition_observation_within_lifecycle → transition_observation_within_lifecycle(), transition_observations_guard → transition_row_guard()
 
 | Column | Type | Null | Default | Description |
 |---|---|:-:|---|---|
@@ -359,6 +359,29 @@ Created in `0029_transition_mrv` · RLS: transition_releases_insert (INSERT), tr
 
 **Checks:** ((manifest_sha256 ~ '^[0-9a-f]{64}$'::text))
 
+### transition_reporting_conventions
+
+_No description yet: add a COMMENT ON TABLE in a new migration._
+
+Created in `0057_transition_periods_lifecycle` · RLS: off
+
+| Column | Type | Null | Default | Description |
+|---|---|:-:|---|---|
+| `id` | text |  |  |  |
+| `jurisdiction` | text |  |  |  |
+| `version` | integer |  |  |  |
+| `fiscal_year_start_month` | smallint |  |  |  |
+| `label_rule` | text |  |  |  |
+| `status` | text |  |  |  |
+| `authority_reference` | text |  |  |  |
+| `note` | text | yes |  |  |
+| `decided_by` | text |  |  |  |
+| `decided_at` | timestamp with time zone |  |  |  |
+
+**Keys:** FK FOREIGN KEY (decided_by) REFERENCES users(id); FK FOREIGN KEY (jurisdiction) REFERENCES transition_jurisdictions(code); PK PRIMARY KEY (id); unique UNIQUE (jurisdiction, version); unique index transition_reporting_conventions_jurisdiction_version_key; unique index transition_reporting_conventions_one_active (partial: (status = 'active'::text))
+
+**Checks:** (((length(authority_reference) >= 5) AND (length(authority_reference) <= 300))); (((fiscal_year_start_month <> 1) OR (label_rule = 'start_year'::text))); (((fiscal_year_start_month >= 1) AND (fiscal_year_start_month <= 12))); ((id ~ '^trc_[A-Za-z0-9_-]+$'::text)); ((label_rule = ANY (ARRAY['start_year'::text, 'end_year'::text, 'span'::text]))); (((note IS NULL) OR (length(note) <= 1000))); ((status = ANY (ARRAY['active'::text, 'superseded'::text]))); ((version >= 1))
+
 ### transition_reviews
 
 Append-only decision record for every dataset state change.
@@ -393,10 +416,15 @@ Created in `0027_transition` · RLS: off · Triggers: transition_system_guard �
 | `boundary_note` | text |  |  |  |
 | `created_at` | timestamp with time zone | yes |  |  |
 | `created_by` | text | yes |  |  |
+| `commissioned_on` | date | yes |  |  |
+| `retired_on` | date | yes |  |  |
+| `retirement_note` | text | yes |  |  |
+| `retired_by` | text | yes |  |  |
+| `retired_at` | timestamp with time zone | yes |  |  |
 
-**Keys:** FK FOREIGN KEY (created_by) REFERENCES users(id); FK FOREIGN KEY (jurisdiction) REFERENCES transition_jurisdictions(code); PK PRIMARY KEY (id); unique UNIQUE (id, jurisdiction); unique index transition_systems_id_jurisdiction
+**Keys:** FK FOREIGN KEY (created_by) REFERENCES users(id); FK FOREIGN KEY (jurisdiction) REFERENCES transition_jurisdictions(code); FK FOREIGN KEY (retired_by) REFERENCES users(id); PK PRIMARY KEY (id); unique UNIQUE (id, jurisdiction); unique index transition_systems_id_jurisdiction
 
-**Checks:** ((id ~ '^[A-Z]{2}-[A-Z0-9_]+$'::text))
+**Checks:** ((id ~ '^[A-Z]{2}-[A-Z0-9_]+$'::text)); (((retired_on IS NULL) OR (commissioned_on IS NULL) OR (retired_on >= commissioned_on))); (((retirement_note IS NULL) OR ((length(retirement_note) >= 10) AND (length(retirement_note) <= 1000)))); ((((retired_on IS NULL) = (retired_at IS NULL)) AND ((retired_on IS NULL) = (retirement_note IS NULL))))
 
 ## Payments, wallet and money
 

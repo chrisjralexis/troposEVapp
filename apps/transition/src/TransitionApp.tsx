@@ -204,7 +204,7 @@ export function TransitionApp() {
         {section === 'submissions' && j ? <Submissions client={client} j={j} canSubmit={roles.has('contributor')} notify={notify} /> : null}
         {section === 'review' && code ? <Review client={client} code={code} roles={roles} notify={notify} /> : null}
         {section === 'contributions' && j ? <Contributions client={client} j={j} notify={notify} /> : null}
-        {section === 'methodology' ? <>{code ? <Approvals client={client} code={code} notify={notify} /> : null}<Methodology methods={me.data.methods} factors={(me.data as any).factors} /></> : null}
+        {section === 'methodology' ? <>{code ? <Approvals client={client} code={code} notify={notify} /> : null}{code ? <ReportingPeriods client={client} code={code} notify={notify} canRecord={!!me.data.jurisdictions.find((j) => j.code === code)?.roles.includes('publisher')} /> : null}<Methodology methods={me.data.methods} factors={(me.data as any).factors} /></> : null}
         {section === 'reports' && code ? <Reports client={client} code={code} bearer={bearer} /> : null}
         {section === 'regional' ? <Regional client={client} /> : null}
         {section === 'onboarding' ? <Onboarding client={client} load={loadFor} /> : null}
@@ -369,6 +369,55 @@ function Analytics({ client, code }: { client: Client; code: string }) {
         </>
       )}
     </>
+  );
+}
+
+// C.9.4.7: the jurisdiction's reporting convention (calendar year by default) and fiscal-year views derived from
+// published monthly data. Tropos never chooses a convention: only a publisher records the institution's own decision.
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+function ReportingPeriods({ client, code, notify, canRecord }: { client: Client; code: string; notify: (m: string, t?: 'ok' | 'warn') => void; canRecord: boolean }) {
+  const c = useLoad<any>(() => client.request('GET', `/v1/transition/jurisdictions/${code}/reporting-convention`), [code]);
+  const fy = useLoad<any>(() => client.request('GET', `/v1/transition/jurisdictions/${code}/fiscal-years?metric=generation_mwh`), [code]);
+  const [f, setF] = useState({ start: 4, rule: 'span', ref: '', note: '', confirm: false });
+  if (!c.data) return <section className="card"><Pending s={c} what="reporting periods" /></section>;
+  const cur = c.data.current;
+  const record = async () => {
+    try {
+      const r: any = await client.request('POST', `/v1/transition/jurisdictions/${code}/reporting-convention`, { fiscalYearStartMonth: f.start, labelRule: f.start === 1 ? 'start_year' : f.rule, authorityReference: f.ref, note: f.note || undefined, confirm: true });
+      notify(r.unchanged ? 'That is already the convention in force; nothing changed.' : `Recorded as version ${r.version}. Published releases are unchanged.`);
+      c.reload(); fy.reload(); setF({ ...f, confirm: false });
+    } catch (e) { notify(errText(e), 'warn'); }
+  };
+  const v = (x: number | null) => (x == null ? '—' : x.toLocaleString('en-GB', { maximumFractionDigits: 1 }));
+  return (
+    <section className="card" aria-label="Reporting periods"><h2>Reporting periods</h2>
+      <p className="sub">{cur.source === 'default_calendar'
+        ? 'Calendar years (January to December). This is the default: no fiscal-year convention has been recorded for this jurisdiction.'
+        : <>Fiscal year starting in {MONTHS[cur.fiscalYearStartMonth - 1]} (version {cur.version}), recorded under “{cur.authorityReference}”.</>} {c.data.rule}</p>
+      {c.data.history.length > 1 ? <p className="sub">Earlier conventions: {c.data.history.filter((h: any) => h.status === 'superseded').map((h: any) => `v${h.version} (${MONTHS[h.fiscalYearStartMonth - 1]} start)`).join(', ')}.</p> : null}
+      {fy.data ? (
+        <div className="table-scroll" tabIndex={0}><table><caption className="sub">Electricity generation (MWh) by {cur.source === 'default_calendar' ? 'calendar' : 'fiscal'} year, derived from published monthly data</caption>
+          <thead><tr><th>Year</th><th>Months</th><th>Technology totals</th><th>Change on previous year</th></tr></thead>
+          <tbody>{fy.data.fiscalYears.length ? fy.data.fiscalYears.map((y: any) => (
+            <tr key={y.label}><td>{y.label}{y.complete ? null : <> <span className="pill warn">{y.monthsInProgress ? 'IN PROGRESS' : 'PARTIAL'}</span></>}</td>
+              <td className="sub">{y.from} to {y.to}{y.partialReason ? <div>{y.partialReason}</div> : null}</td>
+              <td>{y.byTechnology.map((t: any) => <div key={t.technology}><span className="mono">{t.technology}</span> {v(t.value)}{t.value == null ? <span className="sub"> ({t.monthsComplete}/12 months)</span> : null}</div>)}</td>
+              <td>{y.byTechnology.map((t: any) => <div key={t.technology}>{t.previous.comparable ? `${t.previous.change > 0 ? '+' : ''}${v(t.previous.change)} vs ${t.previous.label}` : <span className="sub">not comparable</span>}</div>)}</td></tr>
+          )) : <tr><td colSpan={4} className="sub">No published monthly data yet.</td></tr>}</tbody></table></div>
+      ) : <Pending s={fy} what="fiscal-year view" />}
+      {canRecord ? (
+        <details style={{ marginTop: 10 }}><summary>Record this institution's reporting convention</summary>
+          <p className="sub">Record only a convention the institution has actually adopted, with its reference. Tropos does not choose one. Each change is kept as a new version; published releases are never edited.</p>
+          <div className="row" style={{ alignItems: 'flex-end' }}>
+            <label>Year starts in<select value={f.start} onChange={(e) => setF({ ...f, start: Number(e.target.value) })}>{MONTHS.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}</select></label>
+            {f.start !== 1 ? <label>Named by<select value={f.rule} onChange={(e) => setF({ ...f, rule: e.target.value })}><option value="span">Both years (FY2026/27)</option><option value="start_year">Starting year (FY2026)</option><option value="end_year">Ending year (FY2027)</option></select></label> : null}
+            <label>Authority reference<input value={f.ref} onChange={(e) => setF({ ...f, ref: e.target.value })} placeholder="e.g. decision or circular number" /></label>
+            <label>Note<input value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} /></label>
+            <label className="row" style={{ gap: 6 }}><input type="checkbox" checked={f.confirm} onChange={(e) => setF({ ...f, confirm: e.target.checked })} /> The institution has adopted this convention</label>
+            <button onClick={record} disabled={f.ref.trim().length < 5 || !f.confirm}>Record convention</button>
+          </div>
+        </details>) : null}
+    </section>
   );
 }
 

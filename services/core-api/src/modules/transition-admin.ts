@@ -230,6 +230,44 @@ export function registerTransitionAdmin(app: Hono<Env>, deps: Deps) {
     return c.json(out);
   });
 
+  // C.9.4.7: an electricity system's lifecycle. Recording a commissioning or retirement date never deletes anything:
+  // historical observations, published releases, evidence and audit stay; new observations outside the lifecycle are
+  // refused by the 0057 trigger. A retirement, once recorded, is fixed (a correction is a reviewed database change).
+  const LifecycleIn = z.object({
+    commissionedOn: z.iso.date().optional(),
+    retiredOn: z.iso.date().optional(),
+    note: z.string().trim().min(10).max(1000).optional(),
+    dryRun: z.boolean().default(false),
+  }).strict().refine((x) => x.commissionedOn || x.retiredOn, 'give commissionedOn, retiredOn or both').refine((x) => !x.retiredOn || x.note, 'a retirement needs a note (at least 10 characters) explaining it');
+  app.post('/v1/transition/admin/systems/:id/lifecycle', async (c) => {
+    const p = requirePlatformAdmin(c);
+    const id = c.req.param('id');
+    const req = await body(c, LifecycleIn);
+    const out = await write(req.dryRun, async (q) => {
+      const cur = (await q.query<Row>('SELECT id, commissioned_on::text AS c, retired_on::text AS r FROM transition_systems WHERE id=$1 FOR UPDATE', [id])).rows[0];
+      if (!cur) throw notFound('system');
+      if (req.retiredOn && cur.r && cur.r !== req.retiredOn) throw new ApiError('conflict', `this system was already retired on ${cur.r as string}; a recorded retirement is not changed here`);
+      const commissioned = req.commissionedOn ?? (cur.c as string | null);
+      const retired = req.retiredOn ?? (cur.r as string | null);
+      if (commissioned && retired && retired < commissioned) throw new ApiError('unprocessable', 'the retirement date is before the commissioning date');
+      // Existing data must fit the lifecycle: the record is never rewritten to suit a new date.
+      const obs = (await q.query<Row>(`SELECT min(period_label) AS first, max(period_label) AS last FROM transition_observations WHERE system_id=$1`, [id])).rows[0]!;
+      const start = (pl: string) => (pl.length === 4 ? `${pl}-01-01` : `${pl}-01`);
+      const end = (pl: string) => (pl.length === 4 ? `${pl}-12-31` : new Date(Date.UTC(Number(pl.slice(0, 4)), Number(pl.slice(5, 7)), 0)).toISOString().slice(0, 10));
+      if (retired && obs.last && start(obs.last as string) > retired) throw new ApiError('conflict', `data has been submitted for ${obs.last as string}, after ${retired}; it stays part of the record, so the system cannot be retired before then`);
+      if (commissioned && obs.first && end(obs.first as string) < commissioned) throw new ApiError('conflict', `data has been submitted for ${obs.first as string}, before ${commissioned}; the commissioning date cannot be later than the data`);
+      if (cur.c === commissioned && cur.r === retired) return { action: 'unchanged' as const, id, dryRun: req.dryRun };
+      const newlyRetired = !!req.retiredOn && !cur.r;
+      await q.query(`UPDATE transition_systems SET commissioned_on=$2, retired_on=$3,
+          retirement_note=CASE WHEN $4 THEN $5 ELSE retirement_note END, retired_by=CASE WHEN $4 THEN $6 ELSE retired_by END, retired_at=CASE WHEN $4 THEN $7::timestamptz ELSE retired_at END WHERE id=$1`,
+        [id, commissioned, retired, newlyRetired, req.note ?? null, p.userId, deps.now().toISOString()]);
+      await audit(q, c, { tenantId: null, action: newlyRetired ? 'transition.admin.system.retired' : 'transition.admin.system.lifecycle', category: 'config', targetType: 'transition_system', targetId: id, detail: { commissionedOn: commissioned, retiredOn: retired } });
+      return { action: 'updated' as const, id, dryRun: req.dryRun, commissionedOn: commissioned, retiredOn: retired,
+        note: retired ? `History, published releases and evidence are kept and remain visible. Observations for periods after ${retired} are refused, and later national indicators no longer require this system.` : undefined };
+    });
+    return c.json(out);
+  });
+
   // ── people and roles ──
   const MemberIn = z.object({ email: z.string().email().max(200), agencyId: z.string().max(80), role: ROLE, dryRun: z.boolean().default(false) });
   app.post('/v1/transition/admin/jurisdictions/:code/members', async (c) => {
