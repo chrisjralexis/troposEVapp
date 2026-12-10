@@ -7,7 +7,7 @@ Status as of 30 Nov 2026, branch `feature/tropos-ecosystem-beta-readiness`.
 ## What changed
 
 Tropos Operations is now a React/TypeScript app (`apps/operations/src`). It was converted from the
-Claude Design source (`design/claude-design-2026-11-30/Tropos Operations.dc.html`) with
+original Tropos design prototype source (`design/claude-design-2026-11-30/Tropos Operations.dc.html`) with
 `tools/dc-to-react`, then maintained by hand. The design's layout, inline styles, copy and
 interaction logic were kept. The app has no runtime dependency on the design runtime:
 

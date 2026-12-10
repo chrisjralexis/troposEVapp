@@ -1,6 +1,6 @@
 // Tropos Operations server.
 //   /            React/TypeScript application (dist/, built with `npm run build`)
-//   /prototype/  original Claude Design prototype + early live console (reference only)
+//   /prototype/  original Tropos design prototype + early live console (reference only)
 //   /api/*       same-origin proxy to the Tropos Core API
 //   /bff/*       session cookie endpoints (tools/bff.mjs)
 //   /healthz     liveness

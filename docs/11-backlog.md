@@ -9,7 +9,7 @@
 - Everything is synthetic or simulated: chargers, payments, vehicle telemetry, inverter data, tariffs (energy-site import/export rates are placeholders), emission factor (2010–12 vintage, status *verify*).
 - Charger locations are proposals or plausible placements, not a verified registry. Green Power and GoG entries are samples.
 - Driver live mode signs in automatically as the synthetic driver; there is no real account system or OIDC sign-in UI yet. Live-mode QR scanning doesn't use the camera.
-- Operations' full UI is still the Claude Design prototype (custom runtime, `unsafe-eval` CSP). The API-backed console covers a subset.
+- Operations' full UI is still the original design prototype (custom runtime, `unsafe-eval` CSP). The API-backed console covers a subset.
 - Energy UI is a foundation built without its design artifact.
 - Session progress is polled (1.5 s), not pushed.
 - The rate limiter and simulator heartbeat are in-process, so they're single-instance only.
@@ -65,7 +65,7 @@ P0 = needed for a controlled external beta (Phase 2) · P1 = Phase 3 integration
 | DRV-04 | P0 | EAS builds + TestFlight / Play internal testing | REAP-owned accounts; versioning; crash reporting |
 | DRV-05 | P1 | Camera QR scan → charger/connector resolution | Unknown code handled; no start without confirmation |
 | DRV-06 | P1 | Licensed map tiles and routing | Licence documented; offline fallback retained |
-| DRV-07 | P1 | Claude Design motion layer (busy states, banners, transitions, scan lock) | Matches the current artifact; respects reduced-motion |
+| DRV-07 | P1 | Design-system motion layer (busy states, banners, transitions, scan lock) | Matches the current artifact; respects reduced-motion |
 | EN-01 | P0 | Apply the Tropos Energy design artifact | Design parity; KPI definitions unchanged |
 | EN-02 | P1 | First vendor adapter (pick the brand with most REAP installs, e.g. Victron VRM or Huawei) | Read-only; 2 weeks of parallel run within ±2% of the vendor portal daily energy |
 | EN-03 | P1 | Client PDF performance report | Monthly, per site; methodology footnotes |

@@ -1,4 +1,4 @@
-// Tropos Driver design tokens — ported 1:1 from the Claude Design prototype
+// Tropos Driver design tokens — ported 1:1 from the original Tropos design prototype
 // (design/project/Tropos Driver.dc.html). Keep these in sync with that file
 // if the source design changes.
 

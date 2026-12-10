@@ -1,5 +1,5 @@
 // View: Tariffs
-// Ported from the Claude Design source (design/claude-design-2026-11-30/Tropos Operations.dc.html)
+// Ported from the original Tropos design prototype (design/claude-design-2026-11-30/Tropos Operations.dc.html)
 // with tools/dc-to-react, then maintained by hand. Visual structure and inline styles are
 // deliberately kept 1:1 with the design; see docs/13-operations-parity.md.
 /* eslint-disable */

@@ -1,5 +1,5 @@
 // Tropos Operations — application logic.
-// Ported from the Claude Design source (DCLogic class in
+// Ported from the original Tropos design prototype (DCLogic class in
 // design/claude-design-2026-11-30/Tropos Operations.dc.html) to a React class component.
 // Design fixtures remain for screens not yet backed by Tropos Core; API-backed data is merged in
 // via `this.props.data` (see data.ts and docs/13-operations-parity.md).

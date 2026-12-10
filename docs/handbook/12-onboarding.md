@@ -34,5 +34,5 @@ Goal: a professional developer can make a safe, reviewed change by the end of we
 ## 12.3 · People and decisions
 
 - **Product and commercial decisions** (providers, pilots, pricing, who holds which role) belong to REAP; see [13 · Launch prerequisites §2](13-launch-prerequisites.md#2--decisions-required-from-reap).
-- **Design.** Preserve the Claude Design direction (`design/`). Raise visual changes before making them.
+- **Design.** Preserve the established Tropos design system (`design/`, `docs/handbook/14-design-language.md`). Raise visual changes before making them.
 - **Institutions (Transition).** Nothing has been agreed with any government or regional body. Do not imply otherwise in code, data or copy.

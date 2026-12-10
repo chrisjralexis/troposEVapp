@@ -1,4 +1,4 @@
-// Demo-mode fixtures from the Claude Design prototype (Tropos Driver.dc.html).
+// Demo-mode fixtures from the original Tropos Driver design prototype (Tropos Driver.dc.html).
 // Used when the app runs without EXPO_PUBLIC_TROPOS_API_URL, and for screens whose
 // data Tropos Core does not provide yet (connected services, retention, devices).
 import type { ConnectedService, DeviceSession, HistorySession, RetentionRow, Scope, SplitRow, VehicleLink } from '../state/AppState';

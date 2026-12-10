@@ -1,7 +1,7 @@
 // Tropos design tokens — the single source for brand colour, type and shape
 // across Driver (React Native), Operations (web) and Energy (web).
 //
-// Values are taken 1:1 from the Claude Design prototypes (Driver, Operations,
+// Values are taken 1:1 from the original Tropos design prototypes (Driver, Operations,
 // Foundations). Do NOT invent new hues here; add semantic aliases instead.
 // Apps share tokens, not components: mobile and web keep their own primitives.
 

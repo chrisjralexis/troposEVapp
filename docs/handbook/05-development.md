@@ -38,7 +38,7 @@
 | Audit | `audit()` in the same transaction as the change, with a category |
 | Synthetic data | Labelled SYNTHETIC. Excluded from official reports outside demo. Fixture e-mail addresses use `example.invalid` |
 | Comments | Explain **why**: invariants, units, failure behaviour, security assumptions. No comments that restate the code |
-| UI | Preserve the Claude Design direction. Do not redesign established Driver or Operations visuals. Accessibility: axe has no serious or critical issues; labels on every control |
+| UI | Preserve the established Tropos design system. Do not redesign established Driver or Operations visuals. Accessibility: axe has no serious or critical issues; labels on every control |
 | Driver | Read the versioned Expo SDK 57 documentation before changing native or Expo code (AGENTS.md) |
 
 ## 3 · Debugging

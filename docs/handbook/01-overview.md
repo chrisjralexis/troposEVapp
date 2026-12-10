@@ -37,7 +37,7 @@ npm workspaces monorepo (`package.json`):
 | `scripts/` | dev and demo runners, database backup/restore/verify, preflight, smoke tests, doc generators, secret scan | `demo.mjs`, `dev-all.mjs`, `db-*.sh`, `backup-drill.mjs`, `gen-*.ts` |
 | `tests/e2e` | Playwright browser tests for every app | `playwright.config.ts` |
 | `deploy/` | Dockerfile, compose templates for staging and smoke tests, environment templates (nothing provisioned) | `Dockerfile`, `compose.staging.yml` |
-| `design/` | Original Claude Design prototypes (reference for visuals; do not redesign) | — |
+| `design/` | Original Tropos design prototypes (the established design system) (reference for visuals; do not redesign) | — |
 | `docs/` | This handbook, ADRs, OpenAPI, security inventories, evidence, phase reports | `docs/handbook/README.md` |
 
 ## 1.3 · Technology stack

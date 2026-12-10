@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// One-time converter: Claude Design ".dc.html" template → React/TypeScript components.
+// One-time converter: design-prototype ".dc.html" template → React/TypeScript components.
 //
 // Usage: node tools/dc-to-react/convert.mjs <file.dc.html> <outDir>
 //
@@ -169,7 +169,7 @@ const shellBody = roots.map((n) => emit(n, [], 3, 0)).filter(Boolean).join('\n')
 const css = (template.match(/<style>([\s\S]*?)<\/style>/) || [, ''])[1].trim();
 
 const HEADER = (what) => `// ${what}
-// Ported from the Claude Design source (design/claude-design-2026-11-30/Tropos Operations.dc.html)
+// Ported from the original Tropos design prototype (design/claude-design-2026-11-30/Tropos Operations.dc.html)
 // with tools/dc-to-react, then maintained by hand. Visual structure and inline styles are
 // deliberately kept 1:1 with the design; see docs/13-operations-parity.md.
 /* eslint-disable */`;

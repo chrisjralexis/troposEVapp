@@ -1,5 +1,5 @@
 // Tropos platform administration screens and payment reconciliation.
-// Same card, type and colour system as the Claude Design screens (see AdminForms.tsx); no new visual language.
+// Same card, type and colour system as the Tropos design-system screens (see AdminForms.tsx); no new visual language.
 // Every action goes through the API, which enforces least privilege, the two-person rule and audit.
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { failureText } from '@tropos/api-client';

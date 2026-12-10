@@ -1,6 +1,6 @@
 # 14 · Tropos design language
 
-**What this is.** The visual rules shared by Driver, Operations, Energy, Transition and the Experience Centre. It writes down the Claude Design direction the applications already follow; it is not a redesign.
+**What this is.** The visual rules shared by Driver, Operations, Energy, Transition and the Experience Centre. It is the Tropos design system: it writes down the direction of the original design prototypes that the applications already follow; it is not a redesign.
 
 **Source of truth:** `packages/shared/src/design-tokens.ts`.
 - `services/core-api/test/design-tokens.test.ts` keeps Driver's `theme.ts` and Transition's `:root` variables equal to it.

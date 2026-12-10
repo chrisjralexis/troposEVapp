@@ -1,5 +1,5 @@
 // Live-mode building blocks for Tropos Driver (Core API data). Same palette, type and card system
-// as the Claude Design screens. Demo mode never renders these.
+// as the Tropos design-system screens. Demo mode never renders these.
 import React, { useState } from 'react';
 import { Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useNetworkState } from 'expo-network';

@@ -2,7 +2,7 @@
 //
 // Enabled only when EXPO_PUBLIC_TROPOS_API_URL is set at build/start time.
 // Otherwise the app runs in DEMO mode on bundled fixtures exactly as the
-// Claude Design prototype does. In live mode the API is still a SANDBOX
+// original design prototype does. In live mode the API is still a SANDBOX
 // (simulated chargers and payments) until real integrations are authorised.
 
 import { createTroposClient, TroposApiError, type SessionView } from '@tropos/api-client';

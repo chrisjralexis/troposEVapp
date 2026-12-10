@@ -1,5 +1,5 @@
 // Tropos Energy — application logic.
-// Ported from the Claude Design source (design/claude-design-2026-11-30/Tropos Energy.dc.html).
+// Ported from the original Tropos design prototype (design/claude-design-2026-11-30/Tropos Energy.dc.html).
 // The design computed its figures from an in-page synthetic series; here every figure comes
 // from Tropos Core (`/v1/energy/...`), keeping the design's labels, provenance badges and layout.
 // Phase 2 additions (asset register edits, work orders, client report, simulated ingestion)

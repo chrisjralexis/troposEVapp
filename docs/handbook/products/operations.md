@@ -13,7 +13,7 @@
 | File | Role |
 |---|---|
 | `src/OpsApp.tsx` | The shell: role bar, navigation, toasts, exports, provenance, organisation switching |
-| `src/Template.tsx` + `src/views/*.tsx` | The faithful port of the Claude Design prototype. **Do not redesign** |
+| `src/Template.tsx` + `src/views/*.tsx` | The faithful port of the original Tropos design prototype. **Do not redesign** |
 | `src/live.ts` | Loads Tropos Core data per role (`loadLive`) and maps it onto the template's values (`applyLive`) |
 | `src/model/*.ts` | Pure, tested view models: `sessions`, `chargers`, `finance`, `cases` (disputes and support), `periods` (local reporting periods), `datasets` (data states), `format`, `screens` (navigation), `live-state` |
 | `src/PlatformConsole.tsx` | Platform screens and the payment reconciliation screens |

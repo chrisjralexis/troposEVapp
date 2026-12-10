@@ -1,5 +1,5 @@
 // Tropos design language (Phase 6.6): the palette the four applications already use, given semantic names.
-// It records the Claude Design direction; it does not change it. Driver (apps/driver/src/theme.ts) and Transition
+// It records the established Tropos design system; it does not change it. Driver (apps/driver/src/theme.ts) and Transition
 // (apps/transition/src/styles.css :root) are checked against these values by services/core-api/test/design-tokens.test.ts,
 // so a colour cannot drift in one app silently. Energy and Operations use the same values inline (from the original
 // design files); new code there should take them from here. Documented in docs/handbook/14-design-language.md.

@@ -1,4 +1,4 @@
-// Visual parity: original Claude Design prototype vs the React/TS port, view by view.
+// Visual parity: original Tropos design prototype vs the React/TS port, view by view.
 // Usage: node tests/parity/operations-parity.cjs <baseUrl> <outDir>
 // Writes <outDir>/<role>__<view>__{proto,react}.png and parity.json (pixel diff % per view).
 const { chromium } = require('playwright');
