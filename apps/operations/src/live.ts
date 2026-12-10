@@ -14,6 +14,9 @@
 import { ageLabel, caseRef, caseSla, disputeCounts, evidenceText, refundAmountMinor, refundDecision, slaStyle, supportCasesOf, supportChannel, supportState, supportStateStyle, type SupportCase } from './model/cases';
 import { consolePeriods, lastLocalDays, localDayOf } from './model/periods';
 import { ROLE_CAPABILITY, rolesFor, tenantForRole } from './model/roles';
+import { CURRENCY_SYMBOL } from '@tropos/shared';
+// C.9.5: one money-label convention: the display symbol (EC$, US$), never a mix of symbol and ISO code on one screen.
+const sym = (c: string): string => (CURRENCY_SYMBOL as Record<string, string>)[c] ?? c;
 export { ROLE_OF, ROLE_CAPABILITY, rolesFor } from './model/roles';
 import { beginBffSignIn, completeBffSignIn, createBffSessionHolder, createTroposClient, TroposApiError, type KeyValueStore, type OidcSettings } from '@tropos/api-client';
 
@@ -247,9 +250,9 @@ export function applyLive(out: any, live: Live, h: Helpers): any {
       { label: 'CHARGERS OFFLINE', value: String(fc.offline), note: `${fc.faulted} with a faulted connector`, color: fc.offline ? '#C13B2E' : '#14151A' },
       { label: 'ACTIVE SESSIONS', value: String(sc.active), note: `across ${sc.activeSites} sites`, color: '#2B54D8' },
       { label: 'ENERGY TODAY', value: kwhS(td.energyKwh), note: `${td.count} completed sessions`, color: '#14151A' },
-      { label: 'REVENUE TODAY', value: td.revenue.total == null ? (td.count ? '—' : cur + ' ' + money(0)) : (td.revenue.currency ?? cur) + ' ' + money(td.revenue.total),
+      { label: 'REVENUE TODAY', value: td.revenue.total == null ? (td.count ? '—' : cur + ' ' + money(0)) : sym(td.revenue.currency ?? cur) + ' ' + money(td.revenue.total),
         note: td.revenue.mixed ? 'sessions in different currencies: not added together' : 'gross, VAT-inclusive', color: '#14151A' },
-      { label: 'REVENUE MTD', value: mtd.total == null ? '—' : (mtd.currency ?? cur) + ' ' + money(mtd.total), note: mtd.mixed ? 'sites report different currencies: not added together' : mtd.missing ? `gross, VAT-inclusive · excludes ${mtd.missing} site(s) with mixed currencies` : 'gross, VAT-inclusive', color: '#14151A' },
+      { label: 'REVENUE MTD', value: mtd.total == null ? '—' : sym(mtd.currency ?? cur) + ' ' + money(mtd.total), note: mtd.mixed ? 'sites report different currencies: not added together' : mtd.missing ? `gross, VAT-inclusive · excludes ${mtd.missing} site(s) with mixed currencies` : 'gross, VAT-inclusive', color: '#14151A' },
       { label: 'UTILISATION', value: pct(fc.utilisation), note: '30-day average', color: '#14151A' },
     ].slice(0, out.opKpis.length);
     const faulted = chargers.filter((c) => c.connectors.some((k) => k.status === 'faulted'));
@@ -344,7 +347,7 @@ export function applyLive(out: any, live: Live, h: Helpers): any {
       const n = disputeCounts(cases);
       const refundedMtd = d.payments == null ? { refunds: null, refundsCurrency: null, refundsMixed: false } : revenueSummary([], d.payments as PaymentRecord[]);
       o.disputeKpis = out.disputeKpis.map((k: any) => k.label === 'OPEN CASES' ? { ...k, value: String(n.open), note: `${n.waiting} awaiting the driver` }
-        : k.label === 'REFUNDED MTD' ? { ...k, value: refundedMtd.refunds == null ? '—' : (refundedMtd.refundsCurrency ?? cur) + ' ' + money(refundedMtd.refunds, 2), note: refundedMtd.refundsMixed ? 'refunds in different currencies: not added together' : 'processed refunds' }
+        : k.label === 'REFUNDED MTD' ? { ...k, value: refundedMtd.refunds == null ? '—' : sym(refundedMtd.refundsCurrency ?? cur) + ' ' + money(refundedMtd.refunds, 2), note: refundedMtd.refundsMixed ? 'refunds in different currencies: not added together' : 'processed refunds' }
         : k.label === 'BREACHING SLA' ? { ...k, value: String(n.breaching), note: 'open over 24 h' }
         : { ...k, value: '—', note: 'not yet calculated from records' });
     } else {

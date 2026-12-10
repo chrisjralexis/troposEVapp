@@ -29,7 +29,7 @@ Work a professional team still needs to do before controlled production, with in
 | A15 | Two API replicas with a rolling update | **Done in C.9.3** (rehearsed locally: 0 errors across two rolls) | Repeat on staging (C.9.3 plan step 12) | 0.5 (staging drill) |
 | A16 | REL-C92-04 (401s on restart) | **Done in C.9.3**: cause reproduced and fixed | Confirm with the real IdP on staging | — |
 | A17 | CORE-C93-01: idempotency key for document uploads | **Done in C.9.4** (`8ecac33`) | — | — |
-| A19 | Object-store orphan reconciliation (CORE-C94-01-R): a periodic job that lists stored objects without a document row (only reachable when a post-failure delete also fails, which raises an alert) | Not built | Job + test against the S3-compatible fixture | 0.5 |
+| A19 | Object-store orphan reconciliation (CORE-C94-01-R) | **Done in C.9.5**: `POST /v1/admin/storage/orphans` (platform admin, dry run by default, explicit confirmation, referenced/recent/unrecognised objects protected, re-check before delete, audited). Not yet scheduled as a periodic job; an admin runs it | — | — |
 | A18 | Update Dokploy and Traefik, and choose a current ClamAV digest at VM build (EXT-C93-01) | Findings recorded; **C.9.4 rescan**: Traefik 3.8.1 removes 31 of 38; ClamAV and Traefik keep 7 Alpine findings each (OA-42) | Deployment step, with scans recorded in acceptance | 0.25 |
 | A13 | Staging acceptance on the real VM | **C.9.1:** full local rehearsal ([evidence](c9.1-deployment-rehearsal.md)); **C.9.2:** CA as a secret, edge-mode consistency, coordinated DR rehearsal, schema-compatibility policy ([evidence](c9.2-deployment-and-recovery-evidence.md)); execution plan [C.9.3](c9.3-deployment-execution-plan.md) | Run the same checks against staging; re-measure capacity; rollback by digest | 1–2 after Gate C |
 | A11 | Manual accessibility review (C9-A11Y-01) | Automated sweep at 9 widths, 0 findings; **C.9.1** keyboard task journeys (A11Y-C91-01 fixed) and a manual script ([package](c9.1-accessibility-test-package.md)) | Screen-reader and keyboard walkthrough of pilot screens; fix findings | 3–5, plus reviewer |
@@ -64,7 +64,7 @@ Work a professional team still needs to do before controlled production, with in
 | B17 | Resumed OCPP transaction after a communications gap (DEC-C5-02) | Interrupted until the transaction ends | 1–2 after the decision |
 | B24 | Energy weather-adjusted performance (expected vs actual with irradiance or satellite data) | Not built: expected yield uses a fixed reference yield | 3–5 (C.10) |
 | B25 | Site-level decommissioning in Energy (device replacement exists) | Not built | 1–2 |
-| B26 | Energy commissioning: attach evidence per item in the UI (API supports it) | API done in C.9.4; UI sets results only | 0.5–1 |
+| B26 | Energy commissioning: attach evidence per item in the UI | **Done in C.9.5**: grouped checklist with notes and evidence from the facility's documents; reviewer workspace; history | — |
 
 ## C · Programme phases
 
@@ -94,6 +94,33 @@ The critical path to the **first live Energy pilot** needs only:
 * Energy start-up work ([91](../91-pilot-packages.md)).
 
 That is about **15–30 engineer-days**: 12–21 shared, plus the Energy start-up. The product-specific Operations and Driver items (payments, chargers, native) can run **in parallel** after staging acceptance.
+
+## C.9.5 changes and totals
+
+Closed in C.9.5: **F1 commissioning bypass** (release-relevant, fixed with database enforcement), **A19** orphan
+reconciliation, **B26** commissioning evidence UI, Driver home-charging truncation (500-row cap; totals over loaded
+rows), Operations SOC-guarantee wording, Transition raw technology identifiers.
+
+New or reopened:
+
+| ID | Item | State | Effort (engineer-days) |
+|---|---|---|---|
+| B27 | Adopt Design System 2.0 components on the remaining Energy, Operations and Transition screens (the shell, tables, forms and charts still use inline styles that match the tokens) | Partial: commissioning, setup summary, fleet plan detail and the showcase use the components | 6–10, incremental |
+| B28 | Driver analytics reporting-period selector (home charging has one; the measured charging summary is fixed at 12 months) | Not built | 1–2 |
+| B29 | Scheduled orphan reconciliation (dry run nightly, alert on candidates) | Not built; the admin endpoint exists | 0.5 |
+| B30 | Energy reports: sample report gallery and report preview in the Reports tab | Not built | 1–2 |
+| A20 | Manual accessibility review with a screen-reader user and keyboard-only walk-through of the 11 journeys | Not done (automated axe sweep is clean on the changed screens) | 2–3 plus reviewer |
+| A21 | Physical-device testing of Driver (iOS and Android, large text, reduced motion, offline) | Not done; depends on OA-35 builds | 2–3 |
+
+**Totals after C.9.5.** Group A unchanged at about 22–41 shared engineer-days (A19 closed, A20/A21 added and partly
+overlapping A11/A8). Group B about 30–52 (B26 closed; B27–B30 add 8.5–14.5, offset by B21/B26 closed in C.9.4–C.9.5).
+
+**Critical path, recalculated.** Nothing in C.9.5 shortens or lengthens the path to staging: it remains the shared A
+items (A1 identity, A4 e-mail, A6/A13 hosting and acceptance, A10/A14 release), about **12–21 engineer-days**, gated by
+owner actions OA-03, OA-13, OA-19, OA-25, OA-06, OA-01 and the Gate C accounts. The **first Energy pilot** adds the
+Energy start-up work in [91](../91-pilot-packages.md); C.9.5 removed one pilot risk (a facility could previously be
+marked operating without acceptance) and added the legacy-attestation path the pilot needs for REAP's existing
+facilities. Estimate unchanged at about **15–30 engineer-days** after the owner gates.
 
 ## D · Technical debt (known)
 

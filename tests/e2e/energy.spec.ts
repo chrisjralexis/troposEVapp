@@ -21,11 +21,15 @@ test('asset manager sees the portfolio with provenance and opens a site', async 
   await expect(page.getByText('PLANNED · NO TELEMETRY')).toBeVisible();
   await page.getByRole('button', { name: /Coral Cove/ }).click();
   await expect(page.getByText('Daily generation and consumption')).toBeVisible();
-  await expect(page.getByText(/Decision support only/)).toBeVisible();
+  // C.9.5: the advisory recommendation lives on Performance; the Overview stays concise.
+  await expect(page.getByText(/Decision support only/)).toHaveCount(0);
   await page.getByRole('button', { name: 'Show table' }).click();
   await expect(page.locator('table').first()).toContainText('kWh');
   await page.goBack();
   await expect(page.getByRole('heading', { name: 'Portfolio' })).toBeVisible();
+  await page.getByRole('button', { name: /Coral Cove/ }).click();
+  await tab(page, 'Performance');
+  await expect(page.getByText(/Decision support only/)).toBeVisible();
 });
 
 test('planned facility shows no data rather than invented figures', async ({ page }) => {

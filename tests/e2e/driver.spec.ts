@@ -198,20 +198,21 @@ test('live build on the web: the map renders bundled Leaflet pins (no WebView er
   await expect(map.getByText('Base map not configured')).toBeVisible();
 });
 
-test('live build: a manual home-charging entry is saved to the account, tagged MANUAL and can be deleted (C.9.4.6)', async ({ page }) => {
+test('live build: a manual home-charging entry is saved to the account, tagged MANUAL, edited and deleted after confirmation (C.9.4.6, C.9.5)', async ({ page }) => {
   await signIn(page, 'http://127.0.0.1:8081/');
   await page.getByText('Account', { exact: true }).click();
   await page.getByText('Home charging', { exact: true }).click();
   const log = page.locator('[aria-label="Your home charging log, entered by you"]');
-  await expect(log.getByText('MANUAL', { exact: true })).toBeVisible();
-  await log.getByText('Add a home charge', { exact: true }).click();
+  await expect(log.getByText('MANUAL · ENTERED BY YOU', { exact: true })).toBeVisible();
+  await log.getByRole('button', { name: 'Log a home charge' }).click();
   await page.getByLabel('Energy (kWh)').fill('12.5');
   await page.getByLabel('Cost (optional)').fill('11.25');
   await page.getByLabel('Currency').fill('XCD');
   await page.getByLabel('Note (optional)').fill('e2e overnight');
   await log.getByText('Save entry', { exact: true }).click();
   await expect(log.getByText(/12\.5 kWh/).first()).toBeVisible();
-  await expect(log.getByText(/XCD 11\.25 · e2e overnight/)).toBeVisible();
+  await expect(log.getByText(/EC\$ 11\.25/).first()).toBeVisible();
+  await expect(log.getByText('e2e overnight', { exact: true })).toBeVisible();
   // Saved on the account, not only on screen: it is still there after a reload.
   await page.reload();
   await page.getByText('Sign in', { exact: true }).click().catch(() => {});
@@ -219,6 +220,13 @@ test('live build: a manual home-charging entry is saved to the account, tagged M
   await page.getByText('Account', { exact: true }).click();
   await page.getByText('Home charging', { exact: true }).click();
   await expect(log.getByText(/e2e overnight/)).toBeVisible();
-  await log.getByRole('button', { name: 'Delete the entry of 12.5 kWh' }).click();
+  // C.9.5: correct the entry, then delete it behind a confirmation that states the consequence.
+  await log.getByRole('button', { name: /^Edit the entry of/ }).first().click();
+  await page.getByLabel('Energy (kWh)').fill('13');
+  await log.getByRole('button', { name: 'Save changes' }).click();
+  await expect(log.getByText(/13 kWh/).first()).toBeVisible();
+  await log.getByRole('button', { name: /^Delete the entry of/ }).first().click();
+  await expect(page.getByText('Delete this home charge?')).toBeVisible();
+  await page.getByRole('button', { name: 'Delete entry' }).click();
   await expect(log.getByText(/e2e overnight/)).toHaveCount(0);
 });

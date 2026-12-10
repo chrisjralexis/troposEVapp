@@ -310,8 +310,8 @@ test('C.4 MRV-02/03: an incomplete year shows "at least" subtotals with the miss
   const mix = page.getByRole('region', { name: /Electricity generation by technology, 2023/ });
   await expect(mix.getByRole('note')).toContainText('reported subtotals (lower bounds)');
   await mix.getByRole('button', { name: 'Show table' }).click();
-  await expect(mix.getByRole('row').filter({ hasText: 'solar distributed' })).toContainText('≥ 4,300');
-  await expect(mix.getByRole('row').filter({ hasText: 'solar distributed' })).toContainText('GD-PM not reported');
+  await expect(mix.getByRole('row').filter({ hasText: 'Distributed (rooftop) solar' })).toContainText('≥ 4,300');
+  await expect(mix.getByRole('row').filter({ hasText: 'Distributed (rooftop) solar' })).toContainText('GD-PM not reported');
   await as(page, 'transition.regional@example.invalid', '#/regional');
   await page.getByLabel('Period (YYYY or YYYY-MM)').fill('2023');
   const note = page.getByRole('note', { name: 'Comparability' });
