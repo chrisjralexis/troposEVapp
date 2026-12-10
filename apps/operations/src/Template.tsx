@@ -37,6 +37,48 @@ import { Emissions } from './views/Emissions';
 import { Grid } from './views/Grid';
 
 export function Template({ v }: { v: V }) {
+  const roleButtons = (<>
+          {v.roleVisible("fleet") ? (
+          <button onClick={v.setFleet} aria-pressed={v.pFleet} style={{ "height": "32px", "padding": "0 13px", "border": `1px solid ${v.bFleet}`, "background": `${v.gFleet}`, "color": `${v.cFleet}`, "borderRadius": "8px", "font": "600 12.5px Archivo,sans-serif", "cursor": "pointer" }}>
+            Fleet manager
+          </button>
+          ) : null}
+          {v.roleVisible("operator") ? (
+          <button onClick={v.setOperator} aria-pressed={v.pOperator} style={{ "height": "32px", "padding": "0 13px", "border": `1px solid ${v.bOperator}`, "background": `${v.gOperator}`, "color": `${v.cOperator}`, "borderRadius": "8px", "font": "600 12.5px Archivo,sans-serif", "cursor": "pointer" }}>
+            Charge operator
+          </button>
+          ) : null}
+          {v.roleVisible("orgrole") ? (
+          <button onClick={v.setOrgRole} aria-pressed={v.pOrgRole} style={{ "height": "32px", "padding": "0 13px", "border": `1px solid ${v.bOrgRole}`, "background": `${v.gOrgRole}`, "color": `${v.cOrgRole}`, "borderRadius": "8px", "font": "600 12.5px Archivo,sans-serif", "cursor": "pointer" }}>
+            Organisation / government
+          </button>
+          ) : null}
+          {v.roleVisible("admin") ? (
+          <button onClick={v.setAdmin} aria-pressed={v.pAdmin} style={{ "height": "32px", "padding": "0 13px", "border": `1px solid ${v.bAdmin}`, "background": `${v.gAdmin}`, "color": `${v.cAdmin}`, "borderRadius": "8px", "font": "600 12.5px Archivo,sans-serif", "cursor": "pointer" }}>
+            Tropos admin
+          </button>
+          ) : null}
+          {v.roleVisible("driver") ? (
+          <button onClick={v.setDriver} aria-pressed={v.pDriver} style={{ "height": "32px", "padding": "0 13px", "border": `1px solid ${v.bDriver}`, "background": `${v.gDriver}`, "color": `${v.cDriver}`, "borderRadius": "8px", "font": "600 12.5px Archivo,sans-serif", "cursor": "pointer" }}>
+            Fleet driver
+          </button>
+          ) : null}
+          {v.roleVisible("ministry") ? (
+          <button onClick={v.setMinistry} aria-pressed={v.pMinistry} style={{ "height": "32px", "padding": "0 13px", "border": `1px solid ${v.bMinistry}`, "background": `${v.gMinistry}`, "color": `${v.cMinistry}`, "borderRadius": "8px", "font": "600 12.5px Archivo,sans-serif", "cursor": "pointer" }}>
+            Ministry / national
+          </button>
+          ) : null}
+          {v.roleVisible("host") ? (
+          <button onClick={v.setHost} aria-pressed={v.pHost} style={{ "height": "32px", "padding": "0 13px", "border": `1px solid ${v.bHost}`, "background": `${v.gHost}`, "color": `${v.cHost}`, "borderRadius": "8px", "font": "600 12.5px Archivo,sans-serif", "cursor": "pointer" }}>
+            Site owner
+          </button>
+          ) : null}
+          {v.roleVisible("energy") ? (
+          <button onClick={v.setEnergy} aria-pressed={v.pEnergy} style={{ "height": "32px", "padding": "0 13px", "border": `1px solid ${v.bEnergy}`, "background": `${v.gEnergy}`, "color": `${v.cEnergy}`, "borderRadius": "8px", "font": "600 12.5px Archivo,sans-serif", "cursor": "pointer" }}>
+            Energy orchestration
+          </button>
+          ) : null}
+  </>);
   return (
     <>
       <div className="ops-root" style={{ "minHeight": "100vh", "display": "flex", "flexDirection": "column", "background": "#EDEBE6" }}>
@@ -47,6 +89,12 @@ export function Template({ v }: { v: V }) {
           <span style={{ "font": "500 12.5px Archivo,sans-serif" }}>
             {v.bannerText}
           </span>
+          {v.isDemo ? (
+          <span className="ops-persona" role="group" aria-label="Demo persona (sandbox only)" style={{ "display": "flex", "alignItems": "center", "gap": "6px", "flexWrap": "wrap", "flexBasis": "100%" }}>
+            <span style={{ "font": "600 10px 'JetBrains Mono',monospace", "letterSpacing": ".12em" }}>VIEW AS</span>
+            {roleButtons}
+          </span>
+          ) : null}
           <span style={{ "marginLeft": "auto", "display": "flex", "gap": "8px", "flexWrap": "wrap" }}>
 {v.isDemo ? (<>
             <a href="/start.html" style={{ "alignSelf": "center", "font": "600 12px Archivo,sans-serif", "color": "#174C4F" }}>Back to the Experience Centre</a>
@@ -98,51 +146,16 @@ export function Template({ v }: { v: V }) {
             </button>
           </div>
         </div>
-        <div className="ops-chrome" role="group" aria-label="Role" style={{ "display": "flex", "alignItems": "center", "gap": "6px", "padding": "10px 22px", "background": "#fff", "borderBottom": "1px solid #D8D5CF", "flexWrap": "wrap" }}>
+        {/* C.9.5: persona switching in the demo lives in the sandbox banner (above); real multi-role accounts get a
+            compact role row; a single-role account sees no switcher. */}
+        {!v.isDemo && v.roleCount > 1 ? (
+        <div className="ops-chrome" role="group" aria-label="Role" style={{ "display": "flex", "alignItems": "center", "gap": "6px", "padding": "8px 22px", "background": "#fff", "borderBottom": "1px solid #D8D5CF", "flexWrap": "wrap" }}>
           <span style={{ "font": "500 10px 'JetBrains Mono',monospace", "letterSpacing": ".14em", "color": "#5F6270", "marginRight": "6px" }}>
             ROLE
           </span>
-          {v.roleVisible("fleet") ? (
-          <button onClick={v.setFleet} aria-pressed={v.pFleet} style={{ "height": "32px", "padding": "0 13px", "border": `1px solid ${v.bFleet}`, "background": `${v.gFleet}`, "color": `${v.cFleet}`, "borderRadius": "8px", "font": "600 12.5px Archivo,sans-serif", "cursor": "pointer" }}>
-            Fleet manager
-          </button>
-          ) : null}
-          {v.roleVisible("operator") ? (
-          <button onClick={v.setOperator} aria-pressed={v.pOperator} style={{ "height": "32px", "padding": "0 13px", "border": `1px solid ${v.bOperator}`, "background": `${v.gOperator}`, "color": `${v.cOperator}`, "borderRadius": "8px", "font": "600 12.5px Archivo,sans-serif", "cursor": "pointer" }}>
-            Charge operator
-          </button>
-          ) : null}
-          {v.roleVisible("orgrole") ? (
-          <button onClick={v.setOrgRole} aria-pressed={v.pOrgRole} style={{ "height": "32px", "padding": "0 13px", "border": `1px solid ${v.bOrgRole}`, "background": `${v.gOrgRole}`, "color": `${v.cOrgRole}`, "borderRadius": "8px", "font": "600 12.5px Archivo,sans-serif", "cursor": "pointer" }}>
-            Organisation / government
-          </button>
-          ) : null}
-          {v.roleVisible("admin") ? (
-          <button onClick={v.setAdmin} aria-pressed={v.pAdmin} style={{ "height": "32px", "padding": "0 13px", "border": `1px solid ${v.bAdmin}`, "background": `${v.gAdmin}`, "color": `${v.cAdmin}`, "borderRadius": "8px", "font": "600 12.5px Archivo,sans-serif", "cursor": "pointer" }}>
-            Tropos admin
-          </button>
-          ) : null}
-          {v.roleVisible("driver") ? (
-          <button onClick={v.setDriver} aria-pressed={v.pDriver} style={{ "height": "32px", "padding": "0 13px", "border": `1px solid ${v.bDriver}`, "background": `${v.gDriver}`, "color": `${v.cDriver}`, "borderRadius": "8px", "font": "600 12.5px Archivo,sans-serif", "cursor": "pointer" }}>
-            Fleet driver
-          </button>
-          ) : null}
-          {v.roleVisible("ministry") ? (
-          <button onClick={v.setMinistry} aria-pressed={v.pMinistry} style={{ "height": "32px", "padding": "0 13px", "border": `1px solid ${v.bMinistry}`, "background": `${v.gMinistry}`, "color": `${v.cMinistry}`, "borderRadius": "8px", "font": "600 12.5px Archivo,sans-serif", "cursor": "pointer" }}>
-            Ministry / national
-          </button>
-          ) : null}
-          {v.roleVisible("host") ? (
-          <button onClick={v.setHost} aria-pressed={v.pHost} style={{ "height": "32px", "padding": "0 13px", "border": `1px solid ${v.bHost}`, "background": `${v.gHost}`, "color": `${v.cHost}`, "borderRadius": "8px", "font": "600 12.5px Archivo,sans-serif", "cursor": "pointer" }}>
-            Site owner
-          </button>
-          ) : null}
-          {v.roleVisible("energy") ? (
-          <button onClick={v.setEnergy} aria-pressed={v.pEnergy} style={{ "height": "32px", "padding": "0 13px", "border": `1px solid ${v.bEnergy}`, "background": `${v.gEnergy}`, "color": `${v.cEnergy}`, "borderRadius": "8px", "font": "600 12.5px Archivo,sans-serif", "cursor": "pointer" }}>
-            Energy orchestration
-          </button>
-          ) : null}
+          {roleButtons}
         </div>
+        ) : null}
         <div className="ops-shell" style={{ "display": "flex", "flex": "1", "alignItems": "stretch", "minHeight": "0" }}>
           <nav className="ops-side ops-chrome" aria-label={`${v.navTitle} sections`} style={{ "width": "210px", "flex": "none", "background": "#fff", "borderRight": "1px solid #D8D5CF", "padding": "16px 12px", "display": "flex", "flexDirection": "column", "gap": "3px" }}>
             <div className="ops-side-title" style={{ "padding": "0 10px 10px", "font": "500 10px 'JetBrains Mono',monospace", "letterSpacing": ".14em", "color": "#5F6270" }}>
@@ -171,10 +184,14 @@ export function Template({ v }: { v: V }) {
             </div>
           </nav>
           <main className="ops-main" style={{ "flex": "1", "minWidth": "0", "padding": "24px 26px 56px", "overflow": "auto" }}>
-            <div className="ops-chrome" style={{ "margin": "-8px 0 16px", "display": "flex", "flexWrap": "wrap", "alignItems": "center", "gap": "6px 10px", "font": "400 11.5px Archivo,sans-serif", "color": "#5F6270" }}>
+            <details className="ops-chrome ops-prov" style={{ "margin": "-8px 0 12px", "font": "400 11.5px Archivo,sans-serif", "color": "#5F6270" }}>
+              <summary style={{ "cursor": "pointer", "minHeight": "28px", "display": "flex", "alignItems": "center", "gap": "8px" }}>
               <span style={{ "font": "500 9.5px 'JetBrains Mono',monospace", "letterSpacing": ".12em" }}>
                 EVERY FIGURE SAYS WHERE IT CAME FROM
               </span>
+              <span>· what the labels mean</span>
+              </summary>
+              <div style={{ "display": "flex", "flexWrap": "wrap", "alignItems": "center", "gap": "6px 10px", "padding": "8px 0 4px" }}>
               {(v.provKey ?? []).map((pk: any, pk$i: number) => (
                 <Fragment key={pk$i}>
                   <span style={{ "display": "inline-flex", "alignItems": "center", "gap": "5px" }}>
@@ -185,7 +202,8 @@ export function Template({ v }: { v: V }) {
                   </span>
                 </Fragment>
               ))}
-            </div>
+              </div>
+            </details>
             {v.dataNotice || v.sampleNotice ? (
               <div className="ops-chrome" role="status" data-testid="data-notice" style={{ "margin": "0 0 16px", "display": "flex", "flexWrap": "wrap", "gap": "6px 14px", "padding": "9px 13px", "borderRadius": "9px", "background": `${v.sampleNotice ? '#FDF6E7' : v.dataNoticeBg}`, "font": "500 12px/1.4 Archivo,sans-serif", "color": `${v.sampleNotice ? '#7A4E06' : '#0E3336'}` }}>
                 {v.dataNotice ? <span>{v.dataNotice}</span> : null}

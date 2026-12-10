@@ -3,10 +3,12 @@
 // with tools/dc-to-react, then maintained by hand. Visual structure and inline styles are
 // deliberately kept 1:1 with the design; see docs/13-operations-parity.md.
 /* eslint-disable */
-import { Fragment } from 'react';
+import { Fragment, useState } from 'react';
+import { FleetPlanDetail } from '../FleetPlanDetail';
 import type { V } from '../types';
 
 export function Schedule({ v }: { v: V }) {
+  const [openPlan, setOpenPlan] = useState<string | null>(null);
   return (
     <>
       <div style={{ "background": "#fff", "border": "1px solid #D8D5CF", "borderRadius": "12px", "padding": "18px" }}>
@@ -16,7 +18,7 @@ export function Schedule({ v }: { v: V }) {
               {v.schedTitle ?? 'Overnight plan · Grand Anse depot'}
             </div>
             <div style={{ "marginTop": "4px", "font": "400 12.5px Archivo,sans-serif", "color": "#5F6270" }}>
-              {v.schedSub ?? '6 chargers · 18:00 to 06:00 · all vehicles meet minimum SOC before departure'}
+              {v.schedSub ?? '6 chargers · 18:00 to 06:00 · advisory: shows which vehicles can reach their required charge before departure'}
             </div>
           </div>
           <div style={{ "display": "flex", "gap": "8px", "alignItems": "center" }}>
@@ -34,9 +36,9 @@ export function Schedule({ v }: { v: V }) {
               <span style={{ "width": "8px", "height": "8px", "borderRadius": "4px", "background": "#B4700A", "marginTop": "5px", "flex": "none" }}></span>
               <div style={{ "font": "400 13px/1.5 Archivo,sans-serif", "color": "#7A4E06", "textWrap": "pretty" }}>
                 <strong>
-                  Manual override is on.
+                  Manual planning is on.
                 </strong>
-                {" The automatic plan is paused for Grand Anse and nothing reschedules itself until you hand control back. Your change is in the audit log. Editing bars by dragging is not in this build."}
+                {" The automatic proposal is paused for Grand Anse and is not recalculated until you hand back. Nothing is sent to any charger; your change is in the audit log. Editing bars by dragging is not in this build."}
               </div>
             </div>
           </>
@@ -64,11 +66,16 @@ export function Schedule({ v }: { v: V }) {
                     </div>
                   </div>
                   <div style={{ "flex": "1", "position": "relative", "height": "26px", "background": "#F6F5F2", "borderRadius": "5px" }}>
-                    <div style={{ "position": "absolute", "top": "0", "bottom": "0", "left": `${r.left}`, "width": `${r.width}`, "background": `${r.color}`, "borderRadius": "5px", "display": "flex", "alignItems": "center", "padding": "0 8px" }}>
-                      <span style={{ "font": "600 10px 'JetBrains Mono',monospace", "color": `${r.textColor}`, "whiteSpace": "nowrap" }}>
+                    {/* C.9.5: a short window keeps its label readable beside the bar instead of clipping it. */}
+                    {parseFloat(String(r.width)) < 12 ? (<>
+                      <div title={r.label} style={{ "position": "absolute", "top": "0", "bottom": "0", "left": `${r.left}`, "width": `${r.width}`, "minWidth": "6px", "background": `${r.color}`, "borderRadius": "5px" }}></div>
+                      <span style={{ "position": "absolute", "top": "50%", "transform": "translateY(-50%)", "left": `calc(${r.left} + ${r.width} + 8px)`, "font": "600 10px 'JetBrains Mono',monospace", "color": "#14151A", "whiteSpace": "nowrap" }}>{r.label}</span>
+                    </>) : (
+                    <div style={{ "position": "absolute", "top": "0", "bottom": "0", "left": `${r.left}`, "width": `${r.width}`, "background": `${r.color}`, "borderRadius": "5px", "display": "flex", "alignItems": "center", "padding": "0 8px", "overflow": "hidden" }}>
+                      <span style={{ "font": "600 10px 'JetBrains Mono',monospace", "color": `${r.textColor}`, "whiteSpace": "nowrap", "overflow": "hidden", "textOverflow": "ellipsis" }}>
                         {r.label}
                       </span>
-                    </div>
+                    </div>)}
                     <div style={{ "position": "absolute", "top": "-5px", "bottom": "-5px", "left": `${r.deadline}`, "width": "2px", "background": "#C13B2E" }}></div>
                   </div>
                 </div>
@@ -106,13 +113,17 @@ export function Schedule({ v }: { v: V }) {
                 <div style={{ "marginTop": "3px", "font": "400 12px Archivo,sans-serif", "color": "#5F6270" }}>{pl.meta}</div>
               </div>
               <div style={{ "display": "flex", "gap": "8px" }}>
-                {pl.canDecide ? <button onClick={pl.accept} style={{ "height": "32px", "padding": "0 12px", "border": "1px solid #174C4F", "background": "#174C4F", "color": "#fff", "borderRadius": "9px", "font": "600 12px Archivo,sans-serif", "cursor": "pointer" }}>Accept</button> : null}
-                {pl.canDecide ? <button onClick={pl.reject} style={{ "height": "32px", "padding": "0 12px", "border": "1px solid #D8D5CF", "background": "#fff", "color": "#14151A", "borderRadius": "9px", "font": "600 12px Archivo,sans-serif", "cursor": "pointer" }}>Reject</button> : null}
-                {pl.canRevise ? <button onClick={pl.revise} style={{ "height": "32px", "padding": "0 12px", "border": "1px solid #D8D5CF", "background": "#fff", "color": "#14151A", "borderRadius": "9px", "font": "600 12px Archivo,sans-serif", "cursor": "pointer" }}>Revise from current schedule</button> : null}
+                {pl.canDecide ? <button onClick={pl.accept} style={{ "height": "36px", "padding": "0 12px", "border": "1px solid #174C4F", "background": "#174C4F", "color": "#fff", "borderRadius": "9px", "font": "600 12px Archivo,sans-serif", "cursor": "pointer" }}>Accept</button> : null}
+                {pl.canDecide ? <button onClick={pl.reject} style={{ "height": "36px", "padding": "0 12px", "border": "1px solid #D8D5CF", "background": "#fff", "color": "#14151A", "borderRadius": "9px", "font": "600 12px Archivo,sans-serif", "cursor": "pointer" }}>Reject</button> : null}
+                {v.planRequest ? <button onClick={() => setOpenPlan(pl.id)} aria-expanded={openPlan === pl.id} style={{ "height": "36px", "padding": "0 12px", "border": "1px solid #D8D5CF", "background": "#fff", "color": "#14151A", "borderRadius": "9px", "font": "600 12px Archivo,sans-serif", "cursor": "pointer" }}>Open · compare</button> : null}
+                {pl.canRevise ? <button onClick={pl.revise} style={{ "height": "36px", "padding": "0 12px", "border": "1px solid #D8D5CF", "background": "#fff", "color": "#14151A", "borderRadius": "9px", "font": "600 12px Archivo,sans-serif", "cursor": "pointer" }}>Revise from current schedule</button> : null}
               </div>
             </div>
           )) : <div style={{ "marginTop": "12px", "font": "400 12.5px Archivo,sans-serif", "color": "#5F6270" }}>No plans saved yet. Use “Save as advisory plan” above.</div>}
         </section>
+      ) : null}
+      {openPlan && v.planRequest ? (
+        <div style={{ "marginTop": "14px" }}><FleetPlanDetail planId={openPlan} request={v.planRequest} onClose={() => setOpenPlan(null)} /></div>
       ) : null}
       <div style={{ "marginTop": "14px", "padding": "16px 18px", "background": "#fff", "border": "1px dashed #B9B6AE", "borderRadius": "12px" }}>
         <div style={{ "display": "flex", "alignItems": "center", "gap": "9px" }}>

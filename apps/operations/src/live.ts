@@ -197,7 +197,7 @@ const xcd = major; // absent amounts count as 0 ONLY where absence means none (s
 
 /** Values the template binds to in addition to the design's own. */
 export interface LiveExtras {
-  isDemo: boolean; roleVisible: (r: string) => boolean; signOut: () => void;
+  isDemo: boolean; roleVisible: (r: string) => boolean; roleCount: number; signOut: () => void;
   bannerTitle: string; bannerText: string; dataNotice: string; dataNoticeBg: string; sampleNotice: string;
   tariffLive: boolean; tariffSiteName: string; tariffDraft: string; setTariffDraft: (e: any) => void; publishTariff: () => void;
 }
@@ -692,7 +692,7 @@ export function applyLive(out: any, live: Live, h: Helpers): any {
       try { const pl = await h.client.request<any>('POST', '/v1/fleet/plans', {}); h.toast(`Saved "${pl.title}" (version ${pl.version}) for ${pl.items.length} vehicle(s). It is a proposal until someone accepts it; Tropos does not control chargers.`); h.reload(); } catch (e) { fail(e); }
     };
     if (d.plans) {
-      const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—');
+      const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'America/Grenada' }) : '—');
       const pill: Record<string, [string, string]> = { proposed: ['#FDF6E7', '#7A4E06'], accepted: ['#E6F4F0', '#0A6E55'], rejected: ['#FBEAE8', '#9B2C22'] };
       o.fleetPlans = (d.plans as any[]).map((pl) => ({
         id: pl.id, title: pl.title, version: `v${pl.version}`, status: String(pl.status).toUpperCase(), statusBg: (pill[pl.status] ?? ['#F2F0EB', '#54576A'])[0], statusFg: (pill[pl.status] ?? ['#F2F0EB', '#54576A'])[1],
@@ -702,7 +702,8 @@ export function applyLive(out: any, live: Live, h: Helpers): any {
         reject: async () => { try { await h.client.request('POST', `/v1/fleet/plans/${pl.id}/decision`, { decision: 'rejected' }); h.toast('Plan rejected. It stays in the history.'); h.reload(); } catch (e) { fail(e); } },
         revise: async () => { try { const n = await h.client.request<any>('POST', `/v1/fleet/plans/${pl.id}/revise`, {}); h.toast(`Saved version ${n.version} from the current schedule; version ${pl.version} is kept in the history.`); h.reload(); } catch (e) { fail(e); } },
       }));
-      o.fleetPlansNote = 'Saved plans are advisory records: who proposed, who decided and when. Accepting a plan does not start, schedule or limit any charger.';
+      o.planRequest = <T,>(path: string) => h.client.request<T>('GET', path);
+    o.fleetPlansNote = 'Saved plans are advisory records: who proposed, who decided and when. Accepting a plan does not start, schedule or limit any charger.';
     }
     o.manLabel = 'Charging is started manually';
     o.manBg = '#fff'; o.manFg = '#14151A'; o.manBorder = '#D8D5CF';

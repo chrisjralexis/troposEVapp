@@ -6,6 +6,8 @@ import '@fontsource/archivo/700.css';
 import '@fontsource/jetbrains-mono/400.css';
 import '@fontsource/jetbrains-mono/500.css';
 import '@fontsource/jetbrains-mono/600.css';
+import '@tropos/design-tokens/tokens.css';
+import '@tropos/ui-web/ui.css';
 import './template.css';
 import { OpsApp } from './OpsApp';
 import { AcceptOrgInvitation, INVITE_KEY } from './Invitation';

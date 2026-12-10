@@ -28,3 +28,13 @@ body,.ops-root{background:#fff!important}
 }
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
 .ops-scroll:focus-visible{outline:3px solid #2B54D8;outline-offset:-3px}
+
+/* C.9.5: demo persona switcher (sandbox banner) scrolls sideways on phones instead of stacking four rows. */
+@media (max-width: 767px) {
+  .ops-persona { flex-wrap: nowrap !important; overflow-x: auto; padding-bottom: 2px; }
+  .ops-persona button { flex: none; }
+}
+.ops-prov > summary::-webkit-details-marker { display: none; }
+.ops-prov > summary { list-style: none; }
+.ops-prov > summary::after { content: '▾'; font-size: 10px; }
+.ops-prov[open] > summary::after { content: '▴'; }

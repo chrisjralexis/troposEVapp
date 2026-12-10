@@ -34,7 +34,7 @@ export function navFor(role: Role | string): NavItem[] {
 export const SCREEN_TITLES: Record<string, [string, string, Phase]> = {
   'fleet-overview': ['Fleet overview', 'Three questions, answered above the fold: what needs charging, what is charging, what it will cost.', 'MVP'],
   'vehicles': ['Vehicles', '28 vehicles across Grand Anse and True Blue depots. Sort by state of charge, departure time or priority.', 'MVP'],
-  'schedule': ['Charging schedule', 'Automatic plan with manual override. Every vehicle reaches its minimum state of charge before its departure deadline.', 'MVP'],
+  'schedule': ['Charging schedule', 'Advisory plan from the latest vehicle readings: which vehicles can reach their required charge before departure with the chargers available. Tropos does not start, stop or limit charging.', 'MVP'],
   'readiness': ['Vehicle readiness', 'What the vehicles say about themselves, next to what the chargers are doing. Every reading carries its source and its age.', 'POST-MVP'],
   'fleet-access': ['Roles & data access', 'Who in the organisation sees which category of data. Operational need, not general availability.', 'MVP'],
   'notice': ['Privacy notice', 'What the driver is told when they are assigned a connected vehicle.', 'MVP'],

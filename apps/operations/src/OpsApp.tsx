@@ -60,7 +60,7 @@ export class OpsApp extends Component<OpsProps, any> {
     ['FLEET MANAGER', 'fleet', 'vehicles', 'Filter vehicles by depot, then by “Needs charge” and “Priority”. Check the count updates.'],
     ['FLEET MANAGER', 'fleet', 'readiness', 'Select EV-009. Change its departure and its required charge, then pause and resume charging.'],
     ['FLEET MANAGER', 'fleet', 'readiness', 'Confirm the vehicles with stale telemetry are clearly marked as old readings.'],
-    ['FLEET MANAGER', 'fleet', 'schedule', 'Turn auto-optimise off, then take manual override. Is it clear what happens next?'],
+    ['FLEET MANAGER', 'fleet', 'schedule', 'Turn auto-optimise off, then switch to manual planning. Is it clear that nothing is sent to a charger?'],
     ['FLEET MANAGER', 'fleet', 'fleet-access', 'Find out who in the organisation can see vehicle location.'],
     ['CHARGE OPERATOR', 'operator', 'chargers', 'Hard reset GND-GA-03 and confirm the charger comes back available.'],
     ['CHARGE OPERATOR', 'operator', 'chargers', 'Send a command to GND-AIR-01 (offline). It should end in \u201ctimeout \u2014 command not delivered\u201d, never success.'],
@@ -82,7 +82,7 @@ export class OpsApp extends Component<OpsProps, any> {
     'Fleet overview and Vehicles use van numbers (Van 07); Vehicle readiness uses EV-001 to EV-010. They are two sample sets of the same fleet and are not reconciled yet.',
     'Switching organisation in the header changes its name only. The figures do not change per tenant.',
     'Export PDF opens the browser print dialog. Some embedded viewers block it — open the prototype full window.',
-    'Schedule bars cannot be dragged yet. Manual override pauses the plan but does not open an editor.',
+    'Schedule bars cannot be dragged yet. Manual planning pauses the automatic proposal but does not open an editor.',
     'Everything you change resets when the page reloads, apart from your test ticks.',
   ];
 
@@ -661,7 +661,7 @@ export class OpsApp extends Component<OpsProps, any> {
         ['11:19', 'Tropos support · R. Kumar', 'Requested a 60-minute support elevation', 'Spice Isle Logistics', 'Spice Isle Logistics', 'ELEVATION'],
         ['10:40', 'REAP asset manager', 'Acknowledged an energy alarm', 'esite_coral_resort · string 4', 'Coral Cove Resort', 'ENERGY'],
         ['10:31', 'Unknown', 'Failed sign-in · wrong one-time code (3rd attempt, locked 15 min)', 'ops@example.invalid', 'Spice Isle Logistics', 'AUTH'],
-        ['10:04', 'L. Andall', 'Changed a charging priority', 'EV-003 · manual override', 'Spice Isle Logistics', 'FLEET'],
+        ['10:04', 'L. Andall', 'Changed a charging priority', 'EV-003 · manual planning', 'Spice Isle Logistics', 'FLEET'],
         ['09:47', 'F. Charles', 'Published a new tariff version', 'trf_reap_grand_anse_v2 · 1.85/kWh', 'REAP Charge (Grenada)', 'CONFIG'],
         ['09:20', 'Tropos support · R. Kumar', 'Replied to a driver contact', 'SP-2266', 'REAP Charge (Grenada)', 'SUPPORT'],
         ['09:12', 'T. Andall', 'Revoked the carmaker connection', 'Vehicle G 7719', 'Driver account', 'PERMISSION'],
@@ -1217,16 +1217,16 @@ export class OpsApp extends Component<OpsProps, any> {
       vehClear: () => this.setState({ vFilter: 'all', depot: 'all' }),
 
       manual: !!s.manual, manualPressed: s.manual ? 'true' : 'false',
-      manLabel: s.manual ? 'Hand back to the plan' : 'Manual override',
+      manLabel: s.manual ? 'Hand back to the plan' : 'Manual planning',
       manBg: s.manual ? '#B4700A' : '#fff', manFg: s.manual ? '#fff' : '#14151A', manBorder: s.manual ? '#B4700A' : '#D8D5CF',
       toggleManual: () => {
         const on = !s.manual;
         this.setState({ manual: on, optimise: on ? false : s.optimise });
-        this.toast(on ? 'Manual override on. The automatic plan is paused for Grand Anse.' : 'Control handed back to the automatic plan.');
-        this.log(on ? 'Took manual override of the charging plan' : 'Handed the charging plan back to automatic', 'Grand Anse depot', 'FLEET');
+        this.toast(on ? 'Manual planning on. The automatic proposal is paused for Grand Anse; nothing is sent to any charger.' : 'Planning handed back to the automatic proposal.');
+        this.log(on ? 'Switched the charging plan to manual planning' : 'Handed the charging plan back to the automatic proposal', 'Grand Anse depot', 'FLEET');
       },
       toggleOptimise: () => {
-        if (s.manual) { this.toast('Hand back from manual override first.', 'warn'); return; }
+        if (s.manual) { this.toast('Hand back from manual planning first.', 'warn'); return; }
         this.setState({ optimise: !s.optimise });
       },
 
@@ -1414,7 +1414,7 @@ export class OpsApp extends Component<OpsProps, any> {
     const status = s.liveStatus[role];
     const defaults: LiveExtras = {
       bannerTitle: 'TEST BUILD · 29 NOV 2026', bannerText: 'Sample data only. No real drivers, payments or chargers are connected.',
-      isDemo: this.isDemo(), roleVisible: (r: string) => !s.allowedRoles || s.allowedRoles.includes(r), signOut: () => void signOut().then(() => location.assign('/')),
+      isDemo: this.isDemo(), roleVisible: (r: string) => !s.allowedRoles || s.allowedRoles.includes(r), roleCount: s.allowedRoles ? s.allowedRoles.length : Object.keys(ROLE_LABELS).length, signOut: () => void signOut().then(() => location.assign('/')),
       dataNotice: '', dataNoticeBg: 'transparent', sampleNotice: '', tariffLive: false, tariffSiteName: '', tariffDraft: '', setTariffDraft: () => {}, publishTariff: () => {},
     };
     if (!this.liveMode()) return { ...base, ...defaults, dataNotice: 'Demo mode · design sample data only (add ?mode=live to connect to Tropos Core).', dataNoticeBg: '#F3F1EC' };
