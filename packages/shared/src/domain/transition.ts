@@ -11,6 +11,15 @@ const WEAKEST: DataStatus[] = ['simulated', 'projected', 'estimated', 'reported'
 export const RENEWABLE_TECH = ['solar_utility', 'solar_distributed', 'solar_ci', 'wind', 'geothermal', 'hydro', 'other_renewable'] as const;
 export const FOSSIL_TECH = ['diesel', 'hfo', 'other_fossil'] as const;
 export const GENERATION_TECH = [...RENEWABLE_TECH, ...FOSSIL_TECH] as const;
+/** C.9.5: human labels for the canonical technology identifiers. The identifiers stay the stored and exported
+ *  values (CSV, API, releases); interfaces show the label and may show the identifier as secondary text. */
+export const TECHNOLOGY_LABELS: Record<string, string> = {
+  solar_utility: 'Utility-scale solar', solar_distributed: 'Distributed (rooftop) solar', solar_ci: 'Commercial and industrial solar',
+  wind: 'Wind', geothermal: 'Geothermal', hydro: 'Hydro', other_renewable: 'Other renewable',
+  diesel: 'Diesel', hfo: 'Heavy fuel oil', other_fossil: 'Other fossil fuel', battery: 'Battery storage',
+};
+/** Label for a technology identifier; an unknown identifier is shown as written, never guessed. */
+export const technologyLabel = (id: string): string => TECHNOLOGY_LABELS[id] ?? id;
 export const DATASET_KINDS = ['generation', 'capacity', 'projects', 'ndc', 'ev', 'policy'] as const;
 /** Project stages (Phase 6.2 §9). 'planned' is kept for records submitted before the stages were refined. */
 export const PIPELINE_STAGES = ['proposed', 'feasibility', 'approved', 'procurement', 'under_construction', 'planned'] as const;

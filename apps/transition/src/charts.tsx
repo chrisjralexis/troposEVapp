@@ -2,6 +2,7 @@
 // fossil #6a4ce2 pass lightness, chroma, CVD (ΔE 27.0) and normal-vision (ΔE 33.7) checks. Identity is never colour
 // alone: a legend, direct value labels and a table view accompany every chart; each bar has a hover/focus tooltip.
 import { useState } from 'react';
+import { technologyLabel } from '@tropos/shared';
 
 const fmt = (v: number) => v.toLocaleString('en-GB');
 
@@ -15,7 +16,7 @@ export function MixChart({ mix, period }: { mix: Mix[]; period: string }) {
   const [table, setTable] = useState(false);
   const known = mix.filter((m) => m.mwh != null) as { technology: string; renewable: boolean; mwh: number }[];
   const max = Math.max(1, ...known.map((m) => m.mwh));
-  const label = (t: string) => t.replace(/_/g, ' ').replace(/\bci\b/, 'commercial & industrial');
+  const label = technologyLabel;
   return (
     <section className="card" aria-labelledby="mix-h">
       <div className="row" style={{ justifyContent: 'space-between' }}>

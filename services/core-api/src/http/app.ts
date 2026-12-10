@@ -48,6 +48,7 @@ import { registerIntelligence } from '../modules/intelligence';
 import { registerEnergyServices } from '../modules/energy-services';
 import { registerEnergyOnboarding } from '../modules/energy-onboarding';
 import { registerEnergyCommissioning } from '../modules/energy-commissioning';
+import { registerStorageReconcile } from '../modules/storage-reconcile';
 import { registerTransition } from '../modules/transition';
 import { registerTransitionAdmin } from '../modules/transition-admin';
 import { registerEcosystemReporting } from '../modules/ecosystem-reporting';
@@ -179,6 +180,7 @@ export function createApp(deps: Deps, svc: ChargingService = createChargingServi
   registerAssets(app, deps);
   registerEnergyOnboarding(app, deps);
   registerEnergyCommissioning(app, deps);
+  registerStorageReconcile(app, deps);
   registerTransition(app, deps);
   registerTransitionAdmin(app, deps);
   registerEcosystemReporting(app, deps);

@@ -481,6 +481,11 @@ paths:
     get: { summary: 'Site-owner statement — hosted-site revenue and host share under the site agreement (json or csv)', parameters: [{ name: format, in: query, schema: { type: string, enum: [json, csv] } }], responses: { '200': { description: ok } } }
   /v1/energy/sites/{id}/update:
     post: { summary: 'Update an energy site (energy.write). C.9.5 F1: targetCommissioningOn may change; commissionedOn is refused (400).', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: ok }, '400': { $ref: '#/components/responses/Error' } } }
+  /v1/admin/storage/orphans:
+    post:
+      summary: 'C.9.5 (A19): find, and only on explicit confirmation delete, stored document objects that no document row refers to. Dry run by default; deletion needs dryRun false and confirm "delete-orphans". Only keys shaped <tenant>/doc_<id> are considered; any key referenced by a document row (deleted rows included) and any object younger than minAgeHours (default 24) is never deleted; each key is re-checked just before deletion. Platform administrators only; audited.'
+      requestBody: { content: { application/json: { schema: { type: object, additionalProperties: false, properties: { dryRun: { type: boolean, default: true }, minAgeHours: { type: integer, minimum: 1 }, confirm: { type: string, enum: [delete-orphans] }, limit: { type: integer, minimum: 1, maximum: 5000 } } } } } }
+      responses: { '200': { description: 'dry-run candidates, or the deleted and kept keys' }, '400': { $ref: '#/components/responses/Error' }, '401': { description: unauthenticated }, '403': { description: platform admin only } }
   /v1/energy/sites/{id}/legacy-commissioning:
     post:
       summary: 'C.9.5 F1: record the in-service date of a facility commissioned before Tropos, by attestation (inServiceOn, a statement of at least 20 characters, optional evidence document of the facility). Only the owner''s representative, energy manager or organisation administrator; once only; refused while a commissioning record is open or after one was accepted, and when a date exists. Creates no commissioning record; the basis is legacy_attested. Audited. Others 404.'

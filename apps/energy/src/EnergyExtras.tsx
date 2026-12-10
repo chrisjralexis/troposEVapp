@@ -100,7 +100,12 @@ export function DocumentsCard({ client, siteId, canWrite, act, download, upload 
         <div key={d.id} style={row}>
           <div style={{ minWidth: 0 }}><div style={{ font: '500 13px Archivo,sans-serif', wordBreak: 'break-word' }}>{d.filename ?? d.kind}</div><div style={meta}>{String(d.kind).replace(/_/g, ' ')} · {d.sizeBytes == null ? 'metadata only' : `${Math.ceil(d.sizeBytes / 1024)} KB`} · {String(d.createdAt).slice(0, 10)}</div></div>
           <span style={{ display: 'flex', gap: '6px' }}>
-            {d.state === 'stored' ? <button onClick={() => download(d.id, d.filename ?? 'document')} style={btn}>Download</button> : <span style={pill('#F3F1EC', '#5F6270')}>NOT STORED</span>}
+            {/* C.9.5: an upload awaiting its malware scan is never shown as accepted, nor as missing. */}
+            {d.state === 'stored' ? <button onClick={() => download(d.id, d.filename ?? 'document')} style={btn}>Download</button>
+              : d.state === 'quarantined' && d.scanStatus === 'error' ? <span title="The scan could not complete; the file stays unavailable until a scan passes." style={pill('#FBEDEA', '#9A2D22')}>SCAN NOT COMPLETED</span>
+              : d.state === 'quarantined' ? <span title="Stored, but not available or usable as evidence until the malware scan passes." style={{ ...pill('#FFFFFF', '#7A5510'), boxShadow: 'inset 0 0 0 1px #E8A93B' }}>AWAITING MALWARE SCAN</span>
+              : d.state === 'rejected' || d.scanStatus === 'infected' ? <span title="Refused by the malware scan; the file was not kept." style={pill('#FBEDEA', '#9A2D22')}>REJECTED BY SCAN</span>
+              : <span title="A record without a stored file." style={pill('#F3F1EC', '#5F6270')}>METADATA ONLY</span>}
             {canWrite ? <button onClick={() => act('doc-' + d.id, () => client.request('POST', `/v1/documents/${d.id}/delete`, {}), 'Document removed.').then(reload)} style={btn}>Remove</button> : null}
           </span>
         </div>

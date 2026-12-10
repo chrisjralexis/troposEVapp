@@ -24,7 +24,7 @@ test('country dashboard: published, labelled synthetic, with numerator and denom
   // Viewers do not get the review queue.
   await expect(page.getByRole('link', { name: 'Review queue' })).toHaveCount(0);
   await page.getByRole('button', { name: 'Show table' }).first().click();
-  await expect(page.getByRole('cell', { name: 'solar utility' })).toBeVisible();
+  await expect(page.getByRole('cell', { name: 'Utility-scale solar' })).toBeVisible();
   const r = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
   expect(r.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical').map((v) => v.id)).toEqual([]);
 });

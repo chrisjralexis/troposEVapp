@@ -3,7 +3,7 @@
 // method and input status. Unavailable values show "—" with the reason. Synthetic data is labelled on every page.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { beginBffSignIn, completeBffSignIn, createBffSessionHolder, createTroposClient, failureText, TroposApiError, type KeyValueStore } from '@tropos/api-client';
-import { experienceCentreUrl } from '@tropos/shared';
+import { experienceCentreUrl, technologyLabel } from '@tropos/shared';
 import { MixChart, TrendChart } from './charts';
 import { AcceptInvitation, Onboarding } from './onboarding';
 import { Contributions } from './contributions';
@@ -401,8 +401,11 @@ function ReportingPeriods({ client, code, notify, canRecord }: { client: Client;
           <tbody>{fy.data.fiscalYears.length ? fy.data.fiscalYears.map((y: any) => (
             <tr key={y.label}><td>{y.label}{y.complete ? null : <> <span className="pill warn">{y.monthsInProgress ? 'IN PROGRESS' : 'PARTIAL'}</span></>}</td>
               <td className="sub">{y.from} to {y.to}{y.partialReason ? <div>{y.partialReason}</div> : null}</td>
-              <td>{y.byTechnology.map((t: any) => <div key={t.technology}><span className="mono">{t.technology}</span> {v(t.value)}{t.value == null ? <span className="sub"> ({t.monthsComplete}/12 months)</span> : null}</div>)}</td>
-              <td>{y.byTechnology.map((t: any) => <div key={t.technology}>{t.previous.comparable ? `${t.previous.change > 0 ? '+' : ''}${v(t.previous.change)} vs ${t.previous.label}` : <span className="sub">not comparable</span>}</div>)}</td></tr>
+              <td><dl className="tech-list">{y.byTechnology.map((t: any) => <div key={t.technology}><dt>{technologyLabel(t.technology)} <span className="mono sub" title="Identifier in data files and exports">{t.technology}</span></dt>
+                <dd>{t.value == null ? <span className="sub">— ({t.monthsComplete} of 12 months reported)</span> : <span className="mono">{v(t.value)}</span>}</dd></div>)}</dl></td>
+              <td>{y.byTechnology.some((t: any) => t.previous.comparable)
+                ? y.byTechnology.map((t: any) => <div key={t.technology}>{technologyLabel(t.technology)}: {t.previous.comparable ? <span className="mono">{`${t.previous.change > 0 ? '+' : ''}${v(t.previous.change)}`} vs {t.previous.label}</span> : <span className="sub">not comparable</span>}</div>)
+                : <span className="sub">Not comparable: {y.byTechnology.length ? 'neither year has complete data for any technology' : 'no data'}. Changes are shown only between complete years.</span>}</td></tr>
           )) : <tr><td colSpan={4} className="sub">No published monthly data yet.</td></tr>}</tbody></table></div>
       ) : <Pending s={fy} what="fiscal-year view" />}
       {canRecord ? (

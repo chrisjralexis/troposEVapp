@@ -23,7 +23,7 @@ TOKEN=$(curl -s -X POST localhost:4000/v1/auth/dev-login -H "content-type: appli
 curl -s localhost:4000/v1/sites -H "authorization: Bearer $TOKEN" | jq '.[0] | {id, name}'
 ```
 
-**Operations:** 292.
+**Operations:** 293.
 
 ## System and identity (20)
 
@@ -243,11 +243,12 @@ curl -s localhost:4000/v1/sites -H "authorization: Bearer $TOKEN" | jq '.[0] | {
 | POST | `/v1/work-orders/{id}/customer-acknowledgement` | Customer accepts or disputes completed maintenance (once). A dispute needs a note, alerts REAP and does not alter the technician record |  | 200 409 | [assets.ts](../../../services/core-api/src/modules/assets.ts) |
 | POST | `/v1/work-orders/{id}/state` | Work order lifecycle; closing requires findings; closing clears the linked alarm and returns the device to service |  | 200 422 | [assets.ts](../../../services/core-api/src/modules/assets.ts) |
 
-## Platform, organisations and reporting (99)
+## Platform, organisations and reporting (100)
 
 | Method | Path | Purpose | Query | Responses | Implemented in |
 |---|---|---|---|---|---|
 | GET | `/v1/access/matrix` | Roles x data-category access matrix derived from the permission model, with monitoring state from consents and recent data-access events (org admins, fleet managers) |  | 200 403 | [planning.ts](../../../services/core-api/src/modules/planning.ts) |
+| POST | `/v1/admin/storage/orphans` | C.9.5 (A19): find, and only on explicit confirmation delete, stored document objects that no document row refers to. Dry run by default; deletion needs dryRun false and confirm "delete-orphans". Only keys shaped <tenant>/doc_<id> are considered; any key referenced by a document row (deleted rows included) and any object younger than minAgeHours (default 24) is never deleted; each key is re-checked just before deletion. Platform administrators only; audited. |  | 200 400 401 403 | [storage-reconcile.ts](../../../services/core-api/src/modules/storage-reconcile.ts) |
 | GET | `/v1/audit-events` | Tenant-scoped append-only audit log (audit.read) | category? | 200 | [admin.ts](../../../services/core-api/src/modules/admin.ts) |
 | GET | `/v1/billing/statements` | Enterprise statement of fleet-account charging by month and department (not a tax invoice) |  | 200 | [fleet.ts](../../../services/core-api/src/modules/fleet.ts) |
 | POST | `/v1/client-errors` | Crash and error reports from the apps (anonymous allowed; redacted; rate limited) |  | 202 | [driver.ts](../../../services/core-api/src/modules/driver.ts) |
