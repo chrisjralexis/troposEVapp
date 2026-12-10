@@ -23,7 +23,7 @@ TOKEN=$(curl -s -X POST localhost:4000/v1/auth/dev-login -H "content-type: appli
 curl -s localhost:4000/v1/sites -H "authorization: Bearer $TOKEN" | jq '.[0] | {id, name}'
 ```
 
-**Operations:** 287.
+**Operations:** 291.
 
 ## System and identity (20)
 
@@ -183,7 +183,7 @@ curl -s localhost:4000/v1/sites -H "authorization: Bearer $TOKEN" | jq '.[0] | {
 | POST | `/v1/vehicles` | The caller registers their own vehicle (personal, no telematics). Fleet vehicles are created in Operations |  | 201 400 409 | [vehicles.ts](../../../services/core-api/src/modules/vehicles.ts) |
 | POST | `/v1/vehicles/{id}/archive` | Remove one of the caller's own vehicles (archived; receipts keep it). Refused while charging or while its data sharing is active |  | 200 404 409 | [vehicles.ts](../../../services/core-api/src/modules/vehicles.ts) |
 
-## Energy, assets and maintenance (50)
+## Energy, assets and maintenance (54)
 
 | Method | Path | Purpose | Query | Responses | Implemented in |
 |---|---|---|---|---|---|
@@ -193,6 +193,8 @@ curl -s localhost:4000/v1/sites -H "authorization: Bearer $TOKEN" | jq '.[0] | {
 | GET | `/v1/documents/{id}/content` | Download a stored document through the API (authorised; integrity-checked; attachment with sandbox CSP; audited) |  | 200 404 | [assets.ts](../../../services/core-api/src/modules/assets.ts) |
 | POST | `/v1/documents/{id}/delete` | Remove a document from listings (soft delete; audited) |  | 200 | [assets.ts](../../../services/core-api/src/modules/assets.ts) |
 | POST | `/v1/documents/upload` | Upload a document or image (raw body ≤15 MB; PDF, PNG, JPEG, WebP, CSV). The declared type must match the bytes; SHA-256 is computed server-side; the object key is generated; audited. Header x-filename (URL-encoded). C.9.4.8: optional Idempotency-Key header (8–128 characters, scoped to the organisation and the uploader): a retry with the same key and the same file, name, owner and kind returns the original document with 200 and header idempotent-replayed: true (no second object or row); the same key with anything different, or for a document since deleted, is 409. Concurrent duplicates store once. | ownerType?, ownerId?, kind?, Idempotency-Key | 200 201 400 404 409 422 | [assets.ts](../../../services/core-api/src/modules/assets.ts) |
+| POST | `/v1/energy/commissioning/{id}/decision` | C.9.4.4: accept (needs operationalAcceptanceDate, not in the future, and no failed item) or reject (needs a note) a submitted record. Decided by the owner's representative (energy_owner), the energy manager or the organisation administrator, never by the preparer (also enforced by the database). Acceptance sets the facility's commissioning date only when none is recorded (commissioningDateSet). Exactly one decision. Audited. |  | 200 400 403 404 409 422 | [energy-commissioning.ts](../../../services/core-api/src/modules/energy-commissioning.ts) |
+| POST | `/v1/energy/commissioning/{id}/submit` | C.9.4.4: submit a draft for acceptance. Every item needs a result (not_tested is refused, 422). Preparer only. |  | 200 403 404 409 422 | [energy-commissioning.ts](../../../services/core-api/src/modules/energy-commissioning.ts) |
 | GET | `/v1/energy/connections` | Read-only vendor connections for an energy site with polling health; the secret name is shown only to people who can manage it | energySiteId? | 200 404 | [integrations.ts](../../../services/core-api/src/modules/integrations.ts) |
 | POST | `/v1/energy/connections` | Register a read-only vendor connection (disabled; secretRef names a secret, e.g. env://NAME, never the key). Refused for planned facilities |  | 201 409 422 | [integrations.ts](../../../services/core-api/src/modules/integrations.ts) |
 | POST | `/v1/energy/connections/{id}/backfill` | Start a historical backfill from a local date (read-only; walks forward one vendor window per poll within the daily quota; audited, reason required; max 3 years) |  | 200 400 403 404 | [integrations.ts](../../../services/core-api/src/modules/integrations.ts) |
@@ -206,6 +208,8 @@ curl -s localhost:4000/v1/sites -H "authorization: Bearer $TOKEN" | jq '.[0] | {
 | GET | `/v1/energy/sites` | Energy portfolio KPIs for visible sites (energy.read; site grants honoured) | from?, to? | 200 | [energy.ts](../../../services/core-api/src/modules/energy.ts) |
 | POST | `/v1/energy/sites` | Create an energy site (energy.write); portfolio created if new |  | 201 | [assets.ts](../../../services/core-api/src/modules/assets.ts) |
 | GET | `/v1/energy/sites/{id}` | Site KPIs, time series (bucket=day\|hour, America/Grenada), alarms, work orders, integration status |  | 200 404 | [energy.ts](../../../services/core-api/src/modules/energy.ts) |
+| GET | `/v1/energy/sites/{id}/commissioning` | C.9.4.4: the facility's commissioning records (latest first; accepted and rejected ones are kept), the checklist template structured on IEC 62446-1 (edition to be confirmed by the engineer), the commissioning date and whether the caller may prepare a record. Auth: energy.read on the facility; others 404. |  | 200 401 404 | [energy-commissioning.ts](../../../services/core-api/src/modules/energy-commissioning.ts) |
+| POST | `/v1/energy/sites/{id}/commissioning` | C.9.4.4: create or update the open draft (items with result pass, fail, not_applicable or not_tested, an optional note and an optional evidenceDocumentId that must be a document of this facility). One open record per facility; only its preparer edits it; a submitted record is frozen. Auth: energy.write or workorders.write on the facility. Audited. |  | 201 403 404 409 422 | [energy-commissioning.ts](../../../services/core-api/src/modules/energy-commissioning.ts) |
 | POST | `/v1/energy/sites/{id}/control` | Always 403 — equipment control is disabled platform-wide |  | 403 | [energy.ts](../../../services/core-api/src/modules/energy.ts) |
 | POST | `/v1/energy/sites/{id}/copilot` | C.8.8 Energy Copilot (demonstration path): the last 30 days of calculated indicators as evidence, and an advisory explanation from the AI gateway that cites only that evidence and labels inferences as hypotheses. With AI off, over budget or not entitled the evidence is returned with answer null and ai.status unavailable. Never controls equipment |  | 200 401 404 | [energy-services.ts](../../../services/core-api/src/modules/energy-services.ts) |
 | POST | `/v1/energy/sites/{id}/devices` | Add a device (unique manufacturer + serial; adapter key must exist in the register) |  | 201 | [assets.ts](../../../services/core-api/src/modules/assets.ts) |

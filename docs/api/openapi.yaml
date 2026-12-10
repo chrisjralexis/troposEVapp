@@ -491,6 +491,27 @@ paths:
   /v1/documents:
     get: { summary: 'Documents attached to an asset or work order, newest first. Keyset pages (limit default 100, max 500); nextCursor when more remain', parameters: [{ name: ownerType, in: query, schema: { type: string } }, { name: ownerId, in: query, schema: { type: string } }, { name: limit, in: query, schema: { type: integer } }, { name: cursor, in: query, schema: { type: string } }], responses: { '200': { description: ok }, '400': { description: invalid limit or cursor } } }
     post: { summary: 'Register a document (inspection report, thermal image, warranty …) by checksum; binary storage not provisioned in sandbox', responses: { '201': { description: registered } } }
+  /v1/energy/sites/{id}/commissioning:
+    get:
+      summary: 'C.9.4.4: the facility''s commissioning records (latest first; accepted and rejected ones are kept), the checklist template structured on IEC 62446-1 (edition to be confirmed by the engineer), the commissioning date and whether the caller may prepare a record. Auth: energy.read on the facility; others 404.'
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses: { '200': { description: ok }, '401': { $ref: '#/components/responses/Error' }, '404': { description: 'not found or not visible' } }
+    post:
+      summary: 'C.9.4.4: create or update the open draft (items with result pass, fail, not_applicable or not_tested, an optional note and an optional evidenceDocumentId that must be a document of this facility). One open record per facility; only its preparer edits it; a submitted record is frozen. Auth: energy.write or workorders.write on the facility. Audited.'
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, additionalProperties: false, required: [items], properties: { items: { type: array, items: { type: object } } } } } } }
+      responses: { '201': { description: record }, '403': { $ref: '#/components/responses/Error' }, '404': { description: 'not found or not visible' }, '409': { description: 'submitted record, or another preparer''s draft' }, '422': { description: evidence from another owner } }
+  /v1/energy/commissioning/{id}/submit:
+    post:
+      summary: 'C.9.4.4: submit a draft for acceptance. Every item needs a result (not_tested is refused, 422). Preparer only.'
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses: { '200': { description: submitted }, '403': { description: not the preparer }, '404': { description: 'not found or not visible' }, '409': { description: not a draft }, '422': { description: untested items } }
+  /v1/energy/commissioning/{id}/decision:
+    post:
+      summary: 'C.9.4.4: accept (needs operationalAcceptanceDate, not in the future, and no failed item) or reject (needs a note) a submitted record. Decided by the owner''s representative (energy_owner), the energy manager or the organisation administrator, never by the preparer (also enforced by the database). Acceptance sets the facility''s commissioning date only when none is recorded (commissioningDateSet). Exactly one decision. Audited.'
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, additionalProperties: false, required: [decision], properties: { decision: { type: string, enum: [accepted, rejected] }, note: { type: string }, operationalAcceptanceDate: { type: string, format: date } } } } } }
+      responses: { '200': { description: decided }, '400': { $ref: '#/components/responses/Error' }, '403': { description: 'not an acceptor, or the preparer' }, '404': { description: 'not found or not visible' }, '409': { description: not submitted }, '422': { description: failed items } }
   /v1/energy/sites/{id}/report:
     get: { summary: 'Branded client report (performance, annual, maintenance, inspection) — format=html (print to PDF) or csv; KPI provenance, data basis, advisory recommendations; financial lines withheld for roles without reporting rights', parameters: [{ name: id, in: path, required: true, schema: { type: string } }, { name: format, in: query, schema: { type: string, enum: [html, csv] } }, { name: kind, in: query, schema: { type: string, enum: [performance, annual, maintenance, inspection] } }, { name: from, in: query, schema: { type: string, format: date } }, { name: to, in: query, schema: { type: string, format: date } }], responses: { '200': { description: report }, '400': { description: invalid or over-long period } } }
   /v1/energy/sites/{id}/report/acknowledgements:

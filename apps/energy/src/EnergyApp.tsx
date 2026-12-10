@@ -10,6 +10,7 @@ import { beginBffSignIn, completeBffSignIn, createBffSessionHolder, createTropos
 import { AlarmActions, DocumentsCard, EnergyDataCard, ReportAcknowledgementCard, HistoryCard, MaintenanceCard, PeriodChips, ScheduleReport, SiteForm, Stack } from './EnergyExtras';
 import { InspectionsCard, WarrantyCard } from './Inspections';
 import { OnboardingCard } from './Onboarding';
+import { CommissioningCard } from './Commissioning';
 import { formatMoney, type EnergySiteSummaryDto, experienceCentreUrl } from '@tropos/shared';
 import { SolarResourceCard } from './SolarResource';
 import { CopilotCard } from './Copilot';
@@ -441,6 +442,7 @@ export function EnergyApp() {
         : <button onClick={() => setUi((u) => ({ ...u, form: 'site-edit' }))} style={{ marginTop: '12px', minHeight: '30px', padding: '0 11px', border: '1px solid #D8D5CF', borderRadius: '8px', background: '#fff', font: '600 12px Archivo,sans-serif', cursor: 'pointer' }}>Edit site details</button>) : null}
       <Stack>
         {tab === 'overview' ? <OnboardingCard siteId={d.id} fetcher={fetcher} /> : null}
+        {tab === 'overview' ? <CommissioningCard siteId={d.id} fetcher={fetcher} toast={toast} canDecide={!!me?.tenants.some((t) => t.role === 'energy_owner' || t.role === 'energy_manager' || t.role === 'org_admin')} /> : null}
         {tab === 'resource' ? <SolarResourceCard client={client} kWp={d.dcKwp} siteName={d.name} /> : null}
         {tab === 'performance' && !isPlanned ? <CopilotCard client={client} siteId={d.id} /> : null}
         {tab === 'data' ? <EnergyDataCard siteId={d.id} siteName={d.name} canWrite={writeEnergy} fetcher={fetcher} onImported={() => { site.reload(); portfolio.reload(); }} /> : null}

@@ -27,6 +27,7 @@
 
 | File | API paths |
 |---|---|
+| [`Commissioning.tsx`](../../../apps/energy/src/Commissioning.tsx) | `/v1/energy/commissioning/{…}/decision`<br>`/v1/energy/commissioning/{…}/submit`<br>`/v1/energy/sites/{…}/commissioning` |
 | [`Copilot.tsx`](../../../apps/energy/src/Copilot.tsx) | `/v1/energy/sites/{…}/copilot` |
 | [`EnergyApp.tsx`](../../../apps/energy/src/EnergyApp.tsx) | `/v1/energy/...`<br>`/v1/energy/devices`<br>`/v1/energy/devices/{…}/update`<br>`/v1/energy/sites`<br>`/v1/energy/sites (via client.energySites)`<br>`/v1/energy/sites/{…} (via client.energySite)`<br>`/v1/energy/sites/{…}/devices`<br>`/v1/energy/sites/{…}/recommendations (via client.recommendations)`<br>`/v1/energy/sites/{…}/report`<br>`/v1/energy/sites/{…}/update`<br>`/v1/integrations/adapters`<br>`/v1/integrations/raw`<br>`/v1/me (via client.me)`<br>`/v1/work-orders`<br>`/v1/work-orders/{…}/customer-acknowledgement`<br>`/v1/work-orders/{…}/state` |
 | [`EnergyExtras.tsx`](../../../apps/energy/src/EnergyExtras.tsx) | `/v1/alarms/{…}/acknowledge`<br>`/v1/documents`<br>`/v1/documents/{…}/delete`<br>`/v1/energy/devices/{…}/history`<br>`/v1/energy/sites/{…}/intervals.csv`<br>`/v1/energy/sites/{…}/report`<br>`/v1/energy/sites/{…}/report/acknowledgements`<br>`/v1/maintenance/plans`<br>`/v1/reports/schedules`<br>`/v1/work-orders`<br>`/v1/work-orders/{…}/assign`<br>`/v1/work-orders/{…}/assignees` |

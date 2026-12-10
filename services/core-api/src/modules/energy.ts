@@ -117,6 +117,8 @@ export async function summarise(q: Queryable, sites: Row[], from: Date, to: Date
       openAlarms: num(alarms.find((x) => x.energy_site_id === s.id)?.n),
       devices: devices.filter((d) => d.energy_site_id === s.id).map((d) => ({
         id: d.id as string, kind: d.kind as string, manufacturer: d.manufacturer as string, model: d.model as string, adapter: d.adapter as string,
+        // C.9.4.4: a replaced device stays in the history, labelled, and is not part of the current equipment.
+        decommissionedOn: d.decommissioned_on ? String(d.decommissioned_on instanceof Date ? (d.decommissioned_on as Date).toISOString() : d.decommissioned_on).slice(0, 10) : null, replacedBy: (d.replaced_by as string | null) ?? null,
         integrationStatus: d.adapter === 'none' ? 'no_telemetry' : (integ.find((i) => i.adapter === d.adapter)?.status as string) ?? 'not_connected',
       })),
       // The summary's overall source is its weakest channel (was hard-coded 'measured').

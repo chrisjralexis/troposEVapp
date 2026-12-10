@@ -37,6 +37,12 @@ test('planned facility shows no data rather than invented figures', async ({ pag
   await expect(page.getByRole('heading', { name: /^Onboarding · \d+ of \d+ steps complete$/ })).toBeVisible();
   await expect(page.getByText('Planned facility — no telemetry until commissioning')).toBeVisible();
   await expect(page.getByText('Add equipment')).toHaveCount(0);
+  // C.9.4.4: it becomes operating only through an accepted commissioning record; the checklist is shown, nothing accepted.
+  const com = page.locator('section[aria-labelledby="com-h"]');
+  await expect(com.getByRole('heading', { name: 'Commissioning and acceptance' })).toBeVisible();
+  await expect(com.getByText('Not yet accepted: shown as planned')).toBeVisible();
+  await expect(com.getByText(/IEC 62446-1/)).toBeVisible();
+  await expect(com.getByRole('button', { name: 'Accept' })).toHaveCount(0);
 });
 
 test('asset manager registers equipment, runs a work order to closure and ingests a vendor payload once', async ({ page }) => {
