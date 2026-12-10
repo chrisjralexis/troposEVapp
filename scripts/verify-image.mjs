@@ -34,9 +34,9 @@ const forbidden=['vitest','vite','typescript','react','react-native','expo','@ba
 const top=fs.readdirSync('node_modules').flatMap(d=>d.startsWith('@')?fs.readdirSync(path.join('node_modules',d)).map(x=>d+'/'+x):[d]);
 let codeWritable=true; try{fs.accessSync('/app/services/core-api/dist',fs.constants.W_OK)}catch{codeWritable=false}
 let dataWritable=false; try{fs.accessSync('/data/objects',fs.constants.W_OK);dataWritable=true}catch{}
-let osPatch='missing'; try{osPatch=fs.readFileSync('/etc/tropos-os-patch','utf8').trim()}catch{}
+let osPatch='missing'; try{osPatch=fs.readFileSync('/etc/tropos-os-patch','utf8').trim()}catch{} let osManifest=null; try{osManifest=fs.readFileSync('/etc/tropos-os-patch.manifest','utf8')}catch{}
 const ver=(p)=>{try{return /^Version: (.+)$/m.exec(fs.readFileSync('/var/lib/dpkg/status.d/'+p,'utf8'))[1]}catch{return null}};
-console.log(JSON.stringify({osPatch,libc6:ver('libc6'),libssl:ver('libssl3t64'),present:absent,forbidden,packages:top.length,codeWritable,dataWritable,node:process.version,uid:process.getuid()}));`;
+console.log(JSON.stringify({osPatch,osManifest,libc6:ver('libc6'),libssl:ver('libssl3t64'),present:absent,forbidden,packages:top.length,codeWritable,dataWritable,node:process.version,uid:process.getuid()}));`;
 const r = JSON.parse(execFileSync('docker', ['run', '--rm', '--network', 'none', image, 'node', '-e', probe], { encoding: 'utf8' }).trim());
 check(r.present.length === 0, `no shell, package manager or OS tools (${r.present.join(', ') || 'none present'})`);
 check(r.forbidden.length === 0, `only server production dependencies (${r.packages} packages; forbidden present: ${r.forbidden.join(', ') || 'none'})`);
@@ -46,6 +46,13 @@ check(r.dataWritable, 'local object directory is writable (demo/rehearsal only; 
 // C.9.3.1 (A14): Debian security updates applied to the base's packages at build time (deploy/os-patch.sh).
 check(/^(applied|skipped):/.test(r.osPatch), `OS-patch marker present (${r.osPatch})`);
 if (release) check(r.osPatch.startsWith('applied:'), 'release build: Debian security updates were applied (a "skipped" development build is not releasable)');
+// C.9.4.10: every package the patch replaced is in the provenance manifest with its .deb SHA-256.
+if (release) {
+  const replaced = [...r.osPatch.matchAll(/ ([a-z0-9.+-]+) [^ ;]+->[^ ;]+;/g)].map((m) => m[1]);
+  const rows = (r.osManifest ?? '').split('\n').filter((l) => l && !l.startsWith('#')).map((l) => l.split('\t'));
+  check(r.osManifest != null && /Release Date: \S/.test(r.osManifest), 'release build: OS-patch provenance manifest present with the trixie-security Release date');
+  check(replaced.every((p) => rows.some((x) => x[0] === p && /^[a-f0-9]{64}$/.test(x[3] ?? ''))), `release build: every replaced package has a .deb SHA-256 in the manifest (${replaced.join(', ') || 'none replaced'})`);
+}
 console.log(`INFO  shipped glibc ${r.libc6}, OpenSSL ${r.libssl}`);
 
 const summary = { image, id: cfg.Id, sizeBytes: cfg.Size, base: labels['org.opencontainers.image.base.name'] ?? null, build: env.TROPOS_BUILD_SHA ?? null, osPatch: r.osPatch, libc6: r.libc6, node: r.node, runtimePackages: r.packages, failures };

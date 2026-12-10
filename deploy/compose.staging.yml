@@ -214,6 +214,11 @@ configs:
       frontend api
         bind :4000
         default_backend replicas
+      frontend stats                        # C.9.4.10: routing state for the rolling restart; container loopback only, never published
+        bind 127.0.0.1:8404
+        no log
+        stats enable
+        stats uri /stats
       backend replicas
         balance roundrobin
         option httpchk GET /readyz

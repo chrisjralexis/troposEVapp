@@ -112,7 +112,7 @@ jobs:
       - name: Build the production image
         run: docker build -f deploy/Dockerfile --build-arg GIT_SHA=${GITHUB_SHA::12} -t tropos:ci . && docker image ls tropos:ci
       - name: Runtime image is minimal, pinned and unprivileged (C.9.2.1; distroless, no shell)
-        run: node scripts/verify-image.mjs tropos:ci ${GITHUB_SHA::12}
+        run: node scripts/verify-image.mjs --release tropos:ci ${GITHUB_SHA::12}   # C.9.4.10: CI builds apply the OS patch; hold them to the release rule (marker and provenance manifest)
       - name: Vulnerability report for the built image (report only here; the release workflow BLOCKS HIGH/CRITICAL)
         # C.9.1.2: evidence from a runner with full network access (Debian security updates applied in the build).
         run: |
