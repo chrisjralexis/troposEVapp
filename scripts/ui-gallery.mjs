@@ -37,6 +37,7 @@ const driverTo = async (page, steps) => {
 // id, product, persona, url, optional post-navigation steps
 const screens = [
   ['experience-centre', 'experience', 'none', `${host}:${port.ops}/start.html`],
+  ['design-system', 'experience', 'none', `${host}:${port.ops}/design-system.html`],
   ['ops-operator-overview', 'operations', 'Charge operator (REAP)', ops('operator', 'op-overview')],
   ['ops-operator-chargers', 'operations', 'Charge operator (REAP)', ops('operator', 'chargers')],
   ['ops-operator-sessions', 'operations', 'Charge operator (REAP)', ops('operator', 'sessions')],

@@ -111,7 +111,7 @@ export function CommissioningCard({ siteId, fetcher, canDecide, toast }: { siteI
                         <span style={{ fontWeight: 500, flex: '1 1 260px' }}>{i.label}{edits[i.key] ? <span className="tp-mono" style={{ fontSize: 11, color: 'var(--tp-color-warning-text)', marginLeft: 6 }}>edited</span> : null}</span>
                         {editable ? (
                           <span className="tp-segmented" role="radiogroup" aria-label={`Result: ${i.label}`}>
-                            {RESULTS.map((r) => <button key={r.id} type="button" role="radio" aria-checked={i.result === r.id} className="tp-chip" aria-pressed={i.result === r.id} onClick={() => set(i.key, { result: r.id })}>{r.label}</button>)}
+                            {RESULTS.map((r) => <button key={r.id} type="button" role="radio" aria-checked={i.result === r.id} className="tp-chip" onClick={() => set(i.key, { result: r.id })}>{r.label}</button>)}
                           </span>) : <Badge tone={RESULTS.find((r) => r.id === i.result)!.tone}>{RESULTS.find((r) => r.id === i.result)!.label}</Badge>}
                       </div>
                       {editable && (i.result !== 'not_tested' || i.note || i.evidenceDocumentId) ? (

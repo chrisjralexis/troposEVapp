@@ -43,7 +43,7 @@ export function Template({ v }: { v: V }) {
               <span aria-hidden="true" style={{ "width": "10px", "height": "10px", "borderRadius": "50%", "background": "#E3E52C" }}></span>
               TROPOS ENERGY
             </div>
-            {v.centreUrl ? <a href={v.centreUrl} style={{ "font": "500 12px Archivo,sans-serif", "color": "#A9C6C5" }}>Back to the Experience Centre</a> : null}
+            {v.centreUrl ? <a href={v.centreUrl} style={{ "font": "500 12px Archivo,sans-serif", "color": "#A9C6C5", "minHeight": "24px", "display": "inline-flex", "alignItems": "center" }}>Back to the Experience Centre</a> : null}
             {v.signedIn ? (
               <>
                 <div style={{ "display": "flex", "alignItems": "center", "gap": "8px", "font": "400 12px Archivo,sans-serif", "color": "#A9C6C5", "flexWrap": "wrap" }}>
