@@ -39,7 +39,7 @@ export function ChipGroup<T extends string>({ options, value, onChange, label }:
       {options.map((o) => {
         const on = o.id === value;
         return (
-          <Pressable key={o.id} onPress={() => onChange(o.id)} accessibilityRole="radio" accessibilityState={{ checked: on }} accessibilityLabel={o.label} hitSlop={4}
+          <Pressable key={o.id} onPress={() => onChange(o.id)} accessibilityRole="radio" accessibilityState={{ checked: on }} aria-checked={on} accessibilityLabel={o.label} hitSlop={4}
             style={[s.chip, on && s.chipOn]}>
             <Text style={[s.chipText, on && s.chipTextOn]}>{o.label}</Text>
           </Pressable>

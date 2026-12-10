@@ -47,7 +47,11 @@ test.beforeAll(async () => {
   await post('/v1/energy/sites', {
     id: `esite_c1_bench_${suffix}`, tenantId, name: 'C1 SYNTHETIC independent battery test bench',
     portfolio: 'C1 fictional bench', segment: 'commercial', parish: 'St. George',
-    lat: 12.05, lng: -61.75, dcKwp: 10, commissionedOn: '2026-01-01',
+    lat: 12.05, lng: -61.75, dcKwp: 10,
+  }, manager.token);
+  // C.9.5 F1: a commissioning date is never typed into the site form; the bench is recorded by an audited attestation.
+  await post(`/v1/energy/sites/esite_c1_bench_${suffix}/legacy-commissioning`, {
+    inServiceOn: '2026-01-01', statement: 'C1 SYNTHETIC bench in service before onboarding (test fixture only).',
   }, manager.token);
 });
 

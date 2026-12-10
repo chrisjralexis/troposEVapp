@@ -39,7 +39,7 @@ export default function HomeChargeScreen() {
       {/* C.9.5: the connected-charger and solar design is a separately labelled preview, collapsed in the live build so
           it is never read as the driver's data. The design demo build shows it open. */}
       <Pressable onPress={() => setPreview((v) => !v)} style={styles.previewToggle} accessibilityRole="button" accessibilityState={{ expanded: preview }}
-        accessibilityLabel={`${preview ? 'Hide' : 'Show'} the connected home charger design preview`}>
+        accessibilityHint={`${preview ? 'Hides' : 'Shows'} the design preview; it is not your data`}>
         <View style={{ flex: 1 }}>
           <Text style={styles.previewTitle}>Preview · connected home charger and solar</Text>
           <Text style={styles.previewSub}>Not available in this build. Sample figures, not your data.</Text>

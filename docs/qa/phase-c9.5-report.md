@@ -40,6 +40,8 @@ identifiers. Energy's site overview became concise, and commissioning became a r
 | DOC-1 | Medium | Upload awaiting scan shown as “NOT STORED” | Distinct states | — (UI) |
 | A11Y-1 | Serious | `aria-pressed` on `role=radio` (48 nodes) | Removed; style follows `aria-checked` | axe sweep |
 | A11Y-2 | Minor | “Back to the Experience Centre” links under 24 px | ≥ 24 px | small-target check |
+| A11Y-3 | Serious (found by CI QA sweep) | Driver period chips (`role=radio`) did not expose `aria-checked` on the web; the design-preview toggle's accessible name did not match its visible text | `aria-checked`; hint instead of a replacing label | `qa-sweep.spec.ts` |
+| CI-1 | — (test fixture) | An older e2e fixture created an operating bench site with `commissionedOn`, the path F1 closes | Fixture uses the legacy attestation | `energy-phase-c1.spec.ts` |
 | PLAN-TZ | Low | Saved-plan times in browser time, detail in Grenada time | Grenada time in both | browser check |
 
 ## 3. Capability assessment (unchanged method; **not raised for visual polish**)
