@@ -95,23 +95,54 @@ export const FEATURES = {
 } as const;
 export type Feature = keyof typeof FEATURES;
 
-/** Figures in `statement` that none of `cited` supports. A figure is supported when a cited value (or its label/unit
- *  text, e.g. "30 d") equals it at the precision written, also as a fraction ⇄ percentage (0.8 ⇄ 80 %). Exported for tests. */
+// C.9.4.9: a number appearing somewhere in the evidence does not make a statement correct. A figure is supported only
+// when a cited item has that value AND a compatible unit: "80 %" needs a percentage or ratio, "12 kWh" an energy value
+// (kWh ⇄ MWh converted), "4.1 kWh/kWp" a specific yield. Numbers that only occur in a label (e.g. "last 30 days")
+// support only unitless or time figures, never an energy or percentage claim.
+type UnitFamily = 'percent' | 'energy' | 'power' | 'specific' | 'time' | 'mass' | 'irradiation' | 'none' | 'other';
+const UNIT_RE = /(-?\d+(?:\.\d+)?)\s*(%|percent\b|kWh\/kWp|kWh\/m2|kWh\/m²|MWh|kWh|Wh|kWp|MW|kW|days?\b|d\b|hours?\b|h\b|kg\b|tonnes?\b|t\b)?/gi;
+function familyOf(unit: string | null | undefined): { family: UnitFamily; scale: number } {
+  const u = (unit ?? '').trim().toLowerCase();
+  if (!u) return { family: 'none', scale: 1 };
+  if (u === '%' || u === 'percent' || u === 'ratio' || u === 'fraction') return { family: 'percent', scale: 1 };
+  if (u === 'kwh/kwp') return { family: 'specific', scale: 1 };
+  if (u === 'kwh/m2' || u === 'kwh/m²') return { family: 'irradiation', scale: 1 };
+  if (u === 'mwh') return { family: 'energy', scale: 1000 };
+  if (u === 'kwh') return { family: 'energy', scale: 1 };
+  if (u === 'wh') return { family: 'energy', scale: 0.001 };
+  if (u === 'mw') return { family: 'power', scale: 1000 };
+  if (u === 'kw' || u === 'kwp') return { family: 'power', scale: 1 };
+  if (/^(d|day|days)$/.test(u)) return { family: 'time', scale: 24 };
+  if (/^(h|hour|hours)$/.test(u)) return { family: 'time', scale: 1 };
+  if (u === 'kg' || u === 'kgco2' || u === 'kg co2') return { family: 'mass', scale: 1 };
+  if (/^(t|tonne|tonnes)$/.test(u)) return { family: 'mass', scale: 1000 };
+  return { family: 'other', scale: 1 };
+}
+/** Figures in `statement` that none of `cited` supports (value AND compatible unit, at the precision written; a ratio
+ *  supports its percentage, 0.8 ⇄ 80 %). Exported for tests and the evaluation set. */
 export function unsupportedFigures(statement: string, cited: Evidence[]): string[] {
-  const nums = [...statement.replace(/(\d),(?=\d{3}\b)/g, '$1').matchAll(/-?\d+(?:\.\d+)?/g)].map((m) => m[0]);
-  const values: number[] = [];
+  const text = statement.replace(/(\d),(?=\d{3}\b)/g, '$1');
+  const claims = [...text.matchAll(UNIT_RE)].map((m) => ({ raw: m[0].trim(), n: m[1]!, unit: m[2] ?? null }));
+  type V = { v: number; family: UnitFamily; scale: number; fromLabel: boolean };
+  const values: V[] = [];
   for (const e of cited) {
-    for (const t of [e.value, e.label, e.unit ?? '']) {
-      if (typeof t === 'number') values.push(t);
-      else if (typeof t === 'string') for (const m of t.replace(/(\d),(?=\d{3}\b)/g, '$1').matchAll(/-?\d+(?:\.\d+)?/g)) values.push(Number(m[0]));
-    }
+    const fu = familyOf(e.unit);
+    if (typeof e.value === 'number') values.push({ v: e.value, ...fu, fromLabel: false });
+    else if (typeof e.value === 'string') for (const m of e.value.replace(/(\d),(?=\d{3}\b)/g, '$1').matchAll(UNIT_RE)) values.push({ v: Number(m[1]), ...familyOf(m[2] ?? e.unit), fromLabel: false });
+    for (const t of [e.label, e.unit ?? '']) for (const m of t.replace(/(\d),(?=\d{3}\b)/g, '$1').matchAll(UNIT_RE)) values.push({ v: Number(m[1]), ...familyOf(m[2]), fromLabel: true });
   }
-  return nums.filter((n) => {
-    const dec = (n.split('.')[1] ?? '').length;
-    const x = Number(n);
+  return claims.filter((c) => {
+    const dec = (c.n.split('.')[1] ?? '').length;
+    const x = Number(c.n);
+    const cu = familyOf(c.unit);
     const same = (v: number) => Math.abs(Number(v.toFixed(dec)) - x) < 1e-9 || Math.abs(v - x) < 1e-9;
-    return !values.some((v) => same(v) || same(v * 100) || same(v / 100));
-  });
+    return !values.some((val) => {
+      if (val.fromLabel) return (cu.family === 'none' || cu.family === 'time') && (val.family === cu.family || val.family === 'none') && same(val.v * (val.scale / cu.scale));
+      if (cu.family === 'none') return same(val.v) || same(val.v * 100) || same(val.v / 100);
+      if (cu.family === 'percent') return (val.family === 'percent' || val.family === 'none') && (same(val.v) || same(val.v * 100));
+      return val.family === cu.family && same(val.v * (val.scale / cu.scale));
+    });
+  }).map((c) => c.n);
 }
 
 // ── Redaction (applied to every input before dispatch) ──
