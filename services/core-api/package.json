@@ -3,7 +3,7 @@
   "version": "1.0.0-rc.1",
   "license": "UNLICENSED",
   "private": true,
-  "description": "Tropos Core — modular-monolith API shared by Driver, Operations and Energy.",
+  "description": "Tropos Core \u2014 modular-monolith API shared by Driver, Operations and Energy.",
   "type": "module",
   "scripts": {
     "dev": "tsx watch src/server.ts",
@@ -38,6 +38,7 @@
     "esbuild": "^0.28.2",
     "tsx": "^4.23.15",
     "vitest": "^5.1.2",
-    "yaml": "2.9.1"
+    "yaml": "2.9.1",
+    "@tropos/design-tokens": "*"
   }
 }

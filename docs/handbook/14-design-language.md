@@ -56,3 +56,55 @@
   - a serious or critical axe violation (WCAG 2.0, 2.1 and 2.2, A and AA).
 - The CI job "cross-browser" runs the same sweep on Firefox, WebKit and mobile emulation.
 - **Automated checks do not establish WCAG conformance.** The manual checks still to do are in [docs/qa/ux-audit.md](../qa/ux-audit.md).
+
+## 5 · Design System 2.0 (C.9.5)
+
+**One source.** `packages/design-tokens/src/index.ts` holds every value. `@tropos/shared` re-exports the semantic
+colour set (`tokens.color`) from it; web apps import the generated `@tropos/design-tokens/tokens.css`
+(`npx tsx scripts/gen-design-tokens.ts`; a test fails when it is stale); Driver's `theme.ts` is checked against it.
+The brand foundations are unchanged.
+
+| Scale | Tokens | Rule |
+|---|---|---|
+| Colour | `color.*` (semantic), `palette.*` (raw), `status`, `provenance` | Text ≥ 4.5:1 on page and card; `textFaint` is now `#666A77` everywhere (the old `slate400` failed AA and is decorative only) |
+| Type | `type.display … caption`, `eyebrow`, `figure`, `figureLg` | Use roles; figures in tabular JetBrains Mono; body never below 14 px |
+| Space and layout | `space` 4-px scale; `layout.container` 720/1200/1440; gutters 16/24/32; 12-column grid | Phone gutter 16 px |
+| Radius | 4/8/12/14/16/22/pill | Cards 14, controls 8, pills for badges |
+| Elevation | 0–3 | Cards are flat with a hairline; shadows only for floating layers |
+| Motion | 0/120/180/260 ms, one easing | Durations collapse to 0 with `prefers-reduced-motion` |
+| Focus | 2 px ring, 2 px offset, `brandAccent`; lime on deep teal | Always visible on keyboard focus |
+| Controls | `sm` 32, `md` 36, `lg`/`touch` 44 | Web primary targets ≥ 36 px; Driver ≥ 44 px |
+| Breakpoints | 320 · 375 · 390 · 430 · 768 · 1024 · 1280 · 1440 · 1920 | Layout changes at 768 and 1024 |
+| Charts | `chart.categorical` (6, fixed order), `chart.series` (generation, consumption, import, export, storage, target), `sequential`, `missing` | ≥ 3:1 against cards; never more than six series; gaps drawn as gaps |
+
+### Shared web components (`@tropos/ui-web`)
+
+React components styled only by the token CSS (`@tropos/ui-web/ui.css`); no data fetching, no business rules.
+Showcase with every state: Operations `/design-system.html` (linked from the Experience Centre).
+
+| Component | States covered | Notes |
+|---|---|---|
+| `AppShell` (header, section nav, skip link) | current page, phone (nav becomes a scrolling row) | Demo persona switching is a separate `banner`, never production navigation |
+| `PageHeader`, `Breadcrumbs` | with/without actions | Title is the page `h1` |
+| `Button` | primary, secondary, ghost, danger, sm/md/lg, loading, disabled, focus | Loading sets `aria-busy` and disables |
+| `Badge`, `ProvenanceTag` | ok, warn, danger, info, neutral, pending, brand; 7 provenance sources | Always text, never colour alone |
+| `Card`, `MetricCard`, `MetricGrid` | value, unknown ("—" with reason), loading, link | Unknown is never zero |
+| `Notice` | info, warn, danger, ok | `role=alert` for danger |
+| `Tabs`, `TabPanel` | arrow keys, Home, End | WAI-ARIA tabs |
+| `Field`, `Input`, `Select`, `TextArea` | hint, error, disabled, required | Label, hint and error wired by id |
+| `SearchField`, `Segmented`, `DateRange` | presets, invalid range | Period selectors use `Segmented` |
+| `DataTable`, `Pagination` | sort (nulls last), client or server paging, empty, loading, selected row | Numeric columns right-aligned, tabular |
+| `EmptyState`, `ErrorState`, `Skeleton` | — | Errors never show substitute figures |
+| `Dialog` (and drawer), `ConfirmDialog` | open/close, Escape, focus return | Native `<dialog>`; confirmation states the consequence |
+| `useToasts` | ok, warn | `aria-live=polite` |
+| `UploadProgress`, `uploadStateOf` | uploading, awaiting scan, accepted, rejected, failed | "Awaiting scan" is never shown as accepted |
+| `ChartFrame` | chart/table toggle, legend, source, freshness, missing-data note | A table alternative is required |
+
+Formatting helpers (one convention): `fmtNumber` (en-GB grouping, "—" for unknown), `fmtMoney` (minor units;
+`EC$`/`US$` symbol in the interface, ISO code in exports), `sumByCurrency` (never adds across currencies),
+`fmtQty` (value + engineering unit), `fmtDate` (`10 Dec 2026`, 24-hour time), `fmtAge` (freshness, paired with
+the absolute time).
+
+**Adoption** is incremental: a screen moves to the components when it is next reworked; inline styles that match
+the tokens remain valid until then. Driver (React Native) shares tokens, not components; its primitives live in
+`apps/driver/src/components/ui.tsx` and follow the same rules (44 px targets, safe areas, reduced motion).

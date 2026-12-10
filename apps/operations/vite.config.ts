@@ -7,5 +7,5 @@ const target = process.env.TROPOS_API_PROXY ?? 'http://localhost:4000';
 export default defineConfig({
   plugins: [react(), apiProxyPlugin(target)],
   server: { port: 5175, host: '0.0.0.0', allowedHosts: true },
-  build: { outDir: 'dist', sourcemap: true },
+  build: { outDir: 'dist', sourcemap: true, rollupOptions: { input: { main: 'index.html', designSystem: 'design-system.html' } } },
 });

@@ -3,6 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { contrastRatio, tokens } from '@tropos/shared';
+import { chart, control, focus, palette, type, toCssVariables, widths } from '@tropos/design-tokens';
 
 const root = new URL('../../../', import.meta.url);
 const read = (p: string) => readFileSync(new URL(p, root), 'utf8');
@@ -30,5 +31,28 @@ describe('design tokens', () => {
     const v = (k: string) => new RegExp(`--${k}:(#[0-9A-Fa-f]{3,6})`).exec(css)?.[1]?.toUpperCase();
     expect({ ink: v('ink'), muted: v('muted'), line: v('line'), surface: v('surface'), accent: v('accent') })
       .toEqual({ ink: tokens.color.text, muted: tokens.color.textMuted, line: tokens.color.line, surface: tokens.color.surface, accent: tokens.color.brandAccent });
+  });
+
+  // Design System 2.0 (C.9.5).
+  it('one source: the generated tokens.css is up to date and shared re-exports the same colour set', () => {
+    expect(read('packages/design-tokens/tokens.css')).toBe(toCssVariables());
+    expect(tokens.color.brandDeep).toBe('#0E2E30');
+    expect([tokens.color.brand, tokens.color.energy, tokens.color.surface, tokens.color.text]).toEqual(['#174C4F', '#E3E52C', '#F6F5F2', '#14151A']);
+  });
+
+  it('chart colours and the focus ring are distinguishable against cards (WCAG 1.4.11, 3:1)', () => {
+    for (const c of [...chart.categorical, ...Object.values(chart.series)]) expect(contrastRatio(c, palette.white), c).toBeGreaterThanOrEqual(3);
+    expect(contrastRatio(focus.color, palette.white)).toBeGreaterThanOrEqual(3);
+    expect(contrastRatio(focus.color, palette.stone50)).toBeGreaterThanOrEqual(3);
+    expect(contrastRatio(focus.colorOnDark, palette.teal900)).toBeGreaterThanOrEqual(3);
+    expect(new Set(chart.categorical).size).toBe(chart.categorical.length);
+  });
+
+  it('targets, type and breakpoints follow the handbook', () => {
+    expect(control.md).toBeGreaterThanOrEqual(36);
+    expect(control.touch).toBeGreaterThanOrEqual(44);
+    for (const [k, t] of Object.entries(type)) expect(t.line / t.size, k).toBeGreaterThanOrEqual(1.1);
+    expect(type.body.size).toBeGreaterThanOrEqual(14);
+    expect([...widths]).toEqual([320, 375, 390, 430, 768, 1024, 1280, 1440, 1920]);
   });
 });

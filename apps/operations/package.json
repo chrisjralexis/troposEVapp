@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "license": "UNLICENSED",
   "private": true,
-  "description": "REAP Tropos Operations — developer handoff and simulation-only prototype",
+  "description": "REAP Tropos Operations \u2014 developer handoff and simulation-only prototype",
   "type": "module",
   "engines": {
     "node": ">=22"
@@ -22,7 +22,8 @@
     "@tropos/design-tokens": "*",
     "@tropos/shared": "*",
     "react": "19.2.3",
-    "react-dom": "19.2.3"
+    "react-dom": "19.2.3",
+    "@tropos/ui-web": "*"
   },
   "devDependencies": {
     "@types/react": "~19.2.2",
