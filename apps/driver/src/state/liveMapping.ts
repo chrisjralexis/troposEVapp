@@ -192,3 +192,38 @@ export function chargingSummaryView(s: ChargingSummary | null, barMaxPx = 84, la
   const tag: SummaryTag | null = s.provenance === 'measured' ? 'MEASURED' : s.provenance === 'simulated' ? 'SIMULATED' : s.provenance === 'mixed' ? 'MIXED' : null;
   return { tag, tiles, bars, quality, basis: s.basis };
 }
+
+// ── C.9.4.6: manual home-charging log ────────────────────────────────────────────
+export type HomeChargingForm = { date: string; start: string; end: string; kwh: string; cost: string; currency: string; note: string };
+/**
+ * Turns the form into an API entry, or a message the driver can act on. Times are the device's local time. An empty
+ * cost stays unknown (never 0); a cost needs a currency. Nothing here is measured: the entry is labelled manual.
+ */
+export function parseHomeChargingForm(f: HomeChargingForm, now = new Date()): { entry: import('@tropos/api-client').HomeChargingInput } | { error: string } {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(f.date.trim())) return { error: 'Enter the date as YYYY-MM-DD.' };
+  if (!/^\d{1,2}:\d{2}$/.test(f.start.trim())) return { error: 'Enter the start time as HH:MM.' };
+  const at = (t: string) => new Date(`${f.date.trim()}T${t.trim().padStart(5, '0')}:00`);
+  const start = at(f.start);
+  if (Number.isNaN(start.getTime())) return { error: 'That date or start time does not exist.' };
+  if (start.getTime() > now.getTime() + 5 * 60_000) return { error: 'The start cannot be in the future.' };
+  let end: Date | null = null;
+  if (f.end.trim()) {
+    if (!/^\d{1,2}:\d{2}$/.test(f.end.trim())) return { error: 'Enter the end time as HH:MM, or leave it empty.' };
+    end = at(f.end);
+    if (end <= start) end = new Date(end.getTime() + 24 * 3600_000); // overnight: ends the next morning
+  }
+  const kwh = Number(f.kwh.replace(',', '.'));
+  if (!f.kwh.trim() || !Number.isFinite(kwh) || kwh <= 0 || kwh > 300) return { error: 'Enter the energy in kWh (more than 0, at most 300).' };
+  let costMinor: number | null = null;
+  if (f.cost.trim()) {
+    const c = Number(f.cost.replace(',', '.'));
+    if (!Number.isFinite(c) || c < 0) return { error: 'Enter the cost as a number, or leave it empty.' };
+    costMinor = Math.round(c * 100);
+  }
+  const currency = f.currency.trim().toUpperCase();
+  if (costMinor != null && !/^[A-Z]{3}$/.test(currency)) return { error: 'A cost needs a three-letter currency, such as XCD.' };
+  return { entry: {
+    startedAt: start.toISOString(), endedAt: end ? end.toISOString() : null, energyKwh: Math.round(kwh * 1000) / 1000,
+    costMinor, currency: costMinor != null ? currency : null, note: f.note.trim() ? f.note.trim().slice(0, 280) : null,
+  } };
+}

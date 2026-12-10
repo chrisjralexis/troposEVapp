@@ -80,6 +80,13 @@ export type ChargingSummary = {
   monthly: { month: string; partial: boolean; sessions: number; energyKwh: number | null; sessionsMissingEnergy: number; spendByCurrency: { currency: string; grossMinor: number }[] }[];
   basis: string;
 };
+/** C.9.4.6: a driver-entered home-charging record (never measured by Tropos). */
+export type HomeChargingEntry = { id: string; vehicleId: string | null; startedAt: string; endedAt: string | null; energyKwh: number;
+  tariffMinorPerKwh: number | null; costMinor: number | null; currency: string | null; note: string | null; source: 'manual'; createdAt: string; updatedAt: string };
+export type HomeChargingInput = Omit<HomeChargingEntry, 'id' | 'source' | 'createdAt' | 'updatedAt' | 'vehicleId' | 'endedAt' | 'tariffMinorPerKwh' | 'costMinor' | 'currency' | 'note'>
+  & Partial<Pick<HomeChargingEntry, 'vehicleId' | 'endedAt' | 'tariffMinorPerKwh' | 'costMinor' | 'currency' | 'note'>>;
+export type HomeChargingLog = { data: HomeChargingEntry[]; source: 'manual'; basis: string;
+  totals: { entries: number; energyKwh: number | null; uncostedEntries: number; costByCurrency: { currency: string; entries: number; costMinor: number }[] } };
 export type SpendingBucket = { sessions: number; energyKwh: number; grossMinor: number; capturedMinor: number; refundedMinor: number; unpaidMinor: number; unpaidSessions: number };
 export type Spending = {
   period: { kind: 'day' | 'month' | 'year'; label: string; timeZone: string; from: string; to: string };
@@ -172,6 +179,10 @@ export function createTroposClient(opts: ClientOptions) {
     /** The caller's charging spend for a local period (YYYY | YYYY-MM | YYYY-MM-DD), grouped by currency. */
     spending: (q: { period?: string; timeZone?: string } = {}) => call<Spending>('GET', `/v1/me/spending${qs(q)}`),
     chargingSummary: (q: { months?: number; timeZone?: string } = {}) => call<ChargingSummary>('GET', `/v1/me/charging/summary${qs({ months: q.months?.toString(), timeZone: q.timeZone })}`),
+    homeCharging: () => call<HomeChargingLog>('GET', '/v1/me/home-charging'),
+    addHomeCharging: (e: HomeChargingInput) => call<HomeChargingEntry>('POST', '/v1/me/home-charging', e),
+    updateHomeCharging: (id: string, e: HomeChargingInput) => call<HomeChargingEntry>('POST', `/v1/me/home-charging/${encodeURIComponent(id)}`, e),
+    deleteHomeCharging: (id: string) => call<{ id: string; deleted: true }>('POST', `/v1/me/home-charging/${encodeURIComponent(id)}/delete`, {}),
     wallet: () => call<{ balance: Money; ledger: LedgerEntry[]; simulated: boolean }>('GET', '/v1/wallet'),
     topup: (amountMinor: number, key = idempotencyKey('top'), method?: 'card_sandbox' | 'card_sandbox_decline') => call<{ balance: Money; receiptNumber?: string }>('POST', '/v1/wallet/topups', { amountMinor, idempotencyKey: key, ...(method ? { method } : {}) }),
     vehicles: (scope: 'mine' | 'tenant' = 'mine') => call<{ data: VehicleDto[] }>('GET', `/v1/vehicles${qs({ scope })}`),

@@ -38,7 +38,7 @@ export default function AccountScreen() {
   const accountRows = [
     { label: 'Wallet & payment', value: live && liveDriver.balanceMinor == null ? '— ›' : `${balance} ${walletCur} ›`, onPress: goWallet },
     { label: 'Garage', value: `${vehicles.length === 0 ? 'No vehicles' : vehicles.length === 1 ? '1 vehicle' : `${vehicles.length} vehicles`} ›`, onPress: goGarage },
-    { label: 'Home charging', value: live ? 'Not in the beta ›' : 'REAP Home 7.4 kW ›', onPress: goHomeCharge },
+    { label: 'Home charging', value: live ? 'Manual log ›' : 'REAP Home 7.4 kW ›', onPress: goHomeCharge },
     { label: 'Refer & earn', value: live ? 'Not in the beta ›' : `${referralCredit} earned ›`, onPress: goRewards },
     { label: 'Receipts', value: '›', onPress: goHistory },
     { label: 'Notifications', value: `${unreadLabel} ›`, onPress: goNotifications },

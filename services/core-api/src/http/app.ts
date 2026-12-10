@@ -36,6 +36,7 @@ import { registerAssets } from '../modules/assets';
 import { createChargingService, type ChargingService } from '../services/charging';
 import { registerAdmin, registerJobsAdmin, registerOnboarding } from '../modules/admin';
 import { registerPrivacy } from '../modules/privacy';
+import { registerHomeCharging } from '../modules/home-charging';
 import { registerPlanning } from '../modules/planning';
 import { registerMaintenance } from '../modules/maintenance';
 import { registerDriverServices } from '../modules/driver';
@@ -187,6 +188,7 @@ export function createApp(deps: Deps, svc: ChargingService = createChargingServi
   registerJobsAdmin(app, deps);
   registerOnboarding(app, deps);
   registerPrivacy(app, deps);
+  registerHomeCharging(app, deps);
   registerPlanning(app, deps);
   registerMaintenance(app, deps);
   registerDriverServices(app, deps);

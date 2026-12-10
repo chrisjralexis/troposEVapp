@@ -277,6 +277,13 @@ interface AppContextValue {
   chargingSummary: import('@tropos/api-client').ChargingSummary | null;
   /** Live: the charging summary could not be loaded (figures show "—"). */
   chargingSummaryUnavailable: boolean;
+  /** C.9.4.6 live: the driver's manual home-charging log; null before it loads or in the design demo. */
+  homeCharging: import('@tropos/api-client').HomeChargingLog | null;
+  homeChargingUnavailable: boolean;
+  /** ISO currency of the driver's wallet (live), used as the default for manual entries. */
+  walletCurrencyCode: string | null;
+  addHomeCharging: (e: import('@tropos/api-client').HomeChargingInput) => Promise<string | null>;
+  deleteHomeCharging: (id: string) => Promise<string | null>;
   /** Signed-in person (live: from Core; demo: the design persona). */
   profile: { name: string; firstName: string; initials: string; email: string };
   /** Home vehicle card. soc null = not reported (shown as "—", never a guess). */
@@ -820,6 +827,11 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       monthUnavailable: IS_LIVE && live.spendingError,
       chargingSummary: IS_LIVE ? live.chargingSummary : null,
       chargingSummaryUnavailable: IS_LIVE && live.chargingSummaryError,
+      homeCharging: IS_LIVE ? live.homeCharging : null,
+      homeChargingUnavailable: IS_LIVE && live.homeChargingError,
+      walletCurrencyCode: IS_LIVE ? live.walletCurrency : null,
+      addHomeCharging: IS_LIVE ? live.addHomeCharging : async () => 'Home charging records need a Tropos account (live build).',
+      deleteHomeCharging: IS_LIVE ? live.deleteHomeCharging : async () => null,
       profile: IS_LIVE && live.me
         ? { name: live.me.displayName, firstName: live.me.displayName.split(' ')[0] ?? live.me.displayName, initials: initialsOf(live.me.displayName), email: live.me.email }
         : IS_LIVE ? { name: '—', firstName: '', initials: '—', email: '—' } : { name: 'Anderson Charles', firstName: 'Anderson', initials: 'AC', email: 'a.charles@example.invalid' },

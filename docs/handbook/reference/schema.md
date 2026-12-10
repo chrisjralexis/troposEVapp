@@ -7,7 +7,7 @@
 
 **Row-level security (RLS):** every request transaction switches to the non-owner role `tropos_app` (`SET LOCAL ROLE`) with the caller's tenant list and user id set (services/core-api/src/db/db.ts); the owner role is used for migrations and the reviewed `db.sys()` paths. "RLS" below lists each table's policies; tables without RLS hold no customer data or are reachable only through reviewed privileged paths (docs/security/privileged-paths.json).
 
-**Tables:** 107. **Migrations:** 53.
+**Tables:** 108. **Migrations:** 54.
 
 ## Contents
 
@@ -16,7 +16,7 @@
 - **Charging and vehicles:** [`charger_commands`](#charger_commands), [`chargers`](#chargers), [`charging_plans`](#charging_plans), [`charging_sessions`](#charging_sessions), [`connectors`](#connectors), [`consents`](#consents), [`csms_messages`](#csms_messages), [`csms_transactions`](#csms_transactions), [`depots`](#depots), [`driver_favourites`](#driver_favourites), [`session_meter_values`](#session_meter_values), [`sites`](#sites), [`vehicle_assignments`](#vehicle_assignments), [`vehicle_telemetry`](#vehicle_telemetry), [`vehicles`](#vehicles)
 - **Energy and maintenance:** [`alarms`](#alarms), [`device_readings`](#device_readings), [`documents`](#documents), [`energy_devices`](#energy_devices), [`energy_intervals`](#energy_intervals), [`energy_sites`](#energy_sites), [`inspection_findings`](#inspection_findings), [`inspections`](#inspections), [`integration_connections`](#integration_connections), [`maintenance_plans`](#maintenance_plans), [`portfolios`](#portfolios), [`report_acknowledgements`](#report_acknowledgements), [`report_schedules`](#report_schedules), [`telemetry_raw`](#telemetry_raw), [`warranty_claims`](#warranty_claims), [`work_orders`](#work_orders)
 - **Identity, organisations and access:** [`approval_requests`](#approval_requests), [`auth_refresh_history`](#auth_refresh_history), [`auth_sessions`](#auth_sessions), [`data_requests`](#data_requests), [`departments`](#departments), [`invitations`](#invitations), [`memberships`](#memberships), [`privacy_preferences`](#privacy_preferences), [`retention_policies`](#retention_policies), [`support_access_grants`](#support_access_grants), [`tenants`](#tenants), [`users`](#users)
-- **Platform, audit and operations:** [`ai_budget_alerts`](#ai_budget_alerts), [`ai_budgets`](#ai_budgets), [`ai_controls`](#ai_controls), [`ai_prices`](#ai_prices), [`ai_usage`](#ai_usage), [`audit_events`](#audit_events), [`audit_seals`](#audit_seals), [`case_events`](#case_events), [`ecosystem_consents`](#ecosystem_consents), [`ecosystem_contribution_events`](#ecosystem_contribution_events), [`ecosystem_contributions`](#ecosystem_contributions), [`ecosystem_release_ledger`](#ecosystem_release_ledger), [`idempotency_keys`](#idempotency_keys), [`incident_events`](#incident_events), [`incidents`](#incidents), [`jobs`](#jobs), [`notifications`](#notifications), [`outbound_messages`](#outbound_messages), [`public_charging_site_confirmations`](#public_charging_site_confirmations), [`public_charging_sites`](#public_charging_sites), [`public_data_sources`](#public_data_sources), [`public_indicators`](#public_indicators), [`public_ingestion_runs`](#public_ingestion_runs), [`public_observation_confirmations`](#public_observation_confirmations), [`public_observations`](#public_observations), [`push_tokens`](#push_tokens), [`rate_limit_buckets`](#rate_limit_buckets), [`schema_compat`](#schema_compat), [`schema_migrations`](#schema_migrations), [`security_events`](#security_events), [`support_cases`](#support_cases), [`territories`](#territories), [`territory_versions`](#territory_versions)
+- **Platform, audit and operations:** [`ai_budget_alerts`](#ai_budget_alerts), [`ai_budgets`](#ai_budgets), [`ai_controls`](#ai_controls), [`ai_prices`](#ai_prices), [`ai_usage`](#ai_usage), [`audit_events`](#audit_events), [`audit_seals`](#audit_seals), [`case_events`](#case_events), [`ecosystem_consents`](#ecosystem_consents), [`ecosystem_contribution_events`](#ecosystem_contribution_events), [`ecosystem_contributions`](#ecosystem_contributions), [`ecosystem_release_ledger`](#ecosystem_release_ledger), [`home_charging_entries`](#home_charging_entries), [`idempotency_keys`](#idempotency_keys), [`incident_events`](#incident_events), [`incidents`](#incidents), [`jobs`](#jobs), [`notifications`](#notifications), [`outbound_messages`](#outbound_messages), [`public_charging_site_confirmations`](#public_charging_site_confirmations), [`public_charging_sites`](#public_charging_sites), [`public_data_sources`](#public_data_sources), [`public_indicators`](#public_indicators), [`public_ingestion_runs`](#public_ingestion_runs), [`public_observation_confirmations`](#public_observation_confirmations), [`public_observations`](#public_observations), [`push_tokens`](#push_tokens), [`rate_limit_buckets`](#rate_limit_buckets), [`schema_compat`](#schema_compat), [`schema_migrations`](#schema_migrations), [`security_events`](#security_events), [`support_cases`](#support_cases), [`territories`](#territories), [`territory_versions`](#territory_versions)
 
 ## Tropos Transition
 
@@ -2082,6 +2082,32 @@ Created in `0047_contribution_disclosure` · RLS: off · Triggers: ecosystem_led
 **Keys:** FK FOREIGN KEY (actor_user_id) REFERENCES users(id); FK FOREIGN KEY (jurisdiction) REFERENCES transition_jurisdictions(code); PK PRIMARY KEY (id)
 
 **Checks:** ((kind = ANY (ARRAY['preview'::text, 'submission'::text]))); ((year ~ '^[0-9]{4}$'::text))
+
+### home_charging_entries
+
+C.9.4.6: driver-entered home charging records (source manual); never measured by Tropos.
+
+Created in `0054_home_charging_log` · RLS: home_charging_entries_owner (ALL)
+
+| Column | Type | Null | Default | Description |
+|---|---|:-:|---|---|
+| `id` | text |  |  |  |
+| `user_id` | text |  |  |  |
+| `vehicle_id` | text | yes |  |  |
+| `started_at` | timestamp with time zone |  |  |  |
+| `ended_at` | timestamp with time zone | yes |  |  |
+| `energy_kwh` | numeric(8,3) |  |  |  |
+| `tariff_minor_per_kwh` | integer | yes |  |  |
+| `cost_minor` | bigint | yes |  |  |
+| `currency` | character(3) | yes |  |  |
+| `note` | text | yes |  |  |
+| `source` | text |  | `'manual'::text` |  |
+| `created_at` | timestamp with time zone |  | `now()` |  |
+| `updated_at` | timestamp with time zone |  | `now()` |  |
+
+**Keys:** FK FOREIGN KEY (user_id) REFERENCES users(id); FK FOREIGN KEY (vehicle_id) REFERENCES vehicles(id); PK PRIMARY KEY (id)
+
+**Checks:** (((ended_at IS NULL) OR (ended_at > started_at))); ((((tariff_minor_per_kwh IS NULL) AND (cost_minor IS NULL)) = (currency IS NULL))); (((cost_minor IS NULL) OR ((cost_minor >= 0) AND (cost_minor <= 10000000)))); (((currency IS NULL) OR (currency ~ '^[A-Z]{3}$'::text))); (((energy_kwh > (0)::numeric) AND (energy_kwh <= (300)::numeric))); ((id ~ '^hce_[A-Za-z0-9_-]+$'::text)); (((note IS NULL) OR (length(note) <= 280))); ((source = 'manual'::text)); (((tariff_minor_per_kwh IS NULL) OR ((tariff_minor_per_kwh >= 0) AND (tariff_minor_per_kwh <= 100000))))
 
 ### idempotency_keys
 

@@ -23,7 +23,7 @@ TOKEN=$(curl -s -X POST localhost:4000/v1/auth/dev-login -H "content-type: appli
 curl -s localhost:4000/v1/sites -H "authorization: Bearer $TOKEN" | jq '.[0] | {id, name}'
 ```
 
-**Operations:** 274.
+**Operations:** 278.
 
 ## System and identity (20)
 
@@ -120,7 +120,7 @@ curl -s localhost:4000/v1/sites -H "authorization: Bearer $TOKEN" | jq '.[0] | {
 | POST | `/v1/wallet/topups` | Top up via payment sandbox (idempotent) |  | 201 402 | [charging.ts](../../../services/core-api/src/modules/charging.ts) |
 | POST | `/v1/wallet/topups/checkout` | Start a hosted-checkout wallet top-up. Auth: bearer. Idempotent (idempotencyKey). Card details are entered on the provider's page; the wallet is credited ONLY by a signed capture webhook, never by the redirect back to the app. Poll /v1/payments/{id}/status. |  | 201 400 401 409 | [payments.ts](../../../services/core-api/src/modules/payments.ts) |
 
-## Charging, sites and vehicles (45)
+## Charging, sites and vehicles (49)
 
 | Method | Path | Purpose | Query | Responses | Implemented in |
 |---|---|---|---|---|---|
@@ -151,6 +151,10 @@ curl -s localhost:4000/v1/sites -H "authorization: Bearer $TOKEN" | jq '.[0] | {
 | GET | `/v1/me/charging/summary` | C.9.3: the caller's own charging summary over the last N LOCAL calendar months (default 12, max 24): sessions, energy (kWh), average energy and duration per session, sessions per month, spend per currency (session price before refunds; currencies never combined) and a monthly trend. Measured charger data only; no vehicle telematics (battery, efficiency, state of charge). C.9.4.6: a missing meter reading or price is never zero: sessionsWithEnergy, sessionsMissingEnergy and unpricedSessions are reported, energyKwh is null when no session has both readings, processed refunds are reported separately per currency (refundedMinor), simulatedSessions and provenance (measured, simulated or mixed) label sandbox data, and the current month is marked partial. Auth: bearer, own sessions only. | months?, timeZone? | 200 400 401 | [charging.ts](../../../services/core-api/src/modules/charging.ts) |
 | GET | `/v1/me/favourites` | The caller's favourite charging sites (private to them) |  | 200 | [driver.ts](../../../services/core-api/src/modules/driver.ts) |
 | POST | `/v1/me/favourites` | Add or remove a favourite ({siteId, favourite}); only sites the caller can see; at most 100 |  | 200 404 | [driver.ts](../../../services/core-api/src/modules/driver.ts) |
+| GET | `/v1/me/home-charging` | C.9.4.6: the caller's MANUAL home-charging log (latest 500 entries) with totals: energy, entries without a cost, and cost per currency (never combined). Everything is labelled source manual: entered by the driver, never measured by Tropos and never added to public-charging figures. Auth: bearer, own entries only (API and row-level security). |  | 200 401 | [home-charging.ts](../../../services/core-api/src/modules/home-charging.ts) |
+| POST | `/v1/me/home-charging` | C.9.4.6: record a manual home-charging entry. startedAt (not in the future), optional endedAt (after start, at most 72 h), energyKwh (0 < kWh <= 300), optional tariffMinorPerKwh and costMinor which need a currency (a currency alone is refused), optional vehicleId from the caller's own garage, optional note (280 characters). Audited. |  | 201 400 401 | [home-charging.ts](../../../services/core-api/src/modules/home-charging.ts) |
+| POST | `/v1/me/home-charging/{id}` | C.9.4.6: replace one of the caller's own entries (same rules as create). Another user's entry is 404 (no existence leak). |  | 200 400 401 404 | [home-charging.ts](../../../services/core-api/src/modules/home-charging.ts) |
+| POST | `/v1/me/home-charging/{id}/delete` | C.9.4.6: delete one of the caller's own entries (removed, not hidden). Another user's entry is 404. |  | 200 401 404 | [home-charging.ts](../../../services/core-api/src/modules/home-charging.ts) |
 | POST | `/v1/me/profile` | Update the caller's display name, phone and locale |  | 200 | [privacy.ts](../../../services/core-api/src/modules/privacy.ts) |
 | POST | `/v1/me/push-tokens` | Register a device push token (Expo). Delivery is in-app only until a push provider is configured |  | 201 | [driver.ts](../../../services/core-api/src/modules/driver.ts) |
 | POST | `/v1/me/push-tokens/revoke` | Stop push delivery to all of the caller's devices |  | 200 | [driver.ts](../../../services/core-api/src/modules/driver.ts) |

@@ -50,3 +50,26 @@ describe('chargingSummaryView', () => {
     expect(v.tiles.find((t) => t.label === 'SPENT')!.value).toBe('—');
   });
 });
+
+import { parseHomeChargingForm } from '../src/state/liveMapping';
+describe('parseHomeChargingForm (C.9.4.6)', () => {
+  const now = new Date('2026-12-10T12:00:00');
+  const f = { date: '2026-12-09', start: '22:00', end: '05:30', kwh: '18,5', cost: '', currency: 'XCD', note: '' };
+  it('an overnight entry ends the next morning; an empty cost stays unknown, not 0', () => {
+    const r = parseHomeChargingForm(f, now);
+    if (!('entry' in r)) throw new Error(r.error);
+    expect(r.entry.energyKwh).toBe(18.5);
+    expect(new Date(r.entry.endedAt!).getTime() - new Date(r.entry.startedAt).getTime()).toBe(7.5 * 3600_000);
+    expect(r.entry.costMinor).toBeNull();
+    expect(r.entry.currency).toBeNull();
+  });
+  it('refuses future starts, bad energy and a cost without currency', () => {
+    expect(parseHomeChargingForm({ ...f, date: '2026-12-11' }, now)).toHaveProperty('error');
+    expect(parseHomeChargingForm({ ...f, kwh: '0' }, now)).toHaveProperty('error');
+    expect(parseHomeChargingForm({ ...f, kwh: '' }, now)).toHaveProperty('error');
+    expect(parseHomeChargingForm({ ...f, cost: '12.40', currency: '' }, now)).toHaveProperty('error');
+    expect(parseHomeChargingForm({ ...f, date: '9/12/2026' }, now)).toHaveProperty('error');
+    const ok = parseHomeChargingForm({ ...f, cost: '12.40', currency: 'xcd' }, now);
+    expect(ok).toMatchObject({ entry: { costMinor: 1240, currency: 'XCD' } });
+  });
+});

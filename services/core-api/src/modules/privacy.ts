@@ -43,6 +43,7 @@ export async function exportBundle(q: Queryable, userId: string) {
     vehicleTelemetry: await one(`SELECT t.vehicle_id, t.observed_at, t.soc_pct, t.range_km, t.charging, t.lat, t.lng, t.provider FROM vehicle_telemetry t JOIN vehicles v ON v.id=t.vehicle_id WHERE v.owner_user_id=$1 ORDER BY t.observed_at DESC LIMIT 5000`),
     chargingSessions: await one('SELECT id, site_id, connector_no, vehicle_id, state, requested_at, started_at, ended_at, meter_start_wh, meter_stop_wh, gross_minor, net_minor, tax_minor, currency, payment_method FROM charging_sessions WHERE user_id=$1 ORDER BY requested_at'),
     payments: await one('SELECT id, session_id, amount_minor, currency, status, provider, receipt_number, created_at FROM payments WHERE user_id=$1 ORDER BY created_at'),
+    homeCharging: await one('SELECT id, vehicle_id, started_at, ended_at, energy_kwh, tariff_minor_per_kwh, cost_minor, currency, note, source, created_at, updated_at FROM home_charging_entries WHERE user_id=$1 ORDER BY started_at'),
     walletLedger: await one('SELECT kind, amount_minor, currency, session_id, payment_id, created_at FROM ledger_entries WHERE user_id=$1 ORDER BY created_at'),
     supportCases: await one('SELECT id, category, site_id, session_id, description, state, decision, decision_reason, created_at FROM support_cases WHERE reporter_user_id=$1 ORDER BY created_at'),
     notifications: await one('SELECT kind, title, body, created_at, read_at FROM notifications WHERE user_id=$1 ORDER BY created_at DESC LIMIT 1000'),
@@ -60,6 +61,7 @@ export async function eraseUser(q: Queryable, userId: string, at: string) {
   await run('vehicles', `UPDATE vehicles SET plate='ERASED-' || substr(md5(id),1,8), telematics='none' WHERE owner_user_id=$1`);
   await run('supportText', `UPDATE support_cases SET description='[erased at the customer''s request]' WHERE reporter_user_id=$1`);
   await run('caseText', `UPDATE case_events SET body='[erased]' WHERE actor_user_id=$1 AND body IS NOT NULL`);
+  await run('homeCharging', `DELETE FROM home_charging_entries WHERE user_id=$1`);
   await run('notifications', `DELETE FROM notifications WHERE user_id=$1`);
   await run('pushTokens', `DELETE FROM push_tokens WHERE user_id=$1`);
   await run('preferences', `DELETE FROM privacy_preferences WHERE user_id=$1`);

@@ -5,6 +5,7 @@ import { colors, fonts, radii } from '../theme';
 import { useApp } from '../state/AppState';
 import { LiveDeferred } from '../components/live';
 import { Card, LabelChip, ScreenHeader, SectionLabel, Toggle } from '../components/ui';
+import HomeChargingLog from '../components/HomeChargingLog';
 
 export default function HomeChargeScreen() {
   const {
@@ -19,6 +20,8 @@ export default function HomeChargeScreen() {
     homeCost,
     homeRate,
     currencyLabel,
+    live,
+    walletCurrencyCode,
   } = useApp();
   const insets = useSafeAreaInsets();
 
@@ -28,8 +31,10 @@ export default function HomeChargeScreen() {
       contentContainerStyle={[styles.content, { paddingTop: insets.top + 22, paddingBottom: insets.bottom + 100 }]}
       showsVerticalScrollIndicator={false}
     >
-      <LiveDeferred what="Home charging and solar scheduling" />
       <ScreenHeader title="Home charging" onBack={goAccount} />
+      {/* C.9.4.6: the live build offers a manual log; the connected-charger design below stays a labelled sample. */}
+      {live ? <View style={{ marginBottom: 22 }}><HomeChargingLog defaultCurrency={walletCurrencyCode} /></View> : null}
+      <LiveDeferred what="Connected home charger and solar scheduling" />
 
       <View style={styles.hero}>
         <View style={styles.heroTop}>

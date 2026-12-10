@@ -290,6 +290,25 @@ paths:
       summary: 'C.9.3: the caller''s own charging summary over the last N LOCAL calendar months (default 12, max 24): sessions, energy (kWh), average energy and duration per session, sessions per month, spend per currency (session price before refunds; currencies never combined) and a monthly trend. Measured charger data only; no vehicle telematics (battery, efficiency, state of charge). C.9.4.6: a missing meter reading or price is never zero: sessionsWithEnergy, sessionsMissingEnergy and unpricedSessions are reported, energyKwh is null when no session has both readings, processed refunds are reported separately per currency (refundedMinor), simulatedSessions and provenance (measured, simulated or mixed) label sandbox data, and the current month is marked partial. Auth: bearer, own sessions only.'
       parameters: [{ name: months, in: query, schema: { type: integer, minimum: 1, maximum: 24 } }, { name: timeZone, in: query, schema: { type: string } }]
       responses: { '200': { description: ok }, '400': { description: invalid months or zone }, '401': { description: sign in required } }
+  /v1/me/home-charging:
+    get:
+      summary: 'C.9.4.6: the caller''s MANUAL home-charging log (latest 500 entries) with totals: energy, entries without a cost, and cost per currency (never combined). Everything is labelled source manual: entered by the driver, never measured by Tropos and never added to public-charging figures. Auth: bearer, own entries only (API and row-level security).'
+      responses: { '200': { description: ok }, '401': { $ref: '#/components/responses/Error' } }
+    post:
+      summary: 'C.9.4.6: record a manual home-charging entry. startedAt (not in the future), optional endedAt (after start, at most 72 h), energyKwh (0 < kWh <= 300), optional tariffMinorPerKwh and costMinor which need a currency (a currency alone is refused), optional vehicleId from the caller''s own garage, optional note (280 characters). Audited.'
+      requestBody: { required: true, content: { application/json: { schema: { type: object, additionalProperties: false, required: [startedAt, energyKwh], properties: { vehicleId: { type: string, nullable: true }, startedAt: { type: string, format: date-time }, endedAt: { type: string, format: date-time, nullable: true }, energyKwh: { type: number }, tariffMinorPerKwh: { type: integer, nullable: true }, costMinor: { type: integer, nullable: true }, currency: { type: string, nullable: true }, note: { type: string, nullable: true } } } } } }
+      responses: { '201': { description: created }, '400': { $ref: '#/components/responses/Error' }, '401': { $ref: '#/components/responses/Error' } }
+  /v1/me/home-charging/{id}:
+    post:
+      summary: 'C.9.4.6: replace one of the caller''s own entries (same rules as create). Another user''s entry is 404 (no existence leak).'
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object } } } }
+      responses: { '200': { description: ok }, '400': { $ref: '#/components/responses/Error' }, '401': { $ref: '#/components/responses/Error' }, '404': { description: 'not found or not yours' } }
+  /v1/me/home-charging/{id}/delete:
+    post:
+      summary: 'C.9.4.6: delete one of the caller''s own entries (removed, not hidden). Another user''s entry is 404.'
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses: { '200': { description: deleted }, '401': { $ref: '#/components/responses/Error' }, '404': { description: 'not found or not yours' } }
   /v1/sessions/{id}:
     get:
       summary: 'Session with live meter data (DataPoint), price and payment status when completed, and its context (siteName, chargerOcppId, connectorStandard, connectorPowerKw, vehicleLabel, territory, timeZone, tariff, paymentMethod, stopRequestedAt). Auth: the driver, or sessions.read on the operator.'
