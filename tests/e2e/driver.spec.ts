@@ -164,13 +164,13 @@ test('live build: analytics sample figures are tagged SAMPLE, never MEASURED or 
   await page.getByText('Driving and charging analytics', { exact: true }).click();
   await expect(page.getByText('NOT AVAILABLE IN THE BETA', { exact: true })).toBeVisible();
   await expect(page.getByText('SAMPLE', { exact: true }).first()).toBeVisible();
-  // C.9.3: the only MEASURED tag allowed is the server-computed charging summary panel; the sample grid never carries one.
-  const measuredPanel = page.getByLabel('Your charging, last 12 months, measured');
-  const measured = page.getByText('MEASURED', { exact: true });
-  const panelCount = await measuredPanel.count();
-  expect(panelCount).toBeLessThanOrEqual(1);
-  await expect(measured).toHaveCount(panelCount);
-  if (panelCount) await expect(measuredPanel.getByText('MEASURED', { exact: true })).toHaveCount(1);
+  // C.9.3 / C.9.4.6: the only provenance tag allowed outside SAMPLE is on the server-computed charging summary panel,
+  // and it follows the server's provenance: the seeded sandbox sessions are SIMULATED, so nothing reads MEASURED.
+  const panel = page.locator('[aria-label^="Your charging, last 12 months"]');
+  await expect(panel).toHaveCount(1);
+  await expect(panel.getByText('SIMULATED', { exact: true })).toHaveCount(1);
+  await expect(page.getByText('MEASURED', { exact: true })).toHaveCount(0);
+  await expect(panel.getByText(/sandbox charging network/)).toBeVisible();
   await expect(page.getByText('ESTIMATED', { exact: true })).toHaveCount(0);
 });
 

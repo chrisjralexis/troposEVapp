@@ -282,34 +282,72 @@ export function registerCharging(app: Hono<Env>, deps: Deps, svc: ChargingServic
     const [cy, cm] = localMonthOf(now, tz).split('-').map(Number) as [number, number];
     const monthsList = Array.from({ length: months }, (_, i) => { const k = cy * 12 + (cm - 1) - (months - 1 - i); return `${Math.floor(k / 12)}-${String((k % 12) + 1).padStart(2, '0')}`; });
     const from = localPeriod(monthsList[0]!, tz)!.from;
+    // C.9.4.6: missing meter readings and missing prices stay NULL (never coerced to 0). A session without both meter
+    // readings counts as a session but contributes no energy and is excluded from the per-session average; a session
+    // without a price or currency is counted as unpriced, never as zero spend. Processed refunds are reported
+    // separately, in the payment's own currency. Simulated sessions are counted so the app can label them.
     const rows = (await deps.db.tx(ctxFor(p), (q) => q.query<Row>(
-      `SELECT s.started_at, s.ended_at, s.currency, coalesce(s.meter_stop_wh - s.meter_start_wh, 0)::bigint AS wh, coalesce(s.gross_minor, 0)::bigint AS gross
+      `SELECT s.started_at, s.ended_at, s.currency, s.simulated,
+              CASE WHEN s.meter_stop_wh IS NOT NULL AND s.meter_start_wh IS NOT NULL THEN (s.meter_stop_wh - s.meter_start_wh)::bigint END AS wh,
+              s.gross_minor::bigint AS gross,
+              (SELECT json_agg(json_build_object('currency', py.currency, 'minor', rf.amount_minor))
+                 FROM payments py JOIN refunds rf ON rf.payment_id = py.id
+                WHERE py.session_id = s.id AND rf.state = 'processed') AS refunds
        FROM charging_sessions s WHERE s.user_id=$1 AND s.state='completed' AND s.ended_at >= $2 AND s.ended_at <= $3 ORDER BY s.ended_at`,
       [p.userId, from, now.toISOString()]))).rows;
     const monthOf = (d: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit' }).format(d).slice(0, 7);
-    const monthly = new Map(monthsList.map((m) => [m, { month: m, sessions: 0, energyKwh: 0, spend: new Map<string, number>() }]));
-    const spend = new Map<string, { sessions: number; grossMinor: number }>();
-    let sessions = 0, wh = 0, minutes = 0, timed = 0;
+    const currentMonth = monthsList[monthsList.length - 1]!;
+    const monthly = new Map(monthsList.map((m) => [m, { month: m, sessions: 0, wh: 0, measured: 0, spend: new Map<string, number>() }]));
+    const spend = new Map<string, { sessions: number; pricedSessions: number; grossMinor: number; refundedMinor: number }>();
+    const refundsOther = new Map<string, number>();
+    let sessions = 0, wh = 0, measured = 0, minutes = 0, timed = 0, simulated = 0, unpriced = 0;
     for (const r of rows) {
       const end = new Date(r.ended_at as string), start = r.started_at ? new Date(r.started_at as string) : null;
-      const e = num(r.wh), cur = (r.currency as string) ?? 'unknown';
-      sessions++; wh += e;
+      const hasWh = r.wh !== null && r.wh !== undefined;
+      const e = hasWh ? num(r.wh) : 0;
+      const cur = (r.currency as string | null) ?? null;
+      const hasPrice = cur !== null && r.gross !== null && r.gross !== undefined;
+      sessions++;
+      if (r.simulated) simulated++;
+      if (hasWh) { wh += e; measured++; }
       if (start && end > start) { minutes += (end.getTime() - start.getTime()) / 60_000; timed++; }
-      const s = spend.get(cur) ?? { sessions: 0, grossMinor: 0 }; s.sessions++; s.grossMinor += num(r.gross); spend.set(cur, s);
+      if (hasPrice) {
+        const s = spend.get(cur!) ?? { sessions: 0, pricedSessions: 0, grossMinor: 0, refundedMinor: 0 };
+        s.sessions++; s.pricedSessions++; s.grossMinor += num(r.gross); spend.set(cur!, s);
+      } else unpriced++;
+      for (const rf of ((r.refunds as { currency: string; minor: number | string }[] | null) ?? [])) {
+        const s = spend.get(rf.currency);
+        if (s) s.refundedMinor += num(rf.minor); else refundsOther.set(rf.currency, (refundsOther.get(rf.currency) ?? 0) + num(rf.minor));
+      }
       const m = monthly.get(monthOf(end));
-      if (m) { m.sessions++; m.energyKwh += e / 1000; m.spend.set(cur, (m.spend.get(cur) ?? 0) + num(r.gross)); }
+      if (m) {
+        m.sessions++;
+        if (hasWh) { m.wh += e; m.measured++; }
+        if (hasPrice) m.spend.set(cur!, (m.spend.get(cur!) ?? 0) + num(r.gross));
+      }
     }
+    for (const [currency, minor] of refundsOther) spend.set(currency, { sessions: 0, pricedSessions: 0, grossMinor: 0, refundedMinor: minor });
     const r3 = (x: number) => Math.round(x * 1000) / 1000;
     return c.json({
-      period: { from, to: now.toISOString(), months, timeZone: tz },
+      period: { from, to: now.toISOString(), months, timeZone: tz, currentMonthPartial: true },
       sessions,
-      energyKwh: r3(wh / 1000),
-      averageKwhPerSession: sessions ? r3(wh / 1000 / sessions) : null,
+      sessionsWithEnergy: measured,
+      sessionsMissingEnergy: sessions - measured,
+      unpricedSessions: unpriced,
+      simulatedSessions: simulated,
+      provenance: sessions === 0 ? null : simulated === 0 ? 'measured' : simulated === sessions ? 'simulated' : 'mixed',
+      energyKwh: measured ? r3(wh / 1000) : null,
+      averageKwhPerSession: measured ? r3(wh / 1000 / measured) : null,
       averageDurationMinutes: timed ? Math.round(minutes / timed) : null,
       sessionsPerMonth: r3(sessions / monthsList.length),
       spendByCurrency: [...spend.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([currency, v]) => ({ currency, ...v })),
-      monthly: [...monthly.values()].map((m) => ({ month: m.month, sessions: m.sessions, energyKwh: r3(m.energyKwh), spendByCurrency: [...m.spend.entries()].map(([currency, grossMinor]) => ({ currency, grossMinor })) })),
-      basis: 'Measured: your completed charging sessions (charger meter readings and session prices). Not from your car: no battery, efficiency or state-of-charge figures. Spend is the session price before refunds; currencies are never combined.',
+      monthly: [...monthly.values()].map((m) => ({
+        month: m.month, partial: m.month === currentMonth, sessions: m.sessions,
+        energyKwh: m.measured ? r3(m.wh / 1000) : m.sessions ? null : 0,
+        sessionsMissingEnergy: m.sessions - m.measured,
+        spendByCurrency: [...m.spend.entries()].map(([currency, grossMinor]) => ({ currency, grossMinor })),
+      })),
+      basis: 'Your completed charging sessions: energy from the charger\'s meter readings and the session price. Not from your car: no battery, efficiency or state-of-charge figures. Sessions without both meter readings are counted but add no energy; sessions without a price are counted as unpriced, not as zero. Spend is the session price before refunds; processed refunds are shown separately. Currencies are never combined. The current month is still in progress.',
     });
   });
   app.get('/v1/sessions/:id', async (c) => {

@@ -157,21 +157,38 @@ export function vehicleView(s: Spending | null, vehicleId: string): { kwh: numbe
 // ── C.9.3: measured charging summary (GET /v1/me/charging/summary) → Driver display. ──
 import type { ChargingSummary } from '@tropos/api-client';
 export type SummaryTile = { label: string; value: string; note: string };
-export type SummaryView = { tiles: SummaryTile[]; bars: { label: string; kwh: number; height: number; current: boolean }[]; basis: string };
+/** C.9.4.6: tag follows the server's provenance; sandbox sessions are never shown as MEASURED. */
+export type SummaryTag = 'MEASURED' | 'SIMULATED' | 'MIXED';
+export type SummaryView = { tag: SummaryTag | null; tiles: SummaryTile[]; bars: { label: string; kwh: number | null; height: number; current: boolean; partial: boolean }[]; quality: string[]; basis: string };
+
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 /** Unknown is "—", never 0 (ADR-0008); currencies are listed separately, never added together. */
 export function chargingSummaryView(s: ChargingSummary | null, barMaxPx = 84, lastMonths = 6): SummaryView {
   const dash = '—';
-  if (!s) return { tiles: [{ label: 'SESSIONS', value: dash, note: 'Could not load your charging records' }], bars: [], basis: '' };
-  const spend = s.spendByCurrency.length ? s.spendByCurrency.map((c) => `${c.currency} ${(c.grossMinor / 100).toFixed(2)}`).join(' · ') : '0.00';
+  if (!s) return { tag: null, tiles: [{ label: 'SESSIONS', value: dash, note: 'Could not load your charging records' }], bars: [], quality: [], basis: '' };
+  const money = (minor: number) => (minor / 100).toFixed(2);
+  const spend = s.spendByCurrency.filter((c) => c.pricedSessions > 0);
+  const refunds = s.spendByCurrency.filter((c) => c.refundedMinor > 0);
   const tiles: SummaryTile[] = [
     { label: 'SESSIONS', value: String(s.sessions), note: `${s.sessionsPerMonth.toFixed(1)} per month on average` },
-    { label: 'ENERGY DELIVERED', value: `${s.energyKwh.toFixed(0)} kWh`, note: s.averageKwhPerSession == null ? 'No completed sessions yet' : `${s.averageKwhPerSession.toFixed(1)} kWh per session` },
+    { label: 'ENERGY DELIVERED', value: s.energyKwh == null ? dash : `${s.energyKwh.toFixed(0)} kWh`,
+      note: s.averageKwhPerSession == null ? (s.sessions ? 'No meter readings recorded yet' : 'No completed sessions yet') : `${s.averageKwhPerSession.toFixed(1)} kWh per metered session` },
     { label: 'AVERAGE SESSION', value: s.averageDurationMinutes == null ? dash : `${s.averageDurationMinutes} min`, note: 'Plugged-in time, start to stop' },
-    { label: 'SPENT', value: spend, note: 'Session prices before refunds, by currency' },
+    { label: 'SPENT', value: spend.length ? spend.map((c) => `${c.currency} ${money(c.grossMinor)}`).join(' · ') : (s.sessions ? dash : '0.00'),
+      note: refunds.length ? `Before refunds. Refunded: ${refunds.map((c) => `${c.currency} ${money(c.refundedMinor)}`).join(' · ')}` : 'Session prices before refunds, by currency' },
   ];
   const recent = s.monthly.slice(-lastMonths);
-  const max = Math.max(0, ...recent.map((m) => m.energyKwh));
-  const bars = recent.map((m, i) => ({ label: MONTHS[Number(m.month.slice(5, 7)) - 1] ?? m.month, kwh: m.energyKwh, height: max > 0 ? Math.max(3, Math.round((m.energyKwh / max) * barMaxPx)) : 3, current: i === recent.length - 1 }));
-  return { tiles, bars, basis: s.basis };
+  const max = Math.max(0, ...recent.map((m) => m.energyKwh ?? 0));
+  const bars = recent.map((m, i) => ({
+    label: MONTHS[Number(m.month.slice(5, 7)) - 1] ?? m.month, kwh: m.energyKwh,
+    height: m.energyKwh != null && max > 0 ? Math.max(3, Math.round((m.energyKwh / max) * barMaxPx)) : m.energyKwh == null ? 0 : 3,
+    current: i === recent.length - 1, partial: !!m.partial,
+  }));
+  const quality: string[] = [];
+  if (s.simulatedSessions > 0) quality.push(s.simulatedSessions === s.sessions ? 'All of these sessions ran on the sandbox charging network (simulated).' : `${s.simulatedSessions} of ${s.sessions} sessions ran on the sandbox charging network (simulated).`);
+  if (s.sessionsMissingEnergy > 0) quality.push(`${s.sessionsMissingEnergy} session${s.sessionsMissingEnergy === 1 ? '' : 's'} had no meter reading; counted, but no energy added.`);
+  if (s.unpricedSessions > 0) quality.push(`${s.unpricedSessions} session${s.unpricedSessions === 1 ? '' : 's'} had no recorded price; not counted as spend.`);
+  if (bars.some((b) => b.partial)) quality.push('This month is still in progress.');
+  const tag: SummaryTag | null = s.provenance === 'measured' ? 'MEASURED' : s.provenance === 'simulated' ? 'SIMULATED' : s.provenance === 'mixed' ? 'MIXED' : null;
+  return { tag, tiles, bars, quality, basis: s.basis };
 }

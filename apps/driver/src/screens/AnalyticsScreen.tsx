@@ -9,7 +9,8 @@ import { chargingSummaryView } from '../state/liveMapping';
 
 export default function AnalyticsScreen() {
   const { goEv, analytics, energyBars, splitRows, live, chargingSummary, chargingSummaryUnavailable } = useApp();
-  // C.9.3: in the live build, the driver's own MEASURED charging records (charger meter readings and session prices).
+  // C.9.3 / C.9.4.6: in the live build, the driver's own charging records (charger meter readings and session prices),
+  // tagged by the server's provenance: sandbox sessions read SIMULATED, never MEASURED.
   const summary = live && (chargingSummary || chargingSummaryUnavailable) ? chargingSummaryView(chargingSummary) : null;
   // C.3 DRV-02: the live build has no per-driver analytics yet, so these are the design's sample figures. They must
   // never carry a MEASURED or ESTIMATED tag there: every tile reads SAMPLE (data honesty, ADR-0008).
@@ -26,10 +27,14 @@ export default function AnalyticsScreen() {
       <ScreenHeader title={live ? "Charging analytics" : "September"} onBack={goEv} />
 
       {summary ? (
-        <View style={styles.panel} accessibilityLabel="Your charging, last 12 months, measured">
+        <View style={styles.panel} accessibilityLabel={`Your charging, last 12 months${summary.tag ? `, ${summary.tag.toLowerCase()}` : ''}`}>
           <View style={styles.metricHead}>
             <Text style={styles.panelTitle}>Your charging · last 12 months</Text>
-            <View style={[styles.tag, styles.tagMeasured]}><Text style={[styles.tagTextSmall, styles.tagTextMeasured]}>MEASURED</Text></View>
+            {summary.tag ? (
+              <View style={[styles.tag, summary.tag === 'MEASURED' ? styles.tagMeasured : styles.tagEstimated]}>
+                <Text style={[styles.tagTextSmall, summary.tag === 'MEASURED' ? styles.tagTextMeasured : styles.tagTextEstimated]}>{summary.tag}</Text>
+              </View>
+            ) : null}
           </View>
           <View style={[styles.grid, { marginTop: 12 }]}>
             {summary.tiles.map((t) => (
@@ -41,15 +46,16 @@ export default function AnalyticsScreen() {
             ))}
           </View>
           {summary.bars.length ? (
-            <View style={styles.chart} accessibilityLabel={`Energy by month: ${summary.bars.map((b) => `${b.label} ${b.kwh.toFixed(0)} kWh`).join(', ')}`}>
+            <View style={styles.chart} accessibilityLabel={`Energy by month: ${summary.bars.map((b) => `${b.label} ${b.kwh == null ? 'unknown' : `${b.kwh.toFixed(0)} kWh`}${b.partial ? ' (so far)' : ''}`).join(', ')}`}>
               {summary.bars.map((b) => (
                 <View key={b.label} style={styles.barColumn}>
-                  <View style={[styles.bar, { height: b.height, backgroundColor: b.current ? colors.teal : '#9FBFBB' }]} />
-                  <Text style={styles.barLabel}>{b.label}</Text>
+                  {b.kwh == null ? <Text style={styles.barLabel}>—</Text> : <View style={[styles.bar, { height: b.height, backgroundColor: b.current ? colors.teal : '#9FBFBB' }]} />}
+                  <Text style={styles.barLabel}>{b.partial ? `${b.label}*` : b.label}</Text>
                 </View>
               ))}
             </View>
           ) : null}
+          {summary.quality.map((q) => <Text key={q} style={styles.panelNote}>{q}</Text>)}
           {summary.basis ? <Text style={styles.panelNote}>{summary.basis}</Text> : null}
         </View>
       ) : null}

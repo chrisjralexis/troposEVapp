@@ -70,10 +70,14 @@ export type SessionView = SessionDto & {
 };
 /** C.9.3: GET /v1/me/charging/summary — measured charger data for the caller's own completed sessions. */
 export type ChargingSummary = {
-  period: { from: string; to: string; months: number; timeZone: string };
-  sessions: number; energyKwh: number; averageKwhPerSession: number | null; averageDurationMinutes: number | null; sessionsPerMonth: number;
-  spendByCurrency: { currency: string; sessions: number; grossMinor: number }[];
-  monthly: { month: string; sessions: number; energyKwh: number; spendByCurrency: { currency: string; grossMinor: number }[] }[];
+  period: { from: string; to: string; months: number; timeZone: string; currentMonthPartial?: boolean };
+  sessions: number;
+  /** C.9.4.6: sessions with both meter readings; the rest are counted but add no energy. */
+  sessionsWithEnergy: number; sessionsMissingEnergy: number; unpricedSessions: number; simulatedSessions: number;
+  provenance: 'measured' | 'simulated' | 'mixed' | null;
+  energyKwh: number | null; averageKwhPerSession: number | null; averageDurationMinutes: number | null; sessionsPerMonth: number;
+  spendByCurrency: { currency: string; sessions: number; pricedSessions: number; grossMinor: number; refundedMinor: number }[];
+  monthly: { month: string; partial: boolean; sessions: number; energyKwh: number | null; sessionsMissingEnergy: number; spendByCurrency: { currency: string; grossMinor: number }[] }[];
   basis: string;
 };
 export type SpendingBucket = { sessions: number; energyKwh: number; grossMinor: number; capturedMinor: number; refundedMinor: number; unpaidMinor: number; unpaidSessions: number };
