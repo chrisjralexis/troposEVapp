@@ -143,8 +143,9 @@ export async function loadLive(role: Role, tenantId: string | null = null, opts:
     const [ready, costs, costsMtd, sessions] = await Promise.all([c.fleetReadiness(), c.fleetCosts(), c.fleetCosts({ from: monthStart }), c.request('GET', '/v1/sessions?scope=tenant&limit=500')]);
     Object.assign(d, { ready: ready.data, costs, costsMtd, sessions: sessions.data });
     d.drivers = (await settle('drivers', c.request('GET', '/v1/fleet/drivers')))?.data ?? null;
-    const [schedule, depots, matrix] = await Promise.all([settle('schedule', c.request('GET', '/v1/fleet/schedule')), settle('depots', c.request('GET', '/v1/fleet/depots')), settle('matrix', c.request('GET', '/v1/access/matrix'))]);
-    Object.assign(d, { schedule, depots: depots?.data ?? null, matrix });
+    const [schedule, depots, matrix, plans] = await Promise.all([settle('schedule', c.request('GET', '/v1/fleet/schedule')), settle('depots', c.request('GET', '/v1/fleet/depots')), settle('matrix', c.request('GET', '/v1/access/matrix')),
+      settle('plans', c.request('GET', '/v1/fleet/plans'))]);
+    Object.assign(d, { schedule, depots: depots?.data ?? null, matrix, plans: plans?.data ?? null });
   }
   if (role === 'orgrole') {
     const [deps, users, sites, invites, report] = await Promise.all([c.departments(), c.users(), c.sites(), settle('invitations', c.request('GET', '/v1/invitations')), settle('report', c.operatorReport({ from: monthStart }))]);
@@ -683,13 +684,26 @@ export function applyLive(out: any, live: Live, h: Helpers): any {
         textColor: r.start || bg === '#E4E2DD' ? fg : bg,
         label: r.status === 'NO DATA' ? 'NO DATA — no battery reading' : r.status === 'READY' ? 'Ready' : `${r.socPct} → ${r.requiredSocPct}% · ${r.status}${r.accepted ? ' · accepted' : ''}` };
     });
-    o.optLabel = 'Accept advisory plan';
+    // C.9.4.5 (B21): save the schedule as a versioned advisory plan that a person accepts or rejects.
+    o.optLabel = 'Save as advisory plan';
     o.optBg = '#101116'; o.optFg = '#fff'; o.optBorder = '#101116';
     o.toggleOptimise = async () => {
-      const ids = (d.schedule.data as any[]).filter((r) => r.start).map((r) => r.vehicleId);
-      if (!ids.length) { h.toast('No vehicle has a plan to accept.', 'info'); return; }
-      try { await h.client.request('POST', '/v1/fleet/schedule/accept', { vehicleIds: ids }); h.toast(`Advisory plan recorded for ${ids.length} vehicle(s). Drivers or depot staff start charging; Tropos does not control chargers.`); h.reload(); } catch (e) { fail(e); }
+      if (!(d.schedule.data as any[]).length) { h.toast('No vehicle has a departure set. Set departures on Vehicle readiness first.', 'info'); return; }
+      try { const pl = await h.client.request<any>('POST', '/v1/fleet/plans', {}); h.toast(`Saved "${pl.title}" (version ${pl.version}) for ${pl.items.length} vehicle(s). It is a proposal until someone accepts it; Tropos does not control chargers.`); h.reload(); } catch (e) { fail(e); }
     };
+    if (d.plans) {
+      const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—');
+      const pill: Record<string, [string, string]> = { proposed: ['#FDF6E7', '#7A4E06'], accepted: ['#E6F4F0', '#0A6E55'], rejected: ['#FBEAE8', '#9B2C22'] };
+      o.fleetPlans = (d.plans as any[]).map((pl) => ({
+        id: pl.id, title: pl.title, version: `v${pl.version}`, status: String(pl.status).toUpperCase(), statusBg: (pill[pl.status] ?? ['#F2F0EB', '#54576A'])[0], statusFg: (pill[pl.status] ?? ['#F2F0EB', '#54576A'])[1],
+        meta: `${pl.vehicles} vehicle(s) · saved ${when(pl.createdAt)} by ${pl.createdBy?.name ?? 'unknown'}${pl.decidedBy ? ` · ${pl.status} ${when(pl.decidedAt)} by ${pl.decidedBy.name ?? 'unknown'}` : ''}${pl.decisionNote ? ` · “${pl.decisionNote}”` : ''}`,
+        canDecide: pl.status === 'proposed', canRevise: pl.status === 'proposed' || pl.status === 'accepted',
+        accept: async () => { try { await h.client.request('POST', `/v1/fleet/plans/${pl.id}/decision`, { decision: 'accepted' }); h.toast('Plan accepted. Advisory only: drivers or depot staff start charging.'); h.reload(); } catch (e) { fail(e); } },
+        reject: async () => { try { await h.client.request('POST', `/v1/fleet/plans/${pl.id}/decision`, { decision: 'rejected' }); h.toast('Plan rejected. It stays in the history.'); h.reload(); } catch (e) { fail(e); } },
+        revise: async () => { try { const n = await h.client.request<any>('POST', `/v1/fleet/plans/${pl.id}/revise`, {}); h.toast(`Saved version ${n.version} from the current schedule; version ${pl.version} is kept in the history.`); h.reload(); } catch (e) { fail(e); } },
+      }));
+      o.fleetPlansNote = 'Saved plans are advisory records: who proposed, who decided and when. Accepting a plan does not start, schedule or limit any charger.';
+    }
     o.manLabel = 'Charging is started manually';
     o.manBg = '#fff'; o.manFg = '#14151A'; o.manBorder = '#D8D5CF';
     o.toggleManual = () => h.toast('Automatic charger control is disabled in this build. Use the plan as guidance at the depot.', 'info');

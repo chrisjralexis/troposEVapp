@@ -59,18 +59,22 @@ export function registerPlanning(app: Hono<Env>, deps: Deps) {
   const fleetTenant = (p: { memberships: { tenantId: string; role: string }[] }) => p.memberships.find((m) => m.role === 'fleet_manager' || m.role === 'org_admin' || m.role === 'platform_admin')?.tenantId ?? null;
 
   // ── Fleet charging schedule (advisory) ──
-  app.get('/v1/fleet/schedule', async (c) => {
-    const p = requireAuth(c);
-    if (!hasPerm(p, 'fleet.schedule') && !hasPerm(p, 'vehicles.read')) throw new ApiError('forbidden', 'fleet.schedule required');
+  type ScheduleRow = { vehicleId: string; plate: string; model: string; depot: string | null; departureAt: string | null; requiredSocPct: number | null; socPct: number | null;
+    freshness: string; chargerKw: number; kwSource: string; accepted: boolean; status: string; reason: string; start: string | null; end: string | null; kwhNeeded: number | null;
+    batteryKwh: number; driverUserId: string | null };
+  const METHODOLOGY = `kWh needed = (required − current SoC) × battery; hours = kWh ÷ ${CHARGE_EFF} ÷ charger kW; latest start = departure − hours − 30 min; prefer a window outside the evening peak. Calculated; a person starts charging.`;
+  /** The advisory schedule for the caller's fleet, calculated now. Shared by the schedule view and saved plans. */
+  async function computeSchedule(p: Parameters<typeof loadFleet>[1]): Promise<ScheduleRow[]> {
     const now = deps.now();
     const fleet = await loadFleet(deps, p);
     const depots = (await deps.db.tx(ctxFor(p, 'vehicles.read'), (q) => q.query<Row>(`SELECT d.*, (SELECT max(k.power_kw) FROM chargers ch JOIN connectors k ON k.charger_id=ch.id WHERE ch.site_id=d.site_id) AS max_kw FROM depots d`))).rows;
     const accepted = (await deps.db.tx(ctxFor(p, 'vehicles.read'), (q) => q.query<Row>(`SELECT DISTINCT ON (vehicle_id) * FROM charging_plans WHERE window_end > $1 ORDER BY vehicle_id, created_at DESC`, [now.toISOString()]))).rows;
-    const rows = fleet.filter((v) => v.assignment?.departureAt).map((v) => {
+    return fleet.filter((v) => v.assignment?.departureAt).map((v) => {
       const dep = depots.find((d) => d.name === v.depot);
       const kw = dep?.max_kw != null ? Math.min(num(dep.max_kw), v.inlet === 'Type 2' ? 22 : num(dep.max_kw)) : DEFAULT_KW;
       const base = { vehicleId: v.id, plate: v.plate, model: v.model, depot: v.depot, departureAt: v.assignment!.departureAt, requiredSocPct: v.assignment!.requiredSocPct, socPct: v.soc.value, freshness: v.freshness,
-        chargerKw: kw, kwSource: dep?.max_kw != null ? 'depot charger (reported)' : `assumed ${DEFAULT_KW} kW — depot charger power not recorded`, accepted: accepted.some((a) => a.vehicle_id === v.id) };
+        chargerKw: kw, kwSource: dep?.max_kw != null ? 'depot charger (reported)' : `assumed ${DEFAULT_KW} kW — depot charger power not recorded`, accepted: accepted.some((a) => a.vehicle_id === v.id),
+        batteryKwh: v.batteryKwh, driverUserId: (v.assignment as { userId?: string | null } | null)?.userId ?? null };
       if (v.soc.value == null || v.assignment!.requiredSocPct == null) return { ...base, status: 'NO DATA', reason: v.soc.value == null ? 'No battery reading — cannot plan without telemetry (never guessed).' : 'No required charge set.', start: null, end: null, kwhNeeded: null };
       const kwhNeeded = Math.max(0, ((v.assignment!.requiredSocPct - v.soc.value) / 100) * v.batteryKwh);
       if (kwhNeeded === 0) return { ...base, status: 'READY', reason: 'Already at or above the required charge.', start: null, end: null, kwhNeeded: 0 };
@@ -78,8 +82,13 @@ export function registerPlanning(app: Hono<Env>, deps: Deps) {
       return { ...base, kwhNeeded: Math.round(kwhNeeded * 10) / 10, start: plan.start.toISOString(), end: plan.end.toISOString(),
         status: !plan.fits ? 'WILL MISS' : v.freshness === 'stale' ? 'PLAN ON STALE DATA' : plan.avoidsPeak ? 'OFF-PEAK' : 'PEAK REQUIRED',
         reason: !plan.fits ? 'Not enough time at this charging power to reach the required charge.' : plan.avoidsPeak ? `Avoids the ${PEAK.from}:00–${PEAK.to}:00 evening peak.` : 'Must overlap the evening peak to meet the departure.' };
-    });
-    return c.json({ mode: 'advisory', controlEnabled: false, generatedAt: now.toISOString(), peakWindowLocal: `${PEAK.from}:00–${PEAK.to}:00`, methodology: `kWh needed = (required − current SoC) × battery; hours = kWh ÷ ${CHARGE_EFF} ÷ charger kW; latest start = departure − hours − 30 min; prefer a window outside the evening peak. Calculated; a person starts charging.`, data: rows });
+    }) as ScheduleRow[];
+  }
+  app.get('/v1/fleet/schedule', async (c) => {
+    const p = requireAuth(c);
+    if (!hasPerm(p, 'fleet.schedule') && !hasPerm(p, 'vehicles.read')) throw new ApiError('forbidden', 'fleet.schedule required');
+    const rows = (await computeSchedule(p)).map(({ batteryKwh: _b, driverUserId: _d, ...r }) => r);
+    return c.json({ mode: 'advisory', controlEnabled: false, generatedAt: deps.now().toISOString(), peakWindowLocal: `${PEAK.from}:00–${PEAK.to}:00`, methodology: METHODOLOGY, data: rows });
   });
 
   const Accept = z.object({ vehicleIds: z.array(z.string().regex(/^veh_[a-z0-9_]+$/)).min(1).max(200) });
@@ -87,10 +96,7 @@ export function registerPlanning(app: Hono<Env>, deps: Deps) {
     const p = requireAuth(c);
     if (!hasPerm(p, 'fleet.schedule')) throw new ApiError('forbidden', 'fleet.schedule required');
     const req = await body(c, Accept);
-    const r = await (async () => {
-      const sched = await app.request('/v1/fleet/schedule', { headers: { authorization: c.req.header('authorization') ?? '', ...(c.req.header('x-tropos-tenant') ? { 'x-tropos-tenant': c.req.header('x-tropos-tenant')! } : {}) } });
-      return ((await sched.json()) as { data: { vehicleId: string; start: string | null; end: string | null; chargerKw: number; kwhNeeded: number | null; status: string; reason: string }[] }).data;
-    })();
+    const r = await computeSchedule(p);
     const plans = r.filter((x) => req.vehicleIds.includes(x.vehicleId) && x.start && x.end);
     if (!plans.length) throw new ApiError('unprocessable', 'none of these vehicles has a plan to accept');
     const t = fleetTenant(p);
@@ -104,6 +110,147 @@ export function registerPlanning(app: Hono<Env>, deps: Deps) {
       await audit(q, c, { tenantId: t, action: 'fleet.schedule.accepted', category: 'config', detail: { vehicles: plans.map((x) => x.vehicleId) } });
     });
     return c.json({ accepted: plans.length, note: 'Advisory plan recorded. Charging is started by drivers or depot staff; Tropos does not control chargers automatically.' }, 201);
+  });
+
+  // ── C.9.4.5 (B21): saved, versioned ADVISORY fleet plans ──
+  // A plan is a snapshot a person accepts or rejects. It never controls a charger (controls_chargers is fixed false in
+  // the schema, and no code reads a plan to send charger commands).
+  const PlanCreate = z.object({
+    title: z.string().trim().min(1).max(120).optional(),
+    vehicleIds: z.array(z.string().regex(/^veh_[A-Za-z0-9_]+$/)).min(1).max(200).optional(),
+    priorities: z.record(z.string().regex(/^veh_[A-Za-z0-9_]+$/), z.number().int().min(1).max(5)).optional(),
+    note: z.string().max(1000).optional(),
+  }).strict();
+  const Decision = z.object({ decision: z.enum(['accepted', 'rejected']), note: z.string().max(1000).optional() }).strict();
+  const planDto = (r: Row, items?: Row[]) => ({
+    id: r.id as string, planGroupId: r.plan_group_id as string, version: num(r.version), previousPlanId: (r.previous_plan_id as string | null) ?? null,
+    title: r.title as string, status: r.status as string, note: (r.note as string | null) ?? null,
+    methodology: r.methodology as string, peakWindowLocal: r.peak_window_local as string, generatedAt: iso(r.generated_at),
+    createdBy: { id: r.created_by as string, name: (r.created_by_name as string | null) ?? null }, createdAt: iso(r.created_at),
+    decidedBy: r.decided_by ? { id: r.decided_by as string, name: (r.decided_by_name as string | null) ?? null } : null, decidedAt: iso(r.decided_at), decisionNote: (r.decision_note as string | null) ?? null,
+    mode: 'advisory' as const, controlsChargers: false as const,
+    ...(items ? { items: items.map((i) => ({
+      vehicleId: i.vehicle_id as string, vehicle: i.vehicle_label as string, driverUserId: (i.driver_user_id as string | null) ?? null, depot: (i.depot as string | null) ?? null,
+      departureAt: iso(i.departure_at), requiredSocPct: i.required_soc_pct == null ? null : Number(i.required_soc_pct), socPct: i.soc_pct == null ? null : Number(i.soc_pct),
+      socFreshness: (i.soc_freshness as string | null) ?? null, batteryKwh: i.battery_kwh == null ? null : Number(i.battery_kwh),
+      energyNeededKwh: i.energy_needed_kwh == null ? null : Number(i.energy_needed_kwh), chargerKw: Number(i.charger_kw), kwSource: i.kw_source as string,
+      windowStart: iso(i.window_start), windowEnd: iso(i.window_end), advisoryStatus: i.advisory_status as string, reason: i.reason as string, priority: num(i.priority),
+    })) } : {}),
+  });
+  const PLAN_SELECT = `SELECT f.* FROM fleet_plans f`;
+  /** Display names of the people who created or decided plans (the request role cannot read users; reviewed sys read of names only). */
+  const withNames = async (rows: Row[]): Promise<Row[]> => {
+    const ids = [...new Set(rows.flatMap((r) => [r.created_by, r.decided_by]).filter(Boolean))];
+    const names = new Map(ids.length ? (await deps.db.sys((q) => q.query<Row>('SELECT id, display_name FROM users WHERE id = ANY($1)', [ids]))).rows.map((u) => [u.id, u.display_name]) : []);
+    return rows.map((r) => ({ ...r, created_by_name: names.get(r.created_by) ?? null, decided_by_name: r.decided_by ? names.get(r.decided_by) ?? null : null }));
+  };
+  const canReadPlans = (p: Parameters<typeof hasPerm>[0]) => hasPerm(p, 'fleet.schedule') || hasPerm(p, 'vehicles.read');
+
+  /** Snapshot the current schedule into a new plan version (inside the caller's transaction). */
+  // The schedule is calculated BEFORE the write transaction opens (it reads in its own transactions; nesting them
+  // would hold two connections per request).
+  async function snapshot(q: Parameters<Parameters<typeof deps.db.tx>[1]>[0], p: Parameters<typeof loadFleet>[1], tenantId: string, input: z.infer<typeof PlanCreate>,
+    prev: Row | null, c: Parameters<typeof audit>[1], schedule: ScheduleRow[]) {
+    const rows = schedule.filter((r) => !input.vehicleIds || input.vehicleIds.includes(r.vehicleId));
+    if (input.vehicleIds) {
+      const missing = input.vehicleIds.filter((id) => !rows.some((r) => r.vehicleId === id));
+      if (missing.length) throw new ApiError('unprocessable', `no departure is set for ${missing.length} of these vehicles (or they are not in your fleet); set departures on Vehicle readiness first`);
+    }
+    if (!rows.length) throw new ApiError('unprocessable', 'no vehicle has a departure set; set departures on Vehicle readiness first');
+    const id = newId('fpl');
+    const group = (prev?.plan_group_id as string | undefined) ?? id;
+    const version = prev ? num(prev.version) + 1 : 1;
+    const now = deps.now().toISOString();
+    if (prev) {
+      const sup = await q.query(`UPDATE fleet_plans SET status='superseded' WHERE id=$1 AND status IN ('proposed','accepted') RETURNING id`, [prev.id]);
+      if (!sup.rows.length) throw new ApiError('conflict', 'this plan has already been revised, or it was rejected; open its latest version');
+    }
+    await q.query(`INSERT INTO fleet_plans (id, tenant_id, plan_group_id, version, previous_plan_id, title, status, note, methodology, peak_window_local, generated_at, created_by, created_at)
+      VALUES ($1,$2,$3,$4,$5,$6,'proposed',$7,$8,$9,$10,$11,$10)`,
+      [id, tenantId, group, version, prev?.id ?? null, input.title ?? (prev?.title as string | undefined) ?? `Advisory charging plan ${now.slice(0, 10)}`, input.note ?? null, METHODOLOGY, `${PEAK.from}:00–${PEAK.to}:00`, now, p.userId]);
+    const prevPriorities = new Map<string, number>();
+    if (prev) for (const r of (await q.query<Row>('SELECT vehicle_id, priority FROM fleet_plan_items WHERE plan_id=$1', [prev.id])).rows) prevPriorities.set(r.vehicle_id as string, num(r.priority));
+    for (const r of rows) {
+      const veh = (await q.query<Row>('SELECT tenant_id FROM vehicles WHERE id=$1', [r.vehicleId])).rows[0];
+      // A person in several organisations plans one organisation at a time (choose it with x-tropos-tenant).
+      if (!veh || veh.tenant_id !== tenantId) { if (input.vehicleIds) throw notFound('vehicle'); continue; }
+      await q.query(`INSERT INTO fleet_plan_items (plan_id, tenant_id, vehicle_id, vehicle_label, driver_user_id, depot, departure_at, required_soc_pct, soc_pct, soc_freshness, battery_kwh, energy_needed_kwh,
+          charger_kw, kw_source, window_start, window_end, advisory_status, reason, priority) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)`,
+        [id, tenantId, r.vehicleId, `${r.plate} · ${r.model}`, r.driverUserId, r.depot, r.departureAt, r.requiredSocPct, r.socPct, r.freshness, r.batteryKwh, r.kwhNeeded,
+          r.chargerKw, r.kwSource, r.start, r.end, r.status, r.reason, input.priorities?.[r.vehicleId] ?? prevPriorities.get(r.vehicleId) ?? 3]);
+    }
+    await audit(q, c, { tenantId, action: prev ? 'fleet.plan.revised' : 'fleet.plan.created', category: 'config', targetType: 'fleet_plan', targetId: id, detail: { version, vehicles: rows.length, previousPlanId: prev?.id ?? null } });
+    return id;
+  }
+  const loadPlan = async (p: Parameters<typeof ctxFor>[0], id: string) => {
+    const got = await deps.db.tx(ctxFor(p, 'vehicles.read'), async (q) => {
+      const r = (await q.query<Row>(`${PLAN_SELECT} WHERE f.id=$1`, [id])).rows[0];
+      if (!r) return null;
+      const items = (await q.query<Row>('SELECT * FROM fleet_plan_items WHERE plan_id=$1 ORDER BY priority, departure_at NULLS LAST, vehicle_id', [id])).rows;
+      const history = (await q.query<Row>(`${PLAN_SELECT} WHERE f.plan_group_id=$1 ORDER BY f.version DESC`, [r.plan_group_id])).rows;
+      return { r, items, history };
+    });
+    if (!got) return null;
+    const [r, ...history] = await withNames([got.r, ...got.history]);
+    return { ...planDto(r!, got.items), history: history.map((h) => planDto(h)) };
+  };
+
+  app.get('/v1/fleet/plans', async (c) => {
+    const p = requireAuth(c);
+    if (!canReadPlans(p)) throw new ApiError('forbidden', 'fleet.schedule or vehicles.read required');
+    const rows = (await deps.db.tx(ctxFor(p, 'vehicles.read'), (q) => q.query<Row>(
+      `${PLAN_SELECT} WHERE f.status IN ('proposed','accepted','rejected') ORDER BY f.created_at DESC LIMIT 100`))).rows;
+    const counts = (await deps.db.tx(ctxFor(p, 'vehicles.read'), (q) => q.query<Row>(`SELECT plan_id, count(*)::int n FROM fleet_plan_items WHERE plan_id = ANY($1) GROUP BY plan_id`, [rows.map((r) => r.id)]))).rows;
+    return c.json({ mode: 'advisory', controlsChargers: false, data: (await withNames(rows)).map((r) => ({ ...planDto(r), vehicles: num(counts.find((x) => x.plan_id === r.id)?.n) })) });
+  });
+
+  app.get('/v1/fleet/plans/:id', async (c) => {
+    const p = requireAuth(c);
+    if (!canReadPlans(p)) throw new ApiError('forbidden', 'fleet.schedule or vehicles.read required');
+    const plan = await loadPlan(p, c.req.param('id'));
+    if (!plan) throw notFound('plan');
+    return c.json(plan);
+  });
+
+  app.post('/v1/fleet/plans', async (c) => {
+    const p = requireAuth(c);
+    if (!hasPerm(p, 'fleet.schedule')) throw new ApiError('forbidden', 'fleet.schedule required');
+    const input = await body(c, PlanCreate);
+    const tenantId = tenantsWith(p, 'fleet.schedule')[0];
+    if (!tenantId) throw new ApiError('forbidden', 'fleet.schedule required');
+    const schedule = await computeSchedule(p);
+    const id = await deps.db.tx(ctxFor(p, 'fleet.schedule'), (q) => snapshot(q, p, tenantId, input, null, c, schedule));
+    return c.json(await loadPlan(p, id), 201);
+  });
+
+  app.post('/v1/fleet/plans/:id/revise', async (c) => {
+    const p = requireAuth(c);
+    if (!hasPerm(p, 'fleet.schedule')) throw new ApiError('forbidden', 'fleet.schedule required');
+    const input = await body(c, PlanCreate);
+    const schedule = await computeSchedule(p);
+    const id = await deps.db.tx(ctxFor(p, 'fleet.schedule'), async (q) => {
+      const prev = (await q.query<Row>('SELECT * FROM fleet_plans WHERE id=$1 FOR UPDATE', [c.req.param('id')])).rows[0];
+      if (!prev) throw notFound('plan');
+      if (!tenantsWith(p, 'fleet.schedule').includes(prev.tenant_id as string)) throw notFound('plan');
+      return snapshot(q, p, prev.tenant_id as string, input, prev, c, schedule);
+    });
+    return c.json(await loadPlan(p, id), 201);
+  });
+
+  app.post('/v1/fleet/plans/:id/decision', async (c) => {
+    const p = requireAuth(c);
+    if (!hasPerm(p, 'fleet.schedule')) throw new ApiError('forbidden', 'fleet.schedule required');
+    const d = await body(c, Decision);
+    await deps.db.tx(ctxFor(p, 'fleet.schedule'), async (q) => {
+      const cur = (await q.query<Row>('SELECT * FROM fleet_plans WHERE id=$1', [c.req.param('id')])).rows[0];
+      if (!cur || !tenantsWith(p, 'fleet.schedule').includes(cur.tenant_id as string)) throw notFound('plan');
+      // Conditional update: two people deciding at once cannot both succeed.
+      const r = await q.query(`UPDATE fleet_plans SET status=$2, decided_by=$3, decided_at=$4, decision_note=$5 WHERE id=$1 AND status='proposed' RETURNING id`,
+        [cur.id, d.decision, p.userId, deps.now().toISOString(), d.note ?? null]);
+      if (!r.rows.length) throw new ApiError('conflict', `this plan is ${cur.status}; only a proposed plan can be accepted or rejected`);
+      await audit(q, c, { tenantId: cur.tenant_id as string, action: `fleet.plan.${d.decision}`, category: 'config', targetType: 'fleet_plan', targetId: cur.id as string, detail: { version: num(cur.version) } });
+    });
+    return c.json({ ...(await loadPlan(p, c.req.param('id'))), note: 'Advisory only: accepting a plan does not start, schedule or limit any charger. Drivers or depot staff start charging.' });
   });
 
   // ── Depots ──

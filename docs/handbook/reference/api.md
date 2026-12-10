@@ -23,7 +23,7 @@ TOKEN=$(curl -s -X POST localhost:4000/v1/auth/dev-login -H "content-type: appli
 curl -s localhost:4000/v1/sites -H "authorization: Bearer $TOKEN" | jq '.[0] | {id, name}'
 ```
 
-**Operations:** 278.
+**Operations:** 283.
 
 ## System and identity (20)
 
@@ -120,7 +120,7 @@ curl -s localhost:4000/v1/sites -H "authorization: Bearer $TOKEN" | jq '.[0] | {
 | POST | `/v1/wallet/topups` | Top up via payment sandbox (idempotent) |  | 201 402 | [charging.ts](../../../services/core-api/src/modules/charging.ts) |
 | POST | `/v1/wallet/topups/checkout` | Start a hosted-checkout wallet top-up. Auth: bearer. Idempotent (idempotencyKey). Card details are entered on the provider's page; the wallet is credited ONLY by a signed capture webhook, never by the redirect back to the app. Poll /v1/payments/{id}/status. |  | 201 400 401 409 | [payments.ts](../../../services/core-api/src/modules/payments.ts) |
 
-## Charging, sites and vehicles (49)
+## Charging, sites and vehicles (54)
 
 | Method | Path | Purpose | Query | Responses | Implemented in |
 |---|---|---|---|---|---|
@@ -141,6 +141,11 @@ curl -s localhost:4000/v1/sites -H "authorization: Bearer $TOKEN" | jq '.[0] | {
 | GET | `/v1/fleet/depots` | Depots with vehicles, charging now, load and headroom (null when connection capacity is not recorded) |  | 200 | [planning.ts](../../../services/core-api/src/modules/planning.ts) |
 | POST | `/v1/fleet/depots/{id}` | Record a depot's connection capacity, bays or linked charging site (vehicles.write; audited) |  | 200 | [planning.ts](../../../services/core-api/src/modules/planning.ts) |
 | GET | `/v1/fleet/drivers` | Fleet drivers available for assignment |  | 200 | [fleet.ts](../../../services/core-api/src/modules/fleet.ts) |
+| GET | `/v1/fleet/plans` | C.9.4.5 (B21): saved ADVISORY fleet charging plans of the caller's organisation (latest 100 proposed, accepted or rejected versions; superseded versions appear in each plan's history). controlsChargers is always false. Auth: fleet.schedule or vehicles.read. |  | 200 401 403 | [planning.ts](../../../services/core-api/src/modules/planning.ts) |
+| POST | `/v1/fleet/plans` | C.9.4.5: save a snapshot of the current advisory schedule as a proposed plan (version 1): per vehicle the assignment and departure, the battery reading it used (null when none; never guessed), energy needed, charger power and its source, the window, the advisory status and reason, and a priority 1–5 (default 3). Optional title, vehicleIds (each must have a departure) and note. Audited. Never sends a charger command. Auth: fleet.schedule. |  | 201 400 401 403 422 | [planning.ts](../../../services/core-api/src/modules/planning.ts) |
+| GET | `/v1/fleet/plans/{id}` | C.9.4.5: one plan version with its items and the full version history (creator, decider, times). Another organisation's plan is 404. |  | 200 401 404 | [planning.ts](../../../services/core-api/src/modules/planning.ts) |
+| POST | `/v1/fleet/plans/{id}/decision` | C.9.4.5: accept or reject a proposed plan, with an optional note; records who decided and when; audited. Exactly one decision succeeds (409 afterwards). Accepting does not start, schedule or limit any charger. Auth: fleet.schedule. |  | 200 404 409 | [planning.ts](../../../services/core-api/src/modules/planning.ts) |
+| POST | `/v1/fleet/plans/{id}/revise` | C.9.4.5: recalculate the schedule and save it as the next version; the revised version becomes superseded (kept in history). Priorities carry over unless given. Only the live (proposed or accepted) version can be revised (409 otherwise). Auth: fleet.schedule. |  | 201 404 409 422 | [planning.ts](../../../services/core-api/src/modules/planning.ts) |
 | GET | `/v1/fleet/readiness` | Fleet readiness — consented SoC (DataPoint), freshness, assignment requirement, live charging, calculated status; access is audited |  | 200 | [fleet.ts](../../../services/core-api/src/modules/fleet.ts) |
 | GET | `/v1/fleet/schedule` | Advisory fleet charging schedule (latest start meeting each departure; prefers windows outside the 17-21 h evening peak). Vehicles without battery data are NO DATA, never guessed. controlEnabled is always false |  | 200 | [planning.ts](../../../services/core-api/src/modules/planning.ts) |
 | POST | `/v1/fleet/schedule/accept` | Record advisory plans for vehicles (fleet.schedule; audited). Does not start charging |  | 201 422 | [planning.ts](../../../services/core-api/src/modules/planning.ts) |

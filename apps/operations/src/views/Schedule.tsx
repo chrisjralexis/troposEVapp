@@ -91,6 +91,29 @@ export function Schedule({ v }: { v: V }) {
           </span>
         </div>
       </div>
+      {v.fleetPlans ? (
+        <section aria-label="Saved advisory plans" style={{ "marginTop": "14px", "background": "#fff", "border": "1px solid #D8D5CF", "borderRadius": "12px", "padding": "18px" }}>
+          <div style={{ "font": "600 15px Archivo,sans-serif" }}>Saved advisory plans</div>
+          <div style={{ "marginTop": "4px", "font": "400 12.5px Archivo,sans-serif", "color": "#5F6270" }}>{v.fleetPlansNote}</div>
+          {v.fleetPlans.length ? v.fleetPlans.map((pl: any) => (
+            <div key={pl.id} style={{ "marginTop": "12px", "paddingTop": "12px", "borderTop": "1px solid #EFEDE8", "display": "flex", "alignItems": "center", "gap": "12px", "flexWrap": "wrap" }}>
+              <div style={{ "flex": "1 1 260px", "minWidth": "0" }}>
+                <div style={{ "display": "flex", "alignItems": "center", "gap": "8px", "flexWrap": "wrap" }}>
+                  <span style={{ "font": "600 13.5px Archivo,sans-serif" }}>{pl.title}</span>
+                  <span style={{ "font": "500 10.5px 'JetBrains Mono',monospace", "color": "#5F6270" }}>{pl.version}</span>
+                  <span style={{ "padding": "2px 7px", "borderRadius": "5px", "background": pl.statusBg, "color": pl.statusFg, "font": "600 9.5px 'JetBrains Mono',monospace", "letterSpacing": ".08em" }}>{pl.status}</span>
+                </div>
+                <div style={{ "marginTop": "3px", "font": "400 12px Archivo,sans-serif", "color": "#5F6270" }}>{pl.meta}</div>
+              </div>
+              <div style={{ "display": "flex", "gap": "8px" }}>
+                {pl.canDecide ? <button onClick={pl.accept} style={{ "height": "32px", "padding": "0 12px", "border": "1px solid #174C4F", "background": "#174C4F", "color": "#fff", "borderRadius": "9px", "font": "600 12px Archivo,sans-serif", "cursor": "pointer" }}>Accept</button> : null}
+                {pl.canDecide ? <button onClick={pl.reject} style={{ "height": "32px", "padding": "0 12px", "border": "1px solid #D8D5CF", "background": "#fff", "color": "#14151A", "borderRadius": "9px", "font": "600 12px Archivo,sans-serif", "cursor": "pointer" }}>Reject</button> : null}
+                {pl.canRevise ? <button onClick={pl.revise} style={{ "height": "32px", "padding": "0 12px", "border": "1px solid #D8D5CF", "background": "#fff", "color": "#14151A", "borderRadius": "9px", "font": "600 12px Archivo,sans-serif", "cursor": "pointer" }}>Revise from current schedule</button> : null}
+              </div>
+            </div>
+          )) : <div style={{ "marginTop": "12px", "font": "400 12.5px Archivo,sans-serif", "color": "#5F6270" }}>No plans saved yet. Use “Save as advisory plan” above.</div>}
+        </section>
+      ) : null}
       <div style={{ "marginTop": "14px", "padding": "16px 18px", "background": "#fff", "border": "1px dashed #B9B6AE", "borderRadius": "12px" }}>
         <div style={{ "display": "flex", "alignItems": "center", "gap": "9px" }}>
           <span style={{ "padding": "3px 7px", "borderRadius": "5px", "background": "#E3E52C", "color": "#174C4F", "font": "600 9px 'JetBrains Mono',monospace", "letterSpacing": ".1em" }}>

@@ -549,6 +549,31 @@ paths:
     get: { summary: 'Advisory fleet charging schedule (latest start meeting each departure; prefers windows outside the 17-21 h evening peak). Vehicles without battery data are NO DATA, never guessed. controlEnabled is always false', responses: { '200': { description: ok } } }
   /v1/fleet/schedule/accept:
     post: { summary: 'Record advisory plans for vehicles (fleet.schedule; audited). Does not start charging', responses: { '201': { description: recorded }, '422': { description: no plan for these vehicles } } }
+  /v1/fleet/plans:
+    get:
+      summary: 'C.9.4.5 (B21): saved ADVISORY fleet charging plans of the caller''s organisation (latest 100 proposed, accepted or rejected versions; superseded versions appear in each plan''s history). controlsChargers is always false. Auth: fleet.schedule or vehicles.read.'
+      responses: { '200': { description: ok }, '401': { $ref: '#/components/responses/Error' }, '403': { $ref: '#/components/responses/Error' } }
+    post:
+      summary: 'C.9.4.5: save a snapshot of the current advisory schedule as a proposed plan (version 1): per vehicle the assignment and departure, the battery reading it used (null when none; never guessed), energy needed, charger power and its source, the window, the advisory status and reason, and a priority 1–5 (default 3). Optional title, vehicleIds (each must have a departure) and note. Audited. Never sends a charger command. Auth: fleet.schedule.'
+      requestBody: { required: true, content: { application/json: { schema: { type: object, additionalProperties: false, properties: { title: { type: string }, vehicleIds: { type: array, items: { type: string } }, priorities: { type: object, additionalProperties: { type: integer, minimum: 1, maximum: 5 } }, note: { type: string } } } } } }
+      responses: { '201': { description: 'plan with items and history' }, '400': { $ref: '#/components/responses/Error' }, '401': { $ref: '#/components/responses/Error' }, '403': { $ref: '#/components/responses/Error' }, '422': { description: 'no vehicle (or one of vehicleIds) has a departure set' } }
+  /v1/fleet/plans/{id}:
+    get:
+      summary: 'C.9.4.5: one plan version with its items and the full version history (creator, decider, times). Another organisation''s plan is 404.'
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses: { '200': { description: ok }, '401': { $ref: '#/components/responses/Error' }, '404': { description: 'not found or not visible' } }
+  /v1/fleet/plans/{id}/revise:
+    post:
+      summary: 'C.9.4.5: recalculate the schedule and save it as the next version; the revised version becomes superseded (kept in history). Priorities carry over unless given. Only the live (proposed or accepted) version can be revised (409 otherwise). Auth: fleet.schedule.'
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object } } } }
+      responses: { '201': { description: new version }, '404': { description: 'not found or not visible' }, '409': { description: 'already revised or rejected' }, '422': { description: 'no vehicle has a departure set' } }
+  /v1/fleet/plans/{id}/decision:
+    post:
+      summary: 'C.9.4.5: accept or reject a proposed plan, with an optional note; records who decided and when; audited. Exactly one decision succeeds (409 afterwards). Accepting does not start, schedule or limit any charger. Auth: fleet.schedule.'
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, additionalProperties: false, required: [decision], properties: { decision: { type: string, enum: [accepted, rejected] }, note: { type: string } } } } } }
+      responses: { '200': { description: decided }, '404': { description: 'not found or not visible' }, '409': { description: 'not proposed' } }
   /v1/fleet/depots:
     get: { summary: 'Depots with vehicles, charging now, load and headroom (null when connection capacity is not recorded)', responses: { '200': { description: ok } } }
   /v1/fleet/depots/{id}:

@@ -124,13 +124,23 @@ test('every Operations screen is connected: none is labelled a design sample', a
   }
 });
 
-test('fleet manager accepts the advisory charging plan; nothing is claimed to control chargers', async ({ page }) => {
+test('fleet manager saves, revises and accepts a versioned advisory plan; nothing is claimed to control chargers (C.9.4.5)', async ({ page }) => {
   await page.goto(`${OPS}/?role=fleet`);
   await signedIn(page);
   await page.getByRole('button', { name: /^Charging schedule/ }).first().click();
   await expect(page.getByText(/Advisory plan · next 12 hours/)).toBeVisible();
-  await page.getByRole('button', { name: 'Accept advisory plan' }).click();
-  await expect(page.getByText(/Advisory plan recorded|No vehicle has a plan/)).toBeVisible();
+  await page.getByRole('button', { name: 'Save as advisory plan' }).click();
+  await expect(page.getByText(/It is a proposal until someone accepts it/)).toBeVisible();
+  const plans = page.getByRole('region', { name: 'Saved advisory plans' });
+  await expect(plans.getByText('PROPOSED').first()).toBeVisible();
+  // Revise: a new version is saved from the current schedule; the earlier one is kept in the history.
+  await plans.getByRole('button', { name: 'Revise from current schedule' }).first().click();
+  await expect(page.getByText(/Saved version 2 from the current schedule/)).toBeVisible();
+  await expect(plans.getByText('v2').first()).toBeVisible();
+  await plans.getByRole('button', { name: 'Accept' }).first().click();
+  await expect(page.getByText(/Plan accepted\. Advisory only/)).toBeVisible();
+  await expect(plans.getByText('ACCEPTED').first()).toBeVisible();
+  await expect(plans.getByText(/does not start, schedule or limit any charger/)).toBeVisible();
   await page.getByRole('button', { name: 'Charging is started manually' }).click();
   await expect(page.getByText(/Automatic charger control is disabled/)).toBeVisible();
 });
