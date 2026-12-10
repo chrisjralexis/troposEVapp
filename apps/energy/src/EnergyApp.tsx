@@ -11,6 +11,7 @@ import { AlarmActions, DocumentsCard, EnergyDataCard, ReportAcknowledgementCard,
 import { InspectionsCard, WarrantyCard } from './Inspections';
 import { OnboardingCard } from './Onboarding';
 import { CommissioningCard } from './Commissioning';
+import { SetupSummary } from './SetupSummary';
 import { formatMoney, type EnergySiteSummaryDto, experienceCentreUrl } from '@tropos/shared';
 import { SolarResourceCard } from './SolarResource';
 import { CopilotCard } from './Copilot';
@@ -78,7 +79,7 @@ export function status(s: EnergySiteSummaryDto) {
 
 // Site sections (Phase 5.3). The tab is part of the URL (#/site/<id>/<tab>) so links, reload and Back keep it.
 export const SITE_TABS = [
-  ['overview', 'Overview'], ['performance', 'Performance'], ['resource', 'Solar resource'], ['equipment', 'Equipment'], ['maintenance', 'Alarms & maintenance'],
+  ['overview', 'Overview'], ['performance', 'Performance'], ['resource', 'Solar resource'], ['equipment', 'Equipment'], ['commissioning', 'Setup & commissioning'], ['maintenance', 'Alarms & maintenance'],
   ['inspections', 'Inspections'], ['documents', 'Documents & warranty'], ['reports', 'Reports'], ['data', 'Data & integrations'],
 ] as const;
 type SiteTab = (typeof SITE_TABS)[number][0];
@@ -372,7 +373,7 @@ export function EnergyApp() {
     backToPortfolio: () => { location.hash = ''; },
     tabs: d ? SITE_TABS.map(([id, label]) => ({ id, label, href: `#/site/${d.id}/${id}`, current: id === tab, count: id === 'maintenance' ? (d.alarms ?? []).filter((a) => !a.clearedAt).length || null : null })) : null,
     show: {
-      tiles: tab === 'overview' || tab === 'performance', chart: tab === 'overview' || tab === 'performance', recommendation: tab === 'overview' || tab === 'performance',
+      tiles: tab === 'overview' || tab === 'performance', chart: tab === 'overview' || tab === 'performance', recommendation: tab === 'performance',
       equipment: tab === 'equipment', alarms: tab === 'overview' || tab === 'maintenance', workOrders: tab === 'overview' || tab === 'maintenance',
       clientReport: tab === 'reports', ingestion: tab === 'data',
     },
@@ -436,13 +437,15 @@ export function EnergyApp() {
         : null}
     </>),
     siteExtras: d ? (<>
-      {tab === 'overview' && can('energy.write') ? (ui.form === 'site-edit'
+      {tab === 'commissioning' && can('energy.write') ? (ui.form === 'site-edit'
         ? <SiteForm mode="edit" initial={{ name: d.name, dcKwp: String(d.dcKwp), acKw: d.acKw == null ? '' : String(d.acKw), refYieldPerDay: '' }} onCancel={() => setUi((u) => ({ ...u, form: null }))}
             onSave={(f) => void act('site-edit', () => client.request('POST', `/v1/energy/sites/${d.id}/update`, { name: f.name, dcKwp: Number(f.dcKwp), ...(f.acKw ? { acKw: Number(f.acKw) } : {}), ...(f.refYieldPerDay ? { refYieldPerDay: Number(f.refYieldPerDay) } : {}) }), 'Site updated.')} />
         : <button onClick={() => setUi((u) => ({ ...u, form: 'site-edit' }))} style={{ marginTop: '12px', minHeight: '30px', padding: '0 11px', border: '1px solid #D8D5CF', borderRadius: '8px', background: '#fff', font: '600 12px Archivo,sans-serif', cursor: 'pointer' }}>Edit site details</button>) : null}
       <Stack>
-        {tab === 'overview' ? <OnboardingCard siteId={d.id} fetcher={fetcher} /> : null}
-        {tab === 'overview' ? <CommissioningCard siteId={d.id} fetcher={fetcher} toast={toast} canDecide={!!me?.tenants.some((t) => t.role === 'energy_owner' || t.role === 'energy_manager' || t.role === 'org_admin')} /> : null}
+        {/* C.9.5: Overview stays concise; onboarding and commissioning have their own tab, linked from a summary. */}
+        {tab === 'overview' ? <SetupSummary siteId={d.id} fetcher={fetcher} href={`#/site/${d.id}/commissioning`} /> : null}
+        {tab === 'commissioning' ? <CommissioningCard siteId={d.id} fetcher={fetcher} toast={toast} canDecide={!!me?.tenants.some((t) => t.role === 'energy_owner' || t.role === 'energy_manager' || t.role === 'org_admin')} /> : null}
+        {tab === 'commissioning' ? <OnboardingCard siteId={d.id} fetcher={fetcher} /> : null}
         {tab === 'resource' ? <SolarResourceCard client={client} kWp={d.dcKwp} siteName={d.name} /> : null}
         {tab === 'performance' && !isPlanned ? <CopilotCard client={client} siteId={d.id} /> : null}
         {tab === 'data' ? <EnergyDataCard siteId={d.id} siteName={d.name} canWrite={writeEnergy} fetcher={fetcher} onImported={() => { site.reload(); portfolio.reload(); }} /> : null}

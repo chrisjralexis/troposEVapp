@@ -70,6 +70,16 @@
       <li><b>Acceptance checklist:</b> <code>docs/qa/c9.4-owner-acceptance-package.md</code> (C.9.4 additions) and <code>docs/qa/c9.3-owner-acceptance-checklist.md</code>.</li>
     </ul>
   </details>
+  <details class="note" id="new-in-c95" open><summary><b>New in this build (C.9.5)</b>: interface and workflow refresh, what to try first</summary>
+    <ol>
+      <li><b>Driver · home charging.</b> <a data-app="driver" data-as="driver.demo@example.invalid" href="#">Demo driver</a> → Account → Home charging: choose a reporting period, log a charge, edit it, delete it (a confirmation explains the consequence). Totals cover every entry in the period, not just the page shown.</li>
+      <li><b>Energy · setup and commissioning.</b> <a data-app="energy" data-as="technician@example.invalid" data-hash="#/site/esite_harbour_cold/commissioning" href="#">O&amp;M technician → Harbour Foods → Setup &amp; commissioning</a>: grouped checks, notes, evidence from the facility's documents, unsaved-change indicator. A commissioning date can no longer be typed into the site form; it comes only from an accepted record or an audited legacy attestation.</li>
+      <li><b>Operations · advisory plan comparison.</b> <a href="/?role=fleet&amp;view=schedule">Fleet manager → Charging schedule</a> → save a plan, <i>Revise</i>, then <i>Open · compare</i>. Plans are proposals; nothing is sent to a charger. Demo personas are now under <i>View as</i> in the sandbox banner.</li>
+      <li><b>Transition · readable technologies.</b> <a data-app="transition" data-as="transition.publisher@example.invalid" data-tr-as="transition.publisher@example.invalid" data-hash="#/methodology/GD" href="#">Publisher → Methodology</a> → Reporting periods shows “Distributed (rooftop) solar”, with the data identifier as secondary text.</li>
+      <li><b>Design System 2.0.</b> <a href="/design-system.html">Component showcase</a>: every shared component with its loading, empty, error, disabled and focus states.</li>
+    </ol>
+    <p><b>Known limitations of this build:</b> screenshots and checks are from desktop and mobile browser emulation, not physical devices; no screen-reader session with a person has been run; Energy, Operations and Transition adopt the new components screen by screen, so some screens keep their earlier styling.</p>
+  </details>
   <details class="note" id="new-in-build"><summary><b>New in this build (C.9.4)</b>: what to try first</summary>
     <ol>
       <li><b>Driver · home charging log.</b> <a data-app="driver" data-as="driver.demo@example.invalid" href="#">Demo driver</a> → Account → Home charging → <i>Add a home charge</i>. Entries are tagged MANUAL, saved to the account and never added to public-charging figures. The analytics screen now labels sandbox sessions SIMULATED and explains missing meter readings.</li>

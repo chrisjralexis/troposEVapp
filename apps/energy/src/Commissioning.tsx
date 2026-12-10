@@ -1,92 +1,193 @@
-// C.9.4.4: commissioning checklist and operational acceptance for a facility. Results come from the commissioning
-// engineer; Tropos records them and enforces the rules (every item answered before submission, no failed item at
-// acceptance, a different person accepts). Nothing here marks a facility operating by itself.
-import { useEffect, useState } from 'react';
-import { card } from './EnergyExtras';
+// C.9.4.4 / C.9.5: commissioning checklist and operational acceptance for a facility, as a professional workflow.
+// Results come from the commissioning engineer; Tropos records them and enforces the rules (every item answered before
+// submission, no failed or untested item at acceptance, a different person accepts, the database refuses any other
+// route to a commissioning date). Evidence is chosen from the facility's own documents; a document awaiting its
+// malware scan cannot be used. Tropos does not decide pass criteria and does not claim IEC 62446-1 compliance.
+import { useEffect, useMemo, useState } from 'react';
+import { Badge, Button, Card, ConfirmDialog, DataTable, EmptyState, ErrorState, Field, Input, Notice, Skeleton, TextArea, type Tone } from '@tropos/ui-web';
 
 type Fetcher = (path: string, init?: RequestInit) => Promise<Response>;
-type Item = { key: string; label: string; result: 'pass' | 'fail' | 'not_applicable' | 'not_tested'; note: string | null };
+type Result = 'pass' | 'fail' | 'not_applicable' | 'not_tested';
+type Item = { key: string; label: string; result: Result; note: string | null; evidenceDocumentId: string | null };
 type Rec = { id: string; status: 'draft' | 'submitted' | 'accepted' | 'rejected'; items: Item[]; summary: { pass: number; fail: number; notApplicable: number; notTested: number };
-  preparedAt: string | null; submittedAt: string | null; decidedAt: string | null; decisionNote: string | null; operationalAcceptanceDate: string | null };
+  preparedBy?: string; preparedAt: string | null; submittedAt: string | null; decidedAt: string | null; decisionNote: string | null; operationalAcceptanceDate: string | null };
 type Legacy = { inServiceOn: string; statement: string; attestedAt: string | null };
-type Data = { commissionedOn: string | null; targetCommissioningOn: string | null; commissioningBasis: 'commissioning_record' | 'legacy_attested' | 'legacy_unverified' | null; legacy: Legacy | null; standardReference: string; canPrepare: boolean; template: { key: string; label: string }[]; data: Rec[] };
+type Data = { commissionedOn: string | null; targetCommissioningOn: string | null; commissioningBasis: 'commissioning_record' | 'legacy_attested' | 'legacy_unverified' | null; legacy: Legacy | null;
+  standardReference: string; canPrepare: boolean; canDecide?: boolean; template: { key: string; label: string }[]; data: Rec[] };
+type Doc = { id: string; filename: string | null; kind: string; state: string; scanStatus?: string };
 
-const RESULT: Record<Item['result'], { text: string; fg: string; bg: string }> = {
-  pass: { text: 'Pass', fg: '#14532D', bg: '#DCFCE7' }, fail: { text: 'Fail', fg: '#7F1D1D', bg: '#FEE2E2' },
-  not_applicable: { text: 'N/A', fg: '#5F6270', bg: '#F1F0EC' }, not_tested: { text: 'Not tested', fg: '#7C2D12', bg: '#FFEDD5' },
-};
-const btn = { minHeight: 32, padding: '0 12px', border: '1px solid #D8D5CF', borderRadius: 8, background: '#fff', font: '600 12px Archivo,sans-serif', cursor: 'pointer' } as const;
-const primary = { ...btn, background: '#174C4F', borderColor: '#174C4F', color: '#fff' } as const;
+const RESULTS: { id: Result; label: string; tone: Tone }[] = [
+  { id: 'pass', label: 'Pass', tone: 'ok' }, { id: 'fail', label: 'Fail', tone: 'danger' }, { id: 'not_applicable', label: 'Not applicable', tone: 'neutral' }, { id: 'not_tested', label: 'Not tested', tone: 'warn' },
+];
+const GROUPS: { title: string; keys: string[] }[] = [
+  { title: 'Documentation and handover', keys: ['documentation', 'labelling', 'handover'] },
+  { title: 'Mechanical and safety', keys: ['visual_inspection', 'earthing_bonding', 'battery_safety'] },
+  { title: 'DC tests', keys: ['polarity', 'string_voc', 'string_current', 'insulation_resistance'] },
+  { title: 'AC, protection and monitoring', keys: ['inverter_function', 'monitoring'] },
+];
 const BASIS = { commissioning_record: 'accepted commissioning record', legacy_attested: 'legacy attestation (commissioned before Tropos)', legacy_unverified: 'date recorded before commissioning records (not verified)' } as const;
-const when = (s: string | null) => (s ? new Date(s).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '—');
+const STATUS: Record<Rec['status'], { tone: Tone; label: string }> = { draft: { tone: 'info', label: 'Draft' }, submitted: { tone: 'pending', label: 'Awaiting acceptance' }, accepted: { tone: 'ok', label: 'Accepted' }, rejected: { tone: 'danger', label: 'Rejected' } };
+const when = (s: string | null) => (s ? new Date(s.length === 10 ? `${s}T12:00:00Z` : s).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: s.length === 10 ? 'UTC' : 'America/Grenada' }) : '—');
 
 export function CommissioningCard({ siteId, fetcher, canDecide, toast }: { siteId: string; fetcher: Fetcher; canDecide: boolean; toast: (m: string, t?: 'warn') => void }) {
   const [d, setD] = useState<Data | null>(null);
+  const [docs, setDocs] = useState<Doc[]>([]);
   const [err, setErr] = useState('');
-  const [draft, setDraft] = useState<Record<string, Item['result']>>({});
+  const [edits, setEdits] = useState<Record<string, Partial<Item>>>({});
+  const [busy, setBusy] = useState(false);
   const [decision, setDecision] = useState({ date: '', note: '' });
+  const [confirmAccept, setConfirmAccept] = useState(false);
   const [legacy, setLegacy] = useState({ open: false, date: '', statement: '' });
-  const load = () => fetcher(`/v1/energy/sites/${siteId}/commissioning`).then(async (r) => { if (r.ok) { const x = await r.json() as Data; setD(x); setDraft({}); } else setErr(`Commissioning records are unavailable (${r.status}).`); })
-    .catch(() => setErr('Commissioning records are unavailable right now.'));
+  const load = () => Promise.all([
+    fetcher(`/v1/energy/sites/${siteId}/commissioning`).then(async (r) => { if (r.ok) { setD(await r.json() as Data); setEdits({}); } else setErr(`Commissioning records are unavailable (${r.status}).`); }),
+    fetcher(`/v1/documents?ownerType=energy_site&ownerId=${encodeURIComponent(siteId)}`).then(async (r) => { if (r.ok) setDocs(((await r.json()) as { data: Doc[] }).data); }).catch(() => undefined),
+  ]).catch(() => setErr('Commissioning records are unavailable right now.'));
   useEffect(() => { setD(null); setErr(''); void load(); }, [siteId]); // eslint-disable-line react-hooks/exhaustive-deps
-  if (err) return <section style={card} aria-label="Commissioning"><p role="status" style={{ margin: 0, color: '#5F6270', fontSize: 13 }}>{err}</p></section>;
-  if (!d) return null;
-  const open = d.data.find((r) => r.status === 'draft' || r.status === 'submitted');
-  const last = d.data.find((r) => r.status === 'accepted' || r.status === 'rejected');
-  const post = async (path: string, body: unknown, ok: string) => {
-    const r = await fetcher(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
-    if (r.ok) { const j = await r.json().catch(() => ({})) as { note?: string }; toast(j.note ?? ok); await load(); }
-    else toast(((await r.json().catch(() => null)) as any)?.error?.message ?? `Not saved (${r.status}).`, 'warn');
-  };
-  const items: Item[] = open?.items ?? d.template.map((t) => ({ key: t.key, label: t.label, result: 'not_tested', note: null }));
+  const dirty = Object.keys(edits).length;
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); };
+    addEventListener('beforeunload', warn);
+    return () => removeEventListener('beforeunload', warn);
+  }, [dirty]);
+
+  const open = d?.data.find((r) => r.status === 'draft' || r.status === 'submitted');
+  const base: Item[] = useMemo(() => (open?.items ?? d?.template.map((t) => ({ key: t.key, label: t.label, result: 'not_tested' as Result, note: null, evidenceDocumentId: null })) ?? []), [open, d]);
+  if (err) return <Card title="Commissioning and acceptance"><ErrorState detail={err} onRetry={() => { setErr(''); void load(); }} /></Card>;
+  if (!d) return <Card title="Commissioning and acceptance"><Skeleton height={20} width="40%" /><div style={{ height: 8 }} /><Skeleton /></Card>;
+
+  const items = base.map((i) => ({ ...i, ...edits[i.key] }) as Item);
   const editable = d.canPrepare && (!open || open.status === 'draft');
+  const count = (r: Result) => items.filter((i) => i.result === r).length;
+  const answered = items.length - count('not_tested');
+  const failWithoutNote = items.filter((i) => i.result === 'fail' && !i.note?.trim());
+  const docLabel = (id: string | null) => { const x = docs.find((y) => y.id === id); return x ? (x.filename ?? x.kind) : id ? 'document no longer listed' : null; };
+  const set = (key: string, patch: Partial<Item>) => setEdits((e) => {
+    const next = { ...e[key], ...patch }; const orig = base.find((b) => b.key === key)!;
+    const same = (Object.keys(next) as (keyof Item)[]).every((k) => (next[k] ?? null) === (orig[k] ?? null));
+    const copy = { ...e }; if (same) delete copy[key]; else copy[key] = next; return copy;
+  });
+  const post = async (path: string, body: unknown, ok: string) => {
+    setBusy(true);
+    try {
+      const r = await fetcher(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+      if (r.ok) { const j = await r.json().catch(() => ({})) as { note?: string }; toast(j.note ?? ok); await load(); return true; }
+      toast(((await r.json().catch(() => null)) as any)?.error?.message ?? `Not saved (${r.status}).`, 'warn'); return false;
+    } finally { setBusy(false); }
+  };
+  const saveDraft = () => post(`/v1/energy/sites/${siteId}/commissioning`, { items: Object.keys(edits).map((key) => { const i = items.find((x) => x.key === key)!;
+    return { key, result: i.result, ...(i.note?.trim() ? { note: i.note.trim() } : {}), ...(i.evidenceDocumentId ? { evidenceDocumentId: i.evidenceDocumentId } : {}) }; }) }, 'Checklist saved as a draft.');
+  const submitBlock = dirty ? 'Save your changes before submitting.' : count('not_tested') ? `${count('not_tested')} item(s) still need a result (pass, fail or not applicable).` : null;
+
+  const lifecycle = d.commissionedOn
+    ? <><Badge tone="ok" dot>Operating</Badge> <span>since {when(d.commissionedOn)} · {BASIS[d.commissioningBasis ?? 'legacy_unverified']}</span></>
+    : <><Badge tone="info" dot>Planned</Badge> <span>{d.targetCommissioningOn ? `target ${when(d.targetCommissioningOn)} (a plan, not a commissioning date)` : 'no target date recorded'}</span></>;
+
   return (
-    <section style={card} aria-labelledby="com-h">
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 12, flexWrap: 'wrap' }}>
-        <h3 id="com-h" style={{ margin: 0, fontSize: 15 }}>Commissioning and acceptance</h3>
-        <span style={{ fontSize: 12, color: '#5F6270' }}>{d.commissionedOn ? `Operating since ${when(d.commissionedOn)} · ${BASIS[d.commissioningBasis ?? 'legacy_unverified']}` : `Planned${d.targetCommissioningOn ? ` · target ${when(d.targetCommissioningOn)}` : ''} · not yet accepted`}</span>
-      </div>
-      <p style={{ margin: '6px 0 0', fontSize: 12, color: '#5F6270' }}>{d.standardReference}</p>
-      {last ? <p style={{ margin: '8px 0 0', fontSize: 12 }}>Last decision: <strong>{last.status}</strong> on {when(last.decidedAt)}{last.operationalAcceptanceDate ? ` (operational acceptance ${when(last.operationalAcceptanceDate)})` : ''}{last.decisionNote ? ` · “${last.decisionNote}”` : ''}</p> : null}
-      {open || d.canPrepare ? (
-        <>
-          <p style={{ margin: '10px 0 4px', fontSize: 13 }}>{open ? <>Record {open.status} · {open.summary.pass} pass · {open.summary.fail} fail · {open.summary.notApplicable} N/A · {open.summary.notTested} not tested</> : 'No open record. Results are entered by the commissioning engineer.'}</p>
-          <div style={{ overflowX: 'auto' }} tabIndex={0} role="region" aria-label="Commissioning checklist">
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
-              <thead><tr><th style={{ textAlign: 'left', padding: '6px 4px' }}>Check</th><th style={{ textAlign: 'left', padding: '6px 4px', width: 130 }}>Result</th></tr></thead>
-              <tbody>{items.map((i) => (
-                <tr key={i.key} style={{ borderTop: '1px solid #EFEDE8' }}>
-                  <td style={{ padding: '6px 4px' }}>{i.label}{i.note ? <div style={{ color: '#5F6270', fontSize: 12 }}>{i.note}</div> : null}</td>
-                  <td style={{ padding: '6px 4px' }}>{editable
-                    ? <select aria-label={`Result: ${i.label}`} value={draft[i.key] ?? i.result} onChange={(e) => setDraft((x) => ({ ...x, [i.key]: e.target.value as Item['result'] }))}>
-                        <option value="not_tested">Not tested</option><option value="pass">Pass</option><option value="fail">Fail</option><option value="not_applicable">Not applicable</option></select>
-                    : <span style={{ fontSize: 11, fontWeight: 600, padding: '2px 8px', borderRadius: 999, color: RESULT[i.result].fg, background: RESULT[i.result].bg }}>{RESULT[i.result].text}</span>}</td>
-                </tr>))}</tbody>
-            </table>
-          </div>
-          {editable ? (
-            <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
-              <button style={btn} disabled={!Object.keys(draft).length} onClick={() => void post(`/v1/energy/sites/${siteId}/commissioning`, { items: Object.entries(draft).map(([key, result]) => ({ key, result })) }, 'Checklist saved as a draft.')}>Save draft</button>
-              {open ? <button style={primary} onClick={() => void post(`/v1/energy/commissioning/${open.id}/submit`, {}, 'Submitted for acceptance by the owner or energy manager.')}>Submit for acceptance</button> : null}
-            </div>) : null}
-          {open?.status === 'submitted' && canDecide ? (
-            <div style={{ display: 'flex', gap: 8, marginTop: 12, flexWrap: 'wrap', alignItems: 'flex-end' }}>
-              <label style={{ fontSize: 12 }}>Operational acceptance date<br /><input type="date" value={decision.date} onChange={(e) => setDecision({ ...decision, date: e.target.value })} /></label>
-              <label style={{ fontSize: 12, flex: '1 1 200px' }}>Note (required to reject)<br /><input style={{ width: '100%' }} value={decision.note} onChange={(e) => setDecision({ ...decision, note: e.target.value })} /></label>
-              <button style={primary} disabled={!decision.date || open.summary.fail > 0} onClick={() => void post(`/v1/energy/commissioning/${open.id}/decision`, { decision: 'accepted', operationalAcceptanceDate: decision.date, ...(decision.note ? { note: decision.note } : {}) }, 'Accepted.')}>Accept</button>
-              <button style={btn} disabled={decision.note.trim().length < 5} onClick={() => void post(`/v1/energy/commissioning/${open.id}/decision`, { decision: 'rejected', note: decision.note }, 'Rejected.')}>Reject</button>
-              {open.summary.fail > 0 ? <span style={{ fontSize: 12, color: '#7F1D1D' }}>A record with a failed check cannot be accepted.</span> : null}
-            </div>) : null}
-        </>
-      ) : <p style={{ margin: '10px 0 0', fontSize: 13, color: '#5F6270' }}>No commissioning record yet.</p>}
-      {d.legacy ? <p style={{ margin: '10px 0 0', fontSize: 12 }}>Legacy attestation: in service since {when(d.legacy.inServiceOn)}, recorded {when(d.legacy.attestedAt)} · “{d.legacy.statement}”. No commissioning checklist exists in Tropos for this facility.</p> : null}
-      {canDecide && !d.commissionedOn && !open && !d.data.some((r) => r.status === 'accepted') ? (legacy.open ? (
-        <form style={{ marginTop: 12, display: 'grid', gap: 8 }} onSubmit={(e) => { e.preventDefault(); void post(`/v1/energy/sites/${siteId}/legacy-commissioning`, { inServiceOn: legacy.date, statement: legacy.statement }, 'Legacy in-service date recorded.'); }}>
-          <p style={{ margin: 0, fontSize: 12, color: '#5F6270' }}>Only for a facility commissioned before it was registered in Tropos. Record what you hold (installer certificate, utility interconnection letter); Tropos does not create a commissioning checklist for it. The date cannot be changed afterwards.</p>
-          <label style={{ fontSize: 12 }}>In-service date<br /><input type="date" required value={legacy.date} onChange={(e) => setLegacy({ ...legacy, date: e.target.value })} /></label>
-          <label style={{ fontSize: 12 }}>Statement (at least 20 characters)<br /><textarea required minLength={20} rows={3} style={{ width: '100%' }} value={legacy.statement} onChange={(e) => setLegacy({ ...legacy, statement: e.target.value })} /></label>
-          <span style={{ display: 'flex', gap: 8 }}><button type="submit" style={primary} disabled={!legacy.date || legacy.statement.trim().length < 20}>Record legacy date</button><button type="button" style={btn} onClick={() => setLegacy({ open: false, date: '', statement: '' })}>Cancel</button></span>
-        </form>) : <button style={{ ...btn, marginTop: 12 }} onClick={() => setLegacy({ ...legacy, open: true })}>Commissioned before Tropos? Record a legacy date</button>) : null}
-    </section>
+    <div className="tp-root tp-stack">
+      <Card title="Commissioning and acceptance" subtitle={d.standardReference}
+        actions={open ? <Badge tone={STATUS[open.status].tone}>{STATUS[open.status].label}</Badge> : null}>
+        <div className="tp-stack">
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', fontSize: 13 }}>{lifecycle}</div>
+          {open || d.canPrepare ? (<>
+            <div>
+              <div className="tp-steps" role="img" aria-label={`${answered} of ${items.length} items answered: ${count('pass')} pass, ${count('fail')} fail, ${count('not_applicable')} not applicable, ${count('not_tested')} not tested`}>
+                {items.map((i) => <span key={i.key} data-state={i.result === 'pass' ? 'done' : i.result === 'fail' ? 'fail' : i.result === 'not_applicable' ? 'na' : undefined} />)}
+              </div>
+              <p style={{ margin: '8px 0 0', fontSize: 13 }}><strong>{answered} of {items.length}</strong> answered · {count('pass')} pass · {count('fail')} fail · {count('not_applicable')} not applicable · {count('not_tested')} not tested
+                {dirty ? <> · <Badge tone="warn">{dirty} unsaved change{dirty === 1 ? '' : 's'}</Badge></> : null}</p>
+            </div>
+            {!open && editable ? <Notice tone="info">No open record. The commissioning engineer enters the results; a different person (the owner's representative, energy manager or organisation administrator) accepts them.</Notice> : null}
+            {open?.status === 'submitted' && !canDecide ? <Notice tone="info" title="Submitted.">The record is frozen while it awaits acceptance. If it is rejected, a new record starts from the corrective actions.</Notice> : null}
+
+            {GROUPS.map((g) => {
+              const gi = items.filter((i) => g.keys.includes(i.key));
+              return (
+                <fieldset key={g.title} style={{ border: '1px solid var(--tp-color-line)', borderRadius: 12, padding: '12px 14px', margin: 0, minWidth: 0 }}>
+                  <legend style={{ padding: '0 6px', fontWeight: 600 }}>{g.title} <span className="tp-mono" style={{ fontSize: 11, color: 'var(--tp-color-text-muted)' }}>{gi.filter((i) => i.result !== 'not_tested').length}/{gi.length}</span></legend>
+                  {gi.map((i) => (
+                    <div key={i.key} style={{ padding: '10px 0', borderTop: '1px solid var(--tp-stone100)', display: 'grid', gap: 8 }}>
+                      <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', gap: 8, alignItems: 'center' }}>
+                        <span style={{ fontWeight: 500, flex: '1 1 260px' }}>{i.label}{edits[i.key] ? <span className="tp-mono" style={{ fontSize: 11, color: 'var(--tp-color-warning-text)', marginLeft: 6 }}>edited</span> : null}</span>
+                        {editable ? (
+                          <span className="tp-segmented" role="radiogroup" aria-label={`Result: ${i.label}`}>
+                            {RESULTS.map((r) => <button key={r.id} type="button" role="radio" aria-checked={i.result === r.id} className="tp-chip" aria-pressed={i.result === r.id} onClick={() => set(i.key, { result: r.id })}>{r.label}</button>)}
+                          </span>) : <Badge tone={RESULTS.find((r) => r.id === i.result)!.tone}>{RESULTS.find((r) => r.id === i.result)!.label}</Badge>}
+                      </div>
+                      {editable && (i.result !== 'not_tested' || i.note || i.evidenceDocumentId) ? (
+                        <div className="tp-form-grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 240px), 1fr))' }}>
+                          <Field label="Note" hint={i.result === 'fail' ? 'Describe the finding and the corrective action needed.' : 'Optional: measured values, conditions, instrument.'} error={i.result === 'fail' && !i.note?.trim() ? 'A failed check should say what was found.' : null}>
+                            {(f) => <Input id={f.id} aria-describedby={f.describedBy} value={i.note ?? ''} maxLength={1000} onChange={(e) => set(i.key, { note: e.target.value || null })} />}
+                          </Field>
+                          <Field label="Evidence" hint="A document of this facility. Files awaiting their malware scan cannot be used yet.">
+                            {(f) => <select id={f.id} className="tp-input" value={i.evidenceDocumentId ?? ''} onChange={(e) => set(i.key, { evidenceDocumentId: e.target.value || null })}>
+                              <option value="">No evidence attached</option>
+                              {docs.map((x) => <option key={x.id} value={x.id} disabled={x.state !== 'stored'}>{x.filename ?? x.kind}{x.state === 'quarantined' ? ' (awaiting scan)' : x.state !== 'stored' ? ' (not stored)' : ''}</option>)}
+                            </select>}
+                          </Field>
+                        </div>
+                      ): !editable && (i.note || i.evidenceDocumentId) ? <div style={{ fontSize: 13, color: 'var(--tp-color-text-secondary)' }}>{i.note}{i.evidenceDocumentId ? <> · Evidence: {docLabel(i.evidenceDocumentId)}</> : null}</div> : null}
+                    </div>
+                  ))}
+                </fieldset>
+              );
+            })}
+
+            {editable ? (
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                <Button onClick={() => void saveDraft()} disabled={!dirty} loading={busy}>Save draft</Button>
+                <Button onClick={() => setEdits({})} disabled={!dirty || busy} variant="ghost">Discard changes</Button>
+                {open ? <Button variant="primary" disabled={!!submitBlock || busy} onClick={() => void post(`/v1/energy/commissioning/${open.id}/submit`, {}, 'Submitted for acceptance by the owner or energy manager.')}>Submit for acceptance</Button> : null}
+                {submitBlock && open ? <span style={{ fontSize: 12, color: 'var(--tp-color-text-muted)' }}>{submitBlock}</span> : null}
+                {failWithoutNote.length ? <span style={{ fontSize: 12, color: 'var(--tp-color-warning-text)' }}>{failWithoutNote.length} failed item(s) without a note.</span> : null}
+              </div>) : null}
+
+            {open?.status === 'submitted' && canDecide ? (
+              <Card title="Review and decision" subtitle="You are deciding on another person's record. Check every result, the not-applicable items and the evidence.">
+                <div className="tp-stack">
+                  {count('fail') ? <Notice tone="danger" title={`${count('fail')} failed check(s).`}>A record with a failed check cannot be accepted. Reject it with the corrective action needed; the preparer starts a new record.</Notice> : null}
+                  {count('not_applicable') ? <Notice tone="warn" title={`${count('not_applicable')} item(s) marked not applicable.`}>Confirm each is genuinely not applicable to this facility: {items.filter((i) => i.result === 'not_applicable').map((i) => i.label).join('; ')}.</Notice> : null}
+                  <p style={{ margin: 0, fontSize: 13 }}>Evidence attached to {items.filter((i) => i.evidenceDocumentId).length} of {items.length} items. Tropos does not set pass criteria; the commissioning engineer's results are recorded as entered.</p>
+                  <div className="tp-form-grid">
+                    <Field label="Operational acceptance date" hint="Not in the future. Sets the commissioning date only if none is recorded.">{(f) => <Input id={f.id} type="date" value={decision.date} max={new Date().toISOString().slice(0, 10)} onChange={(e) => setDecision({ ...decision, date: e.target.value })} />}</Field>
+                    <Field label="Note" hint="Required to reject: the corrective action needed.">{(f) => <TextArea id={f.id} value={decision.note} onChange={(e) => setDecision({ ...decision, note: e.target.value })} />}</Field>
+                  </div>
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                    <Button variant="primary" disabled={!decision.date || count('fail') > 0 || busy} onClick={() => setConfirmAccept(true)}>Accept…</Button>
+                    <Button variant="danger" disabled={decision.note.trim().length < 5 || busy} onClick={() => void post(`/v1/energy/commissioning/${open.id}/decision`, { decision: 'rejected', note: decision.note }, 'Rejected.')}>Reject with this note</Button>
+                  </div>
+                </div>
+              </Card>) : null}
+          </>) : <EmptyState title="No commissioning record yet">Records are prepared by the commissioning engineer or an energy manager of this facility.</EmptyState>}
+
+          {d.legacy ? <Notice tone="info" title="Legacy attestation.">In service since {when(d.legacy.inServiceOn)}, recorded {when(d.legacy.attestedAt)}: “{d.legacy.statement}”. No commissioning checklist exists in Tropos for this facility.</Notice> : null}
+          {canDecide && !d.commissionedOn && !open && !d.data.some((r) => r.status === 'accepted') ? (legacy.open ? (
+            <form className="tp-stack" onSubmit={(e) => { e.preventDefault(); void post(`/v1/energy/sites/${siteId}/legacy-commissioning`, { inServiceOn: legacy.date, statement: legacy.statement }, 'Legacy in-service date recorded.'); }}>
+              <Notice tone="warn" title="Only for a facility commissioned before it was registered in Tropos.">Record what you hold (installer certificate, utility interconnection letter). Tropos does not create a commissioning checklist for it, and the date cannot be changed afterwards.</Notice>
+              <div className="tp-form-grid">
+                <Field label="In-service date" required>{(f) => <Input id={f.id} type="date" required value={legacy.date} max={new Date().toISOString().slice(0, 10)} onChange={(e) => setLegacy({ ...legacy, date: e.target.value })} />}</Field>
+                <Field label="Statement" hint="At least 20 characters: what evidence exists and where it is held." required>{(f) => <TextArea id={f.id} required minLength={20} value={legacy.statement} onChange={(e) => setLegacy({ ...legacy, statement: e.target.value })} />}</Field>
+              </div>
+              <div style={{ display: 'flex', gap: 8 }}><Button type="submit" variant="primary" disabled={!legacy.date || legacy.statement.trim().length < 20} loading={busy}>Record legacy date</Button><Button onClick={() => setLegacy({ open: false, date: '', statement: '' })}>Cancel</Button></div>
+            </form>) : <div><Button variant="ghost" onClick={() => setLegacy({ ...legacy, open: true })}>Commissioned before Tropos? Record a legacy date</Button></div>) : null}
+        </div>
+      </Card>
+
+      {d.data.length ? (
+        <DataTable rows={d.data} rowKey={(r) => r.id} caption="Commissioning history (records are kept, never deleted)"
+          columns={[
+            { id: 'status', header: 'Status', cell: (r) => <Badge tone={STATUS[r.status].tone}>{STATUS[r.status].label}</Badge> },
+            { id: 'prepared', header: 'Prepared', cell: (r) => when(r.preparedAt), sort: (r) => r.preparedAt },
+            { id: 'submitted', header: 'Submitted', cell: (r) => when(r.submittedAt) },
+            { id: 'decided', header: 'Decided', cell: (r) => when(r.decidedAt) },
+            { id: 'results', header: 'Results', cell: (r) => `${r.summary.pass} pass · ${r.summary.fail} fail · ${r.summary.notApplicable} N/A · ${r.summary.notTested} not tested` },
+            { id: 'note', header: 'Decision note', cell: (r) => r.decisionNote ?? (r.operationalAcceptanceDate ? `Operational acceptance ${when(r.operationalAcceptanceDate)}` : '—') },
+          ]} />) : null}
+
+      {open ? <ConfirmDialog open={confirmAccept} danger={false} busy={busy} title="Accept this commissioning record?"
+        consequence={`The facility becomes operating from ${when(decision.date)}${d.commissionedOn ? ' (it already has a commissioning date, which is not changed)' : ''}. The decision is recorded with your name and cannot be undone; a later problem is handled as maintenance, not by editing this record.`}
+        confirmLabel="Accept record" onCancel={() => setConfirmAccept(false)}
+        onConfirm={() => { void post(`/v1/energy/commissioning/${open.id}/decision`, { decision: 'accepted', operationalAcceptanceDate: decision.date, ...(decision.note ? { note: decision.note } : {}) }, 'Accepted.').then(() => setConfirmAccept(false)); }} /> : null}
+    </div>
   );
 }

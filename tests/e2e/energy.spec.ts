@@ -34,15 +34,19 @@ test('planned facility shows no data rather than invented figures', async ({ pag
   // Phase 6 WS5: REAP's St Andrew facility as a project record; no commissioning date is known (the old fixture invented one).
   await expect(page.getByText(/223\.2 kWp \/ 200 kW AC · REAP project record/)).toBeVisible();
   await expect(page.getByText(/planned, not yet commissioned/)).toBeVisible();
-  await expect(page.getByRole('heading', { name: /^Onboarding · \d+ of \d+ steps complete$/ })).toBeVisible();
   await expect(page.getByText('Planned facility — no telemetry until commissioning')).toBeVisible();
   await expect(page.getByText('Add equipment')).toHaveCount(0);
+  // C.9.5: the Overview summarises setup; the checklists live on "Setup & commissioning".
+  await expect(page.getByRole('heading', { name: 'Setup', exact: true })).toBeVisible();
+  await expect(page.getByText(/no commissioning record yet/)).toBeVisible();
+  await tab(page, 'Setup & commissioning');
+  await expect(page.getByRole('heading', { name: /^Onboarding · \d+ of \d+ steps complete$/ })).toBeVisible();
   // C.9.4.4: it becomes operating only through an accepted commissioning record; the checklist is shown, nothing accepted.
-  const com = page.locator('section[aria-labelledby="com-h"]');
+  const com = page.locator('section', { has: page.getByRole('heading', { name: 'Commissioning and acceptance' }) });
   await expect(com.getByRole('heading', { name: 'Commissioning and acceptance' })).toBeVisible();
-  await expect(com.getByText('Not yet accepted: shown as planned')).toBeVisible();
+  await expect(com.getByText(/Planned · no target date recorded|target .* \(a plan, not a commissioning date\)|no target date recorded/).first()).toBeVisible();
   await expect(com.getByText(/IEC 62446-1/)).toBeVisible();
-  await expect(com.getByRole('button', { name: 'Accept' })).toHaveCount(0);
+  await expect(com.getByRole('button', { name: /^Accept/ })).toHaveCount(0);
 });
 
 test('asset manager registers equipment, runs a work order to closure and ingests a vendor payload once', async ({ page }) => {

@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "license": "UNLICENSED",
   "private": true,
-  "description": "Tropos Energy — renewable asset monitoring and management (web), from the Tropos Energy design.",
+  "description": "Tropos Energy \u2014 renewable asset monitoring and management (web), from the Tropos Energy design.",
   "type": "module",
   "scripts": {
     "dev": "vite --host 0.0.0.0 --port 5174",
@@ -19,7 +19,9 @@
     "@tropos/api-client": "*",
     "@tropos/shared": "*",
     "react": "19.2.3",
-    "react-dom": "19.2.3"
+    "react-dom": "19.2.3",
+    "@tropos/ui-web": "*",
+    "@tropos/design-tokens": "*"
   },
   "devDependencies": {
     "@types/react": "~19.2.2",
