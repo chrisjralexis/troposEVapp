@@ -24,6 +24,7 @@ export default function HomeChargeScreen() {
     walletCurrencyCode,
   } = useApp();
   const insets = useSafeAreaInsets();
+  const [preview, setPreview] = React.useState(!live);
 
   return (
     <ScrollView
@@ -34,6 +35,18 @@ export default function HomeChargeScreen() {
       <ScreenHeader title="Home charging" onBack={goAccount} />
       {/* C.9.4.6: the live build offers a manual log; the connected-charger design below stays a labelled sample. */}
       {live ? <View style={{ marginBottom: 22 }}><HomeChargingLog defaultCurrency={walletCurrencyCode} /></View> : null}
+
+      {/* C.9.5: the connected-charger and solar design is a separately labelled preview, collapsed in the live build so
+          it is never read as the driver's data. The design demo build shows it open. */}
+      <Pressable onPress={() => setPreview((v) => !v)} style={styles.previewToggle} accessibilityRole="button" accessibilityState={{ expanded: preview }}
+        accessibilityLabel={`${preview ? 'Hide' : 'Show'} the connected home charger design preview`}>
+        <View style={{ flex: 1 }}>
+          <Text style={styles.previewTitle}>Preview · connected home charger and solar</Text>
+          <Text style={styles.previewSub}>Not available in this build. Sample figures, not your data.</Text>
+        </View>
+        <Text style={styles.previewChevron}>{preview ? '−' : '+'}</Text>
+      </Pressable>
+      {preview ? <>
       <LiveDeferred what="Connected home charger and solar scheduling" />
 
       <View style={styles.hero}>
@@ -134,11 +147,16 @@ export default function HomeChargeScreen() {
           </Pressable>
         </View>
       </View>
+      </> : null}
     </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
+  previewToggle: { flexDirection: 'row', alignItems: 'center', minHeight: 56, paddingHorizontal: 16, paddingVertical: 12, borderRadius: radii.lg, borderWidth: 1, borderStyle: 'dashed', borderColor: colors.borderDashed, backgroundColor: colors.offWhite, marginBottom: 16, gap: 12 },
+  previewTitle: { fontFamily: fonts.archivo.semibold, fontSize: 14.5, color: colors.textPrimary },
+  previewSub: { marginTop: 2, fontFamily: fonts.archivo.regular, fontSize: 12.5, color: colors.textMuted },
+  previewChevron: { fontFamily: fonts.mono.medium, fontSize: 22, color: colors.textMuted, width: 24, textAlign: 'center' },
   container: { flex: 1, backgroundColor: colors.screenBg },
   content: { paddingHorizontal: 20, gap: 16 },
   hero: { backgroundColor: colors.tealDeep, borderRadius: 16, padding: 18 },

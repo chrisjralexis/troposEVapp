@@ -284,6 +284,12 @@ interface AppContextValue {
   walletCurrencyCode: string | null;
   addHomeCharging: (e: import('@tropos/api-client').HomeChargingInput) => Promise<string | null>;
   deleteHomeCharging: (id: string) => Promise<string | null>;
+  /** C.9.5: correct an entry; paged history for the selected reporting period (totals always cover the whole period). */
+  updateHomeCharging: (id: string, e: import('@tropos/api-client').HomeChargingInput) => Promise<string | null>;
+  homeChargingPeriod: import('./liveMapping').HomeChargingPeriod;
+  setHomeChargingPeriod: (p: import('./liveMapping').HomeChargingPeriod) => void;
+  loadMoreHomeCharging: () => Promise<void>;
+  homeChargingLoadingMore: boolean;
   /** Signed-in person (live: from Core; demo: the design persona). */
   profile: { name: string; firstName: string; initials: string; email: string };
   /** Home vehicle card. soc null = not reported (shown as "—", never a guess). */
@@ -832,6 +838,11 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       walletCurrencyCode: IS_LIVE ? live.walletCurrency : null,
       addHomeCharging: IS_LIVE ? live.addHomeCharging : async () => 'Home charging records need a Tropos account (live build).',
       deleteHomeCharging: IS_LIVE ? live.deleteHomeCharging : async () => null,
+      updateHomeCharging: IS_LIVE ? live.updateHomeCharging : async () => 'Home charging records need a Tropos account (live build).',
+      homeChargingPeriod: IS_LIVE ? live.homeChargingPeriod : '12m',
+      setHomeChargingPeriod: IS_LIVE ? live.setHomeChargingPeriod : () => undefined,
+      loadMoreHomeCharging: IS_LIVE ? live.loadMoreHomeCharging : async () => undefined,
+      homeChargingLoadingMore: IS_LIVE ? live.homeChargingLoadingMore : false,
       profile: IS_LIVE && live.me
         ? { name: live.me.displayName, firstName: live.me.displayName.split(' ')[0] ?? live.me.displayName, initials: initialsOf(live.me.displayName), email: live.me.email }
         : IS_LIVE ? { name: '—', firstName: '', initials: '—', email: '—' } : { name: 'Anderson Charles', firstName: 'Anderson', initials: 'AC', email: 'a.charles@example.invalid' },

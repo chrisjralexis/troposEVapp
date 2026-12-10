@@ -5,7 +5,7 @@ import type { Hono } from 'hono';
 import { z } from 'zod';
 import type { Deps, Env } from './common';
 import type { Queryable } from '../db/db';
-import { audit, body, iso, newId, requireAuth } from './common';
+import { audit, body, encodeCursor, iso, localStart, newId, pageParams, queryParams, REPORT_ZONE, requireAuth } from './common';
 import { ctxFor } from '../auth/principal';
 import { ApiError, notFound } from '../http/errors';
 
@@ -58,26 +58,56 @@ export function registerHomeCharging(app: Hono<Env>, deps: Deps) {
     if (!ok) throw new ApiError('bad_request', 'vehicle not found in your garage');
   };
 
+  // C.9.5: paged history with period-correct totals. Before, the list was capped at 500 rows and the totals were
+  // summed over those loaded rows, so a long history silently under-counted; the app then showed only 10. Now
+  // totals and the monthly summary are SQL aggregates over the whole selected period (never truncated), and the
+  // entries come in keyset pages (default 20, at most 100) with a cursor.
+  const Period = z.object({ from: z.iso.date().optional(), to: z.iso.date().optional() });
   app.get('/v1/me/home-charging', async (c) => {
     const p = requireAuth(c);
-    const rows = (await deps.db.tx(ctxFor(p), (q) => q.query<Row>(
-      `SELECT * FROM home_charging_entries WHERE user_id=$1 ORDER BY started_at DESC, id LIMIT 500`, [p.userId]))).rows;
-    const entries = rows.map(dto);
-    const byCurrency = new Map<string, { entries: number; costMinor: number }>();
-    for (const e of entries) {
-      if (e.costMinor == null || !e.currency) continue;
-      const b = byCurrency.get(e.currency) ?? { entries: 0, costMinor: 0 }; b.entries++; b.costMinor += e.costMinor; byCurrency.set(e.currency, b);
+    const per = queryParams(c, Period.loose());
+    if (per.from && per.to && per.to < per.from) throw new ApiError('bad_request', 'the period ends before it starts');
+    const pg = pageParams(c, 20, 100);
+    const fromTs = per.from ? localStart(per.from).toISOString() : null;
+    const toTs = per.to ? new Date(localStart(per.to).getTime() + 86_400_000).toISOString() : null; // inclusive local day (Grenada has no DST)
+    const where = `user_id=$1 AND ($2::timestamptz IS NULL OR started_at >= $2) AND ($3::timestamptz IS NULL OR started_at < $3)`;
+    const out = await deps.db.tx(ctxFor(p), async (q) => {
+      const page = (await q.query<Row>(
+        `SELECT *, to_char(started_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS ckey FROM home_charging_entries WHERE ${where}
+           AND ($4::timestamptz IS NULL OR (started_at, id) < ($4::timestamptz, $5))
+         ORDER BY started_at DESC, id DESC LIMIT $6`,
+        [p.userId, fromTs, toTs, pg.after?.[0] ?? null, pg.after?.[1] ?? null, pg.limit])).rows;
+      const tot = (await q.query<Row>(`SELECT count(*)::int AS n, sum(energy_kwh) AS kwh, count(*) FILTER (WHERE cost_minor IS NULL)::int AS uncosted FROM home_charging_entries WHERE ${where}`, [p.userId, fromTs, toTs])).rows[0]!;
+      const cur = (await q.query<Row>(`SELECT currency, count(*)::int AS n, sum(cost_minor)::bigint AS cost FROM home_charging_entries WHERE ${where} AND cost_minor IS NOT NULL GROUP BY currency ORDER BY currency`, [p.userId, fromTs, toTs])).rows;
+      const months = (await q.query<Row>(
+        `SELECT to_char(started_at AT TIME ZONE '${REPORT_ZONE}', 'YYYY-MM') AS month, currency, count(*)::int AS n, sum(energy_kwh) AS kwh, sum(cost_minor)::bigint AS cost,
+                count(*) FILTER (WHERE cost_minor IS NULL)::int AS uncosted
+           FROM home_charging_entries WHERE ${where} GROUP BY 1, 2 ORDER BY 1 DESC, 2`, [p.userId, fromTs, toTs])).rows;
+      return { page, tot, cur, months };
+    });
+    const last = out.page[out.page.length - 1];
+    const kwh = (v: unknown) => (v == null ? null : Math.round(Number(v) * 1000) / 1000);
+    const byMonth = new Map<string, { month: string; entries: number; energyKwh: number; uncostedEntries: number; costByCurrency: { currency: string; entries: number; costMinor: number }[] }>();
+    for (const m of out.months) {
+      const e = byMonth.get(m.month as string) ?? { month: m.month as string, entries: 0, energyKwh: 0, uncostedEntries: 0, costByCurrency: [] };
+      e.entries += Number(m.n); e.energyKwh = Math.round((e.energyKwh + Number(m.kwh)) * 1000) / 1000; e.uncostedEntries += Number(m.uncosted);
+      if (m.currency && m.cost != null) e.costByCurrency.push({ currency: String(m.currency).trim(), entries: Number(m.n) - Number(m.uncosted), costMinor: Number(m.cost) });
+      byMonth.set(m.month as string, e);
     }
     return c.json({
-      data: entries,
+      data: out.page.map(dto),
+      nextCursor: out.page.length === pg.limit && last ? encodeCursor([last.ckey as string, last.id as string]) : null,
+      period: { from: per.from ?? null, to: per.to ?? null, timeZone: REPORT_ZONE },
       totals: {
-        entries: entries.length,
-        energyKwh: entries.length ? Math.round(entries.reduce((a, e) => a + e.energyKwh, 0) * 1000) / 1000 : null,
-        uncostedEntries: entries.filter((e) => e.costMinor == null).length,
-        costByCurrency: [...byCurrency.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([currency, v]) => ({ currency, ...v })),
+        entries: Number(out.tot.n),
+        energyKwh: Number(out.tot.n) ? kwh(out.tot.kwh) : null,
+        uncostedEntries: Number(out.tot.uncosted),
+        costByCurrency: out.cur.map((r) => ({ currency: String(r.currency).trim(), entries: Number(r.n), costMinor: Number(r.cost) })),
+        complete: true,
       },
+      months: [...byMonth.values()],
       source: 'manual',
-      basis: 'Entered by you. Tropos does not measure home charging: these figures are your own records and are never added to measured public-charging totals. Costs are listed per currency, never combined.',
+      basis: 'Entered by you. Tropos does not measure home charging: these figures are your own records and are never added to measured public-charging totals. Totals cover every entry in the period (not only the page shown). Costs are listed per currency, never combined.',
     });
   });
 

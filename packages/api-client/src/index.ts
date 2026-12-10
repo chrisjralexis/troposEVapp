@@ -85,8 +85,13 @@ export type HomeChargingEntry = { id: string; vehicleId: string | null; startedA
   tariffMinorPerKwh: number | null; costMinor: number | null; currency: string | null; note: string | null; source: 'manual'; createdAt: string; updatedAt: string };
 export type HomeChargingInput = Omit<HomeChargingEntry, 'id' | 'source' | 'createdAt' | 'updatedAt' | 'vehicleId' | 'endedAt' | 'tariffMinorPerKwh' | 'costMinor' | 'currency' | 'note'>
   & Partial<Pick<HomeChargingEntry, 'vehicleId' | 'endedAt' | 'tariffMinorPerKwh' | 'costMinor' | 'currency' | 'note'>>;
-export type HomeChargingLog = { data: HomeChargingEntry[]; source: 'manual'; basis: string;
-  totals: { entries: number; energyKwh: number | null; uncostedEntries: number; costByCurrency: { currency: string; entries: number; costMinor: number }[] } };
+export type HomeChargingCost = { currency: string; entries: number; costMinor: number };
+/** C.9.5: one page of entries; totals and months cover every entry in the period (never truncated). */
+export type HomeChargingLog = { data: HomeChargingEntry[]; nextCursor: string | null; source: 'manual'; basis: string;
+  period: { from: string | null; to: string | null; timeZone: string };
+  totals: { entries: number; energyKwh: number | null; uncostedEntries: number; costByCurrency: HomeChargingCost[]; complete: true };
+  months: { month: string; entries: number; energyKwh: number; uncostedEntries: number; costByCurrency: HomeChargingCost[] }[] };
+export type HomeChargingQuery = { from?: string; to?: string; limit?: number; cursor?: string };
 export type SpendingBucket = { sessions: number; energyKwh: number; grossMinor: number; capturedMinor: number; refundedMinor: number; unpaidMinor: number; unpaidSessions: number };
 export type Spending = {
   period: { kind: 'day' | 'month' | 'year'; label: string; timeZone: string; from: string; to: string };
@@ -179,7 +184,11 @@ export function createTroposClient(opts: ClientOptions) {
     /** The caller's charging spend for a local period (YYYY | YYYY-MM | YYYY-MM-DD), grouped by currency. */
     spending: (q: { period?: string; timeZone?: string } = {}) => call<Spending>('GET', `/v1/me/spending${qs(q)}`),
     chargingSummary: (q: { months?: number; timeZone?: string } = {}) => call<ChargingSummary>('GET', `/v1/me/charging/summary${qs({ months: q.months?.toString(), timeZone: q.timeZone })}`),
-    homeCharging: () => call<HomeChargingLog>('GET', '/v1/me/home-charging'),
+    homeCharging: (q: HomeChargingQuery = {}) => {
+      const p = new URLSearchParams(Object.entries(q).filter(([, v]) => v != null && v !== '').map(([k, v]) => [k, String(v)]));
+      const qs = p.toString(); // not URLSearchParams.size: older Hermes builds lack it
+      return call<HomeChargingLog>('GET', `/v1/me/home-charging${qs ? `?${qs}` : ''}`);
+    },
     addHomeCharging: (e: HomeChargingInput) => call<HomeChargingEntry>('POST', '/v1/me/home-charging', e),
     updateHomeCharging: (id: string, e: HomeChargingInput) => call<HomeChargingEntry>('POST', `/v1/me/home-charging/${encodeURIComponent(id)}`, e),
     deleteHomeCharging: (id: string) => call<{ id: string; deleted: true }>('POST', `/v1/me/home-charging/${encodeURIComponent(id)}/delete`, {}),

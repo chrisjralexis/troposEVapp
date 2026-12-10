@@ -26,7 +26,7 @@ import { clearSiteCache, loadSiteCache, saveSiteCache, toCachedSites } from '../
 import { OPEN_STATES, startProblem, stopProblem, type StartProblem } from './chargingFlow';
 
 export { historyItem, ISSUE_ROUTING, type LiveHistoryItem } from './liveMapping';
-import { historyItem, ISSUE_ROUTING, type LiveHistoryItem } from './liveMapping';
+import { historyItem, homeChargingRange, ISSUE_ROUTING, type HomeChargingPeriod, type LiveHistoryItem } from './liveMapping';
 
 type Notification = { id: string; kind: string; title: string; body: string; createdAt: string; readAt: string | null; refType: string | null; refId: string | null };
 const isOpen = (state: string) => (OPEN_STATES as readonly string[]).includes(state);
@@ -62,6 +62,18 @@ export function useLiveDriver() {
   /** C.9.4.6: the driver's manual home-charging log (entered by the driver, never measured). */
   const [homeCharging, setHomeCharging] = useState<HomeChargingLog | null>(null);
   const [homeChargingError, setHomeChargingError] = useState(false);
+  // C.9.5: the log is paged; the selected reporting period drives both the page and the (whole-period) totals.
+  const [homeChargingPeriod, setHomeChargingPeriodState] = useState<HomeChargingPeriod>('12m');
+  const periodRef = useRef<HomeChargingPeriod>('12m');
+  const [homeChargingLoadingMore, setHomeChargingLoadingMore] = useState(false);
+  const loadHomeCharging = useCallback(async (period: HomeChargingPeriod = periodRef.current) => {
+    const e0 = epoch.current;
+    const { from, to } = homeChargingRange(period);
+    try {
+      const x = await api.homeCharging({ from, to, limit: 20 });
+      if (e0 === epoch.current && period === periodRef.current) { setHomeCharging(x); setHomeChargingError(false); }
+    } catch { if (e0 === epoch.current) setHomeChargingError(true); }
+  }, [api]);
   const [vehicles, setVehicles] = useState<VehicleDto[]>([]);
   const [vehiclesLoaded, setVehiclesLoaded] = useState(false);
   const [cases, setCases] = useState<any[]>([]);
@@ -111,8 +123,7 @@ export function useLiveDriver() {
     // Not required for the app to work: loaded alongside, and a failure only shows "—" on the analytics screen.
     void api.chargingSummary({ months: 12 }).then((x) => { if (e0 === epoch.current) { setChargingSummary(x); setChargingSummaryError(false); } })
       .catch(() => { if (e0 === epoch.current) setChargingSummaryError(true); });
-    void api.homeCharging().then((x) => { if (e0 === epoch.current) { setHomeCharging(x); setHomeChargingError(false); } })
-      .catch(() => { if (e0 === epoch.current) setHomeChargingError(true); });
+    void loadHomeCharging();
     if (v.status === 'fulfilled') { vehiclesRef.current = v.value.data; setVehicles(v.value.data); setVehiclesLoaded(true); }
     if (w.status === 'fulfilled') { setBalanceMinor(w.value.balance.amountMinor); setWalletCurrency(w.value.balance.currency); setLedger(w.value.ledger); }
     if (h.status === 'fulfilled') {
@@ -439,12 +450,32 @@ export function useLiveDriver() {
     },
     /** C.9.4.6: add a manual home-charging entry. Returns null, or a message for the form. */
     addHomeCharging: async (e: HomeChargingInput): Promise<string | null> => {
-      try { await api.addHomeCharging(e); setHomeCharging(await api.homeCharging()); setHomeChargingError(false); return null; }
+      try { await api.addHomeCharging(e); await loadHomeCharging(); return null; }
+      catch (err) { return describeError(err); }
+    },
+    /** C.9.5: correct an entry (the driver's own record). */
+    updateHomeCharging: async (id: string, e: HomeChargingInput): Promise<string | null> => {
+      try { await api.updateHomeCharging(id, e); await loadHomeCharging(); return null; }
       catch (err) { return describeError(err); }
     },
     deleteHomeCharging: async (id: string): Promise<string | null> => {
-      try { await api.deleteHomeCharging(id); setHomeCharging(await api.homeCharging()); return null; }
+      try { await api.deleteHomeCharging(id); await loadHomeCharging(); return null; }
       catch (err) { return describeError(err); }
+    },
+    homeChargingPeriod,
+    setHomeChargingPeriod: (p: HomeChargingPeriod) => { periodRef.current = p; setHomeChargingPeriodState(p); setHomeCharging(null); void loadHomeCharging(p); },
+    homeChargingLoadingMore,
+    /** C.9.5: next page of entries for the same period; totals never change with paging. */
+    loadMoreHomeCharging: async (): Promise<void> => {
+      const cur = homeCharging;
+      if (!cur?.nextCursor || homeChargingLoadingMore) return;
+      const e0 = epoch.current; const period = periodRef.current;
+      const { from, to } = homeChargingRange(period);
+      setHomeChargingLoadingMore(true);
+      try {
+        const next = await api.homeCharging({ from, to, limit: 20, cursor: cur.nextCursor });
+        if (e0 === epoch.current && period === periodRef.current) setHomeCharging((h) => (h ? { ...h, data: [...h.data, ...next.data.filter((d) => !h.data.some((x) => x.id === d.id))], nextCursor: next.nextCursor } : h));
+      } catch { if (e0 === epoch.current) setHomeChargingError(true); } finally { setHomeChargingLoadingMore(false); }
     },
     /** Register one of the driver's own vehicles. Returns its id, or an error message for the form. */
     addVehicle: async (req: VehicleCreateRequest): Promise<{ id: string } | { error: string }> => {

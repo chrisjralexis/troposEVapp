@@ -227,3 +227,29 @@ export function parseHomeChargingForm(f: HomeChargingForm, now = new Date()): { 
     costMinor, currency: costMinor != null ? currency : null, note: f.note.trim() ? f.note.trim().slice(0, 280) : null,
   } };
 }
+
+// ── C.9.5: home-charging reporting periods and editing ───────────────────────
+export type HomeChargingPeriod = 'month' | '3m' | '12m' | 'all';
+export const HOME_CHARGING_PERIODS: { id: HomeChargingPeriod; label: string }[] = [
+  { id: 'month', label: 'This month' }, { id: '3m', label: '3 months' }, { id: '12m', label: '12 months' }, { id: 'all', label: 'All time' },
+];
+/** Inclusive local dates (America/Grenada, the territory's reporting zone) for a period ending today. */
+export function homeChargingRange(p: HomeChargingPeriod, now = new Date()): { from?: string; to?: string; label: string } {
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Grenada', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
+  const [y, m] = [Number(today.slice(0, 4)), Number(today.slice(5, 7))];
+  const first = (back: number) => { const d = new Date(Date.UTC(y, m - 1 - back, 1)); return d.toISOString().slice(0, 10); };
+  const mon = (iso: string) => new Date(`${iso}T12:00:00Z`).toLocaleDateString('en-GB', { month: 'short', year: 'numeric', timeZone: 'UTC' });
+  if (p === 'all') return { label: 'All time' };
+  const from = first(p === 'month' ? 0 : p === '3m' ? 2 : 11);
+  return { from, to: today, label: p === 'month' ? `${mon(from)} so far` : `${mon(from)} – ${mon(today)}` };
+}
+/** The form for editing an existing entry, in the device's local time (the inverse of parseHomeChargingForm). */
+export function homeChargingFormOf(e: import('@tropos/api-client').HomeChargingEntry): HomeChargingForm {
+  const s = new Date(e.startedAt);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const hm = (d: Date) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  return {
+    date: `${s.getFullYear()}-${pad(s.getMonth() + 1)}-${pad(s.getDate())}`, start: hm(s), end: e.endedAt ? hm(new Date(e.endedAt)) : '',
+    kwh: String(e.energyKwh), cost: e.costMinor != null ? (e.costMinor / 100).toFixed(2) : '', currency: e.currency ?? '', note: e.note ?? '',
+  };
+}
