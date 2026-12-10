@@ -1,0 +1,104 @@
+// Deterministic screenshot capture of the real Tropos interfaces against the
+// synthetic demo (`npm run demo`). Used for the C.9.5 before/after gallery and
+// as a repeatable visual-regression baseline. Starts no services; the only
+// writes are the demo's own synthetic sign-ins.
+//
+//   node scripts/ui-gallery.mjs <outDir> [--only=energy,driver] [--widths=1440,390]
+//
+// Every capture uses the same persona, viewport and reporting period, with
+// animations and transitions disabled and the caret hidden. A manifest.json
+// records revision, persona, viewport, URL and capture time for each image.
+import { chromium } from 'playwright';
+import { execSync } from 'node:child_process';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+
+const outDir = path.resolve(process.argv[2] ?? 'docs/screenshots/c95/before');
+const arg = (k) => process.argv.find((a) => a.startsWith(`--${k}=`))?.split('=')[1];
+const only = arg('only')?.split(',');
+const widths = (arg('widths') ?? '1440,768,390').split(',').map(Number);
+const host = process.env.GALLERY_HOST ?? 'http://localhost';
+const port = { ops: 3000, energy: 5174, driver: 8081, transition: 5176 };
+const revision = execSync('git rev-parse --short HEAD').toString().trim();
+mkdirSync(outDir, { recursive: true });
+
+const FREEZE = `*,*::before,*::after{animation-duration:0s!important;animation-delay:0s!important;transition:none!important;caret-color:transparent!important;scroll-behavior:auto!important}`;
+const settle = async (page, ms = 900) => { await page.waitForLoadState('networkidle').catch(() => {}); await page.waitForTimeout(ms); };
+const ops = (role, view) => `${host}:${port.ops}/?role=${role}${view ? `&view=${view}` : ''}`;
+const as = (app, who, hash = '') => `${host}:${port[app]}/?as=${encodeURIComponent(who)}${hash}`;
+
+const driverTo = async (page, steps) => {
+  await settle(page, 1500);
+  const signIn = page.getByText('Sign in', { exact: true });
+  if (await signIn.isVisible().catch(() => false)) { await signIn.click(); await page.getByText('Continue', { exact: true }).click(); await settle(page, 1500); }
+  for (const s of steps) { await page.getByText(s, { exact: true }).first().click(); await settle(page, 1200); }
+};
+
+// id, product, persona, url, optional post-navigation steps
+const screens = [
+  ['experience-centre', 'experience', 'none', `${host}:${port.ops}/start.html`],
+  ['ops-operator-overview', 'operations', 'Charge operator (REAP)', ops('operator', 'op-overview')],
+  ['ops-operator-chargers', 'operations', 'Charge operator (REAP)', ops('operator', 'chargers')],
+  ['ops-operator-sessions', 'operations', 'Charge operator (REAP)', ops('operator', 'sessions')],
+  ['ops-operator-reconciliation', 'operations', 'Charge operator (REAP)', ops('operator', 'reconciliation')],
+  ['ops-operator-revenue', 'operations', 'Charge operator (REAP)', ops('operator', 'revenue')],
+  ['ops-fleet-overview', 'operations', 'Fleet manager (GoG)', ops('fleet', 'fleet-overview')],
+  ['ops-fleet-vehicles', 'operations', 'Fleet manager (GoG)', ops('fleet', 'vehicles')],
+  ['ops-fleet-readiness', 'operations', 'Fleet manager (GoG)', ops('fleet', 'readiness')],
+  ['ops-fleet-schedule', 'operations', 'Fleet manager (GoG)', ops('fleet', 'schedule')],
+  ['ops-admin-organisations', 'operations', 'Platform admin', ops('admin', 'admin')],
+  ['ops-admin-subscriptions', 'operations', 'Platform admin', ops('admin', 'subscriptions')],
+  ['ops-admin-health', 'operations', 'Platform admin', ops('admin', 'health')],
+  ['ops-orgadmin-access', 'operations', 'Organisation admin', ops('orgrole', 'access')],
+  ['ops-host-site', 'operations', 'Site owner', ops('host', 'host-site')],
+  ['ops-ministry-national', 'operations', 'Ministry analyst', ops('ministry', 'national')],
+  ['energy-portfolio', 'energy', 'energy.manager', as('energy', 'energy.manager@example.invalid', '#/')],
+  ['energy-site-overview', 'energy', 'energy.manager', as('energy', 'energy.manager@example.invalid', '#/site/esite_harbour_cold/overview')],
+  ['energy-site-performance', 'energy', 'energy.manager', as('energy', 'energy.manager@example.invalid', '#/site/esite_harbour_cold/performance')],
+  ['energy-site-maintenance', 'energy', 'energy.manager', as('energy', 'energy.manager@example.invalid', '#/site/esite_harbour_cold/maintenance')],
+  ['energy-site-documents', 'energy', 'energy.manager', as('energy', 'energy.manager@example.invalid', '#/site/esite_harbour_cold/documents')],
+  ['energy-site-reports', 'energy', 'energy.manager', as('energy', 'energy.manager@example.invalid', '#/site/esite_harbour_cold/reports')],
+  ['energy-commissioning', 'energy', 'energy.manager', as('energy', 'energy.manager@example.invalid', '#/site/esite_reap_200kwac/commissioning')],
+  ['transition-dashboard', 'transition', 'transition.viewer', as('transition', 'transition.viewer@example.invalid', '#/dashboard')],
+  ['transition-public-gd', 'transition', 'transition.viewer', as('transition', 'transition.viewer@example.invalid', '#/public/GD')],
+  ['transition-methodology', 'transition', 'transition.publisher', as('transition', 'transition.publisher@example.invalid', '#/methodology/GD')],
+  ['transition-submissions', 'transition', 'transition.contributor', as('transition', 'transition.contributor@example.invalid', '#/submissions/GD')],
+  ['transition-review', 'transition', 'transition.reviewer', as('transition', 'transition.reviewer@example.invalid', '#/review/GD')],
+  ['driver-home', 'driver', 'driver.demo', as('driver', 'driver.demo@example.invalid'), []],
+  ['driver-map', 'driver', 'driver.demo', as('driver', 'driver.demo@example.invalid'), ['Map']],
+  ['driver-history', 'driver', 'driver.demo', as('driver', 'driver.demo@example.invalid'), ['History']],
+  ['driver-account', 'driver', 'driver.demo', as('driver', 'driver.demo@example.invalid'), ['Account']],
+  ['driver-home-charging', 'driver', 'driver.demo', as('driver', 'driver.demo@example.invalid'), ['Account', 'Home charging']],
+];
+
+const browser = await chromium.launch();
+const manifest = { revision, capturedAt: new Date().toISOString(), data: 'synthetic demo data only', host, widths, shots: [] };
+try {
+  for (const [id, product, persona, url, steps] of screens) {
+    if (only && !only.includes(product)) continue;
+    for (const width of widths) {
+      const height = width >= 1024 ? 900 : width >= 768 ? 1024 : 844;
+      const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1, reducedMotion: 'reduce', colorScheme: 'light', timezoneId: 'America/Grenada', locale: 'en-GB' });
+      const page = await ctx.newPage();
+      const errors = [];
+      page.on('pageerror', (e) => errors.push(e.message));
+      try {
+        await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30000 });
+        await page.addStyleTag({ content: FREEZE }).catch(() => {});
+        if (steps) await driverTo(page, steps); else await settle(page, 1800);
+        await page.addStyleTag({ content: FREEZE }).catch(() => {});
+        const overflow = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1);
+        const file = `${id}-${width}.png`;
+        await page.screenshot({ path: path.join(outDir, file), fullPage: product !== 'driver' });
+        manifest.shots.push({ file, id, product, persona, width, url: page.url(), overflow, errors, at: new Date().toISOString() });
+        console.log(`${file}${overflow ? '  OVERFLOW' : ''}${errors.length ? `  errors=${errors.length}` : ''}`);
+      } catch (e) {
+        manifest.shots.push({ id, product, persona, width, url, failed: e.message.split('\n')[0] });
+        console.log(`${id}-${width} FAILED ${e.message.split('\n')[0]}`);
+      } finally { await ctx.close(); }
+    }
+  }
+} finally {
+  await browser.close();
+  writeFileSync(path.join(outDir, 'manifest.json'), JSON.stringify(manifest, null, 2));
+}
