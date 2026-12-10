@@ -60,7 +60,7 @@ export function registerEnergyOnboarding(app: Hono<Env>, deps: Deps) {
       { key: 'documents', label: 'Commissioning documents (warranty, single-line diagram, datasheets)', status: docKinds.has('warranty') || docKinds.has('sld') ? 'done' : 'todo',
         detail: docKinds.size ? `on file: ${[...docKinds].join(', ')}` : 'no documents uploaded', action: docKinds.size ? null : 'Upload the single-line diagram and warranty certificates' },
       { key: 'commissioning', label: 'Commissioning date', status: planned ? 'todo' : 'done',
-        detail: planned ? 'not commissioned: the site is shown as planned, with no performance figures' : `commissioned ${String(s.commissioned_on instanceof Date ? (s.commissioned_on as Date).toISOString() : s.commissioned_on).slice(0, 10)}`, action: planned ? 'Record the commissioning date once the facility is energised' : null },
+        detail: planned ? 'not commissioned: the site is shown as planned, with no performance figures' : `commissioned ${String(s.commissioned_on instanceof Date ? (s.commissioned_on as Date).toISOString() : s.commissioned_on).slice(0, 10)}`, action: planned ? 'Complete the commissioning checklist and have it accepted (Overview → Commissioning and acceptance)' : null },
       { key: 'data_source', label: 'Data source (vendor connection or CSV import)', status: planned ? 'not_applicable' : liveConn || num(r.data.csv) > 0 ? 'done' : 'todo',
         detail: liveConn ? 'vendor connection enabled' : num(r.data.csv) > 0 ? `${num(r.data.csv)} interval(s) imported by CSV` : synthetic ? 'synthetic demonstration data only' : 'no connection and no import',
         action: planned || liveConn || num(r.data.csv) > 0 ? null : 'Import historical data by CSV, or register a read-only vendor connection' },

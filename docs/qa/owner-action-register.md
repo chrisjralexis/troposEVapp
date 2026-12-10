@@ -1,6 +1,6 @@
 # Owner action register
 
-Actions that only the owner (REAP) can take or approve. This is the single register: OA-01 to OA-23 were raised in C.8, OA-24 to OA-31 in C.9.0, OA-32 to OA-34 in C.9.1, OA-35 to OA-37 in C.9.2, and OA-38 onwards in C.9.3. **None of them has been done**: the software work never takes these steps on the owner's behalf.
+Actions that only the owner (REAP) can take or approve. This is the single register: OA-01 to OA-23 were raised in C.8, OA-24 to OA-31 in C.9.0, OA-32 to OA-34 in C.9.1, OA-35 to OA-37 in C.9.2, OA-38 to OA-40 in C.9.3, and OA-41 onwards in C.9.4. **None of them has been done**: the software work never takes these steps on the owner's behalf.
 
 The order to take them in is in the [dependency-based roadmap](../89-roadmap-c9-to-e.md). The plain-language hosting steps are in the [owner's guide](../90-owner-domain-and-hosting-guide.md).
 
@@ -46,16 +46,18 @@ The order to take them in is in the [dependency-based roadmap](../89-roadmap-c9-
 | OA-38 | Work through the **owner acceptance checklist** in the browser and sign it ([guide](c9.3-owner-browser-testing-guide.md), [checklist](c9.3-owner-acceptance-checklist.md)) | Owner validation of the software before any cloud spend | Confidence to approve Gate B | Now (no cost) |
 | OA-39 | Choose the **staging access control** in front of sign-in: an IP allow-list for REAP's addresses, or an identity-aware proxy ([C.9.3 plan §5](c9.3-deployment-execution-plan.md#5-c93-additions-two-replicas-patched-image-access-control)) | Staging is private | Staging go-live | With OA-10 |
 | OA-40 | At the first image publication, confirm the GHCR package `tropos` is **private** (the workflow refuses a public package and checks again after the push) ([evidence §4](c9.3-runtime-and-release-evidence.md#4-release-publication-and-intellectual-property-protection-c932)) | IP protection | Publication | With OA-24 |
+| OA-41 | Choose the release-history option: keep history, squash-merge the approved release into `main` (recommended, after OA-03 and OA-01), or a separate clean repository ([governance §3–5](c9.4-repository-governance.md#5-owner-approval-package-oa-41)) | Owner-controlled history; no rewrite without approval | OA-01 merge method | Now |
+| OA-42 | Decide whether Tropos maintains derived ClamAV and Traefik images (Alpine package upgrades) or waits for upstream and rescans at VM build ([C.9.4 security §2](c9.4-security-and-infrastructure.md#2-third-party-images-scanned-10-december-2026-trivy-high-and-critical-only)) | Remaining fixable HIGH findings in third-party images | Staging acceptance (OA-37) | Before Gate C |
 
-## Prioritised checklist (C.9.3)
+## Prioritised checklist (C.9.4)
 
 The checklist gives no prices: the costs are in [93](../93-infrastructure-schedule-and-budget.md). The merge and release sequence is in [79 §12](../79-release-manifest-and-consolidation.md#12-exact-merge-and-release-sequence-c92-supersedes-10), and the deployment steps are in the [C.9.3 plan](c9.3-deployment-execution-plan.md).
 
 | Priority | Actions | Unblocks |
 |---|---|---|
-| **0. Now, no cost** | OA-38 owner browser acceptance · **OA-03 make the repository private** (C.9.3 found the public repository to be the main IP exposure; REL-C93-01) | Owner confidence; IP protection |
-| **1. Immediate (Gate B)** | In this order:<br>1. OA-25 CODEOWNERS and OA-06 branch protection;<br>2. review of PR #26;<br>3. OA-01 merge;<br>4. OA-07 tag `v1.0.0-rc.1`;<br>5. OA-24 image publication (A14 resolved: patched build), with OA-40;<br>6. OA-02 close superseded PRs.<br><br>Also: OA-03 repository visibility and scanning | An immutable, scanned image that staging can run |
-| **2. Before staging (Gate C)** | OA-09 domain and DNS · OA-10, OA-33 VM provider and a dedicated Dokploy host · OA-11 managed PostgreSQL (with its CA certificate) · OA-12 bucket · OA-13 identity provider · OA-14 budget · OA-27 incident owner · OA-08 GitHub environments · OA-39 staging access control · then OA-37 acceptance sign-off | Staging deployment and acceptance |
+| **0. Now, no cost** | OA-38 owner browser acceptance ([C.9.4 package](c9.4-owner-acceptance-package.md)) · **OA-03 make the repository private** · OA-41 release-history option | Owner confidence; IP protection; a clean `main` |
+| **1. Immediate (Gate B)** | In this order:<br>1. OA-25 CODEOWNERS and OA-06 branch protection;<br>2. review of PR #26;<br>3. OA-01 merge (method per OA-41);<br>4. OA-07 tag `v1.0.0-rc.1`;<br>5. OA-24 image publication (A14 resolved: patched build), with OA-40;<br>6. OA-02 close superseded PRs.<br><br>Also: OA-03 repository visibility and scanning | An immutable, scanned image that staging can run |
+| **2. Before staging (Gate C)** | OA-42 third-party image approach · OA-09 domain and DNS · OA-10, OA-33 VM provider and a dedicated Dokploy host · OA-11 managed PostgreSQL (with its CA certificate) · OA-12 bucket · OA-13 identity provider · OA-14 budget · OA-27 incident owner · OA-08 GitHub environments · OA-39 staging access control · then OA-37 acceptance sign-off | Staging deployment and acceptance |
 | **3. Before any pilot** | OA-35 Driver build inputs (parallel) · OA-15 counsel review · OA-19, OA-34 e-mail · OA-20 pilot clients and Huawei access · OA-28 manual accessibility review · OA-29 other vendors' documentation (if needed) | Live Energy pilot (C.9A) |
 | **4. Before commercial use** | OA-36 host revenue-share policy · OA-04 licence · OA-05 trade mark · OA-18, OA-30 pricing · OA-21 penetration test · OA-26 website publication | Paid customers and production |
 | **5. Can wait** | OA-16, OA-17, OA-31 AI pilot · OA-22 disclosure methodology · OA-23 drones | C.10, Phase D |

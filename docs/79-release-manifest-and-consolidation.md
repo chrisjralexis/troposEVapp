@@ -249,3 +249,17 @@ Each step needs REAP's explicit approval. **None has been taken.**
 * **Recovery additions:**
   * A failure between the SHA-tag push and the release-tag push leaves an unattested digest. Never deploy it; re-run after fixing the cause (the SHA tag already exists, so the run refuses). REAP deletes that package version, then re-runs.
   * If the package is found public after a push, make it private at once and record that this image was exposed. It contains no credentials.
+
+## 14. C.9.4 changes to the release process
+
+* **Attribution:** future commits and PR descriptions carry no optional tool attribution (`.claude/settings.json`). The
+  AI-assisted development disclosure is in [`CONTRIBUTING.md`](../CONTRIBUTING.md) and this manifest instead.
+* **Merge method:** decided by **OA-41**. Recommended: squash-merge `release/1.0` into a protected `main` after OA-03 and
+  OA-01. A disposable demonstration produced a tree identical to `release/1.0` at `c1637b9`
+  ([governance §3.1](qa/c9.4-repository-governance.md#31-demonstration-disposable-local-not-pushed)). The squash commit
+  message records the source SHA and tree hash, and needs its own CI run and image rebuild (§3.2 there).
+* **Image verification:** CI now runs `verify-image --release`, so every CI image must carry the OS-patch provenance
+  manifest (`/etc/tropos-os-patch.manifest`, `.deb` SHA-256 per replaced package).
+* **Migrations:** 0054–0058 are additive; each declares `min_app_schema = 0053`, so the 1.0.0-rc.1 image (C.9.3) stays
+  compatible for rollback.
+

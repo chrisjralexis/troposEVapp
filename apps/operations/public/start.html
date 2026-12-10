@@ -65,10 +65,19 @@
   <details class="note" id="owner-testing"><summary><b>Testing this demonstration</b> (reset, report a problem, stop)</summary>
     <ul>
       <li><b>Reset all data:</b> stop the demonstration and run <code>npm run demo</code> again. The database lives in memory, so every start begins from the same synthetic data.</li>
-      <li><b>Report a problem:</b> note the <i>code revision</i> shown above, the page address, the persona, what you did, what you expected and what happened, plus a screenshot. Use the template in <code>docs/qa/c9.3-owner-browser-testing-guide.md</code>.</li>
+      <li><b>Report a problem:</b> note the <i>code revision</i> shown above, the page address, the persona, what you did, what you expected and what happened, plus a screenshot. Use the template in <code>docs/qa/c9.4-owner-acceptance-package.md</code>.</li>
       <li><b>Stop:</b> press <kbd>Ctrl</kbd>+<kbd>C</kbd> in the terminal running the demo. Nothing keeps running afterwards.</li>
-      <li><b>Acceptance checklist:</b> <code>docs/qa/c9.3-owner-acceptance-checklist.md</code>.</li>
+      <li><b>Acceptance checklist:</b> <code>docs/qa/c9.4-owner-acceptance-package.md</code> (C.9.4 additions) and <code>docs/qa/c9.3-owner-acceptance-checklist.md</code>.</li>
     </ul>
+  </details>
+  <details class="note" id="new-in-build"><summary><b>New in this build (C.9.4)</b>: what to try first</summary>
+    <ol>
+      <li><b>Driver · home charging log.</b> <a data-app="driver" data-as="driver.demo@example.invalid" href="#">Demo driver</a> → Account → Home charging → <i>Add a home charge</i>. Entries are tagged MANUAL, saved to the account and never added to public-charging figures. The analytics screen now labels sandbox sessions SIMULATED and explains missing meter readings.</li>
+      <li><b>Operations · saved advisory fleet plans.</b> <a href="/?role=fleet&amp;view=schedule">Fleet manager → Charging schedule</a> → <i>Save as advisory plan</i>, then <i>Revise</i> and <i>Accept</i>. Each version records who proposed and who decided; nothing controls a charger.</li>
+      <li><b>Energy · commissioning and acceptance.</b> <a data-app="energy" data-as="energy.manager@example.invalid" data-hash="#/site/esite_reap_200kwac/overview" href="#">Planned 200 kWac facility</a>: the checklist structured on IEC 62446-1. A facility becomes operating only after a different person accepts a complete record. Please don't accept the REAP facility: it is a real project record.</li>
+      <li><b>Transition · reporting periods.</b> <a data-app="transition" data-as="transition.publisher@example.invalid" data-tr-as="transition.publisher@example.invalid" data-hash="#/methodology/GD" href="#">Publisher → Methodology</a> → Reporting periods: calendar years by default; a publisher records the institution's own fiscal year with its reference; fiscal-year totals are derived, never stored.</li>
+      <li><b>Documents.</b> If the network drops during an upload, the automatic retry no longer stores a second copy (tested automatically; choosing the same file twice is still two uploads).</li>
+    </ol>
   </details>
   <section class="flows" aria-label="Testing modes" style="margin-bottom:18px">
     <div class="flow"><b>1 · Synthetic sandbox <small>default</small></b>Operating scenarios with fictional organisations, chargers, payments, fleets and energy sites, in all four apps. Nothing is real.</div>

@@ -103,9 +103,9 @@ classified: deferred until scale, Expo upgrade, by design, and blocked on accoun
 | DEP-C93-01 | Medium | The ClamAV image was a mutable tag in staging | **Fixed**: digest-pinned default; `check-deploy` refuses third-party tags in staging | `check-deploy.test.mjs` |
 | AI-C93-01 | Medium | In-flight revocation ignored the requester's own access (suspension, membership or site removal, grant expiry) | **Fixed**: `stillAuthorised` re-check; `access_revoked` | `c93-ai-access.test.ts` (3) |
 | DRV-C93-01 | Low | The live Driver analytics screen showed only sample figures | **Fixed**: measured charging summary (own sessions) | `c93-driver-summary.test.ts`, `charging-summary.test.ts` |
-| CORE-C93-01 | Low | Document upload has no idempotency key; a client retry after an ambiguous failure can create a duplicate document | **Open** (about 0.5 engineer-days) | SIGKILL rehearsal (1 committed-without-response upload) |
-| EXT-C93-01 | Medium (deployment) | Dokploy's Traefik v3.6 image had 38 fixable HIGH findings; ClamAV `stable` 7 | **Open, deployment step**: update at VM build (C.9.3 plan §5) | Local Trivy scans |
-| OPS-C93-01 | Low | "Accept plan" for fleet charging persists nothing (stated honestly in the UI) | **Deferred** (B21, D.1) | — |
+| CORE-C93-01 | Low | Document upload has no idempotency key; a client retry after an ambiguous failure can create a duplicate document | **Fixed in C.9.4** (`8ecac33`) | SIGKILL rehearsal (1 committed-without-response upload) |
+| EXT-C93-01 | Medium (deployment) | Dokploy's Traefik v3.6 image had 38 fixable HIGH findings; ClamAV `stable` 7 | **Open, deployment step**: update at VM build (C.9.3 plan §5); C.9.4 rescan and OA-42 | Local Trivy scans |
+| OPS-C93-01 | Low | "Accept plan" for fleet charging persists nothing (stated honestly in the UI) | **Fixed in C.9.4** (B21, `0f72746`) | — |
 
 ## C.9.2 defects and findings (release hardening)
 
@@ -209,6 +209,23 @@ Each defect was reproduced before it was fixed. Details: `c7-disclosure-assuranc
 | AUTH-C4-01 | Medium | Missing `email_verified` treated as verified | **Fixed** |
 | DRV-C4-01 | Medium | Driver account load had no retry; one failed request left Home waiting (CI flake) | **Fixed** |
 | ONB-01 | Gap | Jurisdiction onboarding needs developer SQL | **Closed in C.5.2** (API and UI; Transition invitations remain) |
+
+## C.9.4 defects (detail in [C.9.4 report §2](phase-c9.4-report.md#2-defects-found-and-fixed-during-the-phase))
+
+| Id | Severity | Finding | Status | Fix | Test |
+|---|---|---|---|---|---|
+| DRV-C94-01 | High | Charging summary turned missing meter readings and prices into zero | **Fixed** | `8b310ee` | `c94-driver-summary-provenance.test.ts` |
+| DRV-C94-02 | High | Sandbox sessions tagged MEASURED in Driver analytics | **Fixed** | `8b310ee` | e2e DRV-02, Driver unit tests |
+| DRV-C94-06 | Medium | Charging summary not cleared on sign-out (shared device) | **Fixed** | `9401e52` | type check, e2e sign-in |
+| AI-C94-01 | Medium | Copilot claim check matched numbers without units | **Fixed** | `b9b63de` | `c94-ai-claims-eval.test.ts` |
+| REL-C94-01 | Medium | Rolling restart relied on local readiness and a fixed sleep | **Fixed** | `9610ddf` | local rehearsal ([evidence](c9.4-security-and-infrastructure.md#3-operational-reliability-haproxy-aware-rolling-restart)) |
+| CORE-C93-01 | Low | Upload without idempotency | **Fixed** | `8ecac33` | `c94-upload-idempotency.test.ts` |
+| OPS-C93-01 | Low | "Accept plan" persisted nothing durable | **Fixed** (B21) | `0f72746` | `c94-fleet-plans.test.ts` |
+| OPS-C94-02 | Low | Schedule acceptance used an internal HTTP self-request | **Fixed** | `0f72746` | planning tests |
+| EN-C94-02 | Low | Decommissioned devices listed as current | **Fixed** | `c9ac328` | Energy e2e |
+| CI-C94-01 | Low (process) | Privileged-path inventory not updated in `c1637b9` | **Fixed** | `c9ac328` | `privileged-paths.test.ts` |
+| CORE-C94-01-R | Low | A stored object can remain only if both the insert and the cleanup delete fail (alert raised) | **Open** (A19) | — | — |
+| EXT-C93-01 | Medium | Third-party image findings (Traefik, ClamAV) | **Open**: rescanned; OA-42 | — | — |
 
 ## Decisions required from the owner
 

@@ -18,7 +18,7 @@ npm run demo                                  # prints "code revision <hash>"
 
 **Replit or another authorised development environment:** follow [handbook §4.8](handbook/04-local-setup.md); the Experience Centre detects the preview address and links to the external ports.
 
-**Isolated by design (C.9.3):** the demo ignores database, cloud, mail, identity-provider, AI and connector settings in your shell (it prints the names it ignored), runs on an in-memory database that resets on every start, and forces the AI model to the free in-process mock. Owner testing guide: [qa/c9.3-owner-browser-testing-guide.md](qa/c9.3-owner-browser-testing-guide.md).
+**Isolated by design (C.9.3):** the demo ignores database, cloud, mail, identity-provider, AI and connector settings in your shell (it prints the names it ignored), runs on an in-memory database that resets on every start, and forces the AI model to the free in-process mock. Owner testing: [C.9.4 acceptance package](qa/c9.4-owner-acceptance-package.md) and the [C.9.3 guide](qa/c9.3-owner-browser-testing-guide.md). The Experience Centre lists what is new in this build.
 
 Open **http://localhost:3000/start.html**, the Experience Centre (development only; it returns 404 outside the demo profile).
 

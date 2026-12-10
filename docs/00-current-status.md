@@ -2,7 +2,7 @@
 
 **This is the one place that states where the ecosystem stands.** Phase reports and older readiness documents record history; where they disagree with this page, this page wins.
 
-**Last updated:** Phase C.9.3, 9 December 2026 ([report](qa/phase-c9.3-report.md)).
+**Last updated:** Phase C.9.4, 10 December 2026 ([report](qa/phase-c9.4-report.md)).
 **Branch:** `release/1.0`, version **1.0.0-rc.1** (release candidate). Draft consolidation PR **#26** targets `main` and contains every phase. The earlier stacked PRs (#1–#25) end at C.8. **Nothing is merged into `main`, tagged, published or deployed**: those steps wait for the owner ([owner action register](qa/owner-action-register.md)).
 
 **Which code a demonstration is running:** `npm run demo` prints the git revision. The API reports it at `http://localhost:4000/v1/meta` as `"build"`. Compare it with `git log -1 --format=%h` on the branch you expect.
@@ -11,14 +11,27 @@
 
 | Product | What works (tested) | Simulated or not connected | Not built |
 |---|---|---|---|
-| **Tropos Core** (API, PostgreSQL with RLS) | Tenancy and RLS; **database TLS required in staging and production (C.9.0)**; **resolved deployment configuration validated in CI (C.9.0)**; invitations (organisations and Transition) with renewal; roles; audit; entitlements; jobs with retry and failure view; **transactional message outbox** (encrypted invitation links, retries, rate limits, admin view); server-side OIDC sign-in through the web servers, tested in a browser with a mock IdP; backup and restore verified; container images; OpenAPI contract and privileged-path inventory enforced by tests | Development sign-in in the demo. A production identity provider is not selected. E-mail provider **off**: an **SMTP reference adapter (C.9.0)** exists, tested against a fake server only | A chosen e-mail provider, bounce webhook (doc 77) |
-| **Tropos Operations** | **First tariff of a site published from the UI (C.9.0)**; platform AI controls (budgets, removal, usage resolution); invitation acceptance in the browser (C.7.5); messages panel for platform administrators; charging network, sessions, tariffs, disputes and refunds (simulated payments); support cases with assignment, history, resolution and stale-update protection; charger maintenance from alarm to closed work order; fleet (vehicles, CSV import, assignments, readiness); organisation onboarding, subscriptions, users and roles; platform console (approvals, incidents, jobs); reporting consent; Getting started checklist | Chargers (simulator; CSMS frames ingested); payments (sandbox) | Host revenue-share onboarding |
-| **Tropos Energy** | Monitoring, analytics with **hand-verified KPIs and honest provenance (C.9.0)**, **Energy Copilot card (C.9.0, demo model)**, reports with sign-off, work orders with an enforced lifecycle, inspections, documents, **reporting consent for Energy-only customers (C.7.4)**, accessibility at all swept widths | Vendor connectors built read-only and off (Huawei; SolarEdge, Victron, Fronius simulated) | Live connector verification (pilot P1, [91](91-pilot-packages.md)); Solis, Sungrow, Growatt, Sigenergy planned |
-| **Tropos Driver** (Expo; web build tested) | Charging journeys, wallet, map, garage, notifications, interruption messaging | Payments, OEM telematics | Native device testing and store builds; per-person analytics, home charging |
-| **Tropos Transition** | Submissions with validation; review, approval and publication by different people; MRV indicators with a verification matrix; NDC tracker; regional comparison; jurisdiction onboarding; institutional invitations **with an identity provider for brand-new users, renewal and e-mail (C.7.2–C.7.3)**; commercial contributions (disabled by default) | Synthetic demonstration jurisdictions only | Fiscal-year periods; retiring a used electricity system |
+| **Tropos Core** (API, PostgreSQL with RLS) | Tenancy and RLS; **database TLS required in staging and production (C.9.0)**; **resolved deployment configuration validated in CI (C.9.0)**; invitations (organisations and Transition) with renewal; roles; audit; entitlements; jobs with retry and failure view; **transactional message outbox** (encrypted invitation links, retries, rate limits, admin view); server-side OIDC sign-in through the web servers, tested in a browser with a mock IdP; backup and restore verified; container images; OpenAPI contract and privileged-path inventory enforced by tests | Development sign-in in the demo. A production identity provider is not selected. **C.9.4:** document uploads are idempotent (Idempotency-Key). E-mail provider **off**: an **SMTP reference adapter (C.9.0)** exists, tested against a fake server only | A chosen e-mail provider, bounce webhook (doc 77) |
+| **Tropos Operations** | **First tariff of a site published from the UI (C.9.0)**; platform AI controls (budgets, removal, usage resolution); invitation acceptance in the browser (C.7.5); messages panel for platform administrators; charging network, sessions, tariffs, disputes and refunds (simulated payments); support cases with assignment, history, resolution and stale-update protection; charger maintenance from alarm to closed work order; fleet (vehicles, CSV import, assignments, readiness); organisation onboarding, subscriptions, users and roles; platform console (approvals, incidents, jobs); reporting consent; Getting started checklist | Chargers (simulator; CSMS frames ingested); payments (sandbox). **C.9.4:** saved, versioned advisory fleet plans with accept/reject and audit (advice only) | Host revenue-share onboarding |
+| **Tropos Energy** | Monitoring, analytics with **hand-verified KPIs and honest provenance (C.9.0)**, **Energy Copilot card (C.9.0, demo model)**, reports with sign-off, work orders with an enforced lifecycle, inspections, documents, **reporting consent for Energy-only customers (C.7.4)**, accessibility at all swept widths | Vendor connectors built read-only and off (Huawei; SolarEdge, Victron, Fronius simulated). **C.9.4:** commissioning checklist and two-person operational acceptance | Weather-adjusted performance; live connector verification (pilot P1, [91](91-pilot-packages.md)); Solis, Sungrow, Growatt, Sigenergy planned |
+| **Tropos Driver** (Expo; web build tested) | Charging journeys, wallet, map, garage, notifications, interruption messaging; **C.9.4:** charging summary with honest provenance (SIMULATED, missing readings and unpriced sessions shown), manual home-charging log | Payments, OEM telematics | Native device testing and store builds; referrals; car-derived analytics; connected home chargers |
+| **Tropos Transition** | Submissions with validation; review, approval and publication by different people; MRV indicators with a verification matrix; NDC tracker; regional comparison; jurisdiction onboarding; institutional invitations **with an identity provider for brand-new users, renewal and e-mail (C.7.2–C.7.3)**; commercial contributions (disabled by default) | Synthetic demonstration jurisdictions only. **C.9.4:** fiscal-year conventions (calendar default, publisher-recorded) and electricity-system lifecycle | Network losses and demand indicators; an institution's approved methodology |
 | **Tropos Intelligence** | AI gateway: budgets, reservations, alerts, emergency switch, metadata-only metering; **C.9.0 fixes AI-01–AI-06**; **Anthropic adapter (off)** tested against a mock server | In-process mock model (demo only) | Any approved external AI use (OA-16, OA-17, OA-31); per-model settlement for fallbacks |
 | **Corporate website** | **Redesigned in C.9.2:** 11 pages (homepage, 5 products, 7 industry solutions, about, pilot, contact, privacy), real screenshots of the synthetic demonstration with recorded provenance, self-hosted typeface, honest status labels ([preview](qa/c9.2-website-preview.md)) | — | Publication (built `noindex`, no enquiries, no live links; OA-26) |
 | **Cross-product reporting** | Consent, aggregation with disclosure control (C.6.0; revisions frozen by default, consent revalidation and response metadata controls in C.7.1), review, interfaces (C.6.3, Energy C.7.4) | **Disabled by default; production refuses it** | An approved disclosure policy; a revision policy; legal agreements |
+
+## C.9.4 in one paragraph
+
+* **Product:** five additive migrations (0054–0058).
+  * Driver analytics no longer turn unknowns into zeros or call sandbox data measured. Drivers get a manual home-charging log.
+  * Operations saves versioned advisory fleet plans (B21).
+  * Energy records commissioning with two-person acceptance.
+  * Transition supports institution-recorded fiscal years and retired electricity systems without losing history.
+  * Core uploads are idempotent.
+* **Security and release:** OS-patch provenance manifest checked in CI; HAProxy-aware rolling restart; fresh third-party scans (OA-42).
+* **Governance:** optional tool attribution off for future commits and PRs; `CONTRIBUTING.md`; release-history proposal with a verified squash demonstration (OA-41).
+* **Capability (built and tested, §3 of the report):** Core 83 %, Transition 80 %, Operations 73 %, Energy 67 %, Driver 67 %, Intelligence 60 %.
+* **Still not deployed.** Next: OA-38, OA-03 and OA-41 now; then Gate B.
 
 ## C.9.3 in one paragraph
 
@@ -62,13 +75,13 @@
 * **Owner package:** infrastructure budgets ([93](93-infrastructure-schedule-and-budget.md)), identity and e-mail activation ([94](94-identity-and-email-activation.md)), integration activation ([95](95-integration-activation-register.md)), and a prioritised owner register.
 * **Live staging:** not started. It needs REAP's approval and accounts (Gate C).
 
-## Readiness gates (C.9.0 assessment, updated in C.9.3)
+## Readiness gates (C.9.0 assessment, updated in C.9.4)
 
 | Gate | State | Why |
 |---|---|---|
 | Internal demonstration | **Ready** | All four apps and the API run from `npm run demo` with synthetic data and labelled personas. Every journey in the demo guide has a browser test |
 | Release candidate | **Approval-ready, not approved** | `release/1.0` at 1.0.0-rc.1: patched distroless image (0 HIGH/CRITICAL in CI), release workflow (inactive, no artifact exposure) and exact sequence ([79 §12–13](79-release-manifest-and-consolidation.md#13-c93-changes-to-the-release-process)). Needs OA-25 → OA-06 → review → OA-01 → OA-07 → OA-24 (with OA-40) |
-| Software implementation completeness | **Substantially complete for a controlled pilot** | Remaining software work is in `qa/remaining-developer-work.md` (C.9.2 split: about 22–41 shared and 28–47 product-specific engineer-days before controlled production); most items depend on external decisions or providers |
+| Software implementation completeness | **Substantially complete for a controlled pilot** | Capability counted per product in the [C.9.4 report §3](qa/phase-c9.4-report.md#3-capability-assessment-recalculated-from-implemented-software) (Core 83 %, Transition 80 %, Operations 73 %, Energy 67 %, Driver 67 %, Intelligence 60 %). Most of what is missing depends on external decisions or providers ([remaining work](qa/remaining-developer-work.md)) |
 | Developer handover | **Ready for a professional team** | Handbook; current status (this page); generated API, schema and client references; checkpoint and resume notes; staging setup guide; pilot acceptance packages; tests run locally and in CI |
 | Controlled closed beta | **Not yet** | Software for sign-in, invitations and e-mail is in place and tested against mocks. Still blocked by: choosing and configuring a production identity provider, an e-mail provider (OA-19), owner-controlled hosting with a verified backup drill there ([90](90-owner-domain-and-hosting-guide.md)), an independent penetration test (OA-21), a manual accessibility review (OA-28), and named incident ownership (OA-27) |
 | Operational deployment | **Not yet** | No owner-controlled hosting, monitoring, on-call or incident ownership |
@@ -98,8 +111,9 @@ Passing CI does not change any of these gates.
 | Open defects and their history | [qa/consolidated-defect-register.md](qa/consolidated-defect-register.md) |
 | Remaining work with estimates | [qa/remaining-developer-work.md](qa/remaining-developer-work.md) |
 | Progress by phase and how to resume | [qa/development-progress.md](qa/development-progress.md) |
-| Latest phase report | [qa/phase-c9.3-report.md](qa/phase-c9.3-report.md) (previous: [C.9.2](qa/phase-c9.2-report.md), [C.9.1](qa/phase-c9.1-report.md)) |
-| Test the platform in your browser (owner) | [qa/c9.3-owner-browser-testing-guide.md](qa/c9.3-owner-browser-testing-guide.md), [checklist](qa/c9.3-owner-acceptance-checklist.md) |
+| Latest phase report | [qa/phase-c9.4-report.md](qa/phase-c9.4-report.md) (previous: [C.9.3](qa/phase-c9.3-report.md), [C.9.2](qa/phase-c9.2-report.md)) |
+| C.9.4 evidence | [products](qa/c9.4-product-improvement-register.md), [security and infrastructure](qa/c9.4-security-and-infrastructure.md), [repository governance](qa/c9.4-repository-governance.md), [commercial readiness](qa/c9.4-commercial-readiness-register.md) |
+| Test the platform in your browser (owner) | [C.9.4 acceptance package](qa/c9.4-owner-acceptance-package.md), [C.9.3 guide](qa/c9.3-owner-browser-testing-guide.md), [checklist](qa/c9.3-owner-acceptance-checklist.md) |
 | C.9.3 evidence | [runtime and release](qa/c9.3-runtime-and-release-evidence.md), [redundancy and authentication](qa/c9.3-redundancy-and-auth-evidence.md), [schema compatibility](qa/c9.3-schema-compatibility-matrix.md), [products](qa/c9.3-product-refinement-report.md) |
 | Live Energy pilot plan (C.9A) | [qa/c9a-live-energy-pilot-plan.md](qa/c9a-live-energy-pilot-plan.md) |
 | First deployment plan (C.9.3) | [qa/c9.3-deployment-execution-plan.md](qa/c9.3-deployment-execution-plan.md) |

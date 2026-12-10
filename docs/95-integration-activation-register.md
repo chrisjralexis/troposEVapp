@@ -112,3 +112,16 @@ All accounts are opened by REAP (Gate C). Nothing below has been created or conn
 | EV telematics | Simulated provider only | OEM programme | Per vehicle | Consent per vehicle | Per programme (D.2) |
 | Weather and public datasets (NASA POWER, World Bank, Open Charge Map) | Adapters built; fixture-tested; snapshots with licence checks | OCM API key | None or low | Host reachability; licence terms | Snapshot refresh and licence guard |
 | Anthropic (Tropos Intelligence) | Adapter built, off; mock-HTTP tested | API key (REAP account) | Per token, capped by budgets | Data-class rules: no customer data or typed text to an external provider | OA-16/OA-31, then C.10 evaluation |
+
+## 6. C.9.4 changes
+
+No provider was activated, no account was created and no live connection was attempted.
+
+| Integration | C.9.4 change | State |
+|---|---|---|
+| Home EV chargers | None: the Driver home-charging log is **manual** (`source = 'manual'`, fixed by the schema). A connected home charger would be a new, separately reviewed source | Not built |
+| Document storage and malware scanning | Uploads accept an Idempotency-Key; orphaned objects are deleted on a failed insert (alert if deletion fails) | Built, tested locally and in CI |
+| Debian security archive (build time) | OS-patch manifest records each .deb hash and the Release date | Build-time only, verified in CI |
+| ClamAV, Traefik, PostgreSQL images | Rescanned ([C.9.4 security](qa/c9.4-security-and-infrastructure.md)); rehearsal database moved to a pinned Alpine image | Third-party; OA-42 for derived images |
+| Anthropic (AI) | None; claim checking strengthened offline | Built, **off** |
+| Energy vendors (Huawei, SolarEdge, Victron, Fronius; planned brands) | None | Unchanged (read-only, off, or planned) |
