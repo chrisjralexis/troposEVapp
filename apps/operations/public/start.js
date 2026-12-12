@@ -6,7 +6,8 @@
   const base = (app) => `${location.protocol}//${location.hostname}:${ports[app]}`;
   for (const a of document.querySelectorAll('a[data-app]')) {
     const app = a.dataset.app;
-    a.href = (app === 'energy' || app === 'driver' || app === 'transition') && a.dataset.as ? `${base(app)}/?as=${encodeURIComponent(a.dataset.as)}${a.dataset.hash ?? ''}` : app === 'api' ? `/api${a.dataset.path}` : base(app) + '/';
+    a.href = (app === 'energy' || app === 'driver' || app === 'transition') && a.dataset.as ? `${base(app)}/?as=${encodeURIComponent(a.dataset.as)}${a.dataset.hash ?? ''}` : app === 'api' ? `/api${a.dataset.path}`
+      : a.dataset.path ? base(app) + a.dataset.path : base(app) + '/'; // C.9.6: static pages of an app (e.g. Energy's sample reports)
   }
   const mark = (el, ok, text) => {
     if (!el) return;

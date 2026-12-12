@@ -3,6 +3,7 @@
 // Flags:
 //   --rebuild   re-export the Driver web build even if it looks current
 //   --smoke     start everything, verify health and every Experience Centre link, shut down, exit 0/1
+//   --open      open the Experience Centre in the default browser once everything is healthy (C.9.6)
 // Development only: refuses to run with TROPOS_ENV staging/production. Never deploy this publicly.
 // It never stops processes it did not start: occupied ports are reported, not taken over.
 import { spawn, spawnSync } from 'node:child_process';
@@ -13,6 +14,9 @@ import { demoEnv, ignoredSettings } from './demo-env.mjs';
 
 const args = new Set(process.argv.slice(2));
 const SMOKE = args.has('--smoke');
+// C.9.6: the tested baseline is Node 22; stop early with the fix instead of failing later in a build.
+if (Number(process.versions.node.split('.')[0]) < 22) { console.error(`Tropos needs Node.js 22 or newer (found ${process.version}). Run \`node scripts/preflight.mjs\` for guidance.`); process.exit(2); }
+if (!existsSync('node_modules/.package-lock.json')) { console.error('Dependencies are not installed. Run `npm ci` in the repository root first (or `node scripts/preflight.mjs` for a full check).'); process.exit(2); }
 const env0 = process.env.TROPOS_ENV ?? 'development';
 if (!['development', 'test'].includes(env0) || process.env.NODE_ENV === 'production') {
   console.error(`npm run demo is development-only (TROPOS_ENV=${env0}). Use the deployment guide (docs/42) for anything else.`);
@@ -38,7 +42,8 @@ if (busy.length) {
   console.error('\nThese ports are already in use, so the demo cannot start:');
   for (const a of busy) console.error(`  :${a.port}  (needed for ${a.name})`);
   console.error('\nStop the other process (for example an earlier `npm run demo` or `npm run dev`), then run this again.');
-  console.error('Find it with: lsof -i :<port>   (the demo does not stop processes it did not start)\n');
+  console.error('Find it with: lsof -i :<port>   (the demo does not stop processes it did not start)');
+  console.error('`node scripts/preflight.mjs` shows which program holds each port.\n');
   process.exit(3);
 }
 
@@ -87,6 +92,7 @@ const stop = (code) => {
 };
 process.on('SIGINT', () => { console.log('\nStopping the Tropos demo…'); stop(0); });
 process.on('SIGTERM', () => stop(0));
+process.on('SIGHUP', () => stop(0)); // the terminal window was closed (e.g. the macOS launcher): stop our servers only
 for (const a of APPS) {
   const [cmd, a2, e2] = cmds[a.key];
   const p = spawn(cmd, a2, { stdio: ['ignore', 'pipe', 'pipe'], env: { ...env, ...e2 }, detached: true });
@@ -110,7 +116,13 @@ console.log('\n  Tropos demo status');
 for (const [a, ok] of status) console.log(`  ${ok ? '✓' : '✗'} ${a.name.padEnd(13)} http://localhost:${a.port}${ok ? '' : '  (did not become healthy)'}`);
 if (status.some(([, ok]) => !ok)) { console.error('\nOne or more applications failed to start; see the log lines above.'); stop(1); }
 else if (!SMOKE) {
-  console.log('\n  Tropos Experience Centre → http://localhost:3000/start.html  (synthetic data only · Ctrl+C to stop)\n');
+  console.log('\n  Tropos Experience Centre → http://localhost:3000/start.html  (synthetic data only · Ctrl+C to stop)');
+  console.log('  Design System → http://localhost:3000/design-system.html · Corporate website (separate) → npm run preview -w @tropos/website, then http://localhost:4600\n');
+  if (args.has('--open')) {
+    const url = 'http://localhost:3000/start.html';
+    const [cmd, a] = process.platform === 'darwin' ? ['open', [url]] : process.platform === 'win32' ? ['cmd', ['/c', 'start', '', url]] : ['xdg-open', [url]];
+    try { spawn(cmd, a, { stdio: 'ignore', detached: true }).unref(); } catch { /* no browser opener: the link above is enough */ }
+  }
 }
 
 // 5 · Smoke: every Experience Centre link resolves, then shut down.
