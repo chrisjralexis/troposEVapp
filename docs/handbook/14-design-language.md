@@ -108,3 +108,11 @@ the absolute time).
 **Adoption** is incremental: a screen moves to the components when it is next reworked; inline styles that match
 the tokens remain valid until then. Driver (React Native) shares tokens, not components; its primitives live in
 `apps/driver/src/components/ui.tsx` and follow the same rules (44 px targets, safe areas, reduced motion).
+
+### 5.x · C.9.6 additions
+
+* New screens use `@tropos/ui-web`; inline styles may only reference `var(--tp-…)` tokens. The Operations console's
+  shared styles were moved onto tokens in C.9.6.
+* A table row is never clickable when it contains links or buttons (axe `nested-interactive`): link the primary cell.
+* `.tp-stack` uses a shrinkable track; long button labels may wrap, keeping at least 44 px height on touch layouts.
+* Adoption is measured by `node scripts/ds-adoption.mjs <baseRef>` ([C.9.6 assessment](../qa/c9.6-design-system-adoption.md)).

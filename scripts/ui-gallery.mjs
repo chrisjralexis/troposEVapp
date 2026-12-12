@@ -10,15 +10,16 @@
 // records revision, persona, viewport, URL and capture time for each image.
 import { chromium } from 'playwright';
 import { execSync } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
 const outDir = path.resolve(process.argv[2] ?? 'docs/screenshots/c95/before');
 const arg = (k) => process.argv.find((a) => a.startsWith(`--${k}=`))?.split('=')[1];
 const only = arg('only')?.split(',');
+const ids = arg('ids')?.split(',');
 const widths = (arg('widths') ?? '1440,768,390').split(',').map(Number);
 const host = process.env.GALLERY_HOST ?? 'http://localhost';
-const port = { ops: 3000, energy: 5174, driver: 8081, transition: 5176 };
+const port = { ops: 3000, energy: 5174, driver: 8081, transition: 5176, website: 4600 };
 const revision = execSync('git rev-parse --short HEAD').toString().trim();
 mkdirSync(outDir, { recursive: true });
 
@@ -31,7 +32,13 @@ const driverTo = async (page, steps) => {
   await settle(page, 1500);
   const signIn = page.getByText('Sign in', { exact: true });
   if (await signIn.isVisible().catch(() => false)) { await signIn.click(); await page.getByText('Continue', { exact: true }).click(); await settle(page, 1500); }
-  for (const s of steps) { await page.getByText(s, { exact: true }).first().click(); await settle(page, 1200); }
+  // A step is the visible text to click, or { text, last, wait } for repeated labels and timed states (C.9.6 journeys).
+  for (const s of steps) {
+    const st = typeof s === 'string' ? { text: s } : s;
+    const loc = page.getByText(st.text, { exact: true });
+    await (st.last ? loc.last() : loc.first()).click();
+    await settle(page, st.wait ?? 1200);
+  }
 };
 
 // id, product, persona, url, optional post-navigation steps
@@ -70,6 +77,24 @@ const screens = [
   ['driver-history', 'driver', 'driver.demo', as('driver', 'driver.demo@example.invalid'), ['History']],
   ['driver-account', 'driver', 'driver.demo', as('driver', 'driver.demo@example.invalid'), ['Account']],
   ['driver-home-charging', 'driver', 'driver.demo', as('driver', 'driver.demo@example.invalid'), ['Account', 'Home charging']],
+  // C.9.6 additions: complete journeys and the screens §25 lists.
+  ['driver-station', 'driver', 'driver.demo', as('driver', 'driver.demo@example.invalid'), ['Map', 'REAP Charge · True Blue']],
+  ['driver-connector', 'driver', 'driver.demo', as('driver', 'driver.demo@example.invalid'), ['Map', 'REAP Charge · True Blue', 'Start charging']],
+  ['driver-active', 'driver', 'driver.demo', as('driver', 'driver.demo@example.invalid'), ['Map', 'REAP Charge · True Blue', 'Start charging', { text: 'Start charging', last: true, wait: 9000 }]],
+  ['driver-complete', 'driver', 'driver.demo', as('driver', 'driver.demo@example.invalid'), ['Map', 'REAP Charge · True Blue', 'Start charging', { text: 'Start charging', last: true, wait: 9000 }, { text: 'Stop charging', wait: 4000 }]],
+  ['driver-receipt', 'driver', 'driver.demo', as('driver', 'driver.demo@example.invalid'), ['Map', 'REAP Charge · True Blue', 'Start charging', { text: 'Start charging', last: true, wait: 9000 }, { text: 'Stop charging', wait: 4000 }, 'View receipt']],
+  ['driver-analytics', 'driver', 'driver.demo', as('driver', 'driver.demo@example.invalid'), ['Account', 'Garage', 'Open my EV', 'Driving and charging analytics']],
+  ['driver-garage', 'driver', 'driver.demo', as('driver', 'driver.demo@example.invalid'), ['Account', 'Garage']],
+  ['energy-site-equipment', 'energy', 'energy.manager', as('energy', 'energy.manager@example.invalid', '#/site/esite_harbour_cold/equipment')],
+  ['energy-site-inspections', 'energy', 'energy.manager', as('energy', 'energy.manager@example.invalid', '#/site/esite_harbour_cold/inspections')],
+  ['energy-report-preview', 'energy', 'energy.manager', `${host}:${port.energy}/reports/samples/index.html`],
+  ['ops-operator-charger', 'operations', 'Charge operator (REAP)', ops('operator', 'chargers')],
+  ['ops-fleet-plan', 'operations', 'Fleet manager (GoG)', ops('fleet', 'schedule')],
+  ['transition-analytics', 'transition', 'transition.viewer', as('transition', 'transition.viewer@example.invalid', '#/analytics/GD')],
+  ['transition-regional', 'transition', 'transition.viewer', as('transition', 'transition.viewer@example.invalid', '#/regional')],
+  ['transition-reports', 'transition', 'transition.publisher', as('transition', 'transition.publisher@example.invalid', '#/reports/GD')],
+  ['website-home', 'website', 'public', `${host}:${port.website}/`],
+  ['website-energy', 'website', 'public', `${host}:${port.website}/energy.html`],
 ];
 
 const browser = await chromium.launch();
@@ -77,7 +102,11 @@ const manifest = { revision, capturedAt: new Date().toISOString(), data: 'synthe
 try {
   for (const [id, product, persona, url, steps] of screens) {
     if (only && !only.includes(product)) continue;
-    for (const width of widths) {
+    if (ids && !ids.includes(id)) continue;
+    // C.9.6: the charging journey changes state (a session), so it is captured once, at phone width, and always
+    // finished (Stop → receipt) so the next capture starts from the same state.
+    const journey = /^driver-(active|complete|receipt|connector)$/.test(id);
+    for (const width of journey ? widths.filter((w) => w < 768).slice(0, 1) : widths) {
       const height = width >= 1024 ? 900 : width >= 768 ? 1024 : 844;
       const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1, reducedMotion: 'reduce', colorScheme: 'light', timezoneId: 'America/Grenada', locale: 'en-GB' });
       const page = await ctx.newPage();
@@ -96,10 +125,16 @@ try {
       } catch (e) {
         manifest.shots.push({ id, product, persona, width, url, failed: e.message.split('\n')[0] });
         console.log(`${id}-${width} FAILED ${e.message.split('\n')[0]}`);
-      } finally { await ctx.close(); }
+      } finally {
+        if (id === 'driver-active') { await page.getByText('Stop charging', { exact: true }).click().catch(() => {}); await page.waitForTimeout(4000); }
+        await ctx.close();
+      }
     }
   }
 } finally {
   await browser.close();
-  writeFileSync(path.join(outDir, 'manifest.json'), JSON.stringify(manifest, null, 2));
+  // --ids re-captures a subset: merge into an existing manifest instead of replacing it.
+  const mf = path.join(outDir, 'manifest.json');
+  if (ids && existsSync(mf)) { const old = JSON.parse(readFileSync(mf, 'utf8')); old.shots = old.shots.filter((x) => !ids.includes(x.id)).concat(manifest.shots); old.recapturedAt = manifest.capturedAt; writeFileSync(mf, JSON.stringify(old, null, 2)); }
+  else writeFileSync(mf, JSON.stringify(manifest, null, 2));
 }

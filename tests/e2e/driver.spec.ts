@@ -166,12 +166,15 @@ test('live build: analytics sample figures are tagged SAMPLE, never MEASURED or 
   await expect(page.getByText('SAMPLE', { exact: true }).first()).toBeVisible();
   // C.9.3 / C.9.4.6: the only provenance tag allowed outside SAMPLE is on the server-computed charging summary panel,
   // and it follows the server's provenance: the seeded sandbox sessions are SIMULATED, so nothing reads MEASURED.
-  const panel = page.locator('[aria-label^="Your charging, last 12 months"]');
+  const panel = page.locator('[aria-label^="Your charging, last 12 calendar months"]');
   await expect(panel).toHaveCount(1);
   await expect(panel.getByText('SIMULATED', { exact: true })).toHaveCount(1);
   await expect(page.getByText('MEASURED', { exact: true })).toHaveCount(0);
   await expect(panel.getByText(/sandbox charging network/)).toBeVisible();
   await expect(page.getByText('ESTIMATED', { exact: true })).toHaveCount(0);
+  // C.9.6 (B28): the reporting period is selectable; the panel follows the chosen period.
+  await page.getByRole('radio', { name: '3 months' }).click();
+  await expect(page.locator('[aria-label^="Your charging, last 3 calendar months"]')).toHaveCount(1);
 });
 
 test('live build offline: the saved charger list shows its age and never current availability', async ({ page }) => {

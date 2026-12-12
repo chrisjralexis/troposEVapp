@@ -122,6 +122,34 @@ Energy start-up work in [91](../91-pilot-packages.md); C.9.5 removed one pilot r
 marked operating without acceptance) and added the legacy-attestation path the pilot needs for REAP's existing
 facilities. Estimate unchanged at about **15–30 engineer-days** after the owner gates.
 
+## C.9.6 changes and totals
+
+Closed in C.9.6: commissioning integrity findings §15.1–15.4 (migration 0060), safe orphan reconciliation §15.5
+(migration 0061, with console), Driver stale responses §15.6, **B28** (Driver analytics period selector), **B30**
+(sample report gallery from the engine, plus a document-control block in every report). **B29** is deliberately *not*
+built: scheduled destructive reconciliation stays off until REAP approves the procedure; a scheduled *dry run* remains
+0.5 day when approved.
+
+Changed or new:
+
+| ID | Item | State | Effort (engineer-days) |
+|---|---|---|---|
+| B27 | Design System 2.0 on remaining screens | **Partial: priority-screen adoption 38 % → 62 % (target 85 % not met).** Remaining: Energy site-detail template (54 legacy patterns), Operations Schedule (26), Transition shell, small Energy panels | 4–7 |
+| B31 | Report review states inside Tropos (draft → reviewed → approved → issued with reviewer identity and revision numbers); today the status is stated in the report and approval happens outside | Not built | 3–5 |
+| B32 | Commissioning acceptance summary as a report kind | Not built (the record and its history are on screen) | 1–2 |
+| B33 | Operations enterprise dashboard and Transition executive dashboard rebuilt on DS 2.0 (stacked headers, chart frames) | Not built in C.9.6 | 5–8 |
+| B34 | Overdue/SLA view of work orders across the portfolio (CB-03) | Not built | 2–3 |
+| A22 | ClamAV image: wait for an upstream digest or REAP-approved derived image (7 HIGH, all Alpine base) | **Deployment blocker retained** | 0.5 once decided (OA-42) |
+| A20, A21 | Manual accessibility review; physical-device Driver testing | Not done | unchanged |
+
+**Totals after C.9.6.** Group A about 22–41 shared engineer-days (A22 small; unchanged otherwise). Group B about
+32–55 (B28, B30 closed; B31–B34 add 11–18; B27 reduced). These remain judgement-based estimates.
+
+**Critical path, recalculated.** C.9.6 does not change the path to private staging: the shared A items (A1 identity,
+A4 e-mail, A6/A13 hosting and acceptance, A10/A14 release, now with A22) at about **12–21 engineer-days** after the owner
+gates. The **first Energy pilot** remains about **15–30 engineer-days** after the gates; C.9.6 removes two pilot risks
+(single-person legacy attestation; evidence that had not passed the malware scan) and adds sample customer reports.
+
 ## D · Technical debt (known)
 
 | Item | Note |
