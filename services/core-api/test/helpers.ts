@@ -91,3 +91,29 @@ export async function secondInstance(h: Awaited<ReturnType<typeof harness>>) {
     close: () => deps.db.close(),
   };
 }
+
+/** C.9.6 §15.1: tests that need a fixture facility "planned" again clear its commissioning date the only way the
+ *  database allows — an applied two-person correction in the same transaction. Never a bare UPDATE. */
+export async function clearCommissioningForTest(h: Awaited<ReturnType<typeof harness>>, siteId: string) {
+  await h.deps.db.sys(async (q) => {
+    const s = (await q.query<any>('SELECT tenant_id, commissioned_on::text AS c, commissioning_basis AS b FROM energy_sites WHERE id=$1', [siteId])).rows[0];
+    if (!s?.c) return;
+    const id = `ecc_test_${siteId}_${Date.now()}`;
+    await q.query(`INSERT INTO energy_commissioning_corrections (id, tenant_id, energy_site_id, kind, from_commissioned_on, from_basis, reason, status, requested_by, requested_at)
+      VALUES ($1,$2,$3,'clear_commissioning_date',$4,$5,'Test fixture: treat this facility as planned for the workflow under test.','requested','usr_harbour',now())`, [id, s.tenant_id, siteId, s.c, s.b]);
+    await q.query(`UPDATE energy_commissioning_corrections SET status='applied', decided_by='usr_energymgr', decided_at=now(), decision_note='test fixture', applied_txid=txid_current() WHERE id=$1`, [id]);
+    await q.query('UPDATE energy_sites SET commissioned_on=NULL, commissioning_basis=NULL WHERE id=$1', [siteId]);
+  });
+}
+
+/** C.9.6 §15.2: a legacy attestation sets no date until a second acceptor confirms it. Tests whose subject is not the
+ *  attestation itself confirm the pending attestation as a fixture (a different user), then apply the date. */
+export async function confirmLegacyForTest(h: Awaited<ReturnType<typeof harness>>, siteId: string) {
+  await h.deps.db.sys(async (q) => {
+    const l = (await q.query<any>(`SELECT id, attested_by, in_service_on::text AS d FROM energy_legacy_commissioning WHERE energy_site_id=$1 AND status='pending'`, [siteId])).rows[0];
+    if (!l) throw new Error(`no pending legacy attestation for ${siteId}`);
+    const by = l.attested_by === 'usr_harbour' ? 'usr_energymgr' : 'usr_harbour';
+    await q.query(`UPDATE energy_legacy_commissioning SET status='confirmed', confirmed_by=$2, confirmed_at=now(), decision_note='test fixture confirmation' WHERE id=$1`, [l.id, by]);
+    await q.query(`UPDATE energy_sites SET commissioned_on=$2, commissioning_basis='legacy_attested' WHERE id=$1`, [siteId, l.d]);
+  });
+}

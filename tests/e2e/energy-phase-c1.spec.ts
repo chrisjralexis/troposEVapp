@@ -50,9 +50,13 @@ test.beforeAll(async () => {
     lat: 12.05, lng: -61.75, dcKwp: 10,
   }, manager.token);
   // C.9.5 F1: a commissioning date is never typed into the site form; the bench is recorded by an audited attestation.
-  await post(`/v1/energy/sites/esite_c1_bench_${suffix}/legacy-commissioning`, {
+  // C.9.6 §15.2: a second acceptor (the facility owner's representative) confirms it before any date is set.
+  const attestation = await post(`/v1/energy/sites/esite_c1_bench_${suffix}/legacy-commissioning`, {
     inServiceOn: '2026-01-01', statement: 'C1 SYNTHETIC bench in service before onboarding (test fixture only).',
   }, manager.token);
+  const ownerRepInvite = await post('/v1/invitations', { tenantId, email: `c1.browser.ownerrep.${suffix}@example.invalid`, role: 'energy_owner' }, owner.token);
+  const ownerRep = await post('/v1/invitations/accept', { token: ownerRepInvite.token, displayName: 'C1 Synthetic Owner Representative' });
+  await post(`/v1/energy/legacy-commissioning/${attestation.id}/decision`, { decision: 'confirmed' }, ownerRep.token);
 });
 
 test.beforeEach(async ({ page }) => {

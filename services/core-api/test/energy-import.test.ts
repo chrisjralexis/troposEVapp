@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { harness, U } from './helpers';
+import { harness, U, confirmLegacyForTest } from './helpers';
 import { parseEnergyCsv, parseTimestamp } from '../src/modules/energy-import';
 
 let h: Awaited<ReturnType<typeof harness>>;
@@ -51,6 +51,7 @@ describe('import API → data appears in client reports (workflow 5)', () => {
     expect(site.status).toBe(201);
     // C.9.5 F1: historical data means the roof was in service before Tropos: recorded by an audited attestation.
     expect((await h.req('POST', '/v1/energy/sites/esite_harbour_csv/legacy-commissioning', { as: U.energyMgr, body: { inServiceOn: '2026-01-01', statement: 'SYNTHETIC roof in service before onboarding; installer certificate held by Harbour Foods.' } })).status).toBe(201);
+    await confirmLegacyForTest(h, 'esite_harbour_csv');
     const lines = ['timestamp,generation_kwh,consumption_kwh,grid_import_kwh,grid_export_kwh'];
     for (let hh = 6; hh < 18; hh++) for (const mm of ['00', '15', '30', '45']) lines.push(`2026-11-10 ${String(hh).padStart(2, '0')}:${mm},${hh === 12 && mm === '30' ? '' : '3.25'},2,0.5,1.75`);
     const csv = lines.join('\n') + '\n';

@@ -2,7 +2,7 @@
 // accepted record (or an explicit date); preparer and acceptor differ; failed or untested items block acceptance;
 // evidence must belong to the facility; other organisations see nothing.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { harness, U } from './helpers';
+import { clearCommissioningForTest, harness, U } from './helpers';
 
 let h: Awaited<ReturnType<typeof harness>>;
 const sys = <T = any>(sql: string, args: unknown[] = []) => h.deps.db.sys((q) => q.query<any>(sql, args)).then((r) => r.rows as T[]);
@@ -12,7 +12,7 @@ const ALL_PASS = ['documentation', 'visual_inspection', 'earthing_bonding', 'pol
 beforeAll(async () => {
   h = await harness();
   // Treat the facility as planned for this test (no commissioning date yet).
-  await sys(`UPDATE energy_sites SET commissioned_on=NULL, commissioning_basis=NULL WHERE id=$1`, [SITE]);
+  await clearCommissioningForTest(h, SITE);
 });
 afterAll(async () => { await h.close(); });
 const post = (path: string, as: string, body: object) => h.req('POST', path, { as, body });

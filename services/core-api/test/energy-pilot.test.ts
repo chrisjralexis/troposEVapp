@@ -1,7 +1,7 @@
 // Phase 6 WS4–5: Energy pilot readiness — REAP's planned facility as a real project record (separate from synthetic
 // assets), the owner onboarding checklist, and historical backfill / outage recovery for vendor connections.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { harness, U } from './helpers';
+import { harness, U, confirmLegacyForTest } from './helpers';
 import { pollConnections } from '../src/services/energy-connectors';
 import { REAP_CONFERENCE_PILOT as P, dcAcRatio } from '@tropos/shared';
 
@@ -68,6 +68,7 @@ describe('owner onboarding checklist', () => {
     await h.req('POST', '/v1/energy/sites/esite_pilot_shop/devices', { as: U.energyMgr, body: { kind: 'inverter', manufacturer: 'Fronius', model: 'Symo 25.0-3-M', serial: 'FR-25-000123', ratedKw: 25 } });
     // C.9.5 F1: an existing facility is recorded by an audited legacy attestation, never by typing a date.
     expect((await h.req('POST', `/v1/energy/sites/esite_pilot_shop/legacy-commissioning`, { as: U.energyMgr, body: { inServiceOn: '2026-10-01', statement: 'SYNTHETIC test facility in service before Tropos; installer certificate held by the owner.' } })).status).toBe(201);
+    await confirmLegacyForTest(h, 'esite_pilot_shop');
     const r = (await h.req('GET', '/v1/energy/sites/esite_pilot_shop/onboarding', { as: U.energyMgr })).json;
     const st = (k: string) => r.items.find((x: any) => x.key === k).status;
     expect(st('equipment')).toBe('done');

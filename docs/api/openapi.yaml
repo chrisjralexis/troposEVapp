@@ -483,15 +483,59 @@ paths:
     post: { summary: 'Update an energy site (energy.write). C.9.5 F1: targetCommissioningOn may change; commissionedOn is refused (400).', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: ok }, '400': { $ref: '#/components/responses/Error' } } }
   /v1/admin/storage/orphans:
     post:
-      summary: 'C.9.5 (A19): find, and only on explicit confirmation delete, stored document objects that no document row refers to. Dry run by default; deletion needs dryRun false and confirm "delete-orphans". Only keys shaped <tenant>/doc_<id> are considered; any key referenced by a document row (deleted rows included) and any object younger than minAgeHours (default 24) is never deleted; each key is re-checked just before deletion. Platform administrators only; audited.'
-      requestBody: { content: { application/json: { schema: { type: object, additionalProperties: false, properties: { dryRun: { type: boolean, default: true }, minAgeHours: { type: integer, minimum: 1 }, confirm: { type: string, enum: [delete-orphans] }, limit: { type: integer, minimum: 1, maximum: 5000 } } } } } }
-      responses: { '200': { description: 'dry-run candidates, or the deleted and kept keys' }, '400': { $ref: '#/components/responses/Error' }, '401': { description: unauthenticated }, '403': { description: platform admin only } }
+      summary: 'C.9.5 (A19), C.9.6 §15.5: DRY RUN only. Finds stored document objects that no document row refers to and saves the candidate set as a review (reviewId, valid two hours). Never candidates: keys not shaped <tenant>/doc_<id>; keys referenced by any document row (deleted rows included); keys claimed by an upload in progress (an old claim is reported as an interrupted upload); objects younger than minAgeHours (default 24). dryRun false is refused (400): deletion goes through review approval and execution. Platform administrators only; audited.'
+      requestBody: { content: { application/json: { schema: { type: object, additionalProperties: false, properties: { dryRun: { type: boolean, default: true }, minAgeHours: { type: integer, minimum: 1 }, confirm: { type: string }, limit: { type: integer, minimum: 1, maximum: 5000 } } } } } }
+      responses: { '200': { description: 'dry-run candidates and the stored reviewId' }, '400': { $ref: '#/components/responses/Error' }, '401': { description: unauthenticated }, '403': { description: platform admin only } }
+  /v1/admin/storage/orphan-reviews:
+    get:
+      summary: 'C.9.6 §15.5: the 20 most recent orphan reviews with status (open, approved, executing, executed, cancelled, expired, interrupted), counts and per-outcome results. Platform administrators only.'
+      responses: { '200': { description: ok }, '401': { $ref: '#/components/responses/Error' }, '403': { description: platform admin only } }
+  /v1/admin/storage/orphan-reviews/{id}:
+    get:
+      summary: 'C.9.6 §15.5: one review with its full candidate set and, after execution, the outcome per key (deleted, kept with the reason, excluded, already_absent, ambiguous). Platform administrators only.'
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses: { '200': { description: ok }, '401': { $ref: '#/components/responses/Error' }, '403': { description: platform admin only }, '404': { description: unknown review } }
+  /v1/admin/storage/orphan-reviews/{id}/approve:
+    post:
+      summary: 'C.9.6 §15.5: approve an open, unexpired review, optionally excluding candidate keys. A different platform administrator than the one who ran the dry run (also a database CHECK); only reviews with minAgeHours of at least 24. Audited.'
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      requestBody: { content: { application/json: { schema: { type: object, additionalProperties: false, properties: { excludeKeys: { type: array, items: { type: string } } } } } } }
+      responses: { '200': { description: approved }, '401': { $ref: '#/components/responses/Error' }, '403': { description: 'platform admin only, or the creator' }, '404': { description: unknown review }, '409': { description: 'not open, or expired' }, '422': { description: 'age threshold under 24 hours, or an excluded key is not a candidate' } }
+  /v1/admin/storage/orphan-reviews/{id}/cancel:
+    post:
+      summary: 'C.9.6 §15.5: cancel an open or approved review. Platform administrators only; audited.'
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses: { '200': { description: cancelled }, '401': { $ref: '#/components/responses/Error' }, '403': { description: platform admin only }, '404': { description: unknown review }, '409': { description: already finished } }
+  /v1/admin/storage/orphan-reviews/{id}/execute:
+    post:
+      summary: 'C.9.6 §15.5: execute an approved, unexpired review once (confirm "delete-orphans"). Each non-excluded key is re-validated under an advisory lock just before deletion: no document row, no upload claim, last-modified unchanged since review; then deleted and checked again. Store errors are recorded as ambiguous and never retried. A repeated or concurrent request gets 409. Platform administrators only; audited with per-key outcomes.'
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, additionalProperties: false, required: [confirm], properties: { confirm: { type: string, enum: [delete-orphans] } } } } } }
+      responses: { '200': { description: 'executed: per-key outcomes' }, '400': { $ref: '#/components/responses/Error' }, '401': { description: unauthenticated }, '403': { description: platform admin only }, '404': { description: unknown review }, '409': { description: 'not approved, expired, already run, or another store' } }
   /v1/energy/sites/{id}/legacy-commissioning:
     post:
-      summary: 'C.9.5 F1: record the in-service date of a facility commissioned before Tropos, by attestation (inServiceOn, a statement of at least 20 characters, optional evidence document of the facility). Only the owner''s representative, energy manager or organisation administrator; once only; refused while a commissioning record is open or after one was accepted, and when a date exists. Creates no commissioning record; the basis is legacy_attested. Audited. Others 404.'
+      summary: 'C.9.5 F1, C.9.6 §15.2: attest the in-service date of a facility commissioned before Tropos (inServiceOn, a statement of at least 20 characters, optional evidence document of the facility that must be stored and scanned). Only the owner''s representative, energy manager or organisation administrator. Creates a PENDING attestation (evidenceLevel records_on_file when a document is attached, else incomplete); no date is set until a different acceptor confirms it. Refused for a facility registered as planned (target date), for an in-service date on or after the facility''s registration in Tropos, while a commissioning record is open or accepted, while another attestation is pending or confirmed, and when a date exists. Creates no commissioning record. Audited. Others 404.'
       parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
       requestBody: { required: true, content: { application/json: { schema: { type: object, additionalProperties: false, required: [inServiceOn, statement], properties: { inServiceOn: { type: string, format: date }, statement: { type: string }, evidenceDocumentId: { type: string } } } } } }
-      responses: { '201': { description: attested }, '400': { $ref: '#/components/responses/Error' }, '401': { description: unauthenticated }, '403': { description: not an acceptor role }, '404': { description: unknown or not permitted }, '409': { description: 'date exists, or a commissioning record is open or accepted' }, '422': { description: evidence is not a document of this facility } }
+      responses: { '201': { description: attestation pending confirmation }, '400': { $ref: '#/components/responses/Error' }, '401': { description: unauthenticated }, '403': { description: not an acceptor role }, '404': { description: unknown or not permitted }, '409': { description: 'date exists, planned facility, a commissioning record is open or accepted, or an attestation is live' }, '422': { description: 'in-service date not before registration, or evidence not eligible' } }
+  /v1/energy/legacy-commissioning/{id}/decision:
+    post:
+      summary: 'C.9.6 §15.2: confirm or reject (note required) a pending legacy attestation. A different acceptor than the attester (also enforced by the database). Confirmation re-checks the evidence and sets the facility''s commissioning date with basis legacy_attested; it never moves an existing date. Facility row locked first. Audited. Others 404.'
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, additionalProperties: false, required: [decision], properties: { decision: { type: string, enum: [confirmed, rejected] }, note: { type: string } } } } } }
+      responses: { '200': { description: decided }, '400': { $ref: '#/components/responses/Error' }, '401': { description: unauthenticated }, '403': { description: 'not an acceptor, or the attester' }, '404': { description: unknown or not permitted }, '409': { description: 'not pending, or a date exists' }, '422': { description: evidence no longer eligible } }
+  /v1/energy/sites/{id}/commissioning-corrections:
+    post:
+      summary: 'C.9.6 §15.1: request a correction that clears the facility''s recorded commissioning date (reason of at least 20 characters). Acceptor roles only; one open request per facility. The date is never moved: after a correction the facility is re-commissioned through a record or an attestation. Audited. Others 404.'
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, additionalProperties: false, required: [reason], properties: { reason: { type: string } } } } } }
+      responses: { '201': { description: requested }, '400': { $ref: '#/components/responses/Error' }, '401': { description: unauthenticated }, '403': { description: not an acceptor role }, '404': { description: unknown or not permitted }, '409': { description: 'no date to correct, or a request is open' } }
+  /v1/energy/commissioning-corrections/{id}/decision:
+    post:
+      summary: 'C.9.6 §15.1: apply or reject (note required) a requested correction. A different acceptor than the requester (also enforced by the database). Applying clears the date and basis in the same transaction (the database accepts the clear only for a correction applied by that transaction); refused if the date changed after the request. Records and corrections are kept. Audited. Others 404.'
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, additionalProperties: false, required: [decision, note], properties: { decision: { type: string, enum: [applied, rejected] }, note: { type: string } } } } } }
+      responses: { '200': { description: decided }, '400': { $ref: '#/components/responses/Error' }, '401': { description: unauthenticated }, '403': { description: 'not an acceptor, or the requester' }, '404': { description: unknown or not permitted }, '409': { description: 'not requested, or the date changed' } }
   /v1/energy/sites/{id}/devices:
     post: { summary: 'Add a device (unique manufacturer + serial; adapter key must exist in the register)', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '201': { description: created } } }
   /v1/energy/devices:
@@ -505,17 +549,17 @@ paths:
     post: { summary: 'Register a document (inspection report, thermal image, warranty …) by checksum; binary storage not provisioned in sandbox', responses: { '201': { description: registered } } }
   /v1/energy/sites/{id}/commissioning:
     get:
-      summary: 'C.9.4.4: the facility''s commissioning records (latest first; accepted and rejected ones are kept), the checklist template structured on IEC 62446-1 (edition to be confirmed by the engineer), the commissioning date and whether the caller may prepare a record. Auth: energy.read on the facility; others 404.'
+      summary: 'C.9.4.4: the facility''s commissioning records (latest first; accepted and rejected ones are kept), the checklist template structured on IEC 62446-1 (edition to be confirmed by the engineer), the commissioning date and basis, the live legacy attestation and its history, commissioning corrections, the status of every referenced evidence document (state, scan status, eligibleForSubmission) and whether the caller may prepare or decide. Auth: energy.read on the facility; others 404.'
       parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
       responses: { '200': { description: ok }, '401': { $ref: '#/components/responses/Error' }, '404': { description: 'not found or not visible' } }
     post:
-      summary: 'C.9.4.4: create or update the open draft (items with result pass, fail, not_applicable or not_tested, an optional note and an optional evidenceDocumentId that must be a document of this facility). One open record per facility; only its preparer edits it; a submitted record is frozen. Auth: energy.write or workorders.write on the facility. Audited.'
+      summary: 'C.9.4.4: create or update the open draft (items with result pass, fail, not_applicable or not_tested, an optional note and an optional evidenceDocumentId that must be a live document of this facility: never rejected by the malware scan, deleted or foreign; awaiting a scan is allowed in a draft). Refused while a legacy attestation is pending. One open record per facility; only its preparer edits it; a submitted record is frozen. Auth: energy.write or workorders.write on the facility. Audited.'
       parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
       requestBody: { required: true, content: { application/json: { schema: { type: object, additionalProperties: false, required: [items], properties: { items: { type: array, items: { type: object } } } } } } }
       responses: { '201': { description: record }, '403': { $ref: '#/components/responses/Error' }, '404': { description: 'not found or not visible' }, '409': { description: 'submitted record, or another preparer''s draft' }, '422': { description: evidence from another owner } }
   /v1/energy/commissioning/{id}/submit:
     post:
-      summary: 'C.9.4.4: submit a draft for acceptance. Every item needs a result (not_tested is refused, 422). Preparer only.'
+      summary: 'C.9.4.4: submit a draft for acceptance. Every item needs a result (not_tested is refused, 422) and every evidence document must be stored and scanned (C.9.6 §15.3, 422). Preparer only.'
       parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
       responses: { '200': { description: submitted }, '403': { description: not the preparer }, '404': { description: 'not found or not visible' }, '409': { description: not a draft }, '422': { description: untested items } }
   /v1/energy/commissioning/{id}/decision:

@@ -1,7 +1,7 @@
 // Phase 5.2: energy data integrity — independent channels, provenance, precedence, time zones, duplicates.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { computePerformance, intervalRank, localHour, zoneOffsetHours, type PerformanceInput } from '@tropos/shared';
-import { harness, U } from './helpers';
+import { harness, U, confirmLegacyForTest } from './helpers';
 
 const T = Date.parse('2026-11-10T10:00:00Z'); // 06:00 in Grenada
 const base: Omit<PerformanceInput, 'intervals'> = { dcKwp: 10, days: 1, refYieldPerDay: 4, timeZone: 'America/Grenada', inverterCount: 0, batteryUsableKwh: null, inverterFaults: [], alarms: [],
@@ -189,6 +189,7 @@ describe('dashboard summary: no invented values, real provenance, planned sites 
     const req = (m: string, p: string, body?: unknown) => fetchApp(p, { method: m, headers: { authorization: `Bearer ${t}`, 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
     expect((await req('POST', '/v1/energy/sites', { tenantId: 'ten_harbour', portfolio: 'Harbour Foods', id: 'esite_integrity_a', name: 'Integrity test roof (fictional)', segment: 'industrial', parish: 'St. George', lat: 12.05, lng: -61.75, dcKwp: 20 })).status).toBe(201);
     expect((await req('POST', '/v1/energy/sites/esite_integrity_a/legacy-commissioning', { inServiceOn: '2026-01-01', statement: 'SYNTHETIC roof in service before onboarding (C.9.5 F1 legacy attestation).' })).status).toBe(201);
+    await confirmLegacyForTest(h, 'esite_integrity_a');
     const lines = ['timestamp,generation_kwh,grid_import_kwh'];
     for (let k = 0; k < 96; k++) lines.push(`${new Date(Date.parse('2026-11-12T04:00:00Z') + k * 900_000).toISOString()},0.5,0.25`);
     expect((await post('esite_integrity_a', lines.join('\n') + '\n')).status).toBe(200);

@@ -2,7 +2,9 @@
 // Results come from the commissioning engineer; Tropos records them and enforces the rules (every item answered before
 // submission, no failed or untested item at acceptance, a different person accepts, the database refuses any other
 // route to a commissioning date). Evidence is chosen from the facility's own documents; a document awaiting its
-// malware scan cannot be used. Tropos does not decide pass criteria and does not claim IEC 62446-1 compliance.
+// malware scan can sit in a draft but blocks submission (C.9.6 §15.3). Legacy attestations need a second person's
+// confirmation and a recorded date is cleared only by a two-person correction (C.9.6 §15.1–15.2). Tropos does not
+// decide pass criteria and does not claim IEC 62446-1 compliance.
 import { useEffect, useMemo, useState } from 'react';
 import { Badge, Button, Card, ConfirmDialog, DataTable, EmptyState, ErrorState, Field, Input, Notice, Skeleton, TextArea, type Tone } from '@tropos/ui-web';
 
@@ -11,8 +13,12 @@ type Result = 'pass' | 'fail' | 'not_applicable' | 'not_tested';
 type Item = { key: string; label: string; result: Result; note: string | null; evidenceDocumentId: string | null };
 type Rec = { id: string; status: 'draft' | 'submitted' | 'accepted' | 'rejected'; items: Item[]; summary: { pass: number; fail: number; notApplicable: number; notTested: number };
   preparedBy?: string; preparedAt: string | null; submittedAt: string | null; decidedAt: string | null; decisionNote: string | null; operationalAcceptanceDate: string | null };
-type Legacy = { inServiceOn: string; statement: string; attestedAt: string | null };
+type Legacy = { id: string; status: 'pending' | 'confirmed' | 'rejected'; inServiceOn: string; statement: string; evidenceLevel: 'records_on_file' | 'incomplete'; evidenceDocumentId: string | null;
+  attestedBy: string; attestedAt: string | null; confirmedBy: string | null; confirmedAt: string | null; decisionNote: string | null; singlePersonPre0060?: boolean };
+type Correction = { id: string; status: 'requested' | 'applied' | 'rejected'; fromCommissionedOn: string; fromBasis: string; reason: string; requestedBy: string; requestedAt: string | null; decidedBy: string | null; decidedAt: string | null; decisionNote: string | null };
+type Evidence = { filename: string | null; state: string; scanStatus: string; deleted: boolean; eligibleForSubmission: boolean };
 type Data = { commissionedOn: string | null; targetCommissioningOn: string | null; commissioningBasis: 'commissioning_record' | 'legacy_attested' | 'legacy_unverified' | null; legacy: Legacy | null;
+  corrections?: Correction[]; evidence?: Record<string, Evidence>; userId?: string;
   standardReference: string; canPrepare: boolean; canDecide?: boolean; template: { key: string; label: string }[]; data: Rec[] };
 type Doc = { id: string; filename: string | null; kind: string; state: string; scanStatus?: string };
 
@@ -37,7 +43,9 @@ export function CommissioningCard({ siteId, fetcher, canDecide, toast }: { siteI
   const [busy, setBusy] = useState(false);
   const [decision, setDecision] = useState({ date: '', note: '' });
   const [confirmAccept, setConfirmAccept] = useState(false);
-  const [legacy, setLegacy] = useState({ open: false, date: '', statement: '' });
+  const [legacy, setLegacy] = useState({ open: false, date: '', statement: '', doc: '' });
+  const [legacyNote, setLegacyNote] = useState('');
+  const [correction, setCorrection] = useState({ open: false, reason: '', note: '' });
   const load = () => Promise.all([
     fetcher(`/v1/energy/sites/${siteId}/commissioning`).then(async (r) => { if (r.ok) { setD(await r.json() as Data); setEdits({}); } else setErr(`Commissioning records are unavailable (${r.status}).`); }),
     fetcher(`/v1/documents?ownerType=energy_site&ownerId=${encodeURIComponent(siteId)}`).then(async (r) => { if (r.ok) setDocs(((await r.json()) as { data: Doc[] }).data); }).catch(() => undefined),
@@ -77,7 +85,21 @@ export function CommissioningCard({ siteId, fetcher, canDecide, toast }: { siteI
   };
   const saveDraft = () => post(`/v1/energy/sites/${siteId}/commissioning`, { items: Object.keys(edits).map((key) => { const i = items.find((x) => x.key === key)!;
     return { key, result: i.result, ...(i.note?.trim() ? { note: i.note.trim() } : {}), ...(i.evidenceDocumentId ? { evidenceDocumentId: i.evidenceDocumentId } : {}) }; }) }, 'Checklist saved as a draft.');
-  const submitBlock = dirty ? 'Save your changes before submitting.' : count('not_tested') ? `${count('not_tested')} item(s) still need a result (pass, fail or not applicable).` : null;
+  // C.9.6 §15.3: evidence status comes from the API (state and malware scan), not from the client's document list.
+  const ev = (id: string | null) => (id ? d.evidence?.[id] : undefined);
+  const notReady = items.filter((i) => i.evidenceDocumentId && ev(i.evidenceDocumentId) && !ev(i.evidenceDocumentId)!.eligibleForSubmission);
+  const submitBlock = dirty ? 'Save your changes before submitting.' : count('not_tested') ? `${count('not_tested')} item(s) still need a result (pass, fail or not applicable).`
+    : notReady.length ? `${notReady.length} evidence file(s) are not ready (awaiting the malware scan, deleted or rejected).` : null;
+  const evBadge = (id: string | null) => {
+    const e = ev(id); if (!id || !e) return null;
+    if (e.deleted) return <Badge tone="danger">Evidence deleted</Badge>;
+    if (e.state === 'rejected' || e.scanStatus === 'infected') return <Badge tone="danger">Rejected by scan</Badge>;
+    if (!e.eligibleForSubmission) return <Badge tone="pending">Awaiting scan</Badge>;
+    return <Badge tone="ok">{e.scanStatus === 'clean' ? 'Scanned clean' : 'Stored'}</Badge>;
+  };
+  const me = d.userId;
+  const pendingLegacy = d.legacy?.status === 'pending' ? d.legacy : null;
+  const openCorrection = d.corrections?.find((k) => k.status === 'requested');
 
   const lifecycle = d.commissionedOn
     ? <><Badge tone="ok" dot>Operating</Badge> <span>since {when(d.commissionedOn)} · {BASIS[d.commissioningBasis ?? 'legacy_unverified']}</span></>
@@ -119,14 +141,14 @@ export function CommissioningCard({ siteId, fetcher, canDecide, toast }: { siteI
                           <Field label="Note" hint={i.result === 'fail' ? 'Describe the finding and the corrective action needed.' : 'Optional: measured values, conditions, instrument.'} error={i.result === 'fail' && !i.note?.trim() ? 'A failed check should say what was found.' : null}>
                             {(f) => <Input id={f.id} aria-describedby={f.describedBy} value={i.note ?? ''} maxLength={1000} onChange={(e) => set(i.key, { note: e.target.value || null })} />}
                           </Field>
-                          <Field label="Evidence" hint="A document of this facility. Files awaiting their malware scan cannot be used yet.">
+                          <Field label="Evidence" hint="A document of this facility. A file awaiting its malware scan can be attached to the draft; submission waits until the scan passes.">
                             {(f) => <select id={f.id} className="tp-input" value={i.evidenceDocumentId ?? ''} onChange={(e) => set(i.key, { evidenceDocumentId: e.target.value || null })}>
                               <option value="">No evidence attached</option>
-                              {docs.map((x) => <option key={x.id} value={x.id} disabled={x.state !== 'stored'}>{x.filename ?? x.kind}{x.state === 'quarantined' ? ' (awaiting scan)' : x.state !== 'stored' ? ' (not stored)' : ''}</option>)}
+                              {docs.map((x) => <option key={x.id} value={x.id} disabled={x.state === 'rejected' || x.state === 'registered'}>{x.filename ?? x.kind}{x.state === 'quarantined' ? ' (awaiting scan: can be saved, not submitted)' : x.state === 'rejected' ? ' (rejected by scan)' : x.state !== 'stored' ? ' (no stored file)' : ''}</option>)}
                             </select>}
                           </Field>
                         </div>
-                      ): !editable && (i.note || i.evidenceDocumentId) ? <div style={{ fontSize: 13, color: 'var(--tp-color-text-secondary)' }}>{i.note}{i.evidenceDocumentId ? <> · Evidence: {docLabel(i.evidenceDocumentId)}</> : null}</div> : null}
+                      ): !editable && (i.note || i.evidenceDocumentId) ? <div style={{ fontSize: 13, color: 'var(--tp-color-text-secondary)' }}>{i.note}{i.evidenceDocumentId ? <> · Evidence: {docLabel(i.evidenceDocumentId)} {evBadge(i.evidenceDocumentId)}</> : null}</div> : null}
                     </div>
                   ))}
                 </fieldset>
@@ -160,16 +182,53 @@ export function CommissioningCard({ siteId, fetcher, canDecide, toast }: { siteI
               </Card>) : null}
           </>) : <EmptyState title="No commissioning record yet">Records are prepared by the commissioning engineer or an energy manager of this facility.</EmptyState>}
 
-          {d.legacy ? <Notice tone="info" title="Legacy attestation.">In service since {when(d.legacy.inServiceOn)}, recorded {when(d.legacy.attestedAt)}: “{d.legacy.statement}”. No commissioning checklist exists in Tropos for this facility.</Notice> : null}
-          {canDecide && !d.commissionedOn && !open && !d.data.some((r) => r.status === 'accepted') ? (legacy.open ? (
-            <form className="tp-stack" onSubmit={(e) => { e.preventDefault(); void post(`/v1/energy/sites/${siteId}/legacy-commissioning`, { inServiceOn: legacy.date, statement: legacy.statement }, 'Legacy in-service date recorded.'); }}>
-              <Notice tone="warn" title="Only for a facility commissioned before it was registered in Tropos.">Record what you hold (installer certificate, utility interconnection letter). Tropos does not create a commissioning checklist for it, and the date cannot be changed afterwards.</Notice>
+          {d.legacy?.status === 'confirmed' ? <Notice tone="info" title="Legacy attestation (confirmed).">In service since {when(d.legacy.inServiceOn)}. Attested {when(d.legacy.attestedAt)}{d.legacy.confirmedAt ? `, confirmed by a second person ${when(d.legacy.confirmedAt)}` : ' (single-person attestation recorded before C.9.6)'}. Evidence: {d.legacy.evidenceLevel === 'records_on_file' ? 'records on file' : 'statement only (incomplete evidence)'}. “{d.legacy.statement}” No commissioning checklist exists in Tropos for this facility.</Notice> : null}
+          {pendingLegacy ? (
+            <Card title="Legacy attestation awaiting confirmation" subtitle={`In service since ${when(pendingLegacy.inServiceOn)} · attested ${when(pendingLegacy.attestedAt)} · ${pendingLegacy.evidenceLevel === 'records_on_file' ? 'records on file' : 'statement only'}`}>
+              <div className="tp-stack">
+                <p style={{ margin: 0, fontSize: 13 }}>“{pendingLegacy.statement}”{pendingLegacy.evidenceDocumentId ? <> · Evidence: {docLabel(pendingLegacy.evidenceDocumentId)} {evBadge(pendingLegacy.evidenceDocumentId)}</> : null}</p>
+                {canDecide && pendingLegacy.attestedBy !== me ? (<>
+                  <Field label="Note" hint="Required to reject.">{(f) => <TextArea id={f.id} value={legacyNote} onChange={(e) => setLegacyNote(e.target.value)} />}</Field>
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                    <Button variant="primary" loading={busy} onClick={() => void post(`/v1/energy/legacy-commissioning/${pendingLegacy.id}/decision`, { decision: 'confirmed', ...(legacyNote.trim() ? { note: legacyNote.trim() } : {}) }, 'Confirmed.')}>Confirm attestation</Button>
+                    <Button variant="danger" disabled={legacyNote.trim().length < 5 || busy} onClick={() => void post(`/v1/energy/legacy-commissioning/${pendingLegacy.id}/decision`, { decision: 'rejected', note: legacyNote.trim() }, 'Rejected.')}>Reject with this note</Button>
+                  </div></>)
+                  : <Notice tone="info">A second person (the owner's representative, energy manager or organisation administrator) confirms this attestation. No date is set until then.</Notice>}
+              </div>
+            </Card>) : null}
+          {canDecide && !d.commissionedOn && !open && !pendingLegacy && !d.targetCommissioningOn && !d.data.some((r) => r.status === 'accepted') ? (legacy.open ? (
+            <form className="tp-stack" onSubmit={(e) => { e.preventDefault(); void post(`/v1/energy/sites/${siteId}/legacy-commissioning`, { inServiceOn: legacy.date, statement: legacy.statement, ...(legacy.doc ? { evidenceDocumentId: legacy.doc } : {}) }, 'Attestation recorded; awaiting confirmation.'); }}>
+              <Notice tone="warn" title="Only for a facility commissioned before it was registered in Tropos.">The in-service date must precede the facility's registration. Record what you hold (installer certificate, utility interconnection letter). A second person confirms it before any date is set; no commissioning checklist is created, and the date is never moved afterwards.</Notice>
               <div className="tp-form-grid">
                 <Field label="In-service date" required>{(f) => <Input id={f.id} type="date" required value={legacy.date} max={new Date().toISOString().slice(0, 10)} onChange={(e) => setLegacy({ ...legacy, date: e.target.value })} />}</Field>
+                <Field label="Evidence (optional)" hint="Attaching a scanned document records the evidence as 'records on file'.">{(f) => <select id={f.id} className="tp-input" value={legacy.doc} onChange={(e) => setLegacy({ ...legacy, doc: e.target.value })}>
+                  <option value="">Statement only</option>
+                  {docs.filter((x) => x.state === 'stored').map((x) => <option key={x.id} value={x.id}>{x.filename ?? x.kind}</option>)}
+                </select>}</Field>
                 <Field label="Statement" hint="At least 20 characters: what evidence exists and where it is held." required>{(f) => <TextArea id={f.id} required minLength={20} value={legacy.statement} onChange={(e) => setLegacy({ ...legacy, statement: e.target.value })} />}</Field>
               </div>
-              <div style={{ display: 'flex', gap: 8 }}><Button type="submit" variant="primary" disabled={!legacy.date || legacy.statement.trim().length < 20} loading={busy}>Record legacy date</Button><Button onClick={() => setLegacy({ open: false, date: '', statement: '' })}>Cancel</Button></div>
-            </form>) : <div><Button variant="ghost" onClick={() => setLegacy({ ...legacy, open: true })}>Commissioned before Tropos? Record a legacy date</Button></div>) : null}
+              <div style={{ display: 'flex', gap: 8 }}><Button type="submit" variant="primary" disabled={!legacy.date || legacy.statement.trim().length < 20} loading={busy}>Record attestation</Button><Button onClick={() => setLegacy({ open: false, date: '', statement: '', doc: '' })}>Cancel</Button></div>
+            </form>) : <div><Button variant="ghost" onClick={() => setLegacy({ ...legacy, open: true })}>Commissioned before Tropos? Record a legacy attestation</Button></div>) : null}
+
+          {/* C.9.6 §15.1: a recorded date is cleared only by a two-person correction; it is never edited or moved. */}
+          {openCorrection ? (
+            <Notice tone="warn" title={`Correction requested ${when(openCorrection.requestedAt)}: clear the commissioning date ${when(openCorrection.fromCommissionedOn)}.`}>
+              “{openCorrection.reason}”
+              {canDecide && openCorrection.requestedBy !== me ? (
+                <div className="tp-stack" style={{ marginTop: 8 }}>
+                  <Field label="Decision note" required>{(f) => <TextArea id={f.id} value={correction.note} onChange={(e) => setCorrection({ ...correction, note: e.target.value })} />}</Field>
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                    <Button variant="danger" disabled={correction.note.trim().length < 5 || busy} onClick={() => void post(`/v1/energy/commissioning-corrections/${openCorrection.id}/decision`, { decision: 'applied', note: correction.note.trim() }, 'Correction applied.')}>Apply correction</Button>
+                    <Button disabled={correction.note.trim().length < 5 || busy} onClick={() => void post(`/v1/energy/commissioning-corrections/${openCorrection.id}/decision`, { decision: 'rejected', note: correction.note.trim() }, 'Correction rejected.')}>Reject</Button>
+                  </div>
+                </div>) : <div style={{ marginTop: 6 }}>A second person (owner's representative, energy manager or organisation administrator) decides it.</div>}
+            </Notice>) : null}
+          {canDecide && d.commissionedOn && !openCorrection ? (correction.open ? (
+            <form className="tp-stack" onSubmit={(e) => { e.preventDefault(); void post(`/v1/energy/sites/${siteId}/commissioning-corrections`, { reason: correction.reason.trim() }, 'Correction requested.').then((ok) => ok && setCorrection({ open: false, reason: '', note: '' })); }}>
+              <Notice tone="warn" title="Request a correction of the commissioning date.">A correction clears the recorded date after a second person approves it. The facility then returns to planned and is re-commissioned through a record or attestation. Accepted records and the correction itself are kept.</Notice>
+              <Field label="Reason" required hint="At least 20 characters.">{(f) => <TextArea id={f.id} required minLength={20} value={correction.reason} onChange={(e) => setCorrection({ ...correction, reason: e.target.value })} />}</Field>
+              <div style={{ display: 'flex', gap: 8 }}><Button type="submit" variant="primary" disabled={correction.reason.trim().length < 20} loading={busy}>Request correction</Button><Button onClick={() => setCorrection({ open: false, reason: '', note: '' })}>Cancel</Button></div>
+            </form>) : <div><Button variant="ghost" onClick={() => setCorrection({ ...correction, open: true })}>Date recorded in error? Request a correction</Button></div>) : null}
         </div>
       </Card>
 
@@ -185,7 +244,7 @@ export function CommissioningCard({ siteId, fetcher, canDecide, toast }: { siteI
           ]} />) : null}
 
       {open ? <ConfirmDialog open={confirmAccept} danger={false} busy={busy} title="Accept this commissioning record?"
-        consequence={`The facility becomes operating from ${when(decision.date)}${d.commissionedOn ? ' (it already has a commissioning date, which is not changed)' : ''}. The decision is recorded with your name and cannot be undone; a later problem is handled as maintenance, not by editing this record.`}
+        consequence={`The facility becomes operating from ${when(decision.date)}${d.commissionedOn ? ' (it already has a commissioning date, which is not changed)' : ''}. The decision is recorded with your name and the record can no longer be edited; a date recorded in error is cleared only by a two-person correction.`}
         confirmLabel="Accept record" onCancel={() => setConfirmAccept(false)}
         onConfirm={() => { void post(`/v1/energy/commissioning/${open.id}/decision`, { decision: 'accepted', operationalAcceptanceDate: decision.date, ...(decision.note ? { note: decision.note } : {}) }, 'Accepted.').then(() => setConfirmAccept(false)); }} /> : null}
     </div>
