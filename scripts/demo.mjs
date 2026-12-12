@@ -131,7 +131,12 @@ if (SMOKE && !stopping) {
   const html = await (await fetch('http://127.0.0.1:3000/start.html')).text();
   const ops = [...html.matchAll(/href="(\/\?[^"#]*)"/g)].map((m) => m[1].replace(/&amp;/g, '&'));
   const asLinks = [...html.matchAll(/data-as="([^"]+)"/g)].map((m) => m[1]);
-  const apiLinks = [...html.matchAll(/data-path="([^"]+)"/g)].map((m) => `/api${m[1]}`);
+  const apiLinks = [...html.matchAll(/data-app="api" data-path="([^"]+)"/g)].map((m) => `/api${m[1]}`);
+  // C.9.6: static pages of an app (e.g. Energy's engine-generated sample reports) resolve on that app's own server.
+  const PORTS = { energy: 5174, transition: 5176, driver: 8081 };
+  for (const m of html.matchAll(/data-app="(energy|transition|driver)" data-path="([^"]+)"/g)) {
+    const r = await fetch(`http://127.0.0.1:${PORTS[m[1]]}${m[2]}`); if (!r.ok) fails.push(`${m[1]} ${m[2]} → ${r.status}`);
+  }
   for (const p of [...new Set(ops)]) { const r = await fetch(`http://127.0.0.1:3000${p}`); if (!r.ok) fails.push(`Operations ${p} → ${r.status}`); }
   for (const p of apiLinks) { const r = await fetch(`http://127.0.0.1:3000${p}`); if (!r.ok) fails.push(`Operations ${p} → ${r.status}`); }
   for (const p of ['/start.js', '/api/healthz']) { const r = await fetch(`http://127.0.0.1:3000${p}`); if (!r.ok) fails.push(`Operations ${p} → ${r.status}`); }
