@@ -1,0 +1,119 @@
+import { createApp } from '../src/http/app';
+import { createChargingService } from '../src/services/charging';
+import { buildDeps } from '../src/server';
+import { migrate } from '../src/db/migrate';
+import { seed } from '../src/db/seed';
+import type { Deps } from '../src/modules/common';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+
+export const T0 = new Date('2026-11-20T15:00:00Z');
+
+export async function harness(env: Record<string, string> = {}) {
+  let now = new Date(T0);
+  // TEST_DATABASE_URL runs the suite against real PostgreSQL (CI); otherwise embedded PGlite.
+  const pgUrl = process.env.TEST_DATABASE_URL;
+  const deps: Deps = await buildDeps({ TROPOS_ENV: 'test', AUTH_MODE: 'dev', SIMULATION: 'on', RATE_LIMIT_PER_MIN: '10000', RATE_LIMIT_PER_USER_PER_MIN: '100000', OBJECT_STORAGE_DIR: mkdtempSync(path.join(tmpdir(), 'tropos-objects-')), ...(pgUrl ? { DATABASE_URL: pgUrl } : {}), ...env } as NodeJS.ProcessEnv, { now: () => new Date(now) });
+  if (pgUrl) await deps.db.exec('DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public;');
+  await migrate(deps.db);
+  await seed(deps.db, { now: T0, energyDays: 35 });
+  const svc = createChargingService(deps);
+  const app = createApp(deps, svc);
+  const tokens = new Map<string, string>();
+  const api = {
+    deps,
+    svc,
+    advance(ms: number) { now = new Date(now.getTime() + ms); },
+    async token(email: string) {
+      if (!tokens.has(email)) {
+        const r = await app.request('/v1/auth/dev-login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email }) });
+        if (r.status !== 200) throw new Error(`login ${email}: ${r.status}`);
+        tokens.set(email, ((await r.json()) as { token: string }).token);
+      }
+      return tokens.get(email)!;
+    },
+    async req(method: string, path: string, opts: { as?: string; body?: unknown; headers?: Record<string, string>; tenant?: string } = {}) {
+      const headers: Record<string, string> = { ...(opts.headers ?? {}) };
+      if (opts.as) headers.authorization = `Bearer ${await api.token(opts.as)}`;
+      if (opts.tenant) headers['x-tropos-tenant'] = opts.tenant;
+      if (opts.body !== undefined) headers['content-type'] = 'application/json';
+      const r = await app.request(path, { method, headers, body: opts.body === undefined ? undefined : JSON.stringify(opts.body) });
+      const text = await r.text();
+      let json: any = null;
+      try { json = text ? JSON.parse(text) : null; } catch { json = text; }
+      return { status: r.status, json, headers: r.headers };
+    },
+    forget(email: string) { tokens.delete(email); },
+    close: () => deps.db.close(),
+  };
+  return api;
+}
+
+export const U = {
+  driver: 'driver.demo@example.invalid',
+  fleetDriver: 'fleet.driver@example.invalid',
+  fleetMgr: 'fleet.manager@example.invalid',
+  operator: 'operator@example.invalid',
+  greenOp: 'operator.green@example.invalid',
+  host: 'host@example.invalid',
+  ministry: 'ministry@example.invalid',
+  energyMgr: 'energy.manager@example.invalid',
+  harbour: 'facilities@example.invalid',
+  tech: 'technician@example.invalid',
+  admin: 'admin@example.invalid',
+  admin2: 'admin2@example.invalid',
+  orgAdmin: 'org.admin@example.invalid',
+  shuttle: 'shuttle.driver@example.invalid',
+  synth1: 'driver1@example.invalid',
+};
+
+/** A second, independent application instance (own pool, app and charging service) on the SAME PostgreSQL
+ *  database as `h`, as when the API runs on several hosts. PostgreSQL only (PGlite has one connection). */
+export async function secondInstance(h: Awaited<ReturnType<typeof harness>>) {
+  const pgUrl = process.env.TEST_DATABASE_URL;
+  if (!pgUrl) throw new Error('secondInstance needs TEST_DATABASE_URL');
+  const deps: Deps = await buildDeps({ TROPOS_ENV: 'test', AUTH_MODE: 'dev', SIMULATION: 'on', RATE_LIMIT_PER_MIN: '10000', RATE_LIMIT_PER_USER_PER_MIN: '100000', OBJECT_STORAGE_DIR: mkdtempSync(path.join(tmpdir(), 'tropos-objects-')), DATABASE_URL: pgUrl } as NodeJS.ProcessEnv, { now: () => h.deps.now() });
+  const svc = createChargingService(deps);
+  const app = createApp(deps, svc);
+  return {
+    deps, svc,
+    async req(method: string, p: string, opts: { as?: string; body?: unknown; headers?: Record<string, string> } = {}) {
+      const headers: Record<string, string> = { ...(opts.headers ?? {}) };
+      if (opts.as) headers.authorization = `Bearer ${await h.token(opts.as)}`;
+      if (opts.body !== undefined) headers['content-type'] = 'application/json';
+      const r = await app.request(p, { method, headers, body: opts.body === undefined ? undefined : JSON.stringify(opts.body) });
+      const text = await r.text();
+      let json: any = null;
+      try { json = text ? JSON.parse(text) : null; } catch { json = text; }
+      return { status: r.status, json };
+    },
+    close: () => deps.db.close(),
+  };
+}
+
+/** C.9.6 §15.1: tests that need a fixture facility "planned" again clear its commissioning date the only way the
+ *  database allows — an applied two-person correction in the same transaction. Never a bare UPDATE. */
+export async function clearCommissioningForTest(h: Awaited<ReturnType<typeof harness>>, siteId: string) {
+  await h.deps.db.sys(async (q) => {
+    const s = (await q.query<any>('SELECT tenant_id, commissioned_on::text AS c, commissioning_basis AS b FROM energy_sites WHERE id=$1', [siteId])).rows[0];
+    if (!s?.c) return;
+    const id = `ecc_test_${siteId}_${Date.now()}`;
+    await q.query(`INSERT INTO energy_commissioning_corrections (id, tenant_id, energy_site_id, kind, from_commissioned_on, from_basis, reason, status, requested_by, requested_at)
+      VALUES ($1,$2,$3,'clear_commissioning_date',$4,$5,'Test fixture: treat this facility as planned for the workflow under test.','requested','usr_harbour',now())`, [id, s.tenant_id, siteId, s.c, s.b]);
+    await q.query(`UPDATE energy_commissioning_corrections SET status='applied', decided_by='usr_energymgr', decided_at=now(), decision_note='test fixture', applied_txid=txid_current() WHERE id=$1`, [id]);
+    await q.query('UPDATE energy_sites SET commissioned_on=NULL, commissioning_basis=NULL WHERE id=$1', [siteId]);
+  });
+}
+
+/** C.9.6 §15.2: a legacy attestation sets no date until a second acceptor confirms it. Tests whose subject is not the
+ *  attestation itself confirm the pending attestation as a fixture (a different user), then apply the date. */
+export async function confirmLegacyForTest(h: Awaited<ReturnType<typeof harness>>, siteId: string) {
+  await h.deps.db.sys(async (q) => {
+    const l = (await q.query<any>(`SELECT id, attested_by, in_service_on::text AS d FROM energy_legacy_commissioning WHERE energy_site_id=$1 AND status='pending'`, [siteId])).rows[0];
+    if (!l) throw new Error(`no pending legacy attestation for ${siteId}`);
+    const by = l.attested_by === 'usr_harbour' ? 'usr_energymgr' : 'usr_harbour';
+    await q.query(`UPDATE energy_legacy_commissioning SET status='confirmed', confirmed_by=$2, confirmed_at=now(), decision_note='test fixture confirmation' WHERE id=$1`, [l.id, by]);
+    await q.query(`UPDATE energy_sites SET commissioned_on=$2, commissioning_basis='legacy_attested' WHERE id=$1`, [siteId, l.d]);
+  });
+}
