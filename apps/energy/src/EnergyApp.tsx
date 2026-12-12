@@ -10,6 +10,7 @@ import { beginBffSignIn, completeBffSignIn, createBffSessionHolder, createTropos
 import { AlarmActions, DocumentsCard, EnergyDataCard, ReportAcknowledgementCard, HistoryCard, MaintenanceCard, PeriodChips, ScheduleReport, SiteForm, Stack } from './EnergyExtras';
 import { InspectionsCard, WarrantyCard } from './Inspections';
 import { OnboardingCard } from './Onboarding';
+import { PortfolioWorkspace } from './PortfolioWorkspace';
 import { CommissioningCard } from './Commissioning';
 import { SetupSummary } from './SetupSummary';
 import { formatMoney, type EnergySiteSummaryDto, experienceCentreUrl } from '@tropos/shared';
@@ -368,6 +369,7 @@ export function EnergyApp() {
       : ACCOUNTS.map((a) => ({ ...a, pick: () => signIn(a.email) })),
     userLine: me ? `${me.name} · ${me.roles.split(', ').map((r) => ROLE_LABEL[r] ?? r.replace(/_/g, ' ')).join(', ')}` : '',
     signOut,
+    portfolioWorkspace: token && !siteId ? <PortfolioWorkspace sites={sites} pf={pf} periodLabel="last 30 days" onOpen={(id) => { location.hash = `#/site/${id}`; }} /> : null,
     portfolioSub: pf ? `Last 30 days · ${operating.length} operating site${operating.length === 1 ? '' : 's'}${sites.length > operating.length ? ` + ${sites.length - operating.length} planned` : ''} · ${pf.dcKwp.toFixed(1)} kWp DC` : '',
     portfolioTiles, siteRows,
     backToPortfolio: () => { location.hash = ''; },
