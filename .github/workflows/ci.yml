@@ -120,6 +120,21 @@ jobs:
             aquasec/trivy:0.76.2@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb \
             image --severity HIGH,CRITICAL --exit-code 0 --format table tropos:ci | tee "$RUNNER_TEMP/scan.txt" | tail -80
           { echo '### Image vulnerability report (HIGH/CRITICAL)'; echo '```'; grep -E 'Total:|^│ [a-z]' "$RUNNER_TEMP/scan.txt" | head -80; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - name: Third-party image vulnerability report (C.9.6 §15.7; report only, REAP decides on risk)
+        # Fresh scans of the pinned digests in our compose files and of the current upstream tags, on a runner with full
+        # network access. Report only: nothing is approved here and no exception is created; the release gate is unchanged.
+        run: |
+          { echo '### Third-party images (HIGH/CRITICAL)'; echo '| Image | Scope | Resolved digest | HIGH | CRITICAL | Fixable |'; echo '|---|---|---|---|---|---|'; } >> "$GITHUB_STEP_SUMMARY"
+          node scripts/third-party-images.mjs | while IFS=$'\t' read -r ref scope role; do
+            docker pull -q "$ref" > /dev/null || { echo "| \`$ref\` | $scope | pull failed | — | — | — |" >> "$GITHUB_STEP_SUMMARY"; continue; }
+            digest=$(docker image inspect --format '{{index .RepoDigests 0}}' "$ref" | sed 's/.*@//')
+            docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
+              aquasec/trivy:0.76.2@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb \
+              image --quiet --severity HIGH,CRITICAL --exit-code 0 --format json "$ref" > "$RUNNER_TEMP/tp.json" || true
+            read -r high crit fix < <(node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const v=(r.Results||[]).flatMap(x=>x.Vulnerabilities||[]);console.log(v.filter(x=>x.Severity==="HIGH").length,v.filter(x=>x.Severity==="CRITICAL").length,v.filter(x=>x.FixedVersion).length)' "$RUNNER_TEMP/tp.json")
+            echo "TP-SCAN ref=$ref scope=$scope digest=$digest high=$high critical=$crit fixable=$fix"
+            echo "| \`$ref\` | $scope | \`${digest:0:19}…\` | $high | $crit | $fix |" >> "$GITHUB_STEP_SUMMARY"
+          done
       - name: Resolved deployment configuration (staging with Dokploy routing; the CI rehearsal itself)
         # C.9.0.9B: validate what Docker would actually run after merging the files. Placeholder values only (no secrets).
         run: |
