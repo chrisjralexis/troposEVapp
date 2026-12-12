@@ -7,27 +7,29 @@ import { caseEventText, reconExceptions, resolutionHint, type CaseEvent, type Re
 
 export interface ConsoleProps { client: { request: <T = any>(m: 'GET' | 'POST', p: string, b?: unknown) => Promise<T> }; toast: (m: string, tone?: string) => void; userId: string; tenants?: { id: string; name: string }[]; /** The organisation selected in the header (Phase C.2.2). */ tenantId?: string | null }
 
-export const card = { background: '#fff', border: '1px solid #D8D5CF', borderRadius: '12px', padding: '18px' } as const;
+// C.9.6 §6.2: the console's shared styles read Design System 2.0 tokens (one colour source with @tropos/ui-web),
+// so every panel built on them follows the same palette, contrast and future token changes.
+export const card = { background: 'var(--tp-color-card)', border: '1px solid var(--tp-color-line-strong)', borderRadius: '12px', padding: '18px' } as const;
 export const h = { font: '600 15px Archivo,sans-serif' } as const;
-export const sub = { marginTop: '4px', font: '400 12.5px/1.5 Archivo,sans-serif', color: '#5F6270' } as const;
-export const input = { height: '34px', padding: '0 10px', border: '1px solid #D8D5CF', borderRadius: '8px', font: '400 13px Archivo,sans-serif', minWidth: 0, background: '#fff' } as const;
-export const btn = { height: '32px', padding: '0 12px', border: '1px solid #D8D5CF', background: '#fff', borderRadius: '8px', font: '600 12.5px Archivo,sans-serif', cursor: 'pointer' } as const;
-export const dark = { ...btn, background: '#174C4F', border: '1px solid #174C4F', color: '#F1F5F3' } as const;
-export const lbl = { display: 'grid', gap: '4px', font: '500 12px Archivo,sans-serif', color: '#54576A' } as const;
-const th = { textAlign: 'left' as const, padding: '7px 8px', font: "500 10px 'JetBrains Mono',monospace", letterSpacing: '.06em', textTransform: 'uppercase' as const, color: '#5F6270', borderBottom: '1px solid #EFEDE8' };
-const td = { padding: '8px', borderBottom: '1px solid #EFEDE8', font: '400 12.5px/1.45 Archivo,sans-serif', verticalAlign: 'top' as const };
-export const mono = { font: "400 11.5px 'JetBrains Mono',monospace", color: '#54576A' } as const;
+export const sub = { marginTop: '4px', font: '400 12.5px/1.5 Archivo,sans-serif', color: 'var(--tp-color-text-secondary)' } as const;
+export const input = { height: '34px', padding: '0 10px', border: '1px solid var(--tp-color-line-strong)', borderRadius: '8px', font: '400 13px Archivo,sans-serif', minWidth: 0, background: 'var(--tp-color-card)' } as const;
+export const btn = { height: '32px', padding: '0 12px', border: '1px solid var(--tp-color-line-strong)', background: 'var(--tp-color-card)', borderRadius: '8px', font: '600 12.5px Archivo,sans-serif', cursor: 'pointer' } as const;
+export const dark = { ...btn, background: 'var(--tp-color-brand)', border: '1px solid var(--tp-color-brand)', color: 'var(--tp-color-text-on-dark)' } as const;
+export const lbl = { display: 'grid', gap: '4px', font: '500 12px Archivo,sans-serif', color: 'var(--tp-color-text-secondary)' } as const;
+const th = { textAlign: 'left' as const, padding: '7px 8px', font: "500 10px 'JetBrains Mono',monospace", letterSpacing: '.06em', textTransform: 'uppercase' as const, color: 'var(--tp-color-text-secondary)', borderBottom: '1px solid var(--tp-color-line)' };
+const td = { padding: '8px', borderBottom: '1px solid var(--tp-color-line)', font: '400 12.5px/1.45 Archivo,sans-serif', verticalAlign: 'top' as const };
+export const mono = { font: "400 11.5px 'JetBrains Mono',monospace", color: 'var(--tp-color-text-secondary)' } as const;
 const pill = (bg: string, fg: string) => ({ display: 'inline-block', padding: '2px 8px', borderRadius: '999px', background: bg, color: fg, font: "600 10px 'JetBrains Mono',monospace", letterSpacing: '.05em', whiteSpace: 'nowrap' as const });
 const TONE: Record<string, [string, string]> = {
-  pending: ['#FDF6E7', '#7A4E06'], approved: ['#E6F4F0', '#0A6E55'], rejected: ['#FDF1EF', '#8E2B20'], expired: ['#F3F1EC', '#5F6270'], cancelled: ['#F3F1EC', '#5F6270'],
-  active: ['#E6F4F0', '#0A6E55'], planned: ['#EEF1FE', '#2B54D8'], ended: ['#F3F1EC', '#5F6270'],
-  S1: ['#FDF1EF', '#8E2B20'], S2: ['#FDF6E7', '#7A4E06'], S3: ['#EEF1FE', '#2B54D8'], S4: ['#F3F1EC', '#5F6270'],
-  open: ['#FDF6E7', '#7A4E06'], investigating: ['#FDF6E7', '#7A4E06'], mitigated: ['#EEF1FE', '#2B54D8'], resolved: ['#E6F4F0', '#0A6E55'], closed: ['#F3F1EC', '#5F6270'],
-  critical: ['#FDF1EF', '#8E2B20'], high: ['#FDF1EF', '#8E2B20'], warning: ['#FDF6E7', '#7A4E06'], info: ['#F3F1EC', '#5F6270'],
-  done: ['#E6F4F0', '#0A6E55'], failed: ['#FDF1EF', '#8E2B20'], dead: ['#FDF1EF', '#8E2B20'], running: ['#EEF1FE', '#2B54D8'], queued: ['#F3F1EC', '#5F6270'],
-  balanced: ['#E6F4F0', '#0A6E55'], exceptions: ['#FDF1EF', '#8E2B20'],
+  pending: ['var(--tp-color-warning-bg)', 'var(--tp-color-warning-text)'], approved: ['var(--tp-color-success-bg)', 'var(--tp-color-success-text)'], rejected: ['var(--tp-color-danger-bg)', 'var(--tp-color-danger-text)'], expired: ['#F3F1EC', 'var(--tp-color-text-secondary)'], cancelled: ['#F3F1EC', 'var(--tp-color-text-secondary)'],
+  active: ['var(--tp-color-success-bg)', 'var(--tp-color-success-text)'], planned: ['var(--tp-color-info-bg)', 'var(--tp-color-info-text)'], ended: ['#F3F1EC', 'var(--tp-color-text-secondary)'],
+  S1: ['var(--tp-color-danger-bg)', 'var(--tp-color-danger-text)'], S2: ['var(--tp-color-warning-bg)', 'var(--tp-color-warning-text)'], S3: ['var(--tp-color-info-bg)', 'var(--tp-color-info-text)'], S4: ['#F3F1EC', 'var(--tp-color-text-secondary)'],
+  open: ['var(--tp-color-warning-bg)', 'var(--tp-color-warning-text)'], investigating: ['var(--tp-color-warning-bg)', 'var(--tp-color-warning-text)'], mitigated: ['var(--tp-color-info-bg)', 'var(--tp-color-info-text)'], resolved: ['var(--tp-color-success-bg)', 'var(--tp-color-success-text)'], closed: ['#F3F1EC', 'var(--tp-color-text-secondary)'],
+  critical: ['var(--tp-color-danger-bg)', 'var(--tp-color-danger-text)'], high: ['var(--tp-color-danger-bg)', 'var(--tp-color-danger-text)'], warning: ['var(--tp-color-warning-bg)', 'var(--tp-color-warning-text)'], info: ['#F3F1EC', 'var(--tp-color-text-secondary)'],
+  done: ['var(--tp-color-success-bg)', 'var(--tp-color-success-text)'], failed: ['var(--tp-color-danger-bg)', 'var(--tp-color-danger-text)'], dead: ['var(--tp-color-danger-bg)', 'var(--tp-color-danger-text)'], running: ['var(--tp-color-info-bg)', 'var(--tp-color-info-text)'], queued: ['#F3F1EC', 'var(--tp-color-text-secondary)'],
+  balanced: ['var(--tp-color-success-bg)', 'var(--tp-color-success-text)'], exceptions: ['var(--tp-color-danger-bg)', 'var(--tp-color-danger-text)'],
 };
-export const Pill = ({ k, children }: { k: string; children?: ReactNode }) => { const [bg, fg] = TONE[k] ?? ['#F3F1EC', '#54576A']; return <span style={pill(bg, fg)}>{children ?? k.toUpperCase()}</span>; };
+export const Pill = ({ k, children }: { k: string; children?: ReactNode }) => { const [bg, fg] = TONE[k] ?? ['var(--tp-color-card-muted)', 'var(--tp-color-text-secondary)']; return <span style={pill(bg, fg)}>{children ?? k.toUpperCase()}</span>; };
 export const t16 = (iso: string | null | undefined) => (iso ? iso.slice(0, 16).replace('T', ' ') : '—');
 export const errText = (e: unknown) => (e as any)?.body?.error?.message ?? (e as any)?.message ?? 'Request failed';
 

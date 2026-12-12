@@ -170,7 +170,7 @@ textarea.tp-input { padding: 8px 12px; min-height: 84px; resize: vertical; }
 .tp-legend i { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
 
 /* Layout helpers */
-.tp-stack { display: grid; gap: var(--tp-space-4); min-width: 0; }
+.tp-stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--tp-space-4); min-width: 0; } /* C.9.6: a track that can shrink below its longest content (no sideways scroll at 320–390 px) */
 .tp-grid-2 { display: grid; gap: var(--tp-space-4); grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr)); }
 .tp-dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 0; font-size: var(--tp-type-small-size); }
 .tp-dl dt { color: var(--tp-color-text-muted); }

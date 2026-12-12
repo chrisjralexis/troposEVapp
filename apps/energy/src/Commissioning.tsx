@@ -208,7 +208,7 @@ export function CommissioningCard({ siteId, fetcher, canDecide, toast }: { siteI
                 <Field label="Statement" hint="At least 20 characters: what evidence exists and where it is held." required>{(f) => <TextArea id={f.id} required minLength={20} value={legacy.statement} onChange={(e) => setLegacy({ ...legacy, statement: e.target.value })} />}</Field>
               </div>
               <div style={{ display: 'flex', gap: 8 }}><Button type="submit" variant="primary" disabled={!legacy.date || legacy.statement.trim().length < 20} loading={busy}>Record attestation</Button><Button onClick={() => setLegacy({ open: false, date: '', statement: '', doc: '' })}>Cancel</Button></div>
-            </form>) : <div><Button variant="ghost" onClick={() => setLegacy({ ...legacy, open: true })}>Commissioned before Tropos? Record a legacy attestation</Button></div>) : null}
+            </form>) : <div><Button variant="ghost" style={{ whiteSpace: 'normal', height: 'auto', minHeight: 44, textAlign: 'left' }} onClick={() => setLegacy({ ...legacy, open: true })}>Commissioned before Tropos? Record a legacy attestation</Button></div>) : null}
 
           {/* C.9.6 §15.1: a recorded date is cleared only by a two-person correction; it is never edited or moved. */}
           {openCorrection ? (
@@ -228,7 +228,7 @@ export function CommissioningCard({ siteId, fetcher, canDecide, toast }: { siteI
               <Notice tone="warn" title="Request a correction of the commissioning date.">A correction clears the recorded date after a second person approves it. The facility then returns to planned and is re-commissioned through a record or attestation. Accepted records and the correction itself are kept.</Notice>
               <Field label="Reason" required hint="At least 20 characters.">{(f) => <TextArea id={f.id} required minLength={20} value={correction.reason} onChange={(e) => setCorrection({ ...correction, reason: e.target.value })} />}</Field>
               <div style={{ display: 'flex', gap: 8 }}><Button type="submit" variant="primary" disabled={correction.reason.trim().length < 20} loading={busy}>Request correction</Button><Button onClick={() => setCorrection({ open: false, reason: '', note: '' })}>Cancel</Button></div>
-            </form>) : <div><Button variant="ghost" onClick={() => setCorrection({ ...correction, open: true })}>Date recorded in error? Request a correction</Button></div>) : null}
+            </form>) : <div><Button variant="ghost" style={{ whiteSpace: 'normal', height: 'auto', minHeight: 44, textAlign: 'left' }} onClick={() => setCorrection({ ...correction, open: true })}>Date recorded in error? Request a correction</Button></div>) : null}
         </div>
       </Card>
 
