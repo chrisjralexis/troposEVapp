@@ -264,7 +264,10 @@ export function buildHtml() {
     return out;
   }
 
-  map = L.map('map', { center: [12.09, -61.71], zoom: 11, minZoom: 8, maxZoom: 19, zoomControl: false, attributionControl: true }); // maxZoom on the map: marker clustering needs it when no tile layer is configured
+  // C.9.6: no fade or zoom animation (as C7-11 did for clustering). A popup fading in is briefly semi-transparent, so an
+  // accessibility check taken mid-fade read its text as low contrast (intermittent WebKit QA-sweep finding); it also
+  // respects people who prefer reduced motion. Popups and zoom still work, without the transition.
+  map = L.map('map', { center: [12.09, -61.71], zoom: 11, minZoom: 8, maxZoom: 19, zoomControl: false, attributionControl: true, fadeAnimation: false, zoomAnimation: false, markerZoomAnimation: false }); // maxZoom on the map: marker clustering needs it when no tile layer is configured
   if (PROVIDERS.tileUrl) {
     L.tileLayer(PROVIDERS.tileUrl, { attribution: PROVIDERS.tileAttribution, maxZoom: 19 }).addTo(map);
   } else {
