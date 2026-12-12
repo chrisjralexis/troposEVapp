@@ -82,7 +82,8 @@ describe('document upload idempotency (C.9.4.8)', () => {
   it('the insert failing after the object was stored deletes that object', async () => {
     const realTx = h.deps.db.tx.bind(h.deps.db);
     let n = 0;
-    const spy = vi.spyOn(h.deps.db, 'tx').mockImplementation(((ctx: any, fn: any) => { n++; return n === 2 ? Promise.reject(new Error('insert failed')) : realTx(ctx, fn); }) as any);
+    // tx 1: idempotency lookup; tx 2: upload claim (C.9.6 §15.5); tx 3: the document insert, which fails here.
+    const spy = vi.spyOn(h.deps.db, 'tx').mockImplementation(((ctx: any, fn: any) => { n++; return n === 3 ? Promise.reject(new Error('insert failed')) : realTx(ctx, fn); }) as any);
     const del = vi.spyOn(h.deps.objects, 'delete');
     const put = vi.spyOn(h.deps.objects, 'put');
     const r = await upload(pdf('orphan'), 'orphan-key-0001');
@@ -93,6 +94,8 @@ describe('document upload idempotency (C.9.4.8)', () => {
     expect(del).toHaveBeenCalledWith(storedKey);
     expect(await h.deps.objects.get(storedKey)).toBeNull();
     expect(await count('orphan-key-0001')).toBe(0);
+    // The object is gone, so its upload claim is released too (no interrupted upload is reported).
+    expect(await sys(`SELECT 1 FROM storage_upload_intents WHERE object_key=$1`, [storedKey])).toHaveLength(0);
     del.mockRestore(); put.mockRestore();
   });
 

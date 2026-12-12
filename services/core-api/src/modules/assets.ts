@@ -278,8 +278,13 @@ export function registerAssets(app: Hono<Env>, deps: Deps) {
     if (idemKey) { const prior = await findByKey(); if (prior) return replay(prior); }
     const id = newId('doc');
     const key = `${o.tenantId.replace(/[^a-z0-9_]/g, '')}/${id}`;
+    // C.9.6 §15.5: claim the key before writing the object, so orphan reconciliation never treats an upload still in
+    // progress (or one whose transaction is still open) as an orphan. The claim is released once the row commits.
+    const ctxT = { tenantIds: [o.tenantId], userId: p.userId };
+    await deps.db.tx(ctxT, (qq) => qq.query('INSERT INTO storage_upload_intents (object_key, tenant_id) VALUES ($1,$2)', [key, o.tenantId]));
+    const release = () => deps.db.tx(ctxT, (qq) => qq.query('DELETE FROM storage_upload_intents WHERE object_key=$1', [key])).catch(() => undefined);
     // Quarantine first: the object is written, but nobody can download it until the scan decides.
-    await deps.objects.put(key, bytes, contentType);
+    try { await deps.objects.put(key, bytes, contentType); } catch (e) { await release(); throw e; }
     let inserted = false;
     try {
       inserted = await deps.db.tx({ tenantIds: [o.tenantId], userId: p.userId }, async (qq) => {
@@ -288,16 +293,18 @@ export function registerAssets(app: Hono<Env>, deps: Deps) {
           [id, o.tenantId, q.ownerType, q.ownerId, q.kind, `${deps.objects.kind}://${key}`, sha, filename, contentType, bytes.length, p.userId, deps.now().toISOString(), idemKey]);
         if (!r.rows.length) return false;
         await audit(qq, c, { tenantId: o.tenantId, action: 'document.uploaded', category: 'energy', targetType: q.ownerType, targetId: q.ownerId, detail: { documentId: id, kind: q.kind, sizeBytes: bytes.length, contentType, idempotent: !!idemKey } });
+        await qq.query('DELETE FROM storage_upload_intents WHERE object_key=$1', [key]);
         return true;
       });
     } catch (e) {
       // The database did not record the document: the quarantined object would be an orphan nobody can reach.
-      await deps.objects.delete(key).catch((err) => deps.alerts.alert('documents.orphan', 'a stored upload could not be removed after its database record failed; remove it from object storage', { key, error: String((err as Error)?.message ?? err) }));
+      // The claim is released only when the object is gone; otherwise reconciliation reports an interrupted upload.
+      await deps.objects.delete(key).then(release).catch((err) => deps.alerts.alert('documents.orphan', 'a stored upload could not be removed after its database record failed; remove it from object storage', { key, error: String((err as Error)?.message ?? err) }));
       throw e;
     }
     if (!inserted) {
       // A concurrent request with the same key won the race: drop our copy and answer with theirs.
-      await deps.objects.delete(key).catch((err) => deps.alerts.alert('documents.orphan', 'a stored upload could not be removed after its database record failed; remove it from object storage', { key, error: String((err as Error)?.message ?? err) }));
+      await deps.objects.delete(key).then(release).catch((err) => deps.alerts.alert('documents.orphan', 'a stored upload could not be removed after its database record failed; remove it from object storage', { key, error: String((err as Error)?.message ?? err) }));
       const winner = await findByKey();
       if (!winner) throw new ApiError('conflict', 'a concurrent upload with this Idempotency-Key did not complete; retry with the same key');
       return replay(winner);

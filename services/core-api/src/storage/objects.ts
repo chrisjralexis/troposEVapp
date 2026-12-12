@@ -18,6 +18,8 @@ export interface ObjectStore {
   delete(key: string): Promise<void>;
   /** C.9.5: every stored key with its last-modified time (for orphan reconciliation; never served to clients). */
   list(): Promise<{ key: string; lastModified: Date }[]>;
+  /** C.9.6: metadata of one object, null when it does not exist; throws when the store's answer is ambiguous. */
+  head(key: string): Promise<{ lastModified: Date } | null>;
 }
 
 const SAFE_KEY = /^[a-z0-9][a-z0-9_/-]{2,200}$/;
@@ -54,6 +56,10 @@ export function createLocalStore(dir: string): ObjectStore {
       };
       await walk(root);
       return out;
+    },
+    async head(key) {
+      const st = await stat(file(key)).catch((e: NodeJS.ErrnoException) => { if (e.code === 'ENOENT') return null; throw e; });
+      return st ? { lastModified: st.mtime } : null;
     },
   };
 }
@@ -96,7 +102,17 @@ export function createS3Store(cfg: Pick<Config, 'S3_ENDPOINT' | 'S3_BUCKET' | 'S
         token = /<IsTruncated>true<\/IsTruncated>/.test(xml) ? /<NextContinuationToken>([^<]+)<\/NextContinuationToken>/.exec(xml)?.[1] ?? null : null;
         if (!token) break;
       }
+      // An incomplete listing must never look like "no more objects": refuse rather than under-report.
+      if (token) throw new Error('object store LIST did not complete (more than 1,000,000 keys)');
       return out;
+    },
+    async head(key) {
+      const r = await f((await aws.sign(url(key), { method: 'HEAD' })) as Request);
+      if (r.status === 404) return null;
+      if (!r.ok) throw new Error(`object store HEAD failed (${r.status})`);
+      const lm = r.headers.get('last-modified');
+      if (!lm) throw new Error('object store HEAD returned no Last-Modified');
+      return { lastModified: new Date(lm) };
     },
   };
 }
