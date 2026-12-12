@@ -6,9 +6,12 @@ import { useApp } from '../state/AppState';
 import { LiveDeferred } from '../components/live';
 import { ScreenHeader } from '../components/ui';
 import { chargingSummaryView } from '../state/liveMapping';
+import { ChipGroup } from '../components/ds';
+
+const MONTHS = [{ id: '3', label: '3 months' }, { id: '6', label: '6 months' }, { id: '12', label: '12 months' }, { id: '24', label: '24 months' }] as const;
 
 export default function AnalyticsScreen() {
-  const { goEv, analytics, energyBars, splitRows, live, chargingSummary, chargingSummaryUnavailable } = useApp();
+  const { goEv, analytics, energyBars, splitRows, live, chargingSummary, chargingSummaryUnavailable, chargingSummaryMonths, setChargingSummaryMonths } = useApp();
   // C.9.3 / C.9.4.6: in the live build, the driver's own charging records (charger meter readings and session prices),
   // tagged by the server's provenance: sandbox sessions read SIMULATED, never MEASURED.
   const summary = live && (chargingSummary || chargingSummaryUnavailable) ? chargingSummaryView(chargingSummary) : null;
@@ -26,10 +29,17 @@ export default function AnalyticsScreen() {
     >
       <ScreenHeader title={live ? "Charging analytics" : "September"} onBack={goEv} />
 
+      {live ? (
+        <View style={{ marginBottom: 12 }}>
+          <ChipGroup label="Reporting period" options={MONTHS.map((m) => ({ id: m.id, label: m.label }))} value={String(chargingSummaryMonths) as (typeof MONTHS)[number]['id']}
+            onChange={(v) => setChargingSummaryMonths(Number(v))} />
+        </View>
+      ) : null}
+      {live && !chargingSummary && !chargingSummaryUnavailable ? <Text style={styles.panelNote} accessibilityLiveRegion="polite">Loading your charging for the last {chargingSummaryMonths} months…</Text> : null}
       {summary ? (
-        <View style={styles.panel} accessibilityLabel={`Your charging, last 12 months${summary.tag ? `, ${summary.tag.toLowerCase()}` : ''}`}>
+        <View style={styles.panel} accessibilityLabel={`Your charging, last ${chargingSummaryMonths} calendar months${summary.tag ? `, ${summary.tag.toLowerCase()}` : ''}`}>
           <View style={styles.metricHead}>
-            <Text style={styles.panelTitle}>Your charging · last 12 months</Text>
+            <Text style={styles.panelTitle}>Your charging · last {chargingSummaryMonths} months</Text>
             {summary.tag ? (
               <View style={[styles.tag, summary.tag === 'MEASURED' ? styles.tagMeasured : styles.tagEstimated]}>
                 <Text style={[styles.tagTextSmall, summary.tag === 'MEASURED' ? styles.tagTextMeasured : styles.tagTextEstimated]}>{summary.tag}</Text>

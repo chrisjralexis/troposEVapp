@@ -27,6 +27,7 @@ import { OPEN_STATES, startProblem, stopProblem, type StartProblem } from './cha
 
 export { historyItem, ISSUE_ROUTING, type LiveHistoryItem } from './liveMapping';
 import { historyItem, homeChargingRange, ISSUE_ROUTING, type HomeChargingPeriod, type LiveHistoryItem } from './liveMapping';
+import { createPagedLoader, createRequestGate, type PagedState } from './pagedLoader';
 
 type Notification = { id: string; kind: string; title: string; body: string; createdAt: string; readAt: string | null; refType: string | null; refId: string | null };
 const isOpen = (state: string) => (OPEN_STATES as readonly string[]).includes(state);
@@ -60,20 +61,32 @@ export function useLiveDriver() {
   const [chargingSummary, setChargingSummary] = useState<ChargingSummary | null>(null);
   const [chargingSummaryError, setChargingSummaryError] = useState(false);
   /** C.9.4.6: the driver's manual home-charging log (entered by the driver, never measured). */
-  const [homeCharging, setHomeCharging] = useState<HomeChargingLog | null>(null);
-  const [homeChargingError, setHomeChargingError] = useState(false);
   // C.9.5: the log is paged; the selected reporting period drives both the page and the (whole-period) totals.
-  const [homeChargingPeriod, setHomeChargingPeriodState] = useState<HomeChargingPeriod>('12m');
-  const periodRef = useRef<HomeChargingPeriod>('12m');
-  const [homeChargingLoadingMore, setHomeChargingLoadingMore] = useState(false);
-  const loadHomeCharging = useCallback(async (period: HomeChargingPeriod = periodRef.current) => {
-    const e0 = epoch.current;
-    const { from, to } = homeChargingRange(period);
-    try {
-      const x = await api.homeCharging({ from, to, limit: 20 });
-      if (e0 === epoch.current && period === periodRef.current) { setHomeCharging(x); setHomeChargingError(false); }
-    } catch { if (e0 === epoch.current) setHomeChargingError(true); }
+  // C.9.6 §15.6: request sequencing lives in createPagedLoader (unit-tested): a slow response for an earlier period, an
+  // earlier load of the same period, a load-more started before a period change, or any response after sign-out or
+  // unmount is discarded and never overwrites newer state. Nothing is retried automatically.
+  const [hc, setHc] = useState<PagedState<HomeChargingPeriod, HomeChargingLog>>({ period: '12m', page: null, error: false, loading: false, loadingMore: false });
+  const hcLoader = useRef<ReturnType<typeof createPagedLoader<HomeChargingPeriod, HomeChargingLog['data'][number], HomeChargingLog>> | null>(null);
+  if (!hcLoader.current) {
+    hcLoader.current = createPagedLoader<HomeChargingPeriod, HomeChargingLog['data'][number], HomeChargingLog>({
+      initial: '12m',
+      fetch: (period, cursor) => { const { from, to } = homeChargingRange(period); return api.homeCharging({ from, to, limit: 20, ...(cursor ? { cursor } : {}) }); },
+      onChange: setHc,
+    });
+  }
+  const loadHomeCharging = useCallback(() => hcLoader.current!.reload(), []);
+  // C.9.6 (B28): the charging-analytics period (calendar months) with the same stale-response rule.
+  const [summaryMonths, setSummaryMonthsState] = useState<number>(12);
+  const summaryMonthsRef = useRef(12);
+  const summaryGate = useRef(createRequestGate());
+  const loadSummary = useCallback((months: number = summaryMonthsRef.current) => {
+    const e0 = epoch.current; const t = summaryGate.current.next();
+    return api.chargingSummary({ months }).then((x) => { if (e0 === epoch.current && summaryGate.current.isCurrent(t)) { setChargingSummary(x); setChargingSummaryError(false); } })
+      .catch(() => { if (e0 === epoch.current && summaryGate.current.isCurrent(t)) setChargingSummaryError(true); });
   }, [api]);
+  // Unmount (and React's development double-mount): drop responses in flight. reset() rather than dispose(), so a
+  // re-mount that loads again still works.
+  useEffect(() => () => { hcLoader.current?.reset(hcLoader.current.state.period); summaryGate.current.invalidate(); }, []);
   const [vehicles, setVehicles] = useState<VehicleDto[]>([]);
   const [vehiclesLoaded, setVehiclesLoaded] = useState(false);
   const [cases, setCases] = useState<any[]>([]);
@@ -121,8 +134,7 @@ export function useLiveDriver() {
       api.spending().then((x) => ({ ok: true as const, x })).catch(() => ({ ok: false as const, x: null }))]);
     if (e0 !== epoch.current) return;
     // Not required for the app to work: loaded alongside, and a failure only shows "—" on the analytics screen.
-    void api.chargingSummary({ months: 12 }).then((x) => { if (e0 === epoch.current) { setChargingSummary(x); setChargingSummaryError(false); } })
-      .catch(() => { if (e0 === epoch.current) setChargingSummaryError(true); });
+    void loadSummary();
     void loadHomeCharging();
     if (v.status === 'fulfilled') { vehiclesRef.current = v.value.data; setVehicles(v.value.data); setVehiclesLoaded(true); }
     if (w.status === 'fulfilled') { setBalanceMinor(w.value.balance.amountMinor); setWalletCurrency(w.value.balance.currency); setLedger(w.value.ledger); }
@@ -385,7 +397,7 @@ export function useLiveDriver() {
     setBalanceMinor(null); setWalletCurrency(null); setLedger([]); setHistory([]); setHistoryNext(null); setSpending(null); setSpendingError(false); setFavourites([]); setVehicles([]); setVehiclesLoaded(false); vehiclesRef.current = [];
     setCases([]); setNotifications([]); setPrivacy(null); setMe(null); setReady(false);
     // C.9.4.6: one driver's figures must never remain visible to the next person who signs in on this device.
-    setChargingSummary(null); setChargingSummaryError(false); setHomeCharging(null); setHomeChargingError(false);
+    summaryGate.current.invalidate(); setChargingSummary(null); setChargingSummaryError(false); hcLoader.current?.reset();
   }, [showSession, stopPolling]);
 
   // Phase 6.5: a confirmed expiry (401 and the refresh failed) ends the session on this device: clear every account
@@ -410,7 +422,7 @@ export function useLiveDriver() {
       try { const r = await api.request<{ siteIds: string[] }>('POST', '/v1/me/favourites', { siteId, favourite: on }); setFavourites(r.siteIds); }
       catch (e) { setFavourites((f) => (on ? f.filter((x) => x !== siteId) : [...f, siteId])); setError(describeError(e)); }
     },
-    balanceMinor, walletCurrency, ledger, history, historyMore: !!historyNext, loadMoreHistory, spending, spendingError, chargingSummary, chargingSummaryError, homeCharging, homeChargingError, vehicles, vehiclesLoaded, cases,
+    balanceMinor, walletCurrency, ledger, history, historyMore: !!historyNext, loadMoreHistory, spending, spendingError, chargingSummary, chargingSummaryError, homeCharging: hc.page, homeChargingError: hc.error, vehicles, vehiclesLoaded, cases,
     session, declined, closeDeclined: () => setDeclined(null),
     start, startScanned, stop, topup, reportIssue, refresh, busy, stopError, dismissStopError: () => setStopError(null),
     link, lastSyncAt, retryNow: () => { const s = sessionRef.current; if (s && isOpen(s.state)) pollSession(s.id, true); else void recover().catch(() => setLink('retrying')); },
@@ -462,21 +474,14 @@ export function useLiveDriver() {
       try { await api.deleteHomeCharging(id); await loadHomeCharging(); return null; }
       catch (err) { return describeError(err); }
     },
-    homeChargingPeriod,
-    setHomeChargingPeriod: (p: HomeChargingPeriod) => { periodRef.current = p; setHomeChargingPeriodState(p); setHomeCharging(null); void loadHomeCharging(p); },
-    homeChargingLoadingMore,
+    homeChargingPeriod: hc.period,
+    setHomeChargingPeriod: (p: HomeChargingPeriod) => { void hcLoader.current!.setPeriod(p); },
+    homeChargingLoadingMore: hc.loadingMore,
     /** C.9.5: next page of entries for the same period; totals never change with paging. */
-    loadMoreHomeCharging: async (): Promise<void> => {
-      const cur = homeCharging;
-      if (!cur?.nextCursor || homeChargingLoadingMore) return;
-      const e0 = epoch.current; const period = periodRef.current;
-      const { from, to } = homeChargingRange(period);
-      setHomeChargingLoadingMore(true);
-      try {
-        const next = await api.homeCharging({ from, to, limit: 20, cursor: cur.nextCursor });
-        if (e0 === epoch.current && period === periodRef.current) setHomeCharging((h) => (h ? { ...h, data: [...h.data, ...next.data.filter((d) => !h.data.some((x) => x.id === d.id))], nextCursor: next.nextCursor } : h));
-      } catch { if (e0 === epoch.current) setHomeChargingError(true); } finally { setHomeChargingLoadingMore(false); }
-    },
+    loadMoreHomeCharging: (): Promise<void> => hcLoader.current!.loadMore(),
+    retryHomeCharging: () => { void hcLoader.current!.retry(); },
+    chargingSummaryMonths: summaryMonths,
+    setChargingSummaryMonths: (m: number) => { summaryMonthsRef.current = m; setSummaryMonthsState(m); setChargingSummary(null); setChargingSummaryError(false); void loadSummary(m); },
     /** Register one of the driver's own vehicles. Returns its id, or an error message for the form. */
     addVehicle: async (req: VehicleCreateRequest): Promise<{ id: string } | { error: string }> => {
       try { const v = await api.createVehicle(req); await refresh(); return { id: v.id }; }

@@ -287,6 +287,11 @@ interface AppContextValue {
   /** C.9.5: correct an entry; paged history for the selected reporting period (totals always cover the whole period). */
   updateHomeCharging: (id: string, e: import('@tropos/api-client').HomeChargingInput) => Promise<string | null>;
   homeChargingPeriod: import('./liveMapping').HomeChargingPeriod;
+  /** C.9.6: user-initiated retry of the home-charging log (never automatic). */
+  retryHomeCharging: () => void;
+  /** C.9.6 (B28): charging-analytics period in calendar months, and its setter. */
+  chargingSummaryMonths: number;
+  setChargingSummaryMonths: (m: number) => void;
   setHomeChargingPeriod: (p: import('./liveMapping').HomeChargingPeriod) => void;
   loadMoreHomeCharging: () => Promise<void>;
   homeChargingLoadingMore: boolean;
@@ -843,6 +848,9 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       setHomeChargingPeriod: IS_LIVE ? live.setHomeChargingPeriod : () => undefined,
       loadMoreHomeCharging: IS_LIVE ? live.loadMoreHomeCharging : async () => undefined,
       homeChargingLoadingMore: IS_LIVE ? live.homeChargingLoadingMore : false,
+      retryHomeCharging: IS_LIVE ? live.retryHomeCharging : () => undefined,
+      chargingSummaryMonths: IS_LIVE ? live.chargingSummaryMonths : 12,
+      setChargingSummaryMonths: IS_LIVE ? live.setChargingSummaryMonths : () => undefined,
       profile: IS_LIVE && live.me
         ? { name: live.me.displayName, firstName: live.me.displayName.split(' ')[0] ?? live.me.displayName, initials: initialsOf(live.me.displayName), email: live.me.email }
         : IS_LIVE ? { name: '—', firstName: '', initials: '—', email: '—' } : { name: 'Anderson Charles', firstName: 'Anderson', initials: 'AC', email: 'a.charles@example.invalid' },

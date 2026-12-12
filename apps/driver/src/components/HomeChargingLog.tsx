@@ -22,7 +22,7 @@ const time = (iso: string) => new Date(iso).toLocaleTimeString('en-GB', { hour: 
 const monthName = (ym: string) => new Date(`${ym}-15T12:00:00Z`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
 
 export default function HomeChargingLog({ defaultCurrency }: { defaultCurrency: string | null }) {
-  const { homeCharging, homeChargingUnavailable, addHomeCharging, updateHomeCharging, deleteHomeCharging, homeChargingPeriod, setHomeChargingPeriod, loadMoreHomeCharging, homeChargingLoadingMore } = useApp();
+  const { homeCharging, homeChargingUnavailable, addHomeCharging, updateHomeCharging, deleteHomeCharging, homeChargingPeriod, setHomeChargingPeriod, loadMoreHomeCharging, homeChargingLoadingMore, retryHomeCharging } = useApp();
   const blank = (): HomeChargingForm => ({ date: defaultDate(), start: '22:00', end: '', kwh: '', cost: '', currency: defaultCurrency ?? '', note: '' });
   const [editing, setEditing] = useState<{ id: string | null } | null>(null); // null = closed; id null = new entry
   const [f, setF] = useState<HomeChargingForm>(blank());
@@ -67,7 +67,7 @@ export default function HomeChargingLog({ defaultCurrency }: { defaultCurrency: 
         <View style={styles.pad}>
           <ChipGroup label="Reporting period" options={HOME_CHARGING_PERIODS} value={homeChargingPeriod} onChange={setHomeChargingPeriod} />
           <Text style={styles.period} accessibilityLiveRegion="polite">{range.label}</Text>
-          {homeChargingUnavailable ? <InlineNotice tone="danger">Your log could not be loaded. Check your connection and try again; no figures are shown until it loads.</InlineNotice> : null}
+          {homeChargingUnavailable ? <View style={{ gap: 8 }}><InlineNotice tone="danger">Your log could not be loaded. Check your connection and try again; no figures are shown until it loads.</InlineNotice><Button variant="secondary" label="Try again" onPress={retryHomeCharging} accessibilityHint="Loads your home charging log again" /></View> : null}
           {loading ? <View style={styles.loading}><ActivityIndicator color={colors.teal} /><Text style={styles.muted}>Loading your log…</Text></View> : null}
           {t ? (
             <View style={styles.kpis}>
